@@ -114,11 +114,27 @@ export class Loader {
         `It renders nothing ${values ? `with ${values}` : "on its own"}. Measure a component that uses it, or give it props that show something: ${init}`,
       );
     if (this.emptyInApp) return this.emptyInApp;
+    if (at && input.setup && path.resolve(at.file) === path.resolve(input.setup))
+      return new UserError(error.message, {
+        at,
+        fix: `${path.basename(input.setup)} itself throws this: fix line ${at.line} there.`,
+      });
+    const elsewhere = "Set that up in 120fps.setup.tsx next to your package.json.";
+    // With none of the props near the failing line, other values for them would change nothing.
+    const names = ["props", ...this.made.props.map(([name]) => name)].join("|");
+    const near =
+      at &&
+      readFileSync(at.file, "utf8")
+        .split("\n")
+        .slice(Math.max(0, at.line - 5), at.line)
+        .join("\n");
     const props = sidecar
       ? `Check the props in ${sidecar}.`
       : !this.made.props.length
-        ? "It takes no props, so this comes from what it reads elsewhere: a context, a store or data. Set that up in 120fps.setup.tsx next to your package.json."
-        : `Give it real props${values && ` instead of ${values}`}: ${init}`;
+        ? `It takes no props, so this comes from what it reads elsewhere: a context, a store or data. ${elsewhere}`
+        : near !== undefined && !new RegExp(`\\b(${names})\\b`).test(near)
+          ? `No prop is used there, so the value comes from a module, a context or a store. ${elsewhere}`
+          : `Give it real props${values && ` instead of ${values}`}: ${init}`;
     return new UserError(error.message, { at, fix: explainError(error.message, input, at) ?? props });
   }
 

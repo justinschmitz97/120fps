@@ -46,7 +46,7 @@ export async function start(harness: ReactHarness): Promise<void> {
   const sidecar = harness.sidecar?.default;
   if (isComponent(sidecar)) fps.scenes.push({ name: "sidecar", view: sidecar });
   else fps.overrides = sidecar;
-  if (stories) fps.scenes.push(...storyScenes(h, stories, component, Controlled));
+  if (stories) fps.scenes.push(...(await storyScenes(h, stories, component, Controlled)));
 
   const { providers } = harness;
   if (setup?.default) providers.push((node) => h(setup.default, null, node));
@@ -95,11 +95,14 @@ export async function start(harness: ReactHarness): Promise<void> {
 }
 
 /** Component Story Format: args, render functions and decorators, as Storybook applies them. */
-function storyScenes(h: Any, stories: Module, component: Any, Controlled: Any): Scene[] {
-  return storiesOf(stories).map(({ name, story, meta }) => {
+export function storyScenes(h: Any, stories: Module, component: Any, Controlled: Any): Promise<Scene[]> {
+  const scenes = storiesOf(stories).map(async ({ name, story, meta }) => {
     const args = { ...meta.args, ...story.args };
     const render = story.render ?? (typeof story === "function" ? story : meta.render);
-    const context = { args, globals: {}, parameters: {}, viewMode: "story", name, id: name, title: meta.title };
+    const parameters = { ...meta.parameters, ...story.parameters };
+    const context = { args, globals: {}, parameters, loaded: {}, viewMode: "story", name, id: name, title: meta.title };
+    const loaders = [meta.loaders, story.loaders].flat().filter(Boolean);
+    Object.assign(context.loaded, ...(await Promise.all(loaders.map((load) => load(context)))));
     const decorators = [story.decorators, meta.decorators].flat().filter(Boolean);
     const of = story.component ?? meta.component ?? component;
     if (!render && of === component && !decorators.length) return { name, props: args };
@@ -107,4 +110,5 @@ function storyScenes(h: Any, stories: Module, component: Any, Controlled: Any): 
     const view = decorators.reduce((Inner, decorate) => () => decorate(Inner, context), plain);
     return { name, view, props: args };
   });
+  return Promise.all(scenes);
 }

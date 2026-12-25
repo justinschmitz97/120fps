@@ -6,7 +6,7 @@ import ts = require("typescript");
 import { mappedPaths, packageDirectory, posix, type Project } from "./project.js";
 import { NothingToMeasure } from "./types.js";
 
-const VALUES = JSON.stringify(posix(fileURLToPath(new URL("runtime/values.js", import.meta.url))));
+export const VALUES = JSON.stringify(posix(fileURLToPath(new URL("runtime/values.js", import.meta.url))));
 const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}, reload() {}, prefetch: async () => {}, pathname: PATH, route: PATH, asPath: PATH, basePath: "", query: PARAMS, isReady: true, events: { on() {}, off() {}, emit() {} } }`;
 
 const UMI = `import { createElement as h } from "react"; const history = ${ROUTER}; const place = { pathname: "/", search: "", hash: "" }; const params = {}; const search = [new URLSearchParams(), () => {}];
@@ -17,8 +17,25 @@ export const useLocation = () => place; export const useParams = () => params; e
 export const useModel = () => params; export const useAccess = () => params; export const Access = ({ children }) => children; export const Outlet = () => null;
 export const Link = ({ to, prefetch, replace, state, ...rest }) => h("a", { ...rest, href: to?.pathname ?? to }); export const NavLink = Link;`;
 
+/** The page data comes from Laravel or Rails; the rest of the library works without them. */
+const inertia = (name: string) => `export * from "${name}"; import { anyValue } from ${VALUES};
+const page = anyValue("page"); const props = new Proxy({ errors: {}, flash: {} }, { get: (own, key) => own[key] ?? page[key] });
+export const usePage = () => ({ props, url: PATH, component: "", version: "" }); export const Head = () => null;`;
+
+/** Signed in with a made-up user, since Clerk answers only for a real key. */
+const clerk = (name: string) => `export * from "${name}";
+const user = { id: "user_1", firstName: "Jane", lastName: "Doe", fullName: "Jane Doe", username: "jane", imageUrl: "data:,", primaryEmailAddress: { emailAddress: "jane@example.com" }, emailAddresses: [], publicMetadata: {}, organizationMemberships: [] }; const state = { isLoaded: true, isSignedIn: true, userId: user.id, user, session: { id: "session_1", user }, getToken: async () => null, signOut: async () => {}, openSignIn() {}, openUserProfile() {} }; export const useUser = () => state; export const useAuth = useUser; export const useSession = useUser; export const useClerk = useUser; export const ClerkProvider = ({ children }) => children; export const SignedIn = ClerkProvider; export const ClerkLoaded = ClerkProvider; export const SignInButton = ClerkProvider; export const SignUpButton = ClerkProvider; export const SignOutButton = ClerkProvider;
+export const SignedOut = () => null; export const ClerkLoading = SignedOut; export const Show = ({ when, fallback, children }) => (when === "signed-out" ? fallback : children);
+export const UserButton = () => null; UserButton.MenuItems = UserButton.Link = UserButton.Action = UserButton;`;
+
+const SESSIONS: Record<string, string> = {
+  ...Object.fromEntries(["@inertiajs/react", "@inertiajs/vue3"].map((name) => [name, inertia(name)])),
+  ...Object.fromEntries(["@clerk/nextjs", "@clerk/clerk-react", "@clerk/react"].map((name) => [name, clerk(name)])),
+};
+
 /** Browser stand-ins for framework modules that need a running server or router. */
 const SHIMS: Record<string, string> = {
+  ...SESSIONS,
   "client-only": "",
   // The build sets the variables; dotenv would look for files and `process.argv`.
   "dotenv/config": "",
@@ -156,7 +173,10 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         if (found) return found;
       }
       const owner = id.startsWith("next/") ? "next" : id;
-      if (id in SHIMS && (/^(client-only|dotenv\/config)$/.test(id) || owner in project.dependencies)) return `\0${id}`;
+      // A stand-in passes on what it does not replace, from the package itself.
+      const isOwn = importer === `\0${id}`;
+      if (id in SHIMS && !isOwn && (/^(client-only|dotenv\/config)$/.test(id) || owner in project.dependencies))
+        return `\0${id}`;
       const legacy = id in LEGACY && packageDirectory(path.dirname(id), project.root);
       if (legacy && !existsSync(path.join(legacy, `${path.basename(id)}.js`))) return `\0${id}`;
       if (id === "server-only")
@@ -170,6 +190,8 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         return `${SILENT_GLOBAL} for (const key of ${JSON.stringify(globals)}) globalThis[key] = silent;`;
       if (id.startsWith("\0@generated/")) return generatedByDocusaurus(id.slice(12), project.root);
       const shim = id.startsWith("\0") && { ...SHIMS, ...LEGACY }[id.slice(1)];
+      if (typeof shim === "string" && id.slice(1) in SESSIONS)
+        notes.push(`The signed-in user and page data of ${id.slice(1)} are made up.`);
       if (typeof shim === "string")
         return `const PATH = ${JSON.stringify(route.path)}, PARAMS = ${JSON.stringify(route.params)};\n${shim}`;
       const url = `import url from ${JSON.stringify(`${id}?url`)};`;

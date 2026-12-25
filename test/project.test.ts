@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import { environment, madeUpEnv } from "../src/env.js";
 import { findAppShell } from "../src/app-shell.js";
 import { checkInstalled, findGlobalImports, findProject, findSidecar, measureInstead } from "../src/project.js";
-import { explainError, ownProvider } from "../src/providers.js";
+import { addKnownProvider, explainError, ownProvider } from "../src/providers.js";
+import { Loader } from "../src/load.js";
+import type { UserError } from "../src/types.js";
 import { pathToFileURL } from "node:url";
 import { routeOf, serverActionStubs, shimPlugin } from "../src/shims.js";
 import { nuxtPlugin } from "../src/nuxt.js";
@@ -315,7 +317,9 @@ const { color } = useContext(ThemeContext);
 const user = useSelector();
 const { rows } = useLoaderData();
 const theme = inject(themeKey);
-const width = theme.width;`,
+const width = theme.width;
+const translate = useContext(ThemeContext);
+translate("hello");`,
   });
   const file = path.join(root, "src/Card.tsx");
   const input = { file, exportName: "Card", project: findProject(file), libraries: [], providers: [] };
@@ -347,6 +351,8 @@ const width = theme.width;`,
       6,
       ["createMemoryRouter", "loaderData: { page: FILL_IN }"],
     ],
+    ["a context that is called", input, "t is not a function", 10, ["<ThemeContext.Provider value={FILL_IN}>"]],
+    ["a global that nothing defines", input, "storage is not defined", 1, ["with globalThis.storage = FILL_IN;"]],
     [
       "an injection key",
       inVue,
@@ -358,6 +364,71 @@ const width = theme.width;`,
     const text = explainError(message, given, { file, line });
     for (const part of parts) expect(text).toContain(part);
   });
+});
+
+describe("what is added when an error asks for a library", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "tsconfig.json": "{}",
+    "node_modules/next-intl/package.json": "{}",
+    "node_modules/react-router/package.json": "{}",
+    "node_modules/@tanstack/react-router/package.json": "{}",
+    "messages/en.json": `{ "Cart": { "title": "Your cart" } }`,
+    "Chart.ts": "export function Chart() {}",
+    "Card.tsx": `import Chart from "./Chart";\nconst route = getRouteApi("/posts/$postId");`,
+  });
+  const file = path.join(root, "Card.tsx");
+  const input = { file, exportName: "Card", project: findProject(file), libraries: [], providers: [] };
+
+  it.each([
+    ["the app's texts", "No intl context found", `messages: {"Cart":{"title":"Your cart"}}`, undefined],
+    ["loader data", "useLoaderData must be used within a data router.", `__any("loader")`, "your loader's data"],
+    ["the route the component names", "Invariant failed", `path: "/posts/$postId"`, "your loader's data"],
+  ])("comes with %s", (_, message, part, without) => {
+    const [provider] = addKnownProvider(message, input)!;
+    expect(provider!.wrap).toContain(part);
+    expect(provider!.without).toBe(without);
+  });
+
+  it("names the import that leaves an element undefined", () => {
+    expect(explainError("Element type is invalid: got: undefined.", input)).toMatch(/^Line 1 .*"\.\/Chart"/);
+  });
+});
+
+describe("the next step for a component that fails", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "120fps.setup.tsx": "",
+    "Nav.tsx": "const routes = [];\n\n\n\n\n\nroutes[0].items.map(String);\nexport default ({ logo }) => logo.src;",
+  });
+  const file = path.join(root, "Nav.tsx");
+  const setup = path.join(root, "120fps.setup.tsx");
+  const input = { file, project: findProject(file), setup, libraries: [], providers: [] };
+  const loader = new Loader(null!, { props: [["logo", "1"]] } as never, { file: "Nav.tsx" } as never);
+  const explain = (at: { file: string; line: number }) =>
+    (loader as unknown as { explain(...given: unknown[]): UserError }).explain(input, { message: "broken" }, at);
+
+  it.each([
+    ["the setup file that throws", { file: setup, line: 1 }, /^120fps\.setup\.tsx itself throws/],
+    ["no prop near the line", { file, line: 7 }, /^No prop is used there/],
+    ["a prop on the line", { file, line: 8 }, /^Give it real props .*--init/],
+  ])("follows from %s", (_, at, fix) => {
+    expect(explain(at).details.fix).toMatch(fix);
+  });
+});
+
+it.each([
+  ["@clerk/nextjs", "useUser"],
+  ["@inertiajs/react", "usePage"],
+])("stands in for the session of %s, keeping the rest of the package", async (name, hook) => {
+  const notes: string[] = [];
+  const root = tempDir({ "package.json": JSON.stringify({ dependencies: { [name]: "*" } }) });
+  const plugin = shimPlugin(findProject(path.join(root, "Card.jsx")), notes);
+  const { resolveId, load } = plugin as unknown as Record<"resolveId" | "load", (...args: string[]) => unknown>;
+  expect(await resolveId(name)).toBe(`\0${name}`);
+  expect(await resolveId(name, `\0${name}`)).toBeNull();
+  expect(load(`\0${name}`)).toContain(`export const ${hook} = `);
+  expect(notes).toEqual([`The signed-in user and page data of ${name} are made up.`]);
 });
 
 it("knows which theme it cannot take along", () => {
@@ -434,7 +505,7 @@ describe("what Nuxt generates", () => {
     "app/.nuxt/app.config.mjs": "",
     "app/.nuxt/imports.d.ts":
       "export { defineAppConfig, useThing } from '#app/nuxt';\nexport { cn } from '../utils/cn';\n",
-    "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\n`,
+    "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\nexport const NuxtImg: typeof import("../../node_modules/@nuxt/image/dist/NuxtImg.vue")['default']\n`,
   });
   const [modules, autoImports] = nuxtPlugin(findProject(path.join(root, "app/pages/index.vue")));
   const { resolveId, load } = modules as unknown as Record<"resolveId" | "load", (id: string) => unknown>;
@@ -460,6 +531,7 @@ describe("what Nuxt generates", () => {
     ["a function in a template", "_ctx.cn(a)", "__nuxt_cn(a)", "app/utils/cn"],
     ["a component", '_resolveComponent("carousel")', "__nuxt_Carousel", "app/Carousel.vue"],
     ["one with the name of the file", '_resolveComponent("Carousel", true)', "__nuxt_Carousel", "app/Carousel.vue"],
+    ["an image of @nuxt/image, as a stand-in", '_resolveComponent("NuxtImg")', "__nuxt_NuxtImg", "#app"],
   ])("imports %s", (_, code, expected, from) => {
     const transform = autoImports!.transform as unknown as (code: string, id: string) => { code: string };
     const result = transform(code, "/app/carousel.vue").code;

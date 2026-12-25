@@ -48,6 +48,8 @@ export function excerpt(props: Props): Props {
         : value.map((item) => shorten(item, depth + 1));
     if ("$$typeof" in value || "__v_isVNode" in value) return "element";
     const isPlain = [Object.prototype, null].includes(Object.getPrototypeOf(value));
+    const { read120fps: read = {} } = value as { read120fps?: object };
+    if (Object.keys(read).length) return shorten(read, depth);
     if (!isPlain || "at120fps" in value) return shorten(String(value), depth);
     return Object.fromEntries(Object.entries(value).map(([field, inner]) => [field, shorten(inner, depth + 1)]));
   };

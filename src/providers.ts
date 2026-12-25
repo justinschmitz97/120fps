@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import type { BundleInput, Provider } from "./bundle.js";
@@ -6,14 +6,22 @@ import { sourceFiles } from "./env.js";
 import type { Location } from "./types.js";
 import { nearest, packageDirectory, packageEntry, posix, type Project } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps } from "./props.js";
+import { VALUES } from "./shims.js";
 
 /** Providers that need nothing from the app, so they can be added without asking. */
 const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
   ...["react-router-dom", "react-router"].map((name) => ({
-    when: /may be used only in the context of a <Router>|within a data router|Cannot destructure property 'basename'/,
-    imports: `import { createMemoryRouter as __router, RouterProvider as __Router } from "${name}";`,
-    wrap: `(node) => React.createElement(__Router, { router: __router([{ path: "*", element: node }]) })`,
+    when: /may be used only in the context of a <Router>|within a data router|Cannot destructure property 'basename'|\buse(Route)?LoaderData\b/,
+    imports: `import { createMemoryRouter as __router, RouterProvider as __Router } from "${name}"; import { anyValue as __any } from ${VALUES};`,
+    wrap: `(node) => React.createElement(__Router, { router: __router([{ id: "root", path: "*", element: node }], { hydrationData: { loaderData: { root: __any("loader") } } }) })`,
   })),
+  {
+    // Hooks of TanStack Router want a route that matched.
+    when: /Invariant failed|Could not find an active match/,
+    imports: `import { createMemoryHistory as __pageHistory, createRootRoute as __pageRoot, createRoute as __pageRoute, createRouter as __pageRouter, RouterProvider as __PageRouter } from "@tanstack/react-router"; import { anyValue as __pageData } from ${VALUES};`,
+    wrap: `(node) => { const root = __pageRoot(); const page = __pageRoute({ getParentRoute: () => root, path: PATH, loader: () => __pageData("loader"), component: () => node }); return React.createElement(__PageRouter, { router: __pageRouter({ routeTree: root.addChildren([page]), history: __pageHistory({ initialEntries: [PATH.replace(/\\$\\w*/g, "1")] }) }) }); }`,
+    without: "your loader's data",
+  },
   {
     when: /No QueryClient set/,
     imports: `import { QueryClient as __Client, QueryClientProvider as __Query } from "@tanstack/react-query"; const __client = new __Client({ defaultOptions: { queries: { retry: false } } });`,
@@ -33,13 +41,13 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
   {
     when: /No intl context found|NextIntlClientProvider/,
     imports: `import { NextIntlClientProvider as __NextIntl } from "next-intl";`,
-    wrap: `(node) => React.createElement(__NextIntl, { locale: "en", timeZone: "UTC", messages: {}, onError() {}, getMessageFallback: ({ key }) => key }, node)`,
+    wrap: `(node) => React.createElement(__NextIntl, { locale: "en", timeZone: "UTC", messages: TEXTS, onError() {}, getMessageFallback: ({ key }) => key }, node)`,
     without: "your texts",
   },
   {
     when: /Could not find required `intl` object/,
     imports: `import { IntlProvider as __Intl } from "react-intl";`,
-    wrap: `(node) => React.createElement(__Intl, { locale: "en", onError() {} }, node)`,
+    wrap: `(node) => React.createElement(__Intl, { locale: "en", messages: TEXTS, onError() {} }, node)`,
     without: "your texts",
   },
   {
@@ -63,9 +71,9 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
 
 const VUE_KNOWN: typeof KNOWN = [
   {
-    when: /Need to install with `app\.use`/,
+    when: /Need to install with `app\.use`|\$t is not a function/,
     imports: `import { createI18n as __i18n } from "vue-i18n";`,
-    wrap: `(app) => app.use(__i18n({ legacy: false, missingWarn: false, fallbackWarn: false }))`,
+    wrap: `(app) => app.use(__i18n({ legacy: false, locale: "en", messages: { en: TEXTS }, missingWarn: false, fallbackWarn: false }))`,
     without: "your texts",
   },
   {
@@ -101,8 +109,28 @@ const DOCUSAURUS = silent(
   `(node) => React.createElement(__MemoryRouter, null, node)`,
 );
 
+const TEXT_FILES = "{,src/,app/,public/,i18n/,src/i18n/}{locales,messages,lang,translations}/en{,-US}{.json,/*.json}";
+
+/** The texts of the default language, where apps keep them: one file, or one for each namespace. */
+function defaultTexts(root: string): object | undefined {
+  const files = globSync(TEXT_FILES, { cwd: root });
+  const texts = files.sort().map((name) => {
+    const { config } = ts.readConfigFile(path.join(root, name), ts.sys.readFile);
+    return [path.basename(name, ".json"), config as object] as const;
+  });
+  if (texts.length) return /^en(-US)?$/.test(texts[0]![0]) ? texts[0]![1] : Object.fromEntries(texts);
+}
+
+/** `appWithTranslation` in pages/_app is what starts it in the app. */
+const nextI18next = (root: string) =>
+  silent(
+    `import __i18next from "i18next"; import { initReactI18next as __translate } from "react-i18next";`,
+    `(node) => (__i18next.isInitialized || __i18next.use(__translate).init({ lng: "en", defaultNS: "common", initAsync: false, initImmediate: false, resources: { en: ${JSON.stringify(defaultTexts(root) ?? {})} } }), node)`,
+  );
+
 /** What goes around the providers an error asked for. */
 export const outerProviders = ({ project }: BundleInput): Provider[] => [
+  ...("next-i18next" in project.dependencies ? [nextI18next(project.root)] : []),
   ...(nearest(project.root, ["node_modules/@tanstack/react-router"], project) ? [TANSTACK_ROUTER] : []),
   ...("@docusaurus/core" in project.dependencies ? [DOCUSAURUS] : []),
 ];
@@ -142,8 +170,15 @@ export function addKnownProvider(message: string, { project, file, providers }: 
     // One of the app's that was added after it may need it, too.
     const isMissing =
       others.length === providers.length || !table.some(({ imports }) => imports === providers[0]!.imports);
-    if (when.test(message) && isMissing && packageDirectory(from, path.dirname(file)))
-      return [{ from, ...known }, ...others];
+    if (!when.test(message) || !isMissing || !packageDirectory(from, path.dirname(file))) continue;
+    const texts = known.wrap.includes("TEXTS") ? defaultTexts(project.root) : undefined;
+    // TanStack Router: the route that the component names, else the front page.
+    const [, route = "/"] = readFileSync(file, "utf8").match(/(?:getRouteApi\(|\bfrom:\s*)["'](\/[^"']*)/) ?? [];
+    const wrap = known.wrap
+      .replace("TEXTS", () => JSON.stringify(texts ?? {}))
+      .replaceAll("PATH", () => JSON.stringify(route));
+    const without = /LoaderData/.test(message) ? "your loader's data" : texts ? undefined : known.without;
+    return [{ ...known, from, wrap, without }, ...others];
   }
 }
 
@@ -246,6 +281,8 @@ function contextAt(message: string, { file, line }: Location, project: Project) 
   const [, field, subject = ""] =
     message.match(/(?:reading|destructure property) '(\w+)'(?: of '([^']+?)(?:\$\d+)?')?/) ?? [];
   const isMissing = (variable: string) => {
+    // The message has the minified name, the line the written one.
+    if (/is not a function/.test(message)) return new RegExp(`(?<![\\w.])${variable}(\\.\\w+)?\\(`).test(failing);
     if (field) return subject === variable || failing.includes(`${variable}.${field}`);
     return /\bthrow\b/.test(failing) && new RegExp(`\\b${variable}\\b`).test(`${lines[line - 2]} ${failing}`);
   };
@@ -258,6 +295,20 @@ function contextAt(message: string, { file, line }: Location, project: Project) 
   const [, from] = source.match(new RegExp(`import\\b[^;"']*\\b${key}\\b[^;"']*from\\s*["']([^"']+)`)) ?? [];
   const module = from && ts.resolveModuleName(from, file, compilerOptions(file, project), ts.sys).resolvedModule;
   return { key, field, file: module ? module.resolvedFileName : file };
+}
+
+/** A default import of a named export, or the other way round, is undefined once it runs. */
+function brokenImport(file: string, project: Project): string | undefined {
+  const program = ts.createProgram([file], compilerOptions(file, project));
+  const found = program
+    .getSemanticDiagnostics(program.getSourceFile(file))
+    .find(({ code }) => [1192, 2305, 2613, 2614, 2724].includes(code));
+  if (!found) return;
+  const line = found.file!.getLineAndCharacterOfPosition(found.start!).line + 1;
+  const said = ts
+    .flattenDiagnosticMessageText(found.messageText, " ")
+    .replaceAll(`${posix(path.dirname(file))}/`, "./");
+  return `Line ${line} imports something that is not there. ${said}`;
 }
 
 const REACT_LOADER = `
@@ -273,7 +324,8 @@ const MISSING_PROVIDER =
   /must be used (with)?in|Provider|context|No QueryClient|No intl|reading 'theme'|injection|use[A-Z]\w*\(\.\.\.\)' as it is (null|undefined)|\$\w+ is not a function/i;
 
 /** What to do about an error that keeps the component from rendering. */
-export function explainError(message: string, { project, setup }: BundleInput, at?: Location): string | undefined {
+export function explainError(message: string, input: BundleInput, at?: Location): string | undefined {
+  const { project, setup } = input;
   if (/Too many re-renders/.test(message))
     return "It sets state while rendering, which starts the next render. Set it in an event handler, or compute the value.";
   const isVue = project.framework === "vue";
@@ -284,6 +336,13 @@ export function explainError(message: string, { project, setup }: BundleInput, a
     return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
     return `It reads the data of its route's loader. ${where} and replace FILL_IN:${"@tanstack/react-router" in project.dependencies ? TANSTACK_LOADER : REACT_LOADER}`;
+  if (/Element type is invalid/.test(message))
+    return brokenImport(input.file, project) ?? "One of the components it renders is undefined. Check its imports.";
+  const [, undefinedName] = message.match(/^(\w+) is not defined$/) ?? [];
+  if (undefinedName) {
+    const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
+    return `Nothing here defines ${undefinedName}, which your app's build or a plugin does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;
+  }
   const context = at && contextAt(message, at, project);
   if (!context && !MISSING_PROVIDER.test(message)) return;
   const snippet = (needs: string, name: string, from: string, code: string) =>
