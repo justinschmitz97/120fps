@@ -85,7 +85,7 @@
 - ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
-  - else: one line per step, repeated every 5 s while it lasts
+  - else: one line per component; its step after 5 s without output
 - several components, or changed ones: ends with
   - counts of measured ones, ref compared with, number not measured
   - `FAIL` by times over budget or slower, `ERROR`, `SKIP`; ≤ 40 rows

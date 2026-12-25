@@ -17,8 +17,8 @@ First match wins:
 - broken story: skipped; none renders → made up props, with note
 - made up props throw or render nothing → required props only
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
-- file with ≥ 2 more exports `Card…` next to `Card`, ≤ 2 DOM nodes: note names
-  parts it was measured without
+- file with ≥ 2 more exports `Card…` next to `Card`, ≤ 2 DOM nodes: `skip`,
+  names parts + file to write
 
 ## made up values
 

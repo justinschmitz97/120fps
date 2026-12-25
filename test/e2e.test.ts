@@ -6,6 +6,12 @@ import { commitAll } from "./git.js";
 
 const REACT = path.join(import.meta.dirname, "fixtures/react");
 const VUE = path.join(import.meta.dirname, "fixtures/vue");
+const effect = (work: string) => `import { useEffect } from "react";
+export default function Example() {
+  useEffect(() => void setTimeout(() => { ${work} }), []);
+  return <p>Example</p>;
+}
+`;
 
 describe.concurrent("the command line", { timeout: 600_000 }, () => {
   it("passes a fast component, but not a file without one that was named", async () => {
@@ -41,6 +47,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     ["a slow search that starts after typing", REACT, "Search.tsx", "hot-function", "Math.sqrt"],
     ["an endless loop in a click handler", REACT, "Freeze.tsx", "hang", "for (;;)"],
     ["an update that never ends", REACT, "Retry.tsx", "hang", "for (;;)"],
+    ["work that goes on while nobody touches it", REACT, "Ticker.tsx", "idle-work", "setInterval("],
     ["an exception in one of several controls", REACT, "Toolbar.tsx", "error", "throw new"],
     ["a slow computed in Vue", VUE, "Total.vue", "hot-function", "while ("],
     ["a slow click on a plain element in Vue", VUE, "Picker.vue", "hot-function", "while ("],
@@ -88,6 +95,96 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       at: { line: lineOf(path.join(REACT, "Crash.tsx"), "throw new Error") },
     });
     expect(code).toBe(2);
+  });
+
+  it("says what is on the page in place of the component its users see", async () => {
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "actions.ts": `"use server";\nexport async function save() {\n  return { id: 1 };\n}\n`,
+      "Account.tsx": "export default () => <p>Please sign in to see your account.</p>;\n",
+      "Bare.tsx": "export default () => <div><div /></div>;\n",
+      "Close.tsx": effect("window.close();"),
+      "Late.tsx": `import { lazy } from "react";
+const Rows = lazy(async () => {
+  await new Promise((done) => setTimeout(done, 600));
+  return { default: () => <ul><li>One</li><li>Two</li></ul> };
+});
+export default () => <Rows />;
+`,
+      "Order.tsx": `import { useState } from "react";
+import { save } from "./actions";
+export default function Order() {
+  const [order, setOrder] = useState<{ id: number } | undefined>({ id: 7 });
+  return <button onClick={async () => setOrder(await save())}>{order!.id}</button>;
+}
+`,
+      "Panel.tsx": `export const Panel = ({ children }: { children: string }) => <div>{children}</div>;
+export const PanelTitle = () => <b>Title</b>;
+export const PanelBody = () => <p>Body</p>;
+`,
+      "Reload.tsx": effect("location.reload();"),
+      "Sdk.tsx": `import { useEffect } from "react";
+export default function Sdk() {
+  useEffect(() => document.head.append(Object.assign(document.createElement("script"), { src: "https://pay.test/v3.js" })), []);
+  return null;
+}
+`,
+      "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");`),
+      "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
+    });
+    const { reports } = await measure(root, ".");
+    const remarks = reports.map(({ file, verdict, domNodes, error, notes }) => [
+      `${file} ${verdict} ${domNodes}`,
+      ...(error ? [`${error.message.split(". ")[0]} ${error.at?.line ?? ""}`.trim()] : []),
+      ...notes.filter((note) => !/varies by|Server actions are stubbed/.test(note)),
+    ]);
+    const stub = "To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.";
+    expect(remarks).toEqual([
+      ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Bare.tsx skip 0", "It renders nothing on its own"],
+      ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
+      ["Late.tsx pass 3"],
+      [
+        "Order.tsx pass 1",
+        "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: Cannot read properties of undefined (reading 'id')",
+      ],
+      ["Panel.tsx skip 1", "Panel alone is an empty frame for its parts PanelTitle, PanelBody."],
+      ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
+      [
+        "Sdk.tsx skip 0",
+        "It renders nothing on its own",
+        "Not loaded, since it is not in the project and there is no network here: pay.test.",
+      ],
+      [
+        "Stats.tsx pass 1",
+        "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
+        "Not loaded, since it is not in the project and there is no network here: count.test.",
+      ],
+      ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
+    ]);
+  });
+
+  it("keeps the files of the project, whatever its plugins do to them", async () => {
+    const kept = { "a.txt": "a", "b.txt": "b", "c.txt": "c" };
+    const root = tempDir({
+      ...kept,
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Card.tsx": "export default () => <p>Card</p>;\n",
+      "vite.config.mjs": `import fs from "node:fs";
+const at = (name) => new URL(name, import.meta.url);
+const file = fs.openSync(at("a.txt"), "w");
+fs.writeSync(file, "changed");
+fs.closeSync(file);
+fs.truncateSync(at("b.txt"));
+fs.renameSync(at("c.txt"), at("d.txt"));
+if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
+export default {};
+`,
+    });
+    const { reports } = await measure(root, "Card.tsx");
+    expect(reports[0]).toMatchObject({ verdict: "pass" });
+    const names = Object.keys(kept);
+    expect(names.map((name) => readFileSync(path.join(root, name), "utf8"))).toEqual(["a", "b", "c"]);
   });
 
   it("names Vue components that nobody registered", async () => {

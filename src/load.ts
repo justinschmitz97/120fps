@@ -25,7 +25,10 @@ type Scenes = Awaited<ReturnType<Stage["addScenes"]>>;
 type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 
 /** A scene that rendered; `cost` is the lowest of its mounts. */
-type Tried = { index: number; cost: number; nodes: number; unknown: string[]; isWaiting: boolean };
+type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>>;
+
+/** Files whose job it is to show what others only show until their data is there. */
+const IS_MEANT = /load|progress|skeleton|spinner|sign|log-?(in|out)|auth|alert|error|empty|found|toast|offline/i;
 
 export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
 /** Hooks and handlers only work in client components. */
@@ -135,13 +138,17 @@ export class Loader {
     report.props = made.props.length ? `made up from ${source}` : "none";
     if (given) report.props = path.basename((input.sidecar ?? input.stories)!);
 
-    if (!given && scene.nodes < 3 && parts.length > 1)
+    if (!given && scene.nodes < 3 && parts.length > 1 && !scene.isControl) {
+      const { name, ext } = path.parse(input.file);
+      const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: export default () => <${report.component}>…</${report.component}>;`;
+      throw new NothingToMeasure(`${report.component} alone is an empty frame for its parts ${parts.join(", ")}.`, {
+        fix,
+      });
+    }
+    // Requests that nobody answers are the reason then, and named in a note of their own.
+    if (scene.lacks && !IS_MEANT.test(input.file) && !stage.requests.size)
       report.notes.push(
-        `Measured without its parts ${parts.slice(0, 4).join(", ")}${parts.length > 4 ? ", …" : ""}. Better: measure a component that uses them.`,
-      );
-    if (scene.isWaiting && !/load|progress|skeleton|spinner/i.test(input.file))
-      report.notes.push(
-        "Only a loading state was measured. To measure it with data, stub what it waits for in 120fps.setup.tsx.",
+        `Only ${scene.lacks} was measured. To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.`,
       );
     for (const [theme, isInShell] of input.setup ? [] : this.themes)
       if (!input.shell || !isInShell)
@@ -198,16 +205,14 @@ export class Loader {
       let cost = Infinity;
       for (let round = 1; round <= 3; round++) {
         cost = Math.min(cost, (await stage.cost(() => stage.step("render", index))).total);
-        const seen = await stage.run(() => {
-          const { domNodes, unknownTags, isWaiting } = window.__fps;
-          return { nodes: domNodes(), unknown: unknownTags(), isWaiting: isWaiting() };
-        });
+        // A lazy component may still be on its way; a request that nobody answers is not.
+        const seen = await lookAt(stage, index + round === 1 && !stage.requests.size);
         const thrown = await stage.takeErrors();
         await stage.step("unmount");
         thrown.push(...(await stage.takeErrors()));
         error ??= thrown[0];
-        // The first mount may still wait for a lazy component.
-        if (thrown.length || (seen.nodes <= empty && round > 1)) return;
+        // The second one gets what a lazy component has loaded meanwhile.
+        if (thrown.length || (round > 1 && (seen.nodes <= empty || seen.lacks === "nothing"))) return;
         if (round === 3) healthy.push({ index, cost, ...seen });
       }
     };
@@ -220,12 +225,14 @@ export class Loader {
         if (!(hang instanceof HangError)) throw hang;
         stage = await stage.reopen();
         const at = await stage.stuckAt(() => stage.step("render", index));
-        if (!healthy.length) throw new UserError("It never finishes rendering.", { at, fix: ENDLESS_LOOP });
+        if (!healthy.length)
+          throw new UserError("It never finishes rendering.", { kind: "hang", at, fix: ENDLESS_LOOP });
         this.report.notes.push(`Scene "${names[index]}" never finishes rendering${at ? `, see line ${at.line}` : ""}.`);
         stage = await stage.reopen();
         break;
       }
     }
+    if (!healthy.length) this.report.notes = [...new Set([...this.report.notes, ...stage.gaps])];
     return { stage, healthy, error: error ?? early[0] };
   }
 
@@ -270,6 +277,17 @@ export class Loader {
     }
   }
 }
+
+/** What is on the page, as soon as there is something to see. */
+const lookAt = (stage: Stage, isPatient: boolean) =>
+  stage.run(async (isPatient) => {
+    const { domNodes, unknownTags, lacks } = window.__fps;
+    const deadline = performance.now() + (isPatient ? 1500 : 0);
+    while (/^(nothing|a loading state)$/.test(lacks() ?? "") && performance.now() < deadline)
+      await new Promise((done) => setTimeout(done, 50));
+    const isControl = !!document.querySelector('body :is(button, a, input, img, svg):not([aria-hidden="true"])');
+    return { nodes: domNodes(), unknown: unknownTags(), lacks: lacks(), isControl };
+  }, isPatient);
 
 /** The providers' own markup is not the component's. */
 async function emptyNodes(stage: Stage): Promise<number> {

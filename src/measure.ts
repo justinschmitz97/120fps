@@ -24,10 +24,6 @@ import {
   type Report,
 } from "./types.js";
 
-const listed = (what: string, names: string[]) =>
-  names.length > 0 &&
-  `${what}: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}.`;
-
 interface MeasureOptions {
   /** Still starting while the types are read. */
   device: Promise<Device>;
@@ -412,8 +408,6 @@ class Run {
   private finish(): void {
     const { report, current } = this;
     const { metrics } = report;
-    const requests = [...current.requests];
-    const missing = [...current.missing];
     const notes = [
       ...report.notes,
       (current.hasFallbackFonts || this.before?.hasFallbackFonts) &&
@@ -424,22 +418,14 @@ class Run {
           spread > Math.max(4, total * 0.4) &&
           `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
       ),
-      requests.length > 0 &&
-        `Measured while loading: there is no network here to answer ${requests.slice(0, 3).join(", ")}. To measure with data, stub fetch in 120fps.setup.tsx.`,
-      listed(
-        "Not loaded, since there is no network here",
-        missing.filter((name) => name[0] !== "/"),
-      ),
-      listed(
-        "Not found in the project",
-        missing.filter((name) => name[0] === "/"),
-      ),
+      ...current.gaps,
     ];
     report.notes = [...new Set(notes.filter((note) => typeof note === "string"))];
     const failing = metrics.filter(({ fails }) => fails).map(({ name }) => name);
     report.findings = mergeFindings(report.findings, failing);
     // Next to an older version every finding left is something the change added.
-    const fails = failing.length || report.findings.some(({ id }) => this.before || ALWAYS_FAILS.includes(id));
+    const isBug = ({ id, at }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at);
+    const fails = failing.length || report.findings.some((finding) => this.before || isBug(finding));
     report.verdict = fails ? "fail" : "pass";
   }
 }

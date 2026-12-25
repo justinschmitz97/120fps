@@ -1,9 +1,12 @@
 import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { unescape } from "node:querystring";
-import type { Browser, BrowserContext, CDPSession, Page, Route } from "playwright-core";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
+import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page, Route } from "playwright-core";
 import type { Bundle } from "./bundle.js";
 import { locateStack } from "./locate.js";
 import type { Page as Fps } from "./runtime/page.js";
@@ -52,32 +55,64 @@ async function launch(args: string[]): Promise<{ browser: Browser; note?: string
     { executablePath: own },
     { channel: "chrome" },
     { channel: "msedge" },
-    { executablePath: "/usr/bin/chromium" },
+    ...CHROMIUM_PATHS.filter(existsSync).map((executablePath) => ({ executablePath })),
   ];
   for (const [index, attempt] of attempts.entries()) {
     const start = (changed: object) =>
       playwright.chromium.launch({ ...options, ...attempt, ...changed }).catch((error: Error) => {
         // Only the user's own choice is worth a note: the others are guesses at what is installed.
-        if (!index && own) failure = error.message.split("\n")[0]!.replace(/^browserType\.launch: /, "");
+        if (!index && own) failure = causeOf(error);
       });
     const browser = (await start({})) ?? (options.chromiumSandbox && (await start({ chromiumSandbox: false })));
-    const used = attempt.channel === "msedge" ? "Edge" : attempt.channel ? "Chrome" : "Chromium";
+    const used = "channel" in attempt ? { chrome: "Chrome", msedge: "Edge" }[attempt.channel!]! : "Chromium";
     // Without the sandbox the first one may have started after all.
     if (browser) return index ? noted(browser, used) : { browser };
   }
-  writeSync(2, "No Chromium, Chrome or Edge found. Downloading Chromium once…\n");
-  const cli = path.join(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")), "cli.js");
-  const { stderr } = spawnSync(process.execPath, [cli, "install", "--only-shell", "chromium"], {
-    stdio: ["ignore", 2, "pipe"],
-    encoding: "utf8",
-  });
-  const downloaded = await playwright.chromium.launch({ args }).catch((error) => {
-    throw new UserError(
-      `Could not start a browser: ${/^Error: .*/m.exec(stderr)?.[0] ?? String(error.message).split("\n")[0]}\nSet CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.`,
-    );
+  const problem = await download();
+  const downloaded = await playwright.chromium.launch({ args }).catch((error: Error) => {
+    const isAlpine = existsSync("/etc/alpine-release");
+    const install = isAlpine ? "apk add chromium" : "npx playwright-core install --with-deps chromium";
+    const fix =
+      process.platform === "linux" && !problem
+        ? `Install one with the system libraries it needs: ${install}`
+        : "Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.";
+    throw new UserError(`Could not start a browser: ${problem ?? causeOf(error)}`, { kind: "setup", fix });
   });
   return noted(downloaded, "the downloaded Chromium");
 }
+
+const CHROMIUM_PATHS = [
+  ...["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"],
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  path.join(process.env.LOCALAPPDATA ?? "", "Chromium/Application/chrome.exe"),
+];
+
+const causeOf = ({ message }: Error) =>
+  /error while loading shared libraries: .*/.exec(message)?.[0] ??
+  message.replace(/^browserType\.launch: \s*/, "").split("\n")[0]!;
+
+/** Returns what went wrong. The installer's own output is one line per percent and mirror. */
+async function download(): Promise<string | undefined> {
+  let state = "No Chromium, Chrome or Edge found. Downloading Chromium once";
+  const show = () => writeSync(2, process.stderr.isTTY ? `\r\x1b[K${state}…` : `${state}…\n`);
+  show();
+  const cli = path.join(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")), "cli.js");
+  const installer = spawn(process.execPath, [cli, "install", "--only-shell", "chromium"], { stdio: "pipe" });
+  installer.stdout.on("data", (text) => {
+    const [, percent, size] = /.*\b(\d+)% of ([\d.]+ \w+)/s.exec(text) ?? [];
+    if (percent) state = percent === "100" ? "Unpacking Chromium" : `Downloading Chromium: ${percent}% of ${size}`;
+  });
+  let errors = "";
+  installer.stderr.on("data", (text) => (errors += text));
+  const progress = setInterval(show, 4000);
+  await once(installer, "close");
+  clearInterval(progress);
+  return /^Error: (.*)/m.exec(errors)?.[1];
+}
+
+const MAX_PAGES = 60;
+/** ArrayBuffers do not count towards the limit of the heap, and a page without a limit takes the machine with it. */
+const PAGE_BYTES = 1.5e9;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
 const REFERENCE_MS = 13;
@@ -85,22 +120,33 @@ const REFERENCE_MS = 13;
 /** A browser and how fast this machine is at the moment, compared with the reference device. */
 export class Device {
   private readonly paces: number[] = [];
+  browser!: Browser;
+  private pacer!: Page;
+  private cdp!: CDPSession;
+  note?: string;
+  private pages = 0;
 
-  private constructor(
-    readonly browser: Browser,
-    private readonly pacer: Page,
-    private readonly cdp: CDPSession,
-    readonly note?: string,
-  ) {}
+  private constructor(private readonly frames: string[]) {}
 
-  static async start(frames = UNLIMITED_FRAMES): Promise<Device> {
-    const { browser, note } = await launch(frames);
-    const pacer = await browser.newPage();
-    const device = new Device(browser, pacer, await pacer.context().newCDPSession(pacer), note);
-    await countCpuTime(device.cdp);
+  static start(frames = UNLIMITED_FRAMES): Promise<Device> {
+    return new Device(frames).renew();
+  }
+
+  private async renew(): Promise<Device> {
+    Object.assign(this, await launch(this.frames), { pages: 0 });
+    this.pacer = await this.browser.newPage();
+    this.cdp = await this.pacer.context().newCDPSession(this.pacer);
+    await countCpuTime(this.cdp);
     // The first runs are slower, since nothing is compiled yet.
-    for (let run = 0; run < 12; run++) await device.pace();
-    return device;
+    for (let run = 0; run < 12; run++) await this.pace();
+    return this;
+  }
+
+  /** A browser that died takes the others down, and one that opened pages for some twenty files has grown. */
+  async newContext(options: BrowserContextOptions): Promise<BrowserContext> {
+    if (++this.pages > MAX_PAGES && this.browser.contexts().length === 1) await this.browser.close();
+    if (!this.browser.isConnected()) await this.renew();
+    return this.browser.newContext(options);
   }
 
   /** Repeated next to every sample: a machine under load slows down both, so that it cancels out. */
@@ -163,6 +209,15 @@ export async function withLimit<Result>(work: Promise<Result>, what: string, lim
   return Promise.race([work, expired]).finally(() => clearTimeout(timer));
 }
 
+const GROWS = "Look for a list, buffer or cache that grows with every render or timer.";
+/** A part of a path that no person would write. */
+const SECRET = /(?<=\/)(?=[^/]*\d)(?=[^/]*[a-z])[^/.]{20,}(?=\/|$)/gi;
+
+const listed = (what: string, names: string[]) => {
+  const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
+  return names.length ? [`${what}: ${names.slice(0, 3).join(", ")}${more}.`] : [];
+};
+
 /** One loaded bundle. All costs it returns are scaled to the reference device. */
 export class Stage {
   private idle = 0;
@@ -172,9 +227,11 @@ export class Stage {
   readonly requests = new Set<string>();
   /** Everything else that is not part of the project. */
   readonly missing = new Set<string>();
+  private readonly fallout = new Set<string>();
   private isLoaded = false;
   hasFallbackFonts = false;
   private readonly crash: Promise<never>;
+  private fail!: (reason: UserError) => void;
 
   private constructor(
     readonly page: Page,
@@ -183,13 +240,14 @@ export class Stage {
     readonly device: Device,
   ) {
     const message = "The page crashed. Most likely the component needs more memory than a browser gives it.";
-    this.crash = new Promise((_, reject) => page.once("crash", () => reject(new UserError(message))));
+    this.crash = new Promise((_, reject) => (this.fail = reject));
+    page.once("crash", () => this.fail(new UserError(message, { kind: "render", fix: GROWS })));
     // `run` reports a crash; before its first call nobody listens yet.
     this.crash.catch(() => {});
   }
 
-  static async open(device: Device, bundle: Bundle): Promise<Stage> {
-    const context = await device.browser.newContext({
+  static async open(device: Device, bundle: Bundle, maxBytes = PAGE_BYTES): Promise<Stage> {
+    const context = await device.newContext({
       viewport: { width: 1280, height: 800 },
       permissions: ["clipboard-read", "clipboard-write"],
     });
@@ -203,6 +261,12 @@ export class Stage {
     await context.route("**/*", (route) => stage.answer(route));
     await countCpuTime(cdp);
     await page.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() !== page.mainFrame())
+        stage.missing.add(request.url().split("?")[0]!.replace(ORIGIN, "").replace(SECRET, "…"));
+    });
+    // It ends with an error once the page is closed.
+    stage.watchMemory(maxBytes).catch(() => {});
     // Else "Go back" leads to the empty page before this one.
     await cdp.send("Page.resetNavigationHistory");
     return stage;
@@ -226,12 +290,39 @@ export class Stage {
       return route.fulfill({ contentType, body: Buffer.from(asset) });
     }
     // Data requests stay open: the component shows its loading state instead of choking on a made-up answer.
-    if (/^(fetch|xhr)$/.test(type))
-      return void this.requests.add(`${request.method()} ${isOwn ? pathname : href.split("?")[0]}`);
-    if (/^(image|font|stylesheet|script|eventsource)$/.test(type)) this.missing.add(isOwn ? pathname : host);
+    const address = (isOwn ? pathname : href.split("?")[0]!).replace(SECRET, "…");
+    if (/^(fetch|xhr)$/.test(type)) return void this.requests.add(`${request.method()} ${address}`);
+    if (/^(image|font|stylesheet|script|eventsource|ping)$/.test(type)) this.missing.add(isOwn ? pathname : host);
     if (type === "image") return route.fulfill({ contentType: "image/gif", body: PIXEL });
     const headers = { "Access-Control-Allow-Origin": "*" };
     return route.fulfill({ status: 404, contentType: "application/json", body: "null", headers });
+  }
+
+  private async watchMemory(maxBytes: number): Promise<void> {
+    while (!this.page.isClosed()) {
+      const heap = this.cdp.send("Runtime.getHeapUsage");
+      // While a script runs, the page itself does not answer.
+      const answer = await Promise.race([heap, sleep(700)]);
+      const size = answer ?? (await Promise.race([heap, largestProcess(this.device.browser)]));
+      const bytes =
+        typeof size === "number" ? size : size.usedSize + size.embedderHeapUsedSize + size.backingStorageSize;
+      if (bytes > maxBytes) {
+        this.fail(new UserError(`It takes more than ${maxBytes / 1e9} GB of memory.`, { kind: "render", fix: GROWS }));
+        // A page in a loop would not close.
+        await this.cdp.send("Runtime.terminateExecution");
+        return this.close();
+      }
+      await sleep(250);
+    }
+  }
+
+  /** What the component asked for and did not get. */
+  get gaps(): string[] {
+    return [
+      ...listed("No network here. To measure with data, stub fetch in 120fps.setup.tsx for", [...this.requests]),
+      ...listed("Not loaded, since it is not in the project and there is no network here", [...this.missing]),
+      ...this.fallout,
+    ];
   }
 
   /** Waits for the bundle to evaluate; resolves false when it threw instead. */
@@ -242,7 +333,8 @@ export class Stage {
       return new Promise(poll);
     });
     if (!isReady) return false;
-    const fonts = this.page.evaluate(() => document.fonts.ready.then(() => {}));
+    // Playwright's own evaluate would count as a click for the next seconds.
+    const fonts = this.run(() => document.fonts.ready.then(() => {}));
     await withLimit(fonts, "loading fonts", 2000).catch(() => void (this.hasFallbackFonts = true));
     const idle = [];
     for (let round = 0; round < 7; round++)
@@ -265,7 +357,11 @@ export class Stage {
   async run<Argument, Result>(body: (argument: Argument) => Result, argument?: Argument): Promise<Awaited<Result>> {
     const expression = `(${body})(${JSON.stringify(argument)})`;
     const call = this.cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    const { result, exceptionDetails } = await withLimit(Promise.race([call, this.crash]), "the page");
+    const answer = withLimit(Promise.race([call, this.crash]), "the page");
+    const { result, exceptionDetails } = await answer.catch((error: unknown) => {
+      if (this.device.browser.isConnected()) throw error;
+      throw new UserError("The browser closed while it measured.", { kind: "setup", fix: "Run it again." });
+    });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   }
@@ -337,10 +433,16 @@ export class Stage {
 
   async takeErrors() {
     const errors = await this.run(() => window.__fps.takeErrors());
-    // A library that stumbles over its own animation once the component is gone does no harm.
     return errors
-      .filter(({ isLate, stack }) => !isLate || locateStack(this, stack))
-      .map((error) => ({ ...error, message: error.message.trim().replace(/\s+/g, " ") }));
+      .map((error) => ({ ...error, message: error.message.trim().replace(/\s+/g, " ") }))
+      .filter(({ message, stack, isLate, afterAction }) => {
+        const at = locateStack(this, stack);
+        const place = at ? `${path.basename(at.file)}:${at.line}` : "a library";
+        const reason = "maybe since server actions return nothing here, so that step's number is not usable";
+        if (afterAction) this.fallout.add(`${place} throws, ${reason}: ${message}`);
+        // A library that stumbles over its own animation once the component is gone does no harm.
+        return !afterAction && (!isLate || at);
+      });
   }
 
   close(): Promise<void> {
@@ -360,6 +462,19 @@ export class Stage {
     fresh.scene = this.scene;
     return fresh;
   }
+}
+
+/** Memory of the browser's largest process, as the system sees it. */
+async function largestProcess(browser: Browser): Promise<number> {
+  const session = await browser.newBrowserCDPSession();
+  const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+  const isWindows = process.platform === "win32";
+  const [command, ...args] = isWindows ? ["tasklist", "/fo", "csv", "/nh"] : ["ps", "-A", "-o", "pid=,rss="];
+  // Without `ps`, as in a slim container, only the page's own answer counts.
+  const { stdout } = await promisify(execFile)(command!, args).catch(() => ({ stdout: "" }));
+  // `"chrome.exe","123","Console","1","456.789 K"` or `123 456789`
+  const sizeOf = (id: number) => new RegExp(`(?:^ *|",")${id}\\b.*?([\\d.,\\s]+)( K"\\s*)?$`, "m").exec(stdout)?.[1];
+  return Math.max(...processInfo.map(({ id }) => Number(sizeOf(id)?.replace(/\D/g, "") ?? 0) * 1024));
 }
 
 /** Closing a frozen page would wait forever. */

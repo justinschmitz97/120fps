@@ -3,8 +3,11 @@
 ## page
 
 - Windows: Chrome sandbox on, so a killed run leaves no process
-- `CHROME_PATH`, else Playwright Chromium, Chrome, Edge, `/usr/bin/chromium`
-  - none: Chromium downloaded once
+- `CHROME_PATH`, else Playwright Chromium, Chrome, Edge, installed Chromium
+  - none: Chromium downloaded once; progress line every 4 s
+  - no download: one error with reason and next step, exit 2
+    - Linux: command that installs browser with its system libraries
+  - died | opened > 60 pages: new one before next page
   - `CHROME_PATH` does not start: note with path, reason, browser used
 - fonts not loaded within 2 s: note that fallback fonts were measured
 - production build, one page per version
@@ -16,17 +19,28 @@
 - idle check counts busy time, and page changes: > 30 per second reported
 - no network beyond build and `public/`:
   - other images answered with pixel, fetch and WebSocket never answered, rest 404
-  - unanswered fetches, and files not loaded: named in note
+  - unanswered fetches, and files, beacons, iframes not loaded: named in note,
+    also on `skip` and `error`; long parts of path with digits: `…`
 - offline by browser flag as well: no name resolves, no WebRTC, no preconnect
-- heap ≤ 2 GB; crash of page ends run at once with message
-- shows nothing but spinner, skeleton or "Loading": note
+- page > 1.5 GB, ArrayBuffers included, or crashed: `error`, page closed
+  - page busy > 0.7 s: size as system reports it
+- shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
+  parts, unless a request is open
+- then one note, unless file name says so, such as `Skeleton.tsx`:
+  - only a loading state; not when a request is open, which has its own note
+  - only a request to sign in, without fields
+  - only a message that data is missing or failed to load
 - navigation, new tabs and iframes blocked; no `document.startViewTransition`
+- `location.reload()` or `window.close()` without a click: exception
+- exception with "undefined" after a stubbed server action: note with line
 - exception from package alone, after component was removed: ignored
 - `120fps.setup.tsx`: exported `setup()` runs before first render
   - Vue: exported `install(app)` gets app
 
 ## report
 
+- `fail`: metric over budget, `error`, `hang`, `leak`, or `idle-work` with a
+  line of the project; with `--vs`: any finding left
 - JSON `environment.browserVersion`: of the browser that measured
 - total within its spread of the budget: one note, verdict unchanged
   - not for metrics compared with an old version
@@ -89,6 +103,9 @@ In this order, until one works:
 
 - else `error` with message, `file:line` and next step
   - renders nothing, throws nothing, no sidecar: `skip`
+    - same for elements without text, media, color, border or icon
+  - ≤ 2 nodes without control, file exports ≥ 2 parts, no scene: `skip`, names
+    sidecar to write
   - same with providers around app root, throws without them: `skip`
 - no answer within 15 s: hang
   - located with debugger

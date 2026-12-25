@@ -274,6 +274,51 @@ describe("the report", () => {
   });
 });
 
+describe("the browser", () => {
+  /** At most 300 MB, against a limit of 150 MB. */
+  it.each([
+    ["one timer at a time", "let left = 30; const add = () => { keep(); if (--left) setTimeout(add, 20); }; add();"],
+    ["in one go", "for (let i = 0; i < 30; i++) keep(); const end = Date.now() + 5000; while (Date.now() < end);"],
+  ])("stops a page that takes more and more memory %s, and goes on when it died", async (_, work) => {
+    const { Device, Stage } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
+    const keep = "const keep = () => (window.kept ??= []).push(new Uint8Array(1e7).fill(1));";
+    const html = `<body><script>${keep} window.start = () => { ${work} };</script></body>`;
+    const bundle = { html, assets: new Map(), publicDir: "" } as unknown as Parameters<typeof Stage.open>[1];
+    const device = await Device.start();
+    try {
+      const stage = await Stage.open(device, bundle, 1.5e8);
+      const steps = [
+        () => stage.run("() => void start()" as never),
+        () => stage.run(() => new Promise((done) => setTimeout(done, 5000))),
+      ];
+      await expect(
+        (async () => {
+          for (const step of steps) await step();
+        })(),
+      ).rejects.toMatchObject({
+        message: "It takes more than 0.15 GB of memory.",
+        details: { kind: "render" },
+      });
+      await device.browser.close();
+      expect(await (await Stage.open(device, bundle)).run(() => 1)).toBe(1);
+    } finally {
+      await device.browser.close();
+    }
+  });
+
+  // Elsewhere it is found at a fixed path.
+  it.runIf(process.platform === "win32")("that cannot be had is one short error with a way out", async () => {
+    const root = tempDir({ "package.json": "{}", "Card.jsx": "export default () => <p>Card</p>;\n" });
+    const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", "PROGRAMFILES", "PROGRAMFILES(X86)"];
+    const env = { ...Object.fromEntries(places.map((name) => [name, root])), HTTPS_PROXY: "http://127.0.0.1:9" };
+    const { code, stdout, stderr } = await run(root, ["Card.jsx"], { env });
+    expect(`${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "")).toBe(
+      "Could not start a browser: connect ECONNREFUSED 127.0.0.1:9\n→ Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.\n",
+    );
+    expect(code).toBe(2);
+  });
+});
+
 describe("what affects the numbers", () => {
   it("is named: another browser, fallback fonts, and a component that keeps rendering itself", async () => {
     const root = tempDir({

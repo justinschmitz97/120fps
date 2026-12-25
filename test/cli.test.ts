@@ -44,8 +44,8 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       env: { GITHUB_STEP_SUMMARY: summary },
     });
     const output = `${stdout}${stderr}`;
-    // Without a terminal every step has its own line.
-    expect(stderr, output).toContain("2 of 3 ui/Price.tsx: building…\n");
+    // Without a terminal every component has its own line.
+    expect(stderr, output).toContain("2 of 3 ui/Price.tsx…\n");
     expect(stdout, output).toMatch(/mount +[\d,]+ ms {2}over budget \(20 ms\)/);
     expect(stdout, output).toContain("note: Wrapped in providers from src/main.tsx.");
     expect(stdout, output).toMatch(

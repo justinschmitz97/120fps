@@ -117,7 +117,7 @@ async function main(): Promise<number> {
   const reports: Report[] = [];
   for (const [index, target] of targets.entries()) {
     const label = `${targets.length > 1 ? `${index + 1} of ${targets.length} ` : ""}${relative(target.file)}`;
-    status(`${label}…`);
+    status(`${label}…`, true);
     const { measure } = await import("./measure.js");
     const progress = (step: string) => status(`${label}: ${step}…`);
     const options = { device, budgets, exportName: target.exportName, before: changes?.overlay, progress };
@@ -176,10 +176,11 @@ let step = "";
 // Without a terminal, a long step is named again, so that the run does not look stuck.
 const beat = setInterval(() => step && toStderr(`${step}\n`), 4500).unref();
 
-function status(text: string): void {
+/** `isNews`: worth a line of its own where lines cannot be replaced. */
+function status(text: string, isNews = false): void {
   if (process.stderr.isTTY) return void toStderr(`\r\x1b[K${text.slice(0, process.stderr.columns - 1)}`);
   step = text;
-  if (text) toStderr(`${text}\n`);
+  if (isNews && text) toStderr(`${text}\n`);
   beat.refresh();
 }
 
