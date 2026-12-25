@@ -311,11 +311,8 @@ export default {};
       write(root, { "Card.tsx": both.replace("pad(shout(title))", "pad(title)") });
 
       const { code, reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
-      const mount = reports[0]!.findings.filter(({ metric }) => metric.startsWith("mount"));
-      expect(mount.map(({ status, title }) => `${status} ${title.split(" ")[0]}`)).toEqual([
-        "remaining pad",
-        "fixed shout",
-      ]);
+      const found = reports[0]!.findings.map(({ status, title }) => `${status} ${title.split(" ")[0]}`);
+      expect(found).toEqual(["remaining pad", "fixed shout"]);
       expect(code).toBe(0);
     });
   });

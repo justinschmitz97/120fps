@@ -55,7 +55,8 @@ it.each(process.env.PROJECT ? [process.env.PROJECT] : Object.keys(PROJECTS))(
     ]);
     expect(reports[0]!.findings).toContainEqual(
       expect.objectContaining({
-        title: "total is slow",
+        // Its busiest call may follow, depending on where the samples fell.
+        title: expect.stringMatching(/^total is slow/),
         at: expect.objectContaining({
           file: slowFunction,
           line: lineOf(path.join(root, slowFunction), "while ("),
