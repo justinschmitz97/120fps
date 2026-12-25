@@ -82,8 +82,17 @@ jobs:
       - run: npx 120fps --vs origin/${{ github.base_ref }}
 ```
 
-- GitLab or any other CI: `npm ci`, then `npx 120fps --vs origin/<target branch>`;
-  git with full history and Node ≥ 22.12 are enough
+- GitLab or any other CI needs git with full history (`GIT_DEPTH: 0`) and
+  Node ≥ 22.12:
+
+  ```sh
+  npm ci
+  git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+  npx 120fps --vs "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+  ```
+- Linux images without a desktop browser also need its system libraries, once,
+  as root: `npx playwright-core install-deps chromium`
+- after 4 minutes no further changed component is started; the rest is listed
 - measures only components changed by pull request, and up to 5 that use
   changed code; old and new version in turns on same machine
 - no baseline files, no calibration per runner

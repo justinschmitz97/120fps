@@ -335,13 +335,13 @@ export function explainError(message: string, input: BundleInput, at?: Location)
   const where = setup
     ? `In ${path.basename(setup)}`
     : `Create 120fps.setup.${isVue ? "ts" : "tsx"} next to your package.json`;
-  if (/data is undefined$/.test(message))
+  if (/data is undefined"?$/.test(message))
     return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
     return `It reads the data of its route's loader. ${where} and replace FILL_IN:${"@tanstack/react-router" in project.dependencies ? TANSTACK_LOADER : REACT_LOADER}`;
   if (/Element type is invalid/.test(message))
     return brokenImport(input.file, project) ?? "One of the components it renders is undefined. Check its imports.";
-  const [, undefinedName] = message.match(/^(\w+) is not defined$/) ?? [];
+  const [, undefinedName] = message.match(/^"?(\w+) is not defined"?$/) ?? [];
   if (undefinedName) {
     const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
     return `Nothing here defines ${undefinedName}, which your app's build or a plugin does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;

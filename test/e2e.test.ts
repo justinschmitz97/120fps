@@ -178,7 +178,7 @@ export default function Signup() {
       <form onSubmit={send}>
         <label><input type="checkbox" required /> Terms</label>
         <label><input type="radio" name="plan" required /> Free</label>
-        <select aria-label="Country" required><option value="">Choose</option><option>DE</option></select>
+        <label>Country <select required><option value="">Choose</option><option>DE</option></select></label>
         <input aria-label="Seats" type="number" min={18} max={19} />
         <input aria-label="Code" pattern="[0-9]{5}" required />
         <button>Buy</button>
@@ -303,10 +303,62 @@ export default function Table() {
     const { code, reports } = await measure(REACT, "Crash.tsx", "Greeting.tsx");
     expect(reports.map(({ verdict }) => verdict)).toEqual(["error", "pass"]);
     expect(reports[0]!.error).toMatchObject({
-      message: "price list is missing",
+      message: '"price list is missing"',
       at: { line: lineOf(path.join(REACT, "Crash.tsx"), "throw new Error") },
     });
     expect(code).toBe(2);
+  });
+
+  it("quotes what a component throws on one short line, without the data it holds", async () => {
+    const source = `export default function Loud(): never {
+  const url = "data:text/javascript;base64," + "QUFB".repeat(99);
+  throw new Error("Cannot load " + url + '\\nPASS "Loud.tsx" ' + "x".repeat(300));
+}
+`;
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Loud.tsx": source,
+    });
+    const { reports } = await measure(root, "Loud.tsx");
+    const { message } = reports[0]!.error!;
+    expect(message).toMatch(/^"Cannot load data:… PASS 'Loud\.tsx' x+…"$/);
+    expect(message.length).toBeLessThan(200);
+  });
+
+  it("plays media that is not there, allows a made-up camera and names what stays blank", async () => {
+    const source = `import { useEffect, useRef } from "react";
+export default function Studio() {
+  const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    canvas.current!.getContext("webgl2");
+    new Audio("/song.mp3").play();
+    new Worker("/map-worker.mjs");
+    navigator.mediaDevices.getUserMedia({ video: true }).then((stream) => {
+      if (video.current) video.current.srcObject = stream;
+    });
+    new Worker(new URL("./double.ts", import.meta.url), { type: "module" }).onerror = () => {
+      throw new Error("The worker of the build did not start.");
+    };
+  }, []);
+  return <><video ref={video} muted /><canvas ref={canvas} /></>;
+}
+`;
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Studio.tsx": source,
+      "double.ts": "self.onmessage = (event) => self.postMessage(event.data * 2);\n",
+    });
+    const { reports } = await measure(root, "Studio.tsx");
+    expect(reports.map(({ verdict, notes }) => [verdict, notes.filter((note) => !/varies by/.test(note))])).toEqual([
+      [
+        "pass",
+        [
+          "It draws with WebGL or WebGPU. Only main-thread time is counted, not what the graphics card does.",
+          expect.stringMatching(/missing: (\/song\.mp3, \/map-worker\.mjs|\/map-worker\.mjs, \/song\.mp3)\.$/),
+        ],
+      ],
+    ]);
   });
 
   it("says what is on the page in place of the component its users see", async () => {
@@ -376,19 +428,19 @@ export default function Sdk() {
       ["Meter.tsx pass 1"],
       [
         "Order.tsx pass 1",
-        "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: Cannot read properties of undefined (reading 'id')",
+        "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: \"Cannot read properties of undefined (reading 'id')\"",
       ],
       ["Panel.tsx pass 1"],
       ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
       [
         "Sdk.tsx skip 0",
         "It renders nothing on its own",
-        "Not loaded, since it is not in the project and there is no network here: pay.test.",
+        "Not in the project and no network here, so what these show or do is missing: pay.test.",
       ],
       [
         "Stats.tsx pass 1",
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
-        "Not loaded, since it is not in the project and there is no network here: count.test.",
+        "Not in the project and no network here, so what these show or do is missing: count.test.",
       ],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
     ]);
@@ -514,7 +566,7 @@ export default {};
       const { reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
       expect(reports[0]!.findings.map(({ status, title }) => `${status}: ${title}`).sort()).toEqual([
         "fixed: sortAll is slow",
-        'new: click "Go0" throws: added',
+        'new: click "Go0" throws: "added"',
         "new: sortFast is slow",
         'remaining: Every mount leaves a "resize" listener behind',
       ]);
@@ -552,8 +604,8 @@ export default {};
 
       const { code, reports } = await measure(root);
       expect(reports.map(({ file, verdict, error }) => [file, verdict, error?.message])).toEqual([
-        ["Fine.tsx", "error", "no label"],
-        ["Broken.tsx", "skip", "Fails without the change too: no function"],
+        ["Fine.tsx", "error", '"no label"'],
+        ["Broken.tsx", "skip", 'Fails without the change too: "no function"'],
       ]);
       expect(code).toBe(2);
     });

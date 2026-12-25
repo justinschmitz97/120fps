@@ -6,7 +6,7 @@
 - `CHROME_PATH`, else Playwright Chromium, Chrome, Edge, installed Chromium
   - none: Chromium downloaded once; progress line every 4 s
   - no download: one error with reason and next step, exit 2
-    - Linux: command that installs browser with its system libraries
+    - Linux: command that adds the browser's system libraries, exact version
   - died | opened > 60 pages: new one before next page
   - `CHROME_PATH` does not start: note with path, reason, browser used
 - fonts not loaded within 2 s: note that fallback fonts were measured
@@ -18,10 +18,14 @@
   - `requestAnimationFrame` callbacks: only in the 2 frames after each step
 - idle check counts busy time, and page changes: > 30 per second reported
 - no network beyond build and `public/`:
-  - other images answered with pixel, fetch and WebSocket never answered, rest 404
-  - unanswered fetches, and files, beacons, iframes not loaded: named in note,
+  - other images answered with pixel, videos and sounds with silence, fetch and
+    WebSocket never answered, rest 404
+  - unanswered fetches, files, workers, iframes not loaded: named in note,
     also on `skip` and `error`; long parts of path with digits: `…`
 - offline by browser flag as well: no name resolves, no WebRTC, no preconnect
+- media play without a click; camera and microphone: fake, never the real ones
+- workers of the build run
+- WebGL or WebGPU: note that graphics card time is not counted
 - page > 1.5 GB, ArrayBuffers included, or crashed twice: `error`, page closed
   - page busy > 0.7 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
@@ -82,7 +86,7 @@
 - same control in every row of list counts once, before any limit; so do > 8
   equal siblings
   - rows: > 8 siblings, or ≥ 3 with same class and number of children
-  - fields: only with same name
+  - fields: only with same name; checkbox ≠ radio button
 - one control may get several actions: click and scroll
 - clicks: only where control or something around it listens; at point where
   nothing covers it

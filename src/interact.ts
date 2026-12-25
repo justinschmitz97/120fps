@@ -140,8 +140,9 @@ async function findControls(NEVER: Record<string, string>) {
       // Fields that look alike are still different ones when they are not called the same.
       const isField = target.matches(FIELDS) && !action.startsWith("click");
       const unusable = actions.length ? NEVER[action] : isDisabled ? "disabled" : "nothing listens to it";
+      const { type } = target as HTMLInputElement;
       // Asked for of each of thousands of rows, `labels` would slow the page down for good.
-      const id = `${place} ${isField ? labelOf(element) : ""} ${action} ${unusable}`;
+      const id = `${place} ${type} ${isField ? labelOf(element) : ""} ${action} ${unusable}`;
       const isRepeated = !unusable && found.has(id);
       const key = isRepeated ? `${id} again` : id;
       const alike = found.get(key);

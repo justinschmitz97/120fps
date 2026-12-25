@@ -57,11 +57,11 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(stdout, output).toMatch(/mount +[\d,]+ ms {2}over budget \(20 ms\)/);
     expect(stdout, output).toContain("note: Wrapped in providers from src/main.tsx.");
     expect(stdout, output).toMatch(
-      /\n3 components: 1 fail, 1 error, 1 pass\nFAIL {2}ui\/Slow\.tsx .*over budget.*\nERROR ui\/Broken\.tsx {2}price list is missing\n120fps /,
+      /\n3 components: 1 fail, 1 error, 1 pass\nFAIL {2}ui\/Slow\.tsx .*over budget.*\nERROR ui\/Broken\.tsx {2}"price list is missing"\n120fps /,
     );
     const table = readFileSync(summary, "utf8");
     expect(table).toMatch(/\| ❌ FAIL \| `ui\/Slow\.tsx` \| .*mount [\d,]+ ms over budget \(20 ms\).*\| Slow is slow/);
-    expect(table).toContain("| ⚠️ ERROR | `ui/Broken.tsx` | price list is missing |  |");
+    expect(table).toContain('| ⚠️ ERROR | `ui/Broken.tsx` | "price list is missing" |  |');
     expect(table).toContain("| ✅ PASS | `ui/Price.tsx` |  |  |");
     // Too slow counts more than the component that could not be measured.
     expect(code, output).toBe(1);
@@ -279,6 +279,20 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       { verdict: "skip", base: "the last commit", error: { message: "No component changed since the last commit." } },
     ]);
     expect(nothing.code).toBe(0);
+  });
+
+  it("starts no further changed component after 4 minutes and lists them", async () => {
+    const root = copyOf("changes");
+    commitAll(root);
+    write(root, { "Start.tsx": `// A change.\n${readFileSync(path.join(root, "Start.tsx"), "utf8")}` });
+    // As if the run had already taken that long.
+    const late = `const now = performance.now.bind(performance); performance.now = () => now() + 240_000;`;
+    const env = { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(late)}` };
+    const { code, reports } = reportsOf(await run(root, ["--json"], { env }));
+    expect(reports.map(({ file, verdict, error }) => [file, verdict, error?.message])).toEqual([
+      ["Start.tsx", "skip", "No component is started after 4 minutes. Measure it with: npx 120fps <file> --vs HEAD"],
+    ]);
+    expect(code).toBe(0);
   });
 
   it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {
