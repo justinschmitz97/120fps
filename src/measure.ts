@@ -70,8 +70,7 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     // One component that breaks the tool must not cost the results of the others.
     if (error instanceof NothingToMeasure) report.verdict = "skip";
     else report.notes = [...new Set([...report.notes, ...run.buildNotes])];
-    const cause = run.failure ?? error;
-    report.error = cause instanceof HangError ? { kind: "hang", message: cause.message } : describeError(cause);
+    report.error = error instanceof HangError ? { kind: "hang", message: error.message } : describeError(error);
   } finally {
     process.chdir(cwd);
     // After an early error the browser may still be starting, and nobody should wait for that.
@@ -82,6 +81,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
       report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds };
     }
     if (device?.note) report.notes.unshift(device.note);
+    if (device?.failure && report.error) report.error = describeError(device.failure);
+    if (device) device.failure = undefined;
     await device?.closePages();
   }
   for (const entry of [report.error, ...report.findings])
@@ -114,10 +115,6 @@ class Run {
     private readonly options: MeasureOptions,
     private readonly report: Report,
   ) {}
-
-  get failure(): UserError | undefined {
-    return this.current?.failure ?? this.before?.failure;
-  }
 
   async execute(): Promise<void> {
     const { file, options, report } = this;
@@ -165,8 +162,8 @@ class Run {
     if (this.before) await this.confirm(measured.filter(({ after, before }) => looksSlower(after, before)));
     else await this.recheck(measured);
     report.metrics = measured.map((one) => toMetric(one, budgets));
-    await this.explain(measured).catch((error: Error) => {
-      const { message } = this.failure ?? error;
+    await this.explain(measured).catch(async (error: Error) => {
+      const { message } = (await device).failure ?? error;
       report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
     });
     this.finish();

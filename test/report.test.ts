@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { Page } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import {
   closeCalls,
@@ -334,6 +335,7 @@ describe("the browser", () => {
 
   it.each([
     { crashes: 1, when: "loads", verdict: "pass", message: undefined },
+    { crashes: 1, when: "is timed", verdict: "pass", message: undefined },
     { crashes: 2, when: "loads", verdict: "error", message: expect.stringMatching(/^The page crashed twice/) },
     { crashes: 2, when: "is clicked", verdict: "error", message: expect.stringMatching(/^The page crashed twice/) },
   ])("blames the component only when its page crashes twice: $crashes, when it $when", async (example) => {
@@ -345,7 +347,21 @@ describe("the browser", () => {
     let left = crashes;
     device.newContext = async (options) => {
       const context = await newContext(options);
-      if (left-- > 0)
+      if (left > 0 && when === "is timed") {
+        const newSession = context.newCDPSession.bind(context);
+        context.newCDPSession = async (page) => {
+          const session = await newSession(page as Page);
+          const send = session.send.bind(session) as (...call: unknown[]) => Promise<never>;
+          session.send = async (method: string, ...rest: unknown[]) => {
+            if (method === "Performance.getMetrics" && left-- > 0) {
+              void send("Page.crash").catch(() => {});
+              await (page as Page).waitForEvent("crash");
+            }
+            return send(method, ...rest);
+          };
+          return session;
+        };
+      } else if (left-- > 0)
         context.once("page", (page) => {
           const crash = async () => (await context.newCDPSession(page)).send("Page.crash");
           if (when === "loads") page.once("domcontentloaded", () => void crash().catch(() => {}));
@@ -359,7 +375,7 @@ describe("the browser", () => {
         });
       return context;
     };
-    const file = path.join(import.meta.dirname, `fixtures/react/${when === "loads" ? "Greeting" : "Freeze"}.tsx`);
+    const file = path.join(import.meta.dirname, `fixtures/react/${when === "is clicked" ? "Freeze" : "Greeting"}.tsx`);
     try {
       const report = await measure(file, { device: Promise.resolve(device), budgets: {} });
       expect({ verdict: report.verdict, message: report.error?.message }).toEqual({ verdict, message });

@@ -68,5 +68,9 @@ export function lineOf(file: string, text: string): number {
   );
 }
 
+/** For the message of an assertion that only compares a part of the report. */
+export const reasons = ({ error, findings, notes, untried }: Report) =>
+  JSON.stringify({ error, findings, notes, untried });
+
 /** What a reader needs from each finding: what kind, and where. */
 export const causes = ({ findings }: Report) => findings.map(({ id, at }) => `${id} ${at && `${at.file}:${at.line}`}`);

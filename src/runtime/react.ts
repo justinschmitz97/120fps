@@ -89,7 +89,8 @@ export async function start(harness: ReactHarness): Promise<void> {
       draw();
     },
     update: () => draw(),
-    unmount: () => display(null),
+    // As after a click: at once with the cleanup, so that no timer finds the elements gone and the component alive.
+    unmount: () => harness.flushSync(() => display(null)),
   };
   fps.ready = true;
 }
