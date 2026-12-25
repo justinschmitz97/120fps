@@ -75,6 +75,213 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     ]);
   });
 
+  describe("the one of several that costs the time", () => {
+    const BURN = "let sum = 0;\n  for (let i = 0; i < 400_000; i++) sum += Math.sqrt((i * sum) % 7);\n";
+    const packages = {
+      "package.json": '{ "dependencies": { "react": "*", "loop": "*", "chart": "*", "map": "*" } }',
+      "node_modules/loop/package.json": '{ "name": "loop", "type": "module", "exports": "./index.js" }',
+      "node_modules/loop/index.js": `export function start(box) {
+  let id;
+  const next = () => {
+  ${BURN}  box.title = sum;
+    id = requestAnimationFrame(next);
+  };
+  next();
+  return () => cancelAnimationFrame(id);
+}
+`,
+      ...Object.fromEntries(
+        ["chart", "map"].flatMap((name) => [
+          [`node_modules/${name}/package.json`, `{ "name": "${name}", "type": "module", "exports": "./index.js" }`],
+          [
+            `node_modules/${name}/index.js`,
+            `import { createElement } from "react";\nexport function ${name === "map" ? "Atlas" : "Chart"}() {\n  ${BURN}  return createElement("i", null, sum);\n}\n`,
+          ],
+        ]),
+      ),
+    };
+    const list = (tag: string) => `Array.from({ length: 1500 }, (_, i) => <${tag} key={i} n={i} />)`;
+
+    it.each([
+      [
+        "a loop of a package next to a clock",
+        `import { useEffect, useRef, useState } from "react";
+import { start } from "loop";
+export default function Example() {
+  const box = useRef(null);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => start(box.current), []);
+  return <p ref={box}>{now}</p>;
+}
+`,
+        ["idle-work start(box"],
+        ["idle-work setNow("],
+      ],
+      [
+        "a loop next to many timers that ran once",
+        `import { useEffect, useRef, useState } from "react";
+import { start } from "loop";
+function Card({ n }) {
+  const [text, setText] = useState("");
+  useEffect(() => void setTimeout(() => setText(n), 20), []);
+  return <li>{text}</li>;
+}
+export default function Example() {
+  const box = useRef(null);
+  useEffect(() => start(box.current), []);
+  return <ul ref={box}>{${list("Card")}}</ul>;
+}
+`,
+        ["idle-work start(box"],
+        ["idle-work setText("],
+      ],
+      [
+        "each of two classes, which render again for nothing",
+        `import { Component } from "react";
+class Prices extends Component {
+  render() {
+  ${BURN}    return <p>{sum}</p>;
+  }
+}
+class Stock extends Component {
+  render() {
+  ${BURN.replaceAll("sum", "left")}    return <p>{left}</p>;
+  }
+}
+export default function Example() {
+  return <div><Prices /><Stock /></div>;
+}
+`,
+        [
+          "wasted-renders class Prices",
+          "wasted-renders class Stock",
+          "hot-function (i * sum)",
+          "hot-function (i * left)",
+        ],
+        [],
+      ],
+      [
+        "each of two components with the same code",
+        `import { memo } from "react";
+const Cheap = ({ n }) => <b>{n}</b>;
+const Row = ({ n }) => {
+  ${BURN}  return <b>{sum + n}</b>;
+};
+const Cell = memo(({ n }) => {
+  ${BURN}  return <b>{sum + n}</b>;
+});
+const Side = ({ n }) => {
+  ${BURN}  return <b>{sum + n}</b>;
+};
+export default function Example() {
+  return <div><Cheap n={0} /><Row n={1} /><Cell n={2} /><Side n={3} /></div>;
+}
+`,
+        ["wasted-renders const Row", "wasted-renders const Side"],
+        [],
+      ],
+      [
+        "two packages next to a component of the project",
+        `import { Chart } from "chart";
+import { Atlas } from "map";
+function Side() {
+  return <nav>{Array.from({ length: 3 }, (_, i) => <a key={i}><b>{i}</b></a>)}</nav>;
+}
+export default function Example() {
+  return (
+    <main>
+      <Side />
+      <Chart />
+      <Atlas />
+    </main>
+  );
+}
+`,
+        ["hot-function <Chart />", "hot-function <Atlas />"],
+        ["hot-function <Side />", "wasted-renders function Side"],
+      ],
+      [
+        "rows that are changed in place",
+        `import { useState } from "react";
+const rows = Array.from({ length: 700 }, (_, id) => ({ id, isDone: false }));
+function Row({ row }) {
+  return <li><b>{row.isDone ? "done" : "open"}</b><i>{row.id}</i></li>;
+}
+export default function Example() {
+  const [, draw] = useState(0);
+  const finish = () => {
+    for (const row of rows) row.isDone = !row.isDone;
+    draw((n) => n + 1);
+  };
+  return <div><button onClick={finish}>Finish</button><ul>{rows.map((row) => <Row key={row.id} row={row} />)}</ul></div>;
+}
+`,
+        ["large-dom <Row key"],
+        ["wasted-renders function Row"],
+      ],
+      [
+        "one of two tabs that the same function made",
+        `import { useState } from "react";
+function withFrame(Inner) {
+  return function Framed() {
+    return <section><Inner /></section>;
+  };
+}
+const Prices = withFrame(() => <ul>{Array.from({ length: 900 }, (_, i) => <li key={i}>{i}</li>)}</ul>);
+const Stock = withFrame(() => <ol>{Array.from({ length: 900 }, (_, i) => <li key={i}>{i}</li>)}</ol>);
+export default function Example() {
+  const [tab, setTab] = useState(0);
+  return <div><button onClick={() => setTab(1 - tab)}>Switch</button>{tab ? <Stock /> : <Prices />}</div>;
+}
+`,
+        [],
+        ["remount function Framed"],
+      ],
+      [
+        "a wrapper that is made while rendering",
+        `function withFrame(Inner) {
+  return function Framed({ n }) {
+    return <li><Inner n={n} /></li>;
+  };
+}
+const Cell = ({ n }) => <b>{n}</b>;
+export default function Example() {
+  const Row = withFrame(Cell);
+  return <ul>{${list("Row")}}</ul>;
+}
+`,
+        ["remount function Framed"],
+        [],
+      ],
+    ])("is named: %s", async (_, source, expected, wrong) => {
+      const root = tempDir({ ...packages, "Example.tsx": source });
+      const { reports } = await measure(root, "Example.tsx", "--budget", "mount=1,interaction=1");
+      const at = (cause: string) => {
+        const [, id, text] = /^(\S+) (.*)/.exec(cause)!;
+        return `${id} Example.tsx:${lineOf(path.join(root, "Example.tsx"), text!)}`;
+      };
+      expect(causes(reports[0]!), reasons(reports[0]!)).toEqual(expect.arrayContaining(expected.map(at)));
+      for (const cause of wrong) expect(causes(reports[0]!)).not.toContain(at(cause));
+    });
+  });
+
+  it("does not look for a script behind an animation in CSS", async () => {
+    const css =
+      "@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }";
+    const bars = "Array.from({ length: 1500 }, (_, i) => <b key={i}>{i}</b>)";
+    const root = tempDir({
+      "package.json": '{ "dependencies": { "react": "*" } }',
+      "Bars.jsx": `export default () => <div><style>{"${css}"}</style>{${bars}}</div>;\n`,
+    });
+    const { reports } = await measure(root, "Bars.jsx");
+    const idle = reports[0]!.findings.find(({ id }) => id === "idle-work");
+    expect(idle, reasons(reports[0]!)).toMatchObject({ fix: expect.stringMatching(/^No JavaScript runs/) });
+  });
+
   const NO_CHANGE = "nothing on the page changed, so there is nothing to time";
   const listed = ({ untried }: Report) => untried.map(({ control, reason }) => `${control}: ${reason}`);
 
@@ -305,6 +512,20 @@ export default {};
       expect(causes(reports[0]!)).toContain("hot-function Card.tsx:3");
       expect(reports[0]!.findings[0]!.status).toBe("new");
       expect(code).toBe(1);
+    });
+
+    it("does not ask a server component for keys, since nothing there renders again", async () => {
+      const root = tempDir({
+        "package.json": '{ "dependencies": { "next": "15", "react": "19" } }',
+        "node_modules/next/package.json": '{ "name": "next", "version": "15.0.0" }',
+        "app/Menu.tsx": "export default () => <ul>{Array.from({ length: 12 }, (_, i) => <li key={i}>{i}</li>)}</ul>;\n",
+      });
+      commitAll(root);
+      const keyless = "export default () => <ul>{Array.from({ length: 12 }, (_, i) => <li>{i}</li>)}</ul>;\n";
+      write(root, { "app/Menu.tsx": keyless });
+      const { code, reports } = await measure(root, "app/Menu.tsx", "--vs", "HEAD");
+      expect(reports[0]!.findings, reasons(reports[0]!)).toEqual([]);
+      expect(code).toBe(0);
     });
 
     it("says which cause remains and which is fixed, and passes", async () => {

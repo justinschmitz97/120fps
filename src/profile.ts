@@ -1,6 +1,8 @@
 import path from "node:path";
+import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { posix } from "./project.js";
+import { functionNode, rolesOf } from "./syntax.js";
 import type { Location } from "./types.js";
 
 export interface HotFunction {
@@ -10,15 +12,21 @@ export interface HotFunction {
   lines: [line: number, share: number][];
   /** Share of all script time spent in this function and the library or browser calls it makes itself. */
   share: number;
-  /** What it called that took most of that time. */
+  /** The packages and browser functions it called, the slowest first. */
+  calls: [name: string, share: number][];
+  /** The one that took most of that time. */
   via?: string;
   /** The hook it runs in, or `callback` when the browser called and not the framework. */
   hook?: string;
 }
 
+type Culprit = Omit<HotFunction, "share" | "lines" | "calls">;
+
 interface Frame {
   name: string;
   at?: ReturnType<Stage["bundle"]["locate"]>;
+  /** Where it starts in the output. */
+  place: string;
 }
 
 export interface Profiled {
@@ -28,8 +36,10 @@ export interface Profiled {
   ms: number;
   /** The part of it that runs in each project file and in what a package imported there brings along. */
   packages: Map<string, number>;
-  /** Share of all script time by where a function of the project starts, with everything it calls. */
+  /** Share of all script time by the line of the output where a function starts, with everything it calls. */
   shares: Map<string, number>;
+  /** Share of functions of the project and of packages, so not of the framework itself. */
+  explained: number;
 }
 
 export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
@@ -49,14 +59,17 @@ export async function profile(
 ): Promise<Profiled> {
   const { cdp, bundle } = stage;
   const { factor } = stage.device;
-  type Hot = Omit<HotFunction, "share" | "via" | "lines">;
-  const hot = new Map<string, Hot & { time: number; via: Map<string, number>; lines: Map<number, number> }>();
+  const hot = new Map<
+    string,
+    Omit<Culprit, "via"> & { time: number; via: Map<string, number>; lines: Map<number, number> }
+  >();
   const packages = new Map<string, number>();
   const inclusive = new Map<string, number>();
   const importOf = (name: string) => (FRAMEWORK.test(name) ? name : (bundle.packages.get(name)?.through ?? name));
   const locate = (url: string, line: number, column?: number) =>
     URL.canParse(url) ? bundle.locate(new URL(url).pathname, line, column) : undefined;
   let total = 0;
+  let explained = 0;
   let rounds = 0;
   /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time. */
   const patience = () =>
@@ -91,15 +104,18 @@ export async function profile(
       const stack: Frame[] = [];
       for (let node = nodeById.get(id); node; node = nodeById.get(parents.get(node.id)!)) {
         const { functionName, url, lineNumber, columnNumber } = node.callFrame;
+        const place = URL.canParse(url) ? placeOf(new URL(url).pathname, lineNumber) : "";
         const name = functionName.replace(/\$\d+$/, "");
         const head = locate(url, lineNumber, columnNumber);
         // Vue starts what it makes of <script setup> with one or two lines of its own.
         const lines = name === "setup" && head?.external ? [1, 2] : [];
         const body = lines.map((line) => locate(url, lineNumber + line)).find((at) => at && !at.external);
-        stack.push({ name, at: body ?? head });
+        stack.push({ name, place, at: body ?? head });
       }
-      const own = stack.flatMap(({ at }) => (at && !at.external ? [placeOf(at)] : []));
-      for (const place of new Set(own)) add(inclusive, place, time);
+      const ours = stack.filter((frame) => frame.at && !isFramework(frame));
+      for (const place of new Set(ours.map(({ place }) => place))) add(inclusive, place, time);
+      const first = stack.find((frame) => frame.at);
+      if (first && !isFramework(first)) explained += time;
       const culprit = findCulprit(stack, bundle);
       if (!culprit) continue;
       const { name, at, via } = culprit;
@@ -115,15 +131,17 @@ export async function profile(
   const functions = [...hot.values()]
     .sort((a, b) => b.time - a.time)
     .map(({ time, via, lines, ...entry }) => {
-      const [[name, share] = ["", 0]] = ranked(via, time);
-      return { ...entry, share: time / total, lines: ranked(lines, time), ...(share > CLEAR_SHARE && { via: name }) };
+      const calls = ranked(via, time);
+      const [name] = calls.find(([, share]) => share > CLEAR_SHARE) ?? [];
+      return { ...entry, share: time / total, lines: ranked(lines, time), calls, via: name };
     });
   const toMs = (time: number) => (time / rounds / 1000) * factor;
   const byImport = new Map([...packages].map(([name, time]) => [name, toMs(time)]));
-  return { functions, ms: toMs(total), packages: byImport, shares: new Map(ranked(inclusive, total)) };
+  const shares = new Map(ranked(inclusive, total));
+  return { functions, ms: toMs(total), packages: byImport, shares, explained: explained / total };
 }
 
-export const placeOf = ({ file, line }: Location) => `${file}:${line}`;
+export const placeOf = (asset: string, offset: number) => `${asset}:${offset}`;
 
 function add<Key>(times: Map<Key, number>, key: Key, time: number): void {
   times.set(key, (times.get(key) ?? 0) + time);
@@ -135,7 +153,7 @@ const ranked = <Key>(times: Map<Key, number>, whole: number) =>
 const isFramework = ({ at }: Frame) => at?.external !== REACTIVITY && FRAMEWORK.test(at?.external ?? "");
 
 /** The innermost function of the project before the framework, for a stack that starts with the innermost call. */
-function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Omit<HotFunction, "share" | "lines"> | undefined {
+function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefined {
   const own = stack.findIndex((frame) => isFramework(frame) || (frame.at && !frame.at.external));
   if (own < 0 || isFramework(stack[own]!)) return;
   const end = stack.findIndex((frame, index) => index > own && isFramework(frame));
@@ -157,28 +175,43 @@ function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Omit<HotFunction,
 function describe(bundle: Stage["bundle"], name: string, at: Location): { name: string; at: Location; kind?: string } {
   const { base, ext } = path.parse(at.file);
   const lines = bundle.sourceOf(at.file).split("\n");
-  const [before = "", text = ""] = ["", ...lines].slice(at.line - 1, at.line + 1);
+  const text = lines[at.line - 1] ?? "";
   if (ext === ".vue" && name === "setup" && !/\bsetup\b/.test(text))
     return { name: `The setup of ${base}`, at, kind: "setup" };
   if (ext === ".vue" && !name && /^\s*</.test(text)) {
     const line = lines.findIndex((text) => text.startsWith("<template")) + 1;
     return { name: `The template of ${base}`, at: { ...at, line } };
   }
-  const code = before.endsWith("(") ? before + text : text;
-  const known = KINDS.find(([pattern]) => pattern.test(code))?.[1];
+  const node = functionNode(bundle, at, name);
+  const roles = node ? rolesOf(node) : [];
+  const known = KINDS.slice(bundle.framework === "vue" ? 0 : ONLY_VUE).find(([pattern]) =>
+    roles.some((role) => pattern.test(role)),
+  )?.[1];
+  const owner = node && ts.isClassLike(node.parent) && node.parent.name;
   // The callback of `watch(…, { immediate: true })` is called "watch.immediate".
-  if (name && !name.startsWith("watch.")) return { name, at, kind: known };
+  if (name && !name.startsWith("watch.")) return { name: owner ? `${owner.text}.${name}` : name, at, kind: known };
+  // Inside of memo() or in a file that shares its names with another it has only that of its variable.
+  const [, , variable] = (!known && node && KEPT_IN.exec(textBefore(node))) || [];
+  if (variable) return { name: variable, at, kind: known };
   const kind = known ?? CALLBACK;
   return { name: `${/^[aeiou]/.test(kind) ? "An" : "A"} ${kind} in ${base}`, at, kind };
 }
 
+const KEPT_IN = /^(export )?const (\w+(?=[^=]* =$)|[A-Z]\w*(?=[^=]* = [\w.<>(]+\($))/;
+/** Its statement up to it. */
+const textBefore = (node: ts.Node) =>
+  node.getSourceFile().text.slice(ts.findAncestor(node, ts.isStatement)!.getStart(), node.getStart()).trimEnd();
+
 const CALLBACK = "callback";
 const HOOKS = ["effect", "useMemo", "computed", "setup", "watcher"];
+/** What holds others comes first: a computed may be called `created`. */
 const KINDS: [RegExp, string][] = [
-  [/use\w*Effect\(|onMounted\(|^ *mounted\(/, "effect"],
-  [/^ *(setup|data|created)\(/, "setup"],
-  [/\bwatch\w*\(/, "watcher"],
-  [/useMemo\(/, "useMemo"],
-  [/computed\(/, "computed"],
-  [/\bon[A-Z]\w*[=:]/, "event handler"],
+  [/^computed\w*$/, "computed"],
+  [/^watch/, "watcher"],
+  [/^(setup|data|(onB|b)efore(Create|Mount)|created)$/, "setup"],
+  [/^(onM|m)ounted$|^(onU|u)pdated$/, "effect"],
+  [/^use\w*Effect$/, "effect"],
+  [/^useMemo$/, "useMemo"],
+  [/^on[A-Z]/, "event handler"],
 ];
+const ONLY_VUE = 4;

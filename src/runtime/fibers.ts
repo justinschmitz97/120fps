@@ -45,25 +45,34 @@ function childrenOf(node: Fiber): Fiber[] {
   return children;
 }
 
+type List = { type: number; code: string; tag: string; count: number; weight: number; isKeyless: boolean };
+
 /** The longest list, all lists, and how much each component renders, in React and in Vue. */
 function overview() {
-  const lists: { type: number; code: string; tag: string; count: number; isKeyless: boolean }[] = [];
+  /** One for all that the same component renders of the same tag. */
+  const lists: Record<string, List> = {};
   const parts: Record<string, number> = {};
   const visit = (node: Fiber, owner?: Function): number => {
     owner = componentOf(node) ?? owner;
     const children = childrenOf(node);
     const [tag = "", ...others] = new Set(children.map(nameOf));
     const isKeyless = !others.length && children.every(({ key }) => key === null);
-    if (children.length >= 10)
-      lists.push({ type: owner ? typeId(owner) : -1, code: String(owner), tag, count: children.length, isKeyless });
     const weight = children.reduce((sum, child) => sum + visit(child, owner), 1);
+    if (children.length >= 10) {
+      const type = owner ? typeId(owner) : -1;
+      const list = (lists[`${type} ${tag} ${isKeyless}`] ??= { type, code: "", tag, count: 0, weight: 0, isKeyless });
+      Object.assign(list, { code: String(owner), count: list.count + children.length, weight: list.weight + weight });
+    }
     parts[nameOf(node)] = (parts[nameOf(node)] ?? 0) + weight;
     return weight;
   };
   const root = lastRoot?.current ?? Reflect.get(document.getElementById("root")!, "_vnode");
   const size = root ? visit(root) : 0;
-  const longest = lists.reduce((a, b) => (b.count > a.count ? b : a), { type: -1, tag: "", count: 0 });
-  return { ...longest, lists, size, parts, nodes: fps.domNodes() };
+  // Rather the many items inside of a few heavy ones, but not what is written out, which has no key.
+  const byWeight = Object.values(lists).sort((a, b) => b.weight - a.weight);
+  const heavy = byWeight.filter(({ weight }) => weight >= byWeight[0]!.weight / 2).sort((a, b) => b.count - a.count);
+  const longest = heavy.find(({ isKeyless }) => !isKeyless) ?? heavy[0] ?? { type: -1, tag: "", count: 0 };
+  return { ...longest, lists: byWeight, size, parts, nodes: fps.domNodes() };
 }
 fps.longestList = overview;
 export type Overview = ReturnType<typeof overview>;
@@ -84,11 +93,11 @@ fps.reportCaught = () =>
     fps.report(kept ?? logged ?? "an error boundary caught an error");
   });
 
-/** Handlers with the same source do the same; a function that renders something may close over new values. */
-function looksSame(a: any, b: any, depth = 0, key = ""): boolean {
+/** Functions with the same source count as the same: what they closed over shows in what they render, see `showsOther`. */
+function looksSame(a: any, b: any, depth = 0): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== typeof b || !a || !b) return false;
-  if (typeof a === "function") return /^on[A-Z]/.test(key) && a.toString() === b.toString();
+  if (typeof a === "function") return a.toString() === b.toString();
   if (typeof a !== "object" || depth > 4 || a.constructor !== b.constructor) return false;
   if (a instanceof Node) return false;
   if (a.$$typeof) return a.type === b.type && a.key === b.key && looksSame(a.props, b.props, depth + 1);
@@ -96,7 +105,7 @@ function looksSame(a: any, b: any, depth = 0, key = ""): boolean {
   if (a instanceof Map || a instanceof Set) return a.size === b.size && looksSame([...a], [...b], depth);
   const keys = Object.keys(a);
   if (keys.length > 200 || keys.length !== Object.keys(b).length) return false;
-  return keys.every((key) => looksSame(a[key], b[key], depth + 1, key));
+  return keys.every((key) => looksSame(a[key], b[key], depth + 1));
 }
 
 function hookStateChanged(prev: Fiber, next: Fiber): boolean {
@@ -139,6 +148,27 @@ function effectsOf(prev: Fiber): string[] {
   return effects;
 }
 
+function hasNewState(prev: Fiber, next: Fiber): boolean {
+  // useDeferredValue and forceUpdate change no state, but leave a lane on the fiber.
+  return hookStateChanged(prev, next) || (prev.lanes && contextChange(prev, next).change === "none");
+}
+
+/** Whether the page shows something else from here down although no state asked for it: rows that were changed in place. */
+function showsOther(next: Fiber): boolean {
+  const { alternate: prev, memoizedProps: props } = next;
+  const isAsked =
+    prev && componentOf(next) && (hasNewState(prev, next) || contextChange(prev, next).change === "value");
+  if (!prev || isAsked || (prev.child === next.child && prev.memoizedProps === props)) return false;
+  // Elements in it follow below.
+  const own = Object.keys(typeof next.type === "string" ? props : {}).filter(
+    (key) => !props[key]?.$$typeof && !Array.isArray(props[key]),
+  );
+  if (own.some((key) => !looksSame(prev.memoizedProps[key], props[key]))) return true;
+  if (next.tag === 6) return prev.memoizedProps !== props;
+  const names = (fiber: Fiber) => childrenOf(fiber).map(nameOf).join();
+  return names(prev) !== names(next) || childrenOf(next).some(showsOther);
+}
+
 /** Adds a render to the commit, with why it is wasted when only its own component is looked at. */
 function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number[], isInside: boolean): RenderRecord {
   const prev = fiber.alternate;
@@ -155,15 +185,14 @@ function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number
     isMemo: fiber.tag === 15 || fiber.return?.tag === 14,
   };
   commit.renders.push(render);
-  // useDeferredValue and forceUpdate change no state, but leave a lane on the fiber.
-  if (hookStateChanged(prev, fiber) || (prev.lanes && change === "none"))
-    commit.setState.push({ type: render.type, effects: effectsOf(prev) });
+  if (hasNewState(prev, fiber)) commit.setState.push({ type: render.type, effects: effectsOf(prev) });
   // New children say nothing about the wrapper itself: the parts inside report for themselves.
   else if (
     isInside &&
     String(keys) !== "children" &&
     change !== "value" &&
-    keys.every((key) => looksSame(before[key], after[key], 0, key))
+    keys.every((key) => looksSame(before[key], after[key])) &&
+    !showsOther(fiber)
   )
     render.wasted = change === "identity" ? "context" : keys.length ? "identity" : "parent";
   if (render.wasted === "context") render.parents = [provider];
@@ -188,7 +217,12 @@ function rebuildFinder(commit: Commit) {
   return ({ key, memoizedProps }: Fiber, type: Function, parents: number[]): Rebuilt | undefined => {
     const old = removed.get(type.name);
     const rebuilt = { type: typeId(type), parents, weight: 1 };
-    if (type.name && old && old !== type && old.toString() === type.toString()) commit.remounted.push(rebuilt);
+    // After a change of state it may also be another component that one function made, like the next of several tabs.
+    const own = parents.slice(0, parents.indexOf(fps.types.indexOf(fps.measured!)) + 1 || undefined);
+    const isMadeHere =
+      own.some((one) => String(fps.types[one]).includes(String(type))) ||
+      !commit.setState.some((one) => own.includes(one.type));
+    if (type.name && isMadeHere && old && old !== type && String(old) === String(type)) commit.remounted.push(rebuilt);
     else if (old === type && key && !keys.has(key) && showedSameData(memoizedProps)) commit.rekeyed.push(rebuilt);
     else return;
     return rebuilt;
