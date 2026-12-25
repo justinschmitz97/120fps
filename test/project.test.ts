@@ -1,11 +1,18 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vite from "vite";
 import { describe, expect, it } from "vitest";
 import { commandIn, environment, madeUpEnv, secretsAbove } from "../src/env.js";
 import { findAppShell } from "../src/app-shell.js";
-import { checkInstalled, findGlobalImports, findProject, findSidecar, measureInstead } from "../src/project.js";
+import {
+  checkInstalled,
+  findGlobalImports,
+  findProject,
+  findSidecar,
+  installing,
+  measureInstead,
+} from "../src/project.js";
 import { explainError, ownProvider } from "../src/providers.js";
 import { pathToFileURL } from "node:url";
 import { routeOf, serverActionStubs, shimPlugin } from "../src/shims.js";
@@ -152,21 +159,208 @@ it(
       "src/server.js": `import fs from "node:fs"; import "watcher"; export const read = () => fs.readFileSync("a");`,
       "src/Card.jsx": `import { read } from "@/server"; export default () => <p onClick={read} />;`,
     });
-    // The page's own scripts only exist once they are compiled.
-    const compiled = path.join(import.meta.dirname, "../dist/bundle.js");
-    const { bundle } = (await import(pathToFileURL(compiled).href)) as typeof import("../src/bundle.js");
-    const file = path.join(root, "src/Card.jsx");
-    const built = await bundle({
-      file,
-      exportName: "default",
-      project: findProject(file),
-      libraries: [],
-      providers: [],
-    });
+    const built = await build(root, "src/Card.jsx");
     expect(built.notes).toEqual(["Built without routes, which failed: needs PHP"]);
     expect(path.normalize(built.serverFile!)).toBe(path.join(root, "src/server.js"));
   },
 );
+
+/** The page's own scripts only exist once they are compiled. */
+async function build(root: string, name: string) {
+  const compiled = path.join(import.meta.dirname, "../dist/bundle.js");
+  const { bundle } = (await import(pathToFileURL(compiled).href)) as typeof import("../src/bundle.js");
+  const file = path.join(root, name);
+  return bundle({ file, exportName: "default", project: findProject(file), libraries: [], providers: [] });
+}
+
+const scriptOf = async (root: string, name: string) => String((await build(root, name)).assets.get("/entry.js"));
+
+describe("building the way the project's own bundler does", { timeout: 60_000 }, () => {
+  const react = (dependencies: Record<string, string> = {}) =>
+    JSON.stringify({ dependencies: { react: "*", ...dependencies } });
+
+  it.each([
+    ["an @import of a file that is not there", { "src/index.css": '/* theme */\n@import "./nope.css";\n' }],
+    [
+      "a rule that its PostCSS plugin rejects",
+      {
+        "src/index.css": ".a {}\n.nope { color: red }\n",
+        "postcss.config.mjs": `export default { plugins: [{ postcssPlugin: "strict",
+          Rule(rule) { if (rule.selector === ".nope") throw new Error("Unknown class 'nope'"); } }] };`,
+      },
+    ],
+  ])("fails on a global stylesheet with %s, at its line", async (_, files) => {
+    const root = tempDir({
+      "package.json": react(),
+      "src/main.jsx": `import "./index.css";`,
+      "src/Card.jsx": `export default () => <p />;`,
+      ...files,
+    });
+    await expect(build(root, "src/Card.jsx")).rejects.toMatchObject({
+      details: { at: { file: path.join(root, "src/index.css"), line: 2 } },
+    });
+  });
+
+  it("applies next.config, and names what of it Vite cannot do", async () => {
+    const root = tempDir({
+      "package.json": react({ next: "*", "babel-plugin-react-compiler": "*" }),
+      ".env": "ONLY_IN_DOTENV=from-dotenv\nBUN_PUBLIC_A=from-bun\n",
+      "next.config.mjs": `console.log("printed by the config");
+        export default (phase) => ({
+          env: { FROM_CONFIG: phase + " " + process.env.ONLY_IN_DOTENV },
+          basePath: "/docs",
+          turbopack: { resolveAlias: { "turbo-alias": "./src/turbo.js" } },
+          webpack(config) {
+            config.resolve.alias["webpack-alias"] = "./src/webpack.js";
+            config.module.rules.push({ use: "raw-loader" });
+            return config;
+          },
+        });`,
+      "src/turbo.js": `export default "by turbopack";`,
+      "src/webpack.js": `export default "by webpack";`,
+      "src/Card.jsx": `import a from "turbo-alias"; import b from "webpack-alias";
+        export default () => <p>{a}{b}{process.env.FROM_CONFIG}{import.meta.env.BUN_PUBLIC_A}</p>;`,
+    });
+    const built = await build(root, "src/Card.jsx");
+    const script = String(built.assets.get("/entry.js"));
+    for (const text of ["by turbopack", "by webpack", "phase-production-build from-dotenv", "from-bun"])
+      expect(script).toContain(text);
+    // No word about the React Compiler: Next.js runs it only when its config says so.
+    expect(built.notes).toEqual(["Built without basePath, raw-loader of next.config.mjs."]);
+    expect(process.env.ONLY_IN_DOTENV).toBeUndefined();
+  });
+
+  it("builds without a next.config that throws, and says so", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "next.config.js": `throw new Error("needs a database");`,
+      "src/Card.jsx": `export default () => <p />;`,
+    });
+    const { notes } = await build(root, "src/Card.jsx");
+    expect(notes).toEqual([expect.stringMatching(/^next\.config could not be loaded.*needs a database/)]);
+  });
+
+  it("reads Parcel's aliases, and names loaders and Babel plugins it leaves out", async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({
+        dependencies: { react: "*" },
+        alias: { "parcel-alias": "./src/target.js" },
+        babel: { plugins: ["macros"] },
+      }),
+      "webpack.config.js": `module.exports = { module: { rules: [{ use: ["babel-loader", "yaml-loader"] }] } };`,
+      "src/target.js": `export default "by parcel";`,
+      "src/Card.jsx": `import a from "parcel-alias"; export default () => <p>{a}</p>;`,
+    });
+    const built = await build(root, "src/Card.jsx");
+    expect(String(built.assets.get("/entry.js"))).toContain("by parcel");
+    expect(built.notes).toEqual([
+      "Built without yaml-loader of webpack.config.js.",
+      "Built without babel.plugins of package.json.",
+    ]);
+  });
+
+  it("reads JSON that a project plugin turned into code, and names the Vite it replaces", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "node_modules/vite/package.json": `{ "version": "5.4.0" }`,
+      "node_modules/vite/dist/node/index.js": "",
+      "vite.config.js": `export default { plugins: [{ name: "messages", enforce: "pre",
+        transform: (code, id) => (id.endsWith(".json") ? "export default " + code : null) }] };`,
+      "src/en.json": `{ "hi": "from messages" }`,
+      "src/Card.jsx": `import en from "./en.json"; export default () => <p>{en.hi}</p>;`,
+    });
+    const built = await build(root, "src/Card.jsx");
+    expect(String(built.assets.get("/entry.js"))).toContain("from messages");
+    expect(built.notes).toEqual(["Built with Vite 8, not with your project's Vite 5."]);
+  });
+
+  it("leaves JSX to the Vue plugin, also one that still sets esbuild", async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "vite.config.js": `export default { plugins: [{ name: "vite:vue-jsx",
+        config: () => ({ esbuild: { include: /\\.ts$/ } }),
+        transform: (code) => (code.includes("<p />") ? "export default () => 'by the Vue plugin';" : null) }] };`,
+      "src/Card.jsx": `export default () => <p />;`,
+    });
+    expect(await scriptOf(root, "src/Card.jsx")).toContain("by the Vue plugin");
+  });
+
+  it("finds the source of what a sibling package would build", async () => {
+    const root = tempDir({
+      "package.json": react({ "@acme/ui": "*" }),
+      "node_modules/@acme/ui/package.json": JSON.stringify({ exports: { "./*": "./dist/*" } }),
+      "node_modules/@acme/ui/src/name.ts": `export const name = "from source";`,
+      "node_modules/@acme/ui/src/styles.css": `.from-source { color: red }`,
+      "src/Card.jsx": `import "@acme/ui/dist/styles.css"; import { name } from "@acme/ui/dist/name.mjs";
+        export default () => <p>{name}</p>;`,
+    });
+    const assets = [...(await build(root, "src/Card.jsx")).assets.values()].join();
+    expect(assets).toContain("from source");
+    expect(assets).toContain(".from-source");
+  });
+
+  it("locates built code of the repository in its source", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "utils/dist/index.js": "export const total = () => 424242;\n//# sourceMappingURL=index.js.map\n",
+      "utils/dist/index.js.map": JSON.stringify({
+        version: 3,
+        sources: ["../src/money.ts"],
+        names: [],
+        mappings: "AAEA" + ",CAAC".repeat(40),
+      }),
+      "utils/src/money.ts": "",
+      "src/Card.jsx": `import { total } from "../utils/dist/index.js"; export default () => <p>{total()}</p>;`,
+    });
+    const built = await build(root, "src/Card.jsx");
+    const lines = String(built.assets.get("/entry.js")).split("\n");
+    const line = lines.findIndex((text) => text.includes("424242"));
+    expect(built.locate("/entry.js", line, lines[line]!.indexOf("424242"))).toEqual({
+      file: path.join(root, "utils/src/money.ts"),
+      line: 3,
+    });
+  });
+
+  it("names the file a tsconfig alias points to", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./nowhere/*"] } } }),
+      "src/Card.jsx": `import a from "@/x"; export default () => <p>{a}</p>;`,
+    });
+    await expect(build(root, "src/Card.jsx")).rejects.toMatchObject({
+      details: { fix: "tsconfig.json maps it to nowhere/x, which does not exist." },
+    });
+  });
+});
+
+describe("what to run for a package that is missing", () => {
+  const root = tempDir({
+    ".git/HEAD": "",
+    "package.json": JSON.stringify({ dependencies: { "@acme/gone": "*" } }),
+    "pnpm-lock.yaml": "",
+    "packages/lib/package.json": JSON.stringify({ scripts: { "build:lib": "tsc" } }),
+  });
+  mkdirSync(path.join(root, "node_modules/@acme"), { recursive: true });
+  symlinkSync(path.join(root, "packages/lib"), path.join(root, "node_modules/@acme/lib"), "junction");
+  symlinkSync(path.join(root, "packages/gone"), path.join(root, "node_modules/@acme/gone"), "junction");
+
+  it.each([
+    ["one that package.json does not list", "date-fns/format", "Run: pnpm add date-fns"],
+    ["an alias", "@/date", undefined],
+    [
+      "a sibling with its own build script",
+      "@acme/lib",
+      "Build that package first, in packages/lib: pnpm run build:lib",
+    ],
+    [
+      "a sibling whose folder is gone",
+      "@acme/gone",
+      "@acme/gone is a package of this workspace, but packages/gone is gone. Restore it.",
+    ],
+  ])("handles %s", (_, specifier, fix) => {
+    expect(installing(specifier, findProject(path.join(root, "Card.tsx"))).fix).toBe(fix);
+  });
+});
 
 describe("finding the props a user wrote", () => {
   const directory = tempDir({ "data-table.stories.tsx": "", "Row.120fps.tsx": "" });

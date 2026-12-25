@@ -7,6 +7,7 @@ import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
 import { keepFiles } from "./guard.js";
 import { environment } from "./env.js";
+import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin } from "./nuxt.js";
 import { loadPostcss, tailwindPlugin } from "./postcss.js";
 import {
@@ -85,26 +86,15 @@ const FOREIGN_PLUGINS =
   /react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject/i;
 const EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".jsx", ".vue"];
 
-export async function bundle(input: BundleInput): Promise<Bundle> {
-  const { project } = input;
-  try {
-    return await build(input, true);
-  } catch (error) {
-    if (!/css|sass|less|postcss|tailwind/i.test(String(error)) || !findGlobalImports(project).length)
-      throw explain(error, input);
-    const bundle = await build(input, false).catch((second) => Promise.reject(explain(second, input)));
-    bundle.notes.push(`Global styles failed to compile, measured without them: ${reasonOf(error, project)}`);
-    return bundle;
-  }
-}
+export const bundle = (input: BundleInput) => build(input).catch((error) => Promise.reject(explain(error, input)));
 
 const contentOf = (file: string) =>
   statSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, "utf8") : undefined;
 const pathOf = (id: string) => id.split("?")[0]!;
 
 /** Settings that only the project's own build tool would apply. */
-function noteLeftOut({ root, viteConfig }: Project, notes: string[]): void {
-  const next = firstExisting(root, NEXT_CONFIGS);
+function noteLeftOut({ root, viteConfig }: Project, notes: string[], readNext: boolean): void {
+  const next = readNext ? undefined : firstExisting(root, NEXT_CONFIGS);
   const babel = viteConfig ? [] : globSync("{.babelrc{,.js,.json},babel.config.{js,json,cjs}}", { cwd: root });
   for (const [config, settings] of [
     [next, /\b(env|resolveAlias|sassOptions|styledComponents|swcPlugins|webpack)\s*[:(]/g],
@@ -113,6 +103,8 @@ function noteLeftOut({ root, viteConfig }: Project, notes: string[]): void {
     const names = new Set([...((config && contentOf(config)) ?? "").matchAll(settings)].map(([, name]) => name));
     if (config && names.size) notes.push(`Built without ${[...names].join(", ")} of ${path.basename(config)}.`);
   }
+  if (!viteConfig && firstExisting(root, ["package.json"]) && readPackage(root).babel?.plugins)
+    notes.push("Built without babel.plugins of package.json.");
 }
 
 /** What the project's own config may change. */
@@ -137,33 +129,37 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
       ],
       ...(!project.viteConfig && { tsconfigPaths: true }),
     },
-    oxc: {
-      jsx: { runtime: "automatic", development: false },
-      // Next.js and Babel drop an import of nothing but types, whatever the tsconfig says.
-      ...(!project.viteConfig && { typescript: { onlyRemoveTypeImports: false } }),
-    },
-    envPrefix: env.prefixes,
+    // Vue's JSX is its plugin's, and an older one sets `esbuild`, which Vite ignores next to `oxc`.
+    ...((project.framework !== "vue" || !project.viteConfig) && {
+      oxc: {
+        ...(project.framework !== "vue" && { jsx: { runtime: "automatic", development: false } }),
+        // Next.js and Babel drop an import of nothing but types, whatever the tsconfig says.
+        ...(!project.viteConfig && { typescript: { onlyRemoveTypeImports: false } }),
+      },
+    }),
+    // Bun hands these to import.meta.env too.
+    envPrefix: project.viteConfig ? env.prefixes : [...env.prefixes, "BUN_PUBLIC_"],
   };
 }
 
-async function build(input: BundleInput, withStyles: boolean): Promise<Bundle> {
+async function build(input: BundleInput): Promise<Bundle> {
   const { project } = input;
   const notes: string[] = [];
-  const vite = await loadVite(project);
+  const vite = await loadVite(project, notes);
   const own = await userConfig(vite, project, notes);
   project.appRoot = own.root ?? project.root;
-  const styles = withStyles ? findGlobalImports(project) : [];
+  const styles = findGlobalImports(project);
   const usesTailwind = Object.keys(project.dependencies).some((name) => /^@?tailwindcss\b/.test(name));
   // A stylesheet behind an alias or an import cannot be read here, so it gets the benefit of the doubt.
   const loadsTailwind = styles.some(({ specifier, importer }) =>
     /tailwind|@import\s+["'](?!https?:)/.test(contentOf(path.resolve(path.dirname(importer), specifier)) ?? "tailwind"),
   );
-  if (withStyles && usesTailwind && !loadsTailwind)
+  if (usesTailwind && !loadsTailwind)
     notes.push("Found no global stylesheet that loads Tailwind, so its utilities are missing here.");
-  noteLeftOut(project, notes);
+  noteLeftOut(project, notes, own.reactCompiler !== undefined);
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
-  const { plugins: ownPlugins, ...ownConfig } = own;
+  const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;
   const reachable: Reachable = new Map();
   const config: InlineConfig = {
     ...vite.mergeConfig(defaults(input, env), ownConfig),
@@ -176,10 +172,11 @@ async function build(input: BundleInput, withStyles: boolean): Promise<Bundle> {
     plugins: [
       harnessPlugin(input, styles, vite, reachable, notes),
       shimPlugin(project, notes, input.file),
-      await reactCompiler(project, notes),
+      await reactCompiler(project, notes, compiling),
       ownPlugins,
       tailwindPlugin(project, notes),
       await vuePlugins(input, ownPlugins),
+      jsonAsCode,
       "nuxt" in project.dependencies && nuxtPlugin(project),
     ],
     build: {
@@ -218,19 +215,27 @@ async function build(input: BundleInput, withStyles: boolean): Promise<Bundle> {
   return assemble(output, input, reachable, notes, path.resolve(project.appRoot, own.publicDir || "public"));
 }
 
-async function loadVite(project: Project): Promise<typeof import("vite")> {
+async function loadVite(project: Project, notes: string[]): Promise<typeof import("vite")> {
   const directory = project.viteConfig && packageDirectory("vite", project.root);
   const entry = directory && path.join(directory, "dist/node/index.js");
   // Older ones bundle with Rollup, which takes three times as long. Their plugins run in ours, too.
-  if (!entry || !existsSync(entry) || Number.parseInt(readPackage(directory).version) < 8) return import("vite");
-  return import(pathToFileURL(entry).href);
+  if (!entry || !existsSync(entry)) return import("vite");
+  const major = Number.parseInt(readPackage(directory).version);
+  if (major >= 8) return import(pathToFileURL(entry).href);
+  notes.push(`Built with Vite 8, not with your project's Vite ${major}.`);
+  return import("vite");
 }
 
-type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[] };
+type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reactCompiler?: boolean | object };
 
 async function userConfig(vite: typeof import("vite"), project: Project, notes: string[]): Promise<OwnConfig> {
-  // An alias that cannot be read is named once an import needs it.
-  if (!project.viteConfig) return { resolve: { alias: await bundlerAliases(project).catch(() => []) } };
+  if (!project.viteConfig) {
+    const next = await nextConfig(vite, project, notes).catch(
+      (error) => void notes.push(`next.config could not be loaded, built without it: ${reasonOf(error, project)}`),
+    );
+    // An alias that cannot be read is named once an import needs it.
+    return next ?? { resolve: { alias: await bundlerAliases(project, notes).catch(() => []) } };
+  }
   keepFiles(project.workspace);
   try {
     const loaded = await vite.loadConfigFromFile(
@@ -254,18 +259,20 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
   }
 }
 
-const bundlerConfig = ({ root }: Project) =>
+const bundlerConfig = ({ root }: Pick<Project, "root">) =>
   globSync("{webpack,rspack,rsbuild,next}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
 
-async function bundlerAliases(project: Project): Promise<Alias[]> {
-  const file = bundlerConfig(project);
-  if (!file || file.startsWith("next.")) return [];
-  const { default: given } = await import(pathToFileURL(path.join(project.root, file)).href);
-  const config = typeof given === "function" ? await given({ env: "production" }, { mode: "production" }) : given;
-  return Object.entries<unknown>({ ...config.source?.alias, ...config.resolve?.alias }).flatMap(([find, target]) => {
-    if (typeof target !== "string") return [];
-    return { find, replacement: target.startsWith(".") ? path.resolve(project.root, target) : target };
-  });
+async function bundlerAliases({ root }: Project, notes: string[]): Promise<Alias[]> {
+  const file = bundlerConfig({ root });
+  let config: any = {};
+  if (file && !file.startsWith("next.")) {
+    const { default: given } = await import(pathToFileURL(path.join(root, file)).href);
+    config = typeof given === "function" ? await given({ env: "production" }, { mode: "production" }) : given;
+    const loaders = otherLoaders(config.module?.rules);
+    if (loaders.length) notes.push(`Built without ${loaders.join(", ")} of ${file}.`);
+  }
+  // Parcel reads them from package.json.
+  return toAliases({ ...readPackage(root).alias, ...config.source?.alias, ...config.resolve?.alias }, root);
 }
 
 async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promise<Plugin[]> {
@@ -296,8 +303,8 @@ async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promi
 }
 
 /** Next.js runs it by itself; a Vite project has it among its own plugins. */
-async function reactCompiler(project: Project, notes: string[]): Promise<Plugin | undefined> {
-  if (project.viteConfig || !("babel-plugin-react-compiler" in project.dependencies)) return;
+async function reactCompiler(project: Project, notes: string[], on?: boolean | object): Promise<Plugin | undefined> {
+  if (on === false || project.viteConfig || !("babel-plugin-react-compiler" in project.dependencies)) return;
   const [compiler, core, next] = ["babel-plugin-react-compiler", "@babel/core", "next"].map((name) =>
     packageDirectory(name, project.root),
   );
@@ -309,7 +316,8 @@ async function reactCompiler(project: Project, notes: string[]): Promise<Plugin 
   const babel = await import(pathToFileURL(babelEntry).href).then((module) => module.default ?? module);
   const config = firstExisting(project.root, NEXT_CONFIGS);
   // Without it, components are compiled that the app leaves as they are.
-  const [, compilationMode = "infer"] = (config && contentOf(config)!.match(/compilationMode:\s*["'](\w+)/)) || [];
+  const [, written = "infer"] = (config && contentOf(config)!.match(/compilationMode:\s*["'](\w+)/)) || [];
+  const options = typeof on === "object" ? on : on ? {} : { compilationMode: written };
   return {
     name: "120fps:react-compiler",
     enforce: "pre",
@@ -317,7 +325,7 @@ async function reactCompiler(project: Project, notes: string[]): Promise<Plugin 
       if (id.includes("node_modules") || !/\.[jt]sx?$/.test(id)) return null;
       return babel.transformAsync(code, {
         filename: id,
-        plugins: [[compiler, { compilationMode }]],
+        plugins: [[compiler, options]],
         parserOpts: { plugins: ["jsx", ...(/\.tsx?$/.test(id) ? ["typescript"] : [])] },
         configFile: false,
         babelrc: false,
@@ -383,7 +391,8 @@ function harnessPlugin(
       // Usually an optional package, required inside a try.
       if (id.startsWith("\0missing:")) return `throw new Error("Cannot find module '${id.slice(9)}'");`;
       if (shells.has(id)) return shells.get(id);
-      return /\.(vue|[mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id) ? overlay?.get(path.normalize(id)) : null;
+      const changed = /\.(vue|[mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id) ? overlay?.get(path.normalize(id)) : null;
+      return changed ?? withSourceMap(id, project);
     },
     generateBundle() {
       const queue = [...this.getModuleIds()]
@@ -405,6 +414,25 @@ function harnessPlugin(
       return hasRoutes ? { code, map: null } : null;
     },
   };
+}
+
+/** A plugin that turns JSON into code leaves the name, and Vite would read the code as JSON again. */
+const jsonAsCode: Plugin = {
+  name: "120fps:json-as-code",
+  enforce: "pre",
+  transform: (code, id) =>
+    /\.json$/.test(pathOf(id)) && /^\s*(export|import|const|var|let)\b/m.test(code)
+      ? { code, map: null, moduleType: "js" }
+      : null,
+};
+
+/** Build output of the repository itself brings its source map, so that findings name the source. */
+function withSourceMap(id: string, { workspace }: Project) {
+  if (!/\.[mc]?jsx?$/.test(id) || id.includes("node_modules") || !posix(id).startsWith(posix(workspace))) return;
+  const code = contentOf(id);
+  const [, url = ""] = code?.match(/\/\/# sourceMappingURL=(\S+)\s*$/) ?? [];
+  const map = url && !url.startsWith("data:") && contentOf(path.resolve(path.dirname(id), url));
+  return map ? { code: code!, map } : undefined;
 }
 
 /** The old version may import a file that is gone by now. An alias has been replaced by its path here. */
@@ -434,15 +462,18 @@ function workspaceSource(id: string, importer: string): string | undefined {
   const directory = packageDirectory(packageName, path.dirname(importer));
   if (!directory) return;
   const { source, module, main, types } = readPackage(directory);
+  // What a build would write, like dist/index.mjs, has its source under src.
+  const built = subpath.replace(/^(dist|build|lib)\//, "").replace(/\.[mc]?js$/, "");
   const stems = subpath
-    ? [`src/${subpath}`, subpath, `src/${subpath}/index`]
+    ? [`src/${built}`, subpath, `src/${built}/index`]
     : [source, module, main, types, "src/index"].filter(Boolean).flatMap((entry: string) => {
         const stem = entry.replace(/^\.\//, "").replace(/(\.d)?\.\w+$/, "");
         return [stem, stem.replace(/^[^/]+/, "src")];
       });
+  const endings = /\.(css|s[ac]ss|less)$/.test(subpath) ? [""] : EXTENSIONS;
   return firstExisting(
     directory,
-    stems.flatMap((stem) => EXTENSIONS.map((ext) => stem + ext)),
+    stems.flatMap((stem) => endings.map((ending) => stem + ending)),
   );
 }
 
@@ -553,10 +584,16 @@ function unresolvedImport(specifier: string, importers: string[], project: Proje
   const keys = config ? readFileSync(path.join(project.root, config), "utf8").matchAll(/([\w@~#./-]+)["']?\s*:/g) : [];
   const alias = [...keys].find(([, key]) => `${specifier}/`.startsWith(`${key}/`))?.[1];
   const question = at ? ". Is it installed, generated or built?" : " from this package. Is it installed?";
+  const [mapped] = file && specifier[0] !== "." ? mappedPaths(specifier, file) : [];
+  // With nothing but a baseUrl, every package counts as mapped onto its own name.
+  const isMapped = mapped && !posix(mapped).endsWith(`/${specifier}`);
   return new UserError(`"${specifier}" does not resolve${question}`, {
     ...(at && { at }),
     ...installing(specifier, project, file && path.dirname(file)),
     ...(alias && { fix: `The alias ${alias} in ${config} could not be read. Add it to paths in tsconfig.json.` }),
+    ...(isMapped && {
+      fix: `tsconfig.json maps it to ${posix(path.relative(project.root, mapped))}, which does not exist.`,
+    }),
   });
 }
 
@@ -576,10 +613,10 @@ function reasonOf(error: unknown, { root }: Project): string {
   const reason =
     lines.find(
       (line) =>
-        !/:undefined:NaN$|^((Build|Transform) failed with|\[plugin [^\]]+\]( .*\.\w+(\?\S*)?(:\d+)*)?$)/.test(line),
+        !/:undefined:\w+$|^((Build|Transform) failed with|\[plugin [^\]]+\]( .*\.\w+(\?\S*)?(:\d+)*)?$)/.test(line),
     ) ?? "";
   return reason
-    .replace(/^(\w*Error: )?(\[[^\]]+\]\s*)?/, "")
+    .replace(/^((\w*Error: )|\[[^\]]+\]\s*)+/, "")
     .replaceAll(root + path.sep, "")
     .replaceAll(`${posix(root)}/`, "");
 }
@@ -610,12 +647,27 @@ function explain(error: unknown, input: BundleInput): Error {
     text.match(/Could not resolve ['"]([^'"]+)['"](?: (?:from|in) ['"]?([^\s'"]+))?/i) ??
     text.match(/find stylesheet to import[^]*?["']([^"'\n]+)["'][^]*?\n +(\S.*\.s[ac]ss) \d/) ??
     [];
-  if (missing) return unresolvedImport(missing, [path.resolve(project.root, importer)], project);
-  // Plugins name the place, Rolldown and Sass only have it in the text.
+  if (missing) return unresolvedImport(missing, [path.resolve(importer)], project);
+  // Plugins name the place; Rolldown, Sass and PostCSS only have it in the text.
   const placed = errors.find((candidate) => candidate.id && candidate.loc?.line);
   const [, file = placed?.id, line = placed?.loc!.line] =
-    text.match(/\[ ([^\]\n]+?):(\d+):\d+ \]/) ?? text.match(/^\s*(\S.*\.s[ac]ss) (\d+):\d+ /m) ?? [];
-  return new UserError(`Build failed: ${reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "")}`, {
-    ...(file && { at: { file: path.resolve(project.root, pathOf(file)), line: Number(line) } }),
+    text.match(/\[ ([^\]\n]+?):(\d+):\d+ \]/) ??
+    text.match(/^\s*(\S.*\.s[ac]ss) (\d+):\d+ /m) ??
+    text.match(/(\S+\.(?:css|less)):(\d+):\d+: /) ??
+    [];
+  const reason = reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "");
+  // A stylesheet's error often has no line: the name it complains about leads there.
+  const sheet = errors.find(({ id }) => /\.(css|s[ac]ss|less)$/.test(id ?? ""))?.id;
+  const [, named] = reason.match(/(?:^|\s)[`'"]([^`'"]+)[`'"]/) ?? [];
+  const namedOn =
+    (contentOf(pathOf(sheet ?? ""))
+      ?.split("\n")
+      .findIndex((text) => text.includes(named!)) ?? 0) + 1;
+  const at = file
+    ? { file: path.resolve(project.root, pathOf(file)), line: Number(line) }
+    : sheet && { file: path.resolve(pathOf(sheet)), line: namedOn || 1 };
+  return new UserError(`Build failed: ${reason}`, {
+    ...(at && { at }),
+    ...(sheet && { fix: "Correct the stylesheet, then measure again." }),
   });
 }
