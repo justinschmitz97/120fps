@@ -1,7 +1,8 @@
 import type { Sample, Stage } from "./browser.js";
 import type { Candidate } from "./diagnose.js";
+import type { Overview } from "./runtime/fibers.js";
 import type { Commit, RenderRecord } from "./runtime/page.js";
-import { lineIn, locateCode } from "./locate.js";
+import { findTags, lineIn, locateCode } from "./locate.js";
 import { captured } from "./project.js";
 import { elementsOf, lineOf, loopsAround, propsOf, runsAlways } from "./syntax.js";
 import type { Location } from "./types.js";
@@ -90,6 +91,21 @@ export function findNewKeys({ bundle: { files, sourceOf } }: Stage, ms: number):
       fix: STABLE_KEY,
       at: lineIn({ file, line: 1 }, code, index),
     }));
+}
+
+/** What makes Vue render or build all rows of a list although only some of them show something else. */
+export function findRowProblems(stage: Stage, { shared }: Overview, script: number, rebuiltMs: number): Candidate[] {
+  const found = shared.flatMap(({ tag, prop, count, others }): Candidate[] => {
+    const isPassed = ({ isItem, text }: { isItem: boolean; text: string }) => isItem && text.includes(` :${prop}=`);
+    const [item, another] = findTags(stage.bundle, tag).filter(isPassed);
+    if (!item || another || others > count / 2) return [];
+    const [value, key] = [prop, "key"].map((name) => new RegExp(` :${name}="([^"]*)`).exec(item.text)?.[1]);
+    const title = `${tag} re-renders ${count - others}× with nothing new to show: all get a new \`${prop}\``;
+    const fix = `Pass each ${tag} only what it shows of it, like :active="${key} === ${value}": Vue renders every row whose props change.`;
+    const at = lineIn(item.at, item.text, item.text.indexOf(` :${prop}=`));
+    return [{ id: "wasted-renders", ms: script * (1 - others / count), title, fix, at }];
+  });
+  return [...found, ...findNewKeys(stage, rebuiltMs)];
 }
 
 /** An effect that sets state, so that everything renders once more. */

@@ -78,7 +78,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   describe("the one of several that costs the time", () => {
     const BURN = "let sum = 0;\n  for (let i = 0; i < 400_000; i++) sum += Math.sqrt((i * sum) % 7);\n";
     const packages = {
-      "package.json": '{ "dependencies": { "react": "*", "loop": "*", "chart": "*", "map": "*" } }',
+      "package.json": '{ "dependencies": { "react": "*", "loop": "*", "tick": "*", "chart": "*", "map": "*" } }',
       "node_modules/loop/package.json": '{ "name": "loop", "type": "module", "exports": "./index.js" }',
       "node_modules/loop/index.js": `export function start(box) {
   let id;
@@ -90,6 +90,9 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   return () => cancelAnimationFrame(id);
 }
 `,
+      "node_modules/tick/package.json": '{ "name": "tick", "type": "module", "exports": "./index.js" }',
+      "node_modules/tick/index.js":
+        "export const tasks = new Set();\nconst next = () => {\n  for (const task of tasks) task();\n  requestAnimationFrame(next);\n};\nnext();\n",
       ...Object.fromEntries(
         ["chart", "map"].flatMap((name) => [
           [`node_modules/${name}/package.json`, `{ "name": "${name}", "type": "module", "exports": "./index.js" }`],
@@ -119,7 +122,49 @@ export default function Example() {
 }
 `,
         ["idle-work start(box"],
-        ["idle-work setNow("],
+        ["idle-work setNow(", "wasted-renders function Example"],
+      ],
+      [
+        "a function that the only loop of a package calls",
+        `import { useEffect, useRef } from "react";
+import { tasks } from "tick";
+export default function Example() {
+  const box = useRef(null);
+  useEffect(() => {
+    const turn = () => {
+  ${BURN}      box.current.title = sum;
+    };
+    tasks.add(turn);
+    return () => void tasks.delete(turn);
+  }, []);
+  return <p ref={box}>Turn</p>;
+}
+`,
+        ["idle-work const turn"],
+        ["leak tasks.add"],
+      ],
+      [
+        "a request that starts itself again next to a number that counts up",
+        `import { useEffect, useState } from "react";
+export default function Example() {
+  const [shown, show] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const count = (now) => {
+      show(Math.min(1, (now - start) / 3000));
+      if (now - start < 3000) requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+  }, []);
+  useEffect(() => {
+    const ask = () => void setTimeout(ask, 200);
+    ask();
+  }, []);
+  return <p>{shown}</p>;
+}
+`,
+        ["leak const ask"],
+        ["leak     requestAnimationFrame(count", "idle-work     requestAnimationFrame(count"],
       ],
       [
         "a loop next to many timers that ran once",
@@ -275,6 +320,11 @@ export default function Example() {
   for (let i = 0; i < count; i++) sum += Math.sqrt((i * sum) % 7);
   return [sum];
 };`;
+    const ROW = `<script setup>
+defineProps(["row", "activeId"]);
+</script>
+<template><li :class="{ active: row.id === activeId }"><b>{{ row.name }}</b> <i>{{ row.id }}</i></li></template>
+`;
     const ROWS = "Array.from({ length: 9000 }, (_, id) => ({ id, name: `row ${id}`, at: { x: id } }))";
     it.each([
       [
@@ -346,6 +396,29 @@ const rows = ${ROWS};
         '<button v-for="row in',
       ],
       [
+        "a prop that is new for all rows and shows in two",
+        `<script setup>
+import { ref } from "vue";
+import Row from "./Row.vue";
+const activeId = ref(1);
+const rows = ${ROWS}.slice(0, 1500);
+</script>
+<template>
+  <ul>
+    <button @click="activeId++">Next</button>
+    <Row
+      v-for="row in rows"
+      :key="row.id"
+      :row="row"
+      :active-id="activeId"
+    />
+  </ul>
+</template>
+`,
+        { id: "wasted-renders", fix: expect.stringContaining(':active="row.id === activeId"') },
+        ":active-id",
+      ],
+      [
         "rows that are built anew because of their key",
         `<script setup>
 import { ref } from "vue";
@@ -366,6 +439,7 @@ const rows = ${ROWS}.slice(0, 600);
       const root = tempDir({
         "package.json": '{ "dependencies": { "vue": "*" } }',
         "Example.vue": source,
+        "Row.vue": ROW,
         "data.ts": DATA,
       });
       const { reports } = await measure(root, "Example.vue");
@@ -373,6 +447,27 @@ const rows = ${ROWS}.slice(0, 600);
       const [first] = reports[0]!.findings.filter(({ id }) => id === expected.id);
       expect(first, reasons(reports[0]!)).toMatchObject({ at: { file: "Example.vue", line }, ...expected });
     });
+  });
+
+  it("does not blame a deep watcher of the project for the one of a package", async () => {
+    const root = tempDir({
+      "package.json": '{ "dependencies": { "vue": "*", "store": "*" } }',
+      "node_modules/store/package.json": '{ "name": "store", "type": "module", "exports": "./index.js" }',
+      "node_modules/store/index.js":
+        'import { ref, watch } from "vue";\nexport function useStore(first, deep) {\n  const data = ref(first);\n  watch(data, () => {}, { deep });\n  return data;\n}\n',
+      "Example.vue": `<script setup>
+import { reactive, watch } from "vue";
+import { useStore } from "store";
+const filter = reactive({ text: "" });
+watch(filter, () => {}, { deep: true });
+const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id } })), true);
+</script>
+<template><button @click="rows.push({})">Add {{ rows.length }}</button></template>
+`,
+    });
+    const { reports } = await measure(root, "Example.vue");
+    expect(reports[0]!.findings, reasons(reports[0]!)).toEqual([]);
+    expect(reports[0]!.notes).toContainEqual(expect.stringMatching(/^No single cause for/));
   });
 
   it("does not look for a script behind an animation in CSS", async () => {

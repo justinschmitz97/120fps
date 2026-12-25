@@ -3,7 +3,7 @@ import ts = require("typescript");
 import type { Sample, Stage } from "./browser.js";
 import { attributesOf, findCode, findImport, findTags, functionAt, lineIn } from "./locate.js";
 import { CLEAR_SHARE, FRAMEWORK, placeOf, profile, REACTIVITY, type HotFunction, type Profiled } from "./profile.js";
-import { findNewKeys, findRenderProblems, IN_PLACE, READS_LAYOUT, RUNS_ALWAYS, type Component } from "./renders.js";
+import { findRenderProblems, findRowProblems, IN_PLACE, READS_LAYOUT, RUNS_ALWAYS, type Component } from "./renders.js";
 import type { Overview } from "./runtime/fibers.js";
 import { declares, functionNode, lineOf, loopsAround, nodesIn, parse, runsAlways } from "./syntax.js";
 import type { Finding } from "./types.js";
@@ -48,6 +48,7 @@ export async function diagnose(
   await prepare(stage);
   await stage.run(() => {
     window.__fps.commits = [];
+    window.__fps.longestList();
     for (const element of document.querySelectorAll("#root *")) Reflect.set(element, "__fpsOld", true);
   });
   await work(stage);
@@ -78,7 +79,7 @@ export async function diagnose(
   const reactMs = measured.script * profiled.rendering;
   const candidates = [
     ...findSlowFunctions(stage, profiled.functions, cost, name),
-    ...findNewKeys(stage, name === "mount" ? 0 : cost.total * rebuilt),
+    ...findRowProblems(stage, page, cost.script, name === "mount" ? 0 : cost.total * rebuilt),
     ...findRenderProblems(stage, commits, components, cost, reactMs).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
@@ -88,10 +89,14 @@ export async function diagnose(
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
   const isUnexplained = (found = causes) => fails && unexplained(found) > cost.total / 2;
   const own = components[self];
-  if (name === "update" && own?.at && isUnexplained()) {
+  // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
+  const renders = commits.flatMap(({ renders }) => renders);
+  const isRendered = renders.some(({ type, isMemo }) => type === self && !isMemo);
+  if (name === "update" && own?.at && isRendered && isUnexplained()) {
     const title = `${own.name} renders again although its props are the same`;
     const fix = `Wrap ${own.name} in memo(), which skips it as long as its parent passes the same props. ${IN_PLACE}`;
-    const ms = cost.script;
+    const shares = [...new Set(renders.map(({ type }) => type))].map((type) => components[type]?.scriptShare ?? 0);
+    const ms = reactMs + shares.reduce((sum, share) => sum + share, 0) * cost.script;
     if (ms >= cost.total / 4) causes.push({ id: "wasted-renders", ms, title, fix, at: own.at });
   }
   if (isUnexplained()) causes.push(...findLargestParts(stage, page, profiled, { ...cost, total: unexplained() }));

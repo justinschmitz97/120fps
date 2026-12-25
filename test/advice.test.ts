@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Stage } from "../src/browser.js";
 import { adviseOn, findSlowFunctions } from "../src/diagnose.js";
 import { findImport, findTags, loadLess } from "../src/locate.js";
@@ -6,6 +6,7 @@ import { mergeFindings } from "../src/measure.js";
 import { REACTIVITY, type HotFunction } from "../src/profile.js";
 import { findRenderProblems } from "../src/renders.js";
 import type { Commit, RenderRecord } from "../src/runtime/page.js";
+import { functionNode } from "../src/syntax.js";
 
 const FILE = "src/rows.tsx";
 
@@ -209,6 +210,15 @@ it("asks for named imports only when the whole package is handed on", () => {
   expect(advise("export const all = pick(z);")).toMatch(/^Import what you use from "big" by name/);
 });
 
+it("reads and parses a file once, however many functions in it are looked up", () => {
+  const sourceOf = vi.fn(() => "const a = () => 1;\nconst b = () => 2;");
+  const { bundle } = stageOf("");
+  Object.assign(bundle, { sourceOf });
+  const lines = [1, 2, 1, 2].map((line) => functionNode(bundle, { file: FILE, line })?.getText());
+  expect(lines).toEqual(["() => 1", "() => 2", "() => 1", "() => 2"]);
+  expect(sourceOf).toHaveBeenCalledTimes(1);
+});
+
 describe("the place of an element", () => {
   const list =
     "function List() {\n  return rows.map((row) => {\n    return (\n      <Row row={row} />\n    );\n  });\n}";
@@ -329,15 +339,16 @@ describe("render problems", () => {
   });
 
   it.each([
-    ["without a list of dependencies", "", /^It has no list of dependencies/],
-    ["with one", ", [rows]", /^Compute the value/],
-  ])("tells an effect %s", (_, list, fix) => {
+    ["without a list of dependencies", "useEffect", "", /^It has no list of dependencies/],
+    ["with one", "useEffect", ", [rows]", /^Compute the value/],
+    ["in a hook that brings its own", "useMountEffect", "", /^Compute the value/],
+  ])("tells an effect %s", (_, hook, list, fix) => {
     const effect = "() => { setTotal(sum(rows)); }";
     const commits = [
       commit({ causesNext: true }),
       commit({ setState: [{ type: 0, effects: [effect] }], rerendered: 5 }),
     ];
-    const stage = stageOf(`useEffect(${effect}${list});`);
+    const stage = stageOf(`${hook}(${effect}${list});`);
     Object.assign(stage.bundle, { assets: new Map([["/entry.js", effect]]), locate: () => ({ file: FILE, line: 1 }) });
     expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
   });

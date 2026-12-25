@@ -53,7 +53,10 @@
 | `error` | step throws; note instead: asks for provider or parent, rejects a value as invalid, no project code in stack |
 | `hang` | update or interaction never ends |
 
-- `wasted-renders`, `cascade`: React only
+- `cascade`: React only
+- `wasted-renders`, Vue: one prop gets the same new value in all rows, at least
+  half of them show the same as before; place is the prop
+- `wasted-renders`, React:
   - prop: place is where it is written, past wrappers of packages
   - context: place is the `value` of the provider
   - something below shows other content, or state asked for it: not wasted
@@ -61,7 +64,8 @@
   - `memo()`: always says to replace what is shown, not change it in place
   - component of a package without `memo()`: not reported
   - failing update, nothing else explains it: `memo()` around the component, if
-    that saves ≥ 25 %
+    that saves ≥ 25 %: time of React and of what rendered, not of frames
+    - has `memo()` already, or did not render: not reported
 - `remount` by keys: 0 ms for a list without keys
   - new key each time, Vue: share of elements built anew × the metric
   - place: element in the loop, React; new key each time in a template, Vue
@@ -81,8 +85,11 @@
     component in a file of its own
   - import by name only if `* as` or the default is used as a whole
 - `leak` left by a package: end it by what it offers, else update it
-  - loop: still runs 2 s after the last unmount
+  - loop: one per mount, starts itself again for 5 s after the last unmount,
+    with frames running; ends sooner: an animation
+  - a loop that was there before: not counted, keeps running
 - `idle-work`: renders with animations and frames paused, then lets them run
+  - quiet again within 5 s: not reported
   - timers and frames stopped by where they started, up to 4,
   those that run most often first; place is the one that calms the page
   - else function with > 40 % of the time, else none
@@ -93,9 +100,10 @@
     beyond linear growth
 - fix text follows code: `Intl`, deep clone, nested search, sort, styles
   - `Intl.Collator` only for `localeCompare()` with options, else sort once
-  - effect without a list of dependencies: says so, also for `cascade`
+  - effect of React without a list of dependencies: says so, also for `cascade`
   - Vue: `computed`, `onUnmounted`; slow expression of a template: its line
-    - time in reading all a deep `watch()` watches: its line, if only one
+    - time in reading all a deep `watch()` watches: its line, if the
+      whole output has only one, packages included
     - setup, watcher, effect: own words; tracking of reactive data: `shallowRef`
   - function called for every frame: draw less, only on change
   - `useMemo` only where there is none; time in a package: no pattern counts

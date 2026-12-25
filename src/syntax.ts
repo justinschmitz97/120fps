@@ -5,17 +5,22 @@ import type { Location } from "./types.js";
 type Bundle = Stage["bundle"];
 type Element = ts.JsxOpeningLikeElement;
 
-const parsed = new Map<string, ts.SourceFile>();
+const answers = new WeakMap<Bundle, Map<string, unknown>>();
+/** Thousands of frames of a profile ask the same about the few files of a bundle. */
+export function once<Answer>(bundle: Bundle, question: string, find: () => Answer): Answer {
+  const known = answers.get(bundle) ?? new Map<string, unknown>();
+  answers.set(bundle, known);
+  if (!known.has(question)) known.set(question, find());
+  return known.get(question) as Answer;
+}
 
 /** Of a .vue file only the scripts, on their own lines. */
-export function parse({ sourceOf }: Bundle, file: string): ts.SourceFile {
-  const outside = file.endsWith(".vue") ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
-  const code = sourceOf(file).replace(outside, (text) => text.replace(/./g, " "));
-  const key = `${file} ${code}`;
-  const tree = parsed.get(key) ?? ts.createSourceFile(file.replace(/vue$/, "ts"), code, ts.ScriptTarget.Latest, true);
-  parsed.set(key, tree);
-  return tree;
-}
+export const parse = (bundle: Bundle, file: string): ts.SourceFile =>
+  once(bundle, file, () => {
+    const outside = file.endsWith(".vue") ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
+    const code = bundle.sourceOf(file).replace(outside, (text) => text.replace(/./g, " "));
+    return ts.createSourceFile(file.replace(/vue$/, "ts"), code, ts.ScriptTarget.Latest, true);
+  });
 
 /** A node and all below it of this kind, in the order of the code. */
 export function nodesIn<Kind extends ts.Node>(node: ts.Node, is: (node: ts.Node) => node is Kind): Kind[] {
@@ -32,10 +37,13 @@ const isFunction = (node: ts.Node): node is ts.FunctionLikeDeclaration =>
 
 /** The function or class that starts on this line; of several the function with this name, else the outermost. */
 export function functionNode(bundle: Bundle, { file, line }: Location, name = "") {
-  const isScope = (node: ts.Node) => isFunction(node) || ts.isClassLike(node);
-  const starts = (node: ts.Node) =>
-    lineOf(node) === line || (isFunction(node) && lineOf(node, node.parameters.pos) === line);
-  const found = nodesIn(parse(bundle, file), isScope).filter(starts);
+  const scopes = once(bundle, `functions of ${file}`, () =>
+    nodesIn(parse(bundle, file), (node) => isFunction(node) || ts.isClassLike(node)).map((node) => ({
+      node,
+      lines: [lineOf(node), lineOf(node, isFunction(node) ? node.parameters.pos : undefined)],
+    })),
+  );
+  const found = scopes.filter(({ lines }) => lines.includes(line)).map(({ node }) => node);
   return found.find((node) => node.name?.getText() === name.split(".").at(-1)) ?? found[0];
 }
 
@@ -48,24 +56,11 @@ export function rolesOf(node: ts.Node): string[] {
   return [name ?? "", ...(isFunction(node.parent) ? [] : rolesOf(node.parent))];
 }
 
-/** Whether it is an effect without a list of what it depends on. */
+const EFFECT = /^use(Layout|Insertion)?Effect$/;
+/** Whether it is an effect of React without a list of what it depends on; a hook around one may bring its own. */
 export function runsAlways(bundle: Bundle, at: Location): boolean {
   const call = functionNode(bundle, at)?.parent;
-  return !!call && ts.isCallExpression(call) && /^use\w*Effect$/.test(callee(call)) && call.arguments.length === 1;
-}
-
-/** The watcher that reads everything below what it watches; of several nobody knows which one took the time. */
-export function deepWatcher(bundle: Bundle): Location | undefined {
-  const found = bundle.files.flatMap((file) => {
-    const code = bundle.sourceOf(file);
-    const isDeep = (call: ts.CallExpression) => {
-      const [source = "", , options = ""] = call.arguments.map((one) => one.getText());
-      return callee(call) === "watch" && (/\bdeep: *true/.test(options) || code.includes(` ${source} = reactive`));
-    };
-    const calls = nodesIn(parse(bundle, file), ts.isCallExpression).filter(isDeep);
-    return calls.map((call) => ({ file, line: lineOf(call) }));
-  });
-  return found.length === 1 ? found[0] : undefined;
+  return !!call && ts.isCallExpression(call) && EFFECT.test(callee(call)) && call.arguments.length === 1;
 }
 
 const LOOPS = /^(map|filter|forEach|reduce|some|every|find|findIndex|flatMap|from)$/;

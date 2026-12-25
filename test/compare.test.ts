@@ -80,6 +80,7 @@ describe("the status of a cause", () => {
     ["the same function", "remaining", nested("findRow"), nested("findRow")],
     ["another function", "new", nested("sortRows"), nested("findRow")],
     ["another component in the same file", "new", wasted("Cell"), wasted("Row")],
+    ["another part of the same .vue file", "new", nested("The setup of A.vue"), nested("The template of A.vue")],
     ["a component that renders less often", "remaining", wasted("Row", 80), wasted("Row")],
     ["another part of a Vue file", "new", part("setup"), part("template")],
     ["another kind of leak in the same file", "new", leak("setInterval"), leak('"resize" listener')],
