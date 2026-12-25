@@ -207,7 +207,7 @@
 - file or package of workspace missing: names folder + script that builds it
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
-  - `useLoaderData`: setup with a router that has loader data
+  - `useLoaderData`: setup with a router whose loader returns real data
 - error thrown by the setup file: says so
 - nothing shows
   - `<NuxtPage>`, `<RouterView>`, `<Outlet>`: `skip`, names a page to measure

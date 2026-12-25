@@ -6,7 +6,7 @@ import { parseArgs, styleText } from "node:util";
 import * as format from "./report.js";
 import { argument, COMMAND, isFile, relative, secretsAbove } from "./env.js";
 import type { Device } from "./browser.js";
-import type { Changes } from "./compare.js";
+
 import { DEFAULT_BUDGETS, UserError, type Budgets, type Report } from "./types.js";
 
 const HELP = `120fps finds out why a UI component is slow: it mounts and uses it in a real
@@ -57,18 +57,20 @@ async function main(): Promise<number> {
     throw new UserError("--init only writes a file with props. Leave out the other options.");
 
   // Loads the browser driver, which the texts above should not wait for.
-  const { anyComponent, changesSince, isBeside, isComponent } = await import("./compare.js");
+  const compare = await import("./compare.js");
+  const { changesSince, isBeside, isComponent } = compare;
   const example = () => {
-    const file = anyComponent() ?? sourcesIn(".").find((one) => isComponent(one, ""));
+    const files = sourcesIn(".").filter((file) => isComponent(file, ""));
+    const file = files.find((file) => /components[\\/]/.test(file)) ?? files[0];
     return file && argument(file);
   };
   const changes = values.vs || !positionals.length ? changesSince(values.vs ?? "HEAD", example) : undefined;
   const base = changes && (values.vs ?? "the last commit");
-  const found: Partial<Changes> = positionals.length ? {} : changes!;
-  const { components = [], leftOut = [] } = found;
+  const { components, leftOut } = (!positionals.length && changes) || { components: [], leftOut: [] };
   // Reads the whole repository, which a component that was named does not need.
-  const { users, unused, framing } = found.affected?.() ?? { users: [], unused: [], framing: [] };
-  const matched = positionals.flatMap((target) => expand(target, isComponent, isBeside, example));
+  const none = { users: [], unused: [], framing: [] };
+  const { users, unused, framing } = (!positionals.length && changes?.affected()) || none;
+  const matched = positionals.flatMap((target) => expand(target, compare, example));
   // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
   const tests = matched.filter(({ file }) => isBeside(file) && !matched.every((one) => isBeside(one.file)));
   const targets: Target[] = [
@@ -231,12 +233,8 @@ interface Target {
   isNamed?: boolean;
 }
 
-function expand(
-  target: string,
-  isComponent: (file: string, root: string) => boolean,
-  isBeside: (file: string) => boolean,
-  example: () => string | undefined,
-): Target[] {
+type Compare = typeof import("./compare.js");
+function expand(target: string, { isBeside, isComponent }: Compare, example: () => string | undefined): Target[] {
   // A file that exists may have a `#` in its own name or in a folder's.
   const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$]+)$/.exec(target)) || [];
   if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
@@ -305,9 +303,7 @@ function parseOptions() {
     const flags = Object.keys(OPTIONS).map((name) => `--${name}`);
     const similar = flag && closest(flag, flags);
     const hint = message.includes("--vs") ? REFS_HINT : `All options: ${COMMAND} --help`;
-    throw new UserError(`${message.split(/\.\s/)[0]}.`, {
-      fix: similar ? `Did you mean ${similar}?` : hint,
-    });
+    throw new UserError(`${message.split(/\.\s/)[0]}.`, { fix: similar ? `Did you mean ${similar}?` : hint });
   }
 }
 
