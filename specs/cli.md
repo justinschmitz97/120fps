@@ -3,26 +3,34 @@
 ## targets
 
 - file, `file#Export`, folder or glob; several allowed
+  - a file that exists wins over `#`
 - no target: compares components changed since `--vs` ref, default `HEAD`
 - skipped unless named as only target: tests, stories, sidecars, setup files
+  - their number is named in the first report's notes
+- `.svelte`, `.astro` in folders, globs and changes: listed as `skip`
 - skipped unless named as file: mocks, `node_modules`, `.next`, `.nuxt`,
   `build`, `dist`, `coverage` outside `src`, `app`, `components`
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
 - `.js` counts as component only when it contains JSX
-- missing file: error names closest existing component
+- missing file or folder: error names the closest existing one
 - folder or glob without component: error names a component that exists
+- named `.ts`/`.js` without component: names a component that imports it
 - targets run one after another in one browser
 
 ## options
 
 - `--vs <ref>`: see comparing
-- `--json`: array of reports on stdout; nothing changed → `[]`
-  - every entry has same fields; `error`, `scaling`, `before`, `change`, `at`
-    left out when there is none
-  - `version`: of 120fps; `browserVersion`: of browser that measured
+- `--json`: array of reports on stdout, worst first
+  - same fields in every entry; absent → `null`, `also` → `[]`
+  - `version`: of 120fps; `base`: compared ref or `null`
+  - `environment`: `browserVersion`, `deviceFactor`, `build`, `rounds` (max, per kind);
+    `null` without browser
+  - nothing changed: one `skip` entry, empty `file`, reason in `error`
   - run aborts (wrong usage, no browser, …): one entry, verdict `error`,
-    empty `file`; message on stderr too
+    `file` only for a missing one; message on stderr too
+  - `error`: `kind`, `message`, `at`, `fix`; unexpected crash: `internal`
+  - strings on one line, except `fix`
   - numbers: one decimal
 - `--init`: writes sidecar `<name>.120fps.<ext>` with made up props
   - never overwrites
@@ -34,6 +42,7 @@
   - counts with `--vs` too
   - repeatable; same name twice: last one wins
 - misspelled option: rejected, closest one named
+- `--vs` without value or unknown ref: error names a valid form
 - `--help`, `--version`, wrong options: answered before browser driver loads
 
 ## verdict
@@ -44,6 +53,9 @@
   - with old version: metric slower, over explicit `--budget`, or new finding
 - `skip`: no component, set of parts, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
+  - changed lockfile, `package.json`, `.env*`, tsconfig, tool config:
+    cannot be compared
+  - async server component: names a component file it renders
 - `error`: component fails to build or mount, or 120fps itself fails
 - one broken component never stops others
 
@@ -67,16 +79,27 @@
   - interaction names cut to 26 characters; `→ click "B"`: control revealed
     by another one
   - over budget, but not slower than old version: passes, says so
-- ms: one decimal below 10, else whole
+- finding: `new`/`remaining`/`fixed` before title, other metrics after cost
+- controls not tried: count and 3 names; reasons in JSON
+- one named component, `pass`, made-up props: last lines name `--init`
+- ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits
 - progress on stderr: current file, `2 of 5` when several
-  - terminal: one line that also names step; else one line per file
+  - terminal: one line that also names step
+  - else: one line per step, repeated every 5 s while it lasts
 - several components, or changed ones: ends with
-  - counts and ref compared with
-  - one line each: `FAIL` by times over budget or slower, `ERROR`, `SKIP`;
-    ≤ 40 lines
-- terminal: wrapped to its width, at least 60 columns
-- colors: terminal only; `NO_COLOR` and `FORCE_COLOR` win
+  - counts of measured ones, ref compared with, number not measured
+  - `FAIL` by times over budget or slower, `ERROR`, `SKIP`; ≤ 40 rows
+  - same `skip` reason shares one row
+- last line: 120fps and browser version, build, device factor
+- terminal: wrapped to its width, at least 40 columns
+- colors: terminal only; `NO_COLOR` and `FORCE_COLOR` win; no green
 - text of component (labels, exceptions): control characters removed,
-  cut after 400 characters
+  one line, cut after 400 characters
+- values of `.env*` files above the component → `***`, also URL-encoded and
+  base64; kept: under 6 chars, plain words, numbers
 - output of project's own config, plugins and Sass: dropped
 - `GITHUB_STEP_SUMMARY` set: counts and table appended to that file
+- hints start with `pnpm`, `yarn`, `bunx` or `npx 120fps`: by lockfile or
+  `packageManager`, if 120fps is installed there
+- browser files go to `TEMP/120f<pid>-…`; removed at end, after a hard kill
+  by the next run

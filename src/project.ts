@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import ts = require("typescript");
+import { argument, COMMAND } from "./env.js";
 import { NothingToMeasure, UserError } from "./types.js";
 
 export interface Project {
@@ -318,9 +319,11 @@ export function measureInstead(file: string, project = findProject(file)): strin
   // A Set is walked to its end, so this follows what the imports import.
   for (const one of files) for (const next of localImports(one, project)) files.add(next);
   const isClient = (one: string) => /^\s*["']use client["']/m.test(readFileSync(one, "utf8"));
-  return !("next" in project.dependencies) || [...files].some(isClient)
-    ? "Measure the client components it renders."
-    : "It renders no client component of your own, so there is nothing to measure here.";
+  const client = [...files].find(isClient);
+  if (client) return `Measure a client component it renders: ${COMMAND} ${argument(client)}`;
+  return "next" in project.dependencies
+    ? "It renders no client component of your own, so there is nothing to measure here."
+    : "Measure the client components it renders.";
 }
 
 export function localImports(entry: string, { appRoot }: Project): string[] {

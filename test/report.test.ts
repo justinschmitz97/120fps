@@ -1,12 +1,20 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { closeCalls, describeError, formatMarkdown, formatReport, formatSummary, tidy, wrap } from "../src/report.js";
+import {
+  closeCalls,
+  describeError,
+  formatMarkdown,
+  formatReport,
+  formatSummary,
+  tidy,
+  toJson,
+  wrap,
+} from "../src/report.js";
 import { UserError, type Finding, type Metric, type Report } from "../src/types.js";
 import { reportsOf, run, tempDir } from "./files.js";
 
 const report = (overrides: Partial<Report>): Report => ({
   version: "1.0.0",
-  browserVersion: "140.0.0.0",
   file: "src/Table.tsx",
   component: path.parse(overrides.file ?? "Table").name,
   verdict: "pass",
@@ -128,10 +136,56 @@ describe("the report", () => {
       message: "No component.",
       fix: "Name one.",
     });
-    const { message, fix } = describeError(new TypeError("x is undefined"));
-    expect(message.split("\n")).toHaveLength(4);
+    const { kind, message, fix } = describeError(new TypeError("x is undefined"));
+    expect([kind, message.split("\n").length]).toEqual(["internal", 4]);
     expect(message).toMatch(/^120fps itself failed: TypeError: x is undefined\n/);
     expect(fix).toMatch(/issues \(120fps [\d.]+, Node v/);
+    const long = Object.assign(new Error("chdir"), { code: "ENAMETOOLONG" });
+    expect(describeError(long).message).toContain("The path is too long");
+  });
+
+  it("keeps a message on one line and hides what a .env file holds, however it is written", () => {
+    const secret = "s3cr3t key";
+    const forms = [secret, encodeURIComponent(secret), Buffer.from(secret).toString("base64")];
+    const { error } = tidy(report({ error: { message: `a ${forms.join(" ")}\nPASS` } }), [secret, ...forms]);
+    expect(error!.message).toBe("a *** *** *** PASS");
+  });
+
+  it("prints every JSON report with the same fields, the worst first", () => {
+    const failing = report({
+      file: "src/Slow.tsx",
+      verdict: "fail",
+      metrics: [metric("mount", 60, { fails: true })],
+      findings: [{ id: finding.id, metric: "mount", ms: 80, title: finding.title, fix: finding.fix }],
+    });
+    const [first, second] = JSON.parse(toJson([report({}), failing], "main"));
+    expect(first).toMatchObject({
+      file: "src/Slow.tsx",
+      base: "main",
+      environment: null,
+      given: null,
+      scaling: null,
+      error: null,
+      metrics: [{ before: null, change: null }],
+      findings: [{ also: [], at: null, status: null }],
+    });
+    expect(Object.keys(second)).toEqual(Object.keys(first));
+  });
+
+  it("shows what became of a finding, where else it costs, what was not tried, and seconds as such", () => {
+    const shown = lines({
+      metrics: [metric("mount", 1643)],
+      findings: [{ ...finding, status: "remaining", also: ["update"] }],
+      untried: ["A", "B", "C", "D"].map((control) => ({ control, reason: "covered" })),
+    });
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        "mount 1.64 s still over budget (50 ms)",
+        "1. remaining: formatRow is slow",
+        "src/rows.ts:12 ~80 ms of mount (also update)",
+        "not tried: 4 (A, B, C, …), each with its reason in --json",
+      ]),
+    );
   });
 
   it("wraps between words, below the start of the text, and keeps places in one piece", () => {
@@ -142,6 +196,24 @@ describe("the report", () => {
       "     src/components/Table.tsx:120",
       "     mount",
       "  mount  9 ms",
+    ]);
+  });
+
+  it("keeps the verdict beside a long path and goes on below the number on a narrow screen", () => {
+    expect(wrap("FAIL src/components/Table.tsx", 20)).toBe("FAIL src/components/Table.tsx");
+    expect(wrap("  mount    60 ms  3× slower than before", 30).split("\n")).toEqual([
+      "  mount    60 ms  3× slower",
+      "           than before",
+    ]);
+  });
+
+  it("gives files that were not measured for one reason one row", () => {
+    const skipped = ["a.ts", "b.ts", "c.ts", "d.ts"].map((file) =>
+      report({ file, component: "", verdict: "skip", error: { message: "Cannot be compared." } }),
+    );
+    expect(formatSummary(skipped, "main").split("\n")).toEqual([
+      "No component to measure compared with main; 4 not measured",
+      "SKIP  a.ts, b.ts, c.ts and 1 more  Cannot be compared.",
     ]);
   });
 
@@ -156,7 +228,7 @@ describe("the report", () => {
       report({ file: "src/Leak.tsx", verdict: "fail", findings: [finding] }),
     ];
     expect(formatSummary(reports, "main").split("\n")).toEqual([
-      "6 components compared with main: 3 fail, 1 error, 1 skip, 1 pass",
+      "5 components compared with main: 3 fail, 1 error, 1 pass; 1 not measured",
       "FAIL  src/Slower.tsx  mount 60 ms 3× slower than before (20 ms)",
       "FAIL  src/Slow.tsx  mount 100 ms over budget (50 ms)",
       "FAIL  src/Leak.tsx  formatRow is slow",
@@ -217,7 +289,7 @@ export default function Ticker() {
     });
     const env = { CHROME_PATH: path.join(root, "no-chrome") };
     const [report] = reportsOf(await run(root, ["Ticker.tsx", "--json"], { env })).reports;
-    expect(report!.browserVersion).toMatch(/^\d+\./);
+    expect(report!.environment).toMatchObject({ browserVersion: expect.stringMatching(/^\d+\./), build: "production" });
     expect(report!.notes).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/^CHROME_PATH .*no-chrome did not start \(.+\), so [\w ]+ [\d.]+ measured\.$/),

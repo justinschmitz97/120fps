@@ -4,7 +4,7 @@ import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import type { BundleInput } from "./bundle.js";
 import type { Overlay } from "./compare.js";
-import { madeUpEnv } from "./env.js";
+import { COMMAND, madeUpEnv } from "./env.js";
 import { locateStack } from "./locate.js";
 import { measureInstead, posix } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
@@ -107,7 +107,7 @@ export class Loader {
     const sidecar = input.sidecar && path.basename(input.sidecar);
     const madeUp = this.made.props.slice(0, 6).map(([name]) => name);
     const values = madeUp.length ? `made-up values for ${madeUp.join(", ")}` : "";
-    const init = `npx 120fps ${this.report.file} --init`;
+    const init = `${COMMAND} ${this.report.file} --init`;
     if (!error && sidecar) return new UserError(`It renders nothing with the props in ${sidecar}.`);
     if (!error)
       return new NothingToMeasure(

@@ -136,6 +136,20 @@ describe("what changed since a ref", () => {
     expect(names(unused)).toEqual(["packages/ui/src/theme.css", "templates/{{name}}.ts"]);
   });
 
+  it("sets apart what it cannot compare, lists Svelte files and passes over tests", () => {
+    const names = ["pnpm-lock.yaml", "vite.config.ts", "Old.svelte", "e2e/shop.spec.ts"];
+    const root = repository(Object.fromEntries(names.map((name) => [name, "old"])));
+    write(root, Object.fromEntries(names.map((name) => [name, "new"])));
+
+    const { components, unused, uncomparable } = changesSince("HEAD");
+    const short = (files: string[]) => files.map((file) => path.relative(root, file)).sort();
+    expect([short(components), unused, short(uncomparable)]).toEqual([
+      ["Old.svelte"],
+      [],
+      ["pnpm-lock.yaml", "vite.config.ts"],
+    ]);
+  });
+
   it("judges build folders the same from a subfolder and names the changed files it leaves out", () => {
     const names = ["src/components/build/Status.tsx", "features/build/Feat.tsx", "features/build/Feat.test.tsx"];
     const root = repository(Object.fromEntries(names.map((name) => [name, view("old")])));

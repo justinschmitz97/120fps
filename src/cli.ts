@@ -1,32 +1,44 @@
-import { appendFileSync, existsSync, globSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  globSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs, styleText } from "node:util";
 import * as format from "./report.js";
+import { argument, COMMAND, relative, secretsAbove } from "./env.js";
 import type { Device } from "./browser.js";
 import type { Changes } from "./compare.js";
 import { DEFAULT_BUDGETS, UserError, type Budgets, type Report } from "./types.js";
 
-const HELP = `120fps finds out why a UI component is slow. It mounts it in a real browser, uses it, and points at the code.
+const HELP = `120fps finds out why a UI component is slow: it mounts and uses it in a real
+browser and points at the code.
 
-  npx 120fps                          components changed since the last commit, compared with it
-  npx 120fps src/Table.tsx            one component; Table.tsx#Row picks another export
-  npx 120fps src "app/**/*.tsx"       folders and globs
-  npx 120fps src/Table.tsx --vs HEAD  did my change help? compares with the last commit
-  npx 120fps --vs main                in CI: fails when a changed component got slower than on main
+  npx 120fps                        components changed since the last commit
+  npx 120fps src/Table.tsx          one file; Table.tsx#Row: that export
+  npx 120fps src "app/**/*.tsx"     folders and globs
+  npx 120fps Table.tsx --vs HEAD    did my change help?
+  npx 120fps --vs main --json       CI: fails on what got slower than on main
+  npx 120fps Table.tsx --init       writes Table.120fps.tsx to edit its props
+  npx 120fps src --budget mount=99  limits in ms, default mount=${DEFAULT_BUDGETS.mount},
+                                    update=${DEFAULT_BUDGETS.update},interaction=${DEFAULT_BUDGETS.interaction};
+                                    next to --vs only yours count
+Options: --vs <ref>, --json, --init, --budget <list>, -v, --version, -h, --help
 
-Options
-  --vs <ref>       compare with a git ref; without files, measures what changed since then
-  --json           print the full report as JSON
-  --init           write Table.120fps.tsx, to give the component real props
-  --budget <list>  milliseconds, default mount=${DEFAULT_BUDGETS.mount},update=${DEFAULT_BUDGETS.update},interaction=${DEFAULT_BUDGETS.interaction}
-                   next to --vs only the limits you set count
-  -v, --version    -h, --help
-
-Props come from Table.120fps.tsx, else Table.stories.tsx, else the component's types.
-Providers come from 120fps.setup.tsx beside package.json: export default ({ children }) => <App>{children}</App>.
+Props: Table.120fps.tsx, else Table.stories.tsx, else the component's types.
+Providers: 120fps.setup.tsx beside package.json,
+  export default ({ children }) => <App>{children}</App>
 Times are main-thread milliseconds on a mid-range phone.
-Exit code: 0 fine, 1 too slow, slower, hangs, leaks or throws in use, 2 could not measure (it throws while rendering, or a file you name has no component).`;
+Exit code: 0 fine, 1 too slow/slower/hangs/leaks/throws, 2 could not measure
+(throws while rendering, or a file you name has no component). A changed file
+that cannot be measured is listed and leaves the exit code as it is.`;
 
 const OPTIONS = {
   vs: { type: "string" },
@@ -42,34 +54,39 @@ const toStderr = process.stderr.write.bind(process.stderr);
 const print = (text: string) => (toStdout(`${text}\n`), 0);
 
 let device: Promise<Device> | undefined;
+const REFS_HINT = "For example: --vs HEAD or --vs main";
 
 async function main(): Promise<number> {
   const { values, positionals } = parseOptions();
-  if (values.help) return print(HELP);
+  if (values.help) return print(HELP.replaceAll("npx 120fps", COMMAND));
   if (values.version) return print(format.VERSION);
   const budgets = parseBudgets(values.budget?.join(","));
-  if (values.vs === "") throw new UserError("--vs needs a git ref, but got an empty one.");
+  if (values.vs === "") throw new UserError("--vs needs a git ref, but got an empty one.", { fix: REFS_HINT });
   if (values.init && Object.keys(values).length > 1)
     throw new UserError("--init only writes a file with props. Leave out the other options.");
 
   // Loads the browser driver, which the texts above should not wait for.
   const { anyComponent, changesSince, isBeside, isComponent } = await import("./compare.js");
-  const changes = values.vs || !positionals.length ? changesSince(values.vs ?? "HEAD") : undefined;
+  const example = () => {
+    const file = anyComponent() ?? sourcesIn(".").find((one) => statSync(one).isFile() && isComponent(one, ""));
+    return file && argument(file);
+  };
+  const changes = values.vs || !positionals.length ? changesSince(values.vs ?? "HEAD", example) : undefined;
   const base = changes && (values.vs ?? "the last commit");
   const found: Partial<Changes> = positionals.length ? {} : changes!;
   const { components = [], users = [], unused = [], leftOut = [] } = found;
-  const example = () =>
-    anyComponent() ?? sourcesIn(".").find((file) => statSync(file).isFile() && isComponent(file, ""));
-  // The shell also puts tests and stories in when it expands a pattern.
-  const wanted = positionals.filter((name) => !isBeside(name));
+  const matched = positionals.flatMap((target) => expand(target, isComponent, isBeside, example));
+  // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
+  const tests = matched.filter(({ file }) => isBeside(file) && !matched.every((one) => isBeside(one.file)));
   const targets: Target[] = [
-    ...(wanted.length ? wanted : positionals).flatMap((target) => expand(target, isComponent, example)),
+    ...matched.filter((target) => !tests.includes(target)),
     ...[...components, ...users.slice(0, MAX_USERS)].map((file) => ({ file })),
   ];
-  if (!targets.length && !unused.length && !leftOut.length) {
-    const file = example() ?? "src/Button.tsx";
-    const hint = `No component changed since ${base}.\n\nMeasure one with: npx 120fps ${argument({ file })}${values.vs ? "" : "\nMeasure what this branch changed with: npx 120fps --vs main"}\n`;
-    return values.json ? (toStderr(hint), print("[]")) : (toStdout(hint), 0);
+  if (!targets.length && !unused.length && !leftOut.length && !changes?.uncomparable.length) {
+    const message = `No component changed since ${base}.`;
+    const fix = `Measure one with: ${COMMAND} ${example() ?? "<file>"}${values.vs ? "" : `\nMeasure what this branch changed with: ${COMMAND} --vs main`}`;
+    const nothing: Report = { ...format.emptyReport(""), verdict: "skip", error: { message, fix } };
+    return print(values.json ? format.toJson([nothing], base) : `${message}\n\n${fix}`);
   }
   if (values.init) {
     const { writeSidecar } = await import("./sidecar.js");
@@ -77,7 +94,7 @@ async function main(): Promise<number> {
     for (const target of targets) {
       try {
         const sidecar = relative(writeSidecar(target.file, target.exportName));
-        print(`Wrote ${sidecar}. Edit the props, then: npx 120fps ${argument(target)}`);
+        print(`Wrote ${sidecar}. Edit the props, then: ${COMMAND} ${argument(target.file, target.exportName)}`);
       } catch (error) {
         code = 2;
         toStderr(`${relative(target.file)}: ${explain(format.describeError(error))}`);
@@ -90,24 +107,32 @@ async function main(): Promise<number> {
   process.stdout.write = process.stderr.write = silence;
   // The browser starts while the compiler and the bundler still load.
   const browser = await import("./browser.js");
+  const scratch = useScratch();
   device = browser.Device.start();
-  device.catch(() => {});
+  // Added after the browser driver's own exit handler, which ends the browser first.
+  void device.then(() => process.on("exit", () => remove(scratch))).catch(() => {});
   const hasColor = styleText("bold", "", { stream: process.stdout }) !== "";
   const { isTTY, columns } = process.stdout;
-  const show = (text: string) => print(isTTY ? format.wrap(text, Math.max(60, columns)) : text);
+  const show = (text: string) => print(isTTY ? format.wrap(text, Math.max(40, columns)) : text);
   const reports: Report[] = [];
   for (const [index, target] of targets.entries()) {
     const label = `${targets.length > 1 ? `${index + 1} of ${targets.length} ` : ""}${relative(target.file)}`;
-    if (process.stderr.isTTY) status(`${label}…`);
-    else toStderr(`${label}…\n`);
+    status(`${label}…`);
     const { measure } = await import("./measure.js");
     const progress = (step: string) => status(`${label}: ${step}…`);
     const options = { device, budgets, exportName: target.exportName, before: changes?.overlay, progress };
-    const report = format.tidy(await measure(target.file, options));
+    const report = format.tidy(await measure(target.file, options), secretsAbove(target.file));
     status("");
+    const name = argument(target.file, target.exportName);
+    if (!index && tests.length) report.notes.push(`Not measured: ${tests.length} tests, stories and 120fps files.`);
     if (users.includes(target.file)) report.notes.unshift("Measured because it uses code that changed.");
     if (report.metrics.some(({ fails, total, budget }) => !fails && total > budget))
-      report.notes.push(`Not slower, but still over budget. To see why: npx 120fps ${argument(target)}`);
+      report.notes.push(`Not slower, but still over budget. To see why: ${COMMAND} ${name}`);
+    const isHelper = report.verdict === "skip" && target.isNamed && /\.[jt]s$/.test(target.file);
+    const imports = new RegExp(`from\\s+["'][^"']*/${path.parse(target.file).name}["']`);
+    const user =
+      isHelper && sourcesIn(".").find((one) => isComponent(one, "") && imports.test(readFileSync(one, "utf8")));
+    if (user) report.error!.fix ??= `Measure a component that uses it: ${COMMAND} ${argument(user)}`;
     reports.push(report);
     if (!values.json) show(`${format.formatReport(report, hasColor)}\n`);
   }
@@ -115,14 +140,21 @@ async function main(): Promise<number> {
     reports.push({ ...format.emptyReport(relative(file)), verdict: "skip", error: { message } });
   for (const file of users.slice(MAX_USERS))
     skip(file, `Uses code that changed, but only the ${MAX_USERS} nearest such components are measured.`);
-  const naming = `Name one it affects: npx 120fps <file> --vs ${values.vs ?? "HEAD"}`;
+  const naming = `Name one it affects: ${COMMAND} <file> --vs ${values.vs ?? "HEAD"}`;
   for (const file of unused) skip(file, `Changed, but no component imports it by itself. ${naming}`);
   for (const file of leftOut)
-    skip(file, `Changed, but left out as build output. To measure it: npx 120fps ${argument({ file })}`);
-  if (values.json) print(JSON.stringify(reports, null, 2));
+    skip(file, `Changed, but left out as build output. To measure it: ${COMMAND} ${argument(file)}`);
+  for (const file of changes?.uncomparable ?? [])
+    skip(file, "Cannot be compared: both sides use today's packages and config.");
+  if (values.json) print(format.toJson(reports, base));
   else if (reports.length > 1 || !positionals.length) show(format.formatSummary(reports, base, hasColor));
-  else if (!changes && reports[0]!.metrics.length)
-    print(`After a change: npx 120fps ${argument(targets[0]!)} --vs HEAD`);
+  else if (!changes && reports[0]!.metrics.length) {
+    const name = argument(targets[0]!.file, targets[0]!.exportName);
+    print(`After a change: ${COMMAND} ${name} --vs HEAD`);
+    if (reports[0]!.verdict === "pass" && reports[0]!.props.startsWith("made up"))
+      print(`The props were made up. To measure with real ones: ${COMMAND} ${name} --init`);
+  }
+  if (!values.json) show(format.environmentLine(reports));
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, format.formatMarkdown(reports, base));
   const verdicts = new Set(reports.map(({ verdict }) => verdict));
@@ -133,14 +165,6 @@ async function main(): Promise<number> {
   return verdicts.has("error") || isMissing || isEmpty ? 2 : 0;
 }
 
-const relative = (file: string) => path.relative(process.cwd(), file).replaceAll("\\", "/");
-
-/** As a shell takes it. */
-function argument({ file, exportName }: Target): string {
-  const target = exportName ? `${relative(file)}#${exportName}` : relative(file);
-  return /[\s()[\]&]/.test(target) ? `"${target}"` : target;
-}
-
 const explain = ({ message, fix }: { message: string; fix?: string }) => `${message}${fix ? `\n→ ${fix}` : ""}\n`;
 
 function silence(_text: unknown, encoding?: unknown, done = encoding): boolean {
@@ -148,8 +172,45 @@ function silence(_text: unknown, encoding?: unknown, done = encoding): boolean {
   return true;
 }
 
+let step = "";
+// Without a terminal, a long step is named again, so that the run does not look stuck.
+const beat = setInterval(() => step && toStderr(`${step}\n`), 4500).unref();
+
 function status(text: string): void {
-  if (process.stderr.isTTY) toStderr(`\r\x1b[K${text.slice(0, process.stderr.columns - 1)}`);
+  if (process.stderr.isTTY) return void toStderr(`\r\x1b[K${text.slice(0, process.stderr.columns - 1)}`);
+  step = text;
+  if (text) toStderr(`${text}\n`);
+  beat.refresh();
+}
+
+function remove(folder: string): void {
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch {
+    // Something still holds a file in it; a later run removes it.
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // Any other code means that it runs, but belongs to someone else.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+/** A temp folder for this run, which a later one removes if it was killed. Short, for the socket paths of macOS. */
+function useScratch(): string {
+  const temp = tmpdir();
+  for (const name of readdirSync(temp)) {
+    const pid = Number(/^120f(\d+)-/.exec(name)?.[1]);
+    if (pid && !isAlive(pid)) remove(path.join(temp, name));
+  }
+  const own = mkdtempSync(path.join(temp, `120f${process.pid}-`));
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = own;
+  return own;
 }
 
 const MAX_USERS = 5;
@@ -164,32 +225,36 @@ interface Target {
 function expand(
   target: string,
   isComponent: (file: string, root: string) => boolean,
+  isBeside: (file: string) => boolean,
   example: () => string | undefined,
 ): Target[] {
-  const [name, exportName] = target.split("#") as [string, string?];
+  // A file that exists may have a `#` in its own name or in a folder's.
+  const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$]+)$/.exec(target)) || [];
   if (existsSync(name) && statSync(name).isFile()) return [{ file: path.resolve(name), exportName, isNamed: true }];
   const isFolder = existsSync(name);
   const root = path.resolve(isFolder ? name : ".");
   const found = isFolder ? sourcesIn(name) : matches(name.replaceAll("\\", "/"));
   const files = found
     .map((file) => path.resolve(root, file))
-    .filter((file) => statSync(file).isFile() && isComponent(file, root))
+    .filter((file) => statSync(file).isFile())
+    .filter((file) => isComponent(file, root) || isBeside(file) || /\.(svelte|astro)$/.test(file))
     .sort();
-  if (files.length) return files.map((file) => ({ file }));
+  if (files.some((file) => !isBeside(file))) return files.map((file) => ({ file }));
   if (isFolder || /[*?{]/.test(name)) {
     const file = example();
     throw new UserError(`No component in ${name}. Looked for .tsx, .jsx, .vue, and .js with JSX.`, {
-      fix: file ? `Name a component: npx 120fps ${argument({ file })}` : "Run 120fps where your components are.",
+      fix: file ? `Name a component: ${COMMAND} ${file}` : "Run 120fps where your components are.",
     });
   }
-  const similar = closest(name, sourcesIn("."));
-  throw new UserError(`${name} does not exist in ${process.cwd()}.`, {
-    fix: similar ? `Did you mean ${argument({ file: similar, exportName })}?` : "Give the path from this folder.",
-  });
+  // A name without an extension was meant to be a folder.
+  const candidates = sourcesIn(".").map((file) => (path.extname(name) ? file : path.dirname(file)));
+  const similar = closest(name, candidates);
+  const fix = similar ? `Did you mean ${argument(similar, exportName)}?` : "Give the path from this folder.";
+  throw Object.assign(new UserError(`${name} does not exist in ${process.cwd()}.`, { fix }), { file: name });
 }
 
 const sourcesIn = (folder: string) =>
-  globSync("**/*.{tsx,jsx,vue,js}", { cwd: folder, exclude: (entry) => entry === "node_modules" });
+  globSync("**/*.{tsx,jsx,vue,js,svelte,astro}", { cwd: folder, exclude: (entry) => entry === "node_modules" });
 
 /** Next.js folders like `[id]` look like a character class. */
 function matches(pattern: string): string[] {
@@ -222,8 +287,9 @@ function parseOptions() {
     const flag = code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'(-[^']*)'/.exec(message)?.[1] : undefined;
     const flags = Object.keys(OPTIONS).map((name) => `--${name}`);
     const similar = flag && closest(flag, flags);
+    const hint = message.includes("--vs") ? REFS_HINT : `All options: ${COMMAND} --help`;
     throw new UserError(`${message.split(/\.\s/)[0]}.`, {
-      fix: similar ? `Did you mean ${similar}?` : "All options: npx 120fps --help",
+      fix: similar ? `Did you mean ${similar}?` : hint,
     });
   }
 }
@@ -231,8 +297,8 @@ function parseOptions() {
 function parseBudgets(list?: string): Partial<Budgets> {
   const budgets: Partial<Budgets> = {};
   for (const entry of list?.split(",") ?? []) {
-    const [name, value] = entry.split("=") as [keyof Budgets, string];
-    if (!(name in DEFAULT_BUDGETS) || !(Number(value) > 0))
+    const [name, value, extra] = entry.split("=") as [keyof Budgets, string, string?];
+    if (extra !== undefined || !Object.hasOwn(DEFAULT_BUDGETS, name) || !(Number(value) > 0))
       throw new UserError(`--budget takes ${Object.keys(DEFAULT_BUDGETS).join("=<ms>,")}=<ms>, not "${entry}".`);
     budgets[name] = Number(value);
   }
@@ -244,9 +310,12 @@ process.on("SIGINT", () => process.exit(130));
 main()
   .catch((thrown) => {
     status("");
-    const error = format.describeError(thrown);
-    if (process.argv.includes("--json")) print(JSON.stringify([{ ...format.emptyReport(""), error }], null, 2));
-    toStderr(explain(error));
+    const file = (thrown instanceof UserError && thrown.file) || "";
+    // What reaches this place without a kind of its own is about the command.
+    const usage = { kind: "usage" as const, fix: `All options: ${COMMAND} --help` };
+    const report = format.tidy({ ...format.emptyReport(file), error: { ...usage, ...format.describeError(thrown) } });
+    if (process.argv.includes("--json")) print(format.toJson([report]));
+    toStderr(explain(report.error!));
     return 2;
   })
   .then(async (code) => {
