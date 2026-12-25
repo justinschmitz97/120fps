@@ -54,8 +54,8 @@ export interface Adapter {
 
 /** What the page, the harness and the command line share. */
 interface State {
-  /** `isLate`: nothing was on the page any more. */
-  errors: { message: string; stack: string; isLate: boolean }[];
+  /** `isLate`: nothing was on the page any more. `afterAction`: maybe only since a stand-in returned nothing. */
+  errors: { message: string; stack: string; isLate: boolean; afterAction?: boolean }[];
   /** A stand-in for a server action has returned nothing since the last look at the errors. */
   calledAction?: boolean;
   isLate: boolean;
@@ -87,7 +87,7 @@ declare global {
   }
 }
 
-const look = { domNodes, isWaiting, unknownTags, handlersOf, labelOf };
+const look = { domNodes, lacks, unknownTags, handlersOf, labelOf };
 const api = { ...look, report, takeErrors, settle, finishAnimations, step };
 const empty = { errors: [], scenes: [], types: [], commits: null, handles: null, measured: null };
 const fps = (window.__fps = { ...api, ...empty, ready: false, isLive: true, isLate: false } as unknown as Page);
@@ -98,8 +98,8 @@ function report(error: unknown): void {
   const { name, message, stack = "" } = error instanceof Error ? error : new Error(String(error));
   // A cleanup that aborts its request rejects it, since requests stay open here.
   if (/ResizeObserver loop/.test(message) || name === "AbortError") return;
-  if (fps.calledAction && /undefined/.test(message)) return;
-  if (fps.errors.length < 20) fps.errors.push({ message, stack, isLate: fps.isLate });
+  const afterAction = fps.calledAction && /undefined/.test(message);
+  if (fps.errors.length < 20) fps.errors.push({ message, stack, isLate: fps.isLate, afterAction });
 }
 window.addEventListener("error", (event) => report(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => report(event.reason));
@@ -111,8 +111,15 @@ function takeErrors(): State["errors"] {
   return fps.errors.splice(0);
 }
 
+/** Without a click the component itself ends the page, over and over for a user. */
+function reportEnd(what: string): void {
+  if (!navigator.userActivation.isActive) report(new Error(`It ${what} by itself, so nobody could use it.`));
+}
+(window as unknown as { navigation: EventTarget }).navigation.addEventListener("navigate", (event) => {
+  if ((event as Event & { navigationType: string }).navigationType === "reload") reportEnd("reloads the page");
+});
 const quiet = { open: () => null, alert() {}, print() {}, confirm: () => true, prompt: () => "" };
-Object.assign(window, quiet, { process: { env: {}, browser: true } });
+Object.assign(window, quiet, { close: () => reportEnd("closes the window") }, { process: { env: {}, browser: true } });
 
 // --- timers: those up to half a second that a step sets, such as a debounced search, are part of its cost ---
 
@@ -250,12 +257,29 @@ function domNodes(): number {
   return elements || Number(!!document.body.innerText.trim());
 }
 
-/** Nothing but a spinner or a skeleton is there. */
-function isWaiting(): boolean {
+/** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
+function lacks(): string | undefined {
   const text = document.body.innerText.trim();
-  const signs =
-    '[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])';
-  return text.length < 30 && (/^(loading|please wait)/i.test(text) || !!document.querySelector(signs));
+  const has = (selector: string) => !!document.querySelector(selector);
+  const signs = `[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])`;
+  const isPulsing = !text && has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]');
+  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(signs) || isPulsing)) return "a loading state";
+  if (!text && ![...document.querySelectorAll("body *")].some(isPainted)) return "nothing";
+  // A form that asks for the password is what it wants to show.
+  if (text.length > 120 || has("input, select, textarea")) return;
+  if (/^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|access|use)\b|\bnot (signed|logged) in\b/i.test(text))
+    return "what it shows without a signed-in user";
+  const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
+  if (noData.test(text)) return "its message for missing data";
+}
+
+/** Media, controls, and boxes with a color, a border or an icon font, even when only the app gives them a size. */
+function isPainted(element: Element): boolean {
+  const { backgroundColor, backgroundImage, borderWidth, boxShadow } = getComputedStyle(element);
+  const isBox = !/, 0\)$/.test(backgroundColor) || `${backgroundImage}${boxShadow}` !== "nonenone";
+  const hasIcon = ["::before", "::after"].some((pseudo) => /["(]/.test(getComputedStyle(element, pseudo).content));
+  const media = "img, svg, canvas, video, audio, iframe, input, textarea, select, button, progress, meter";
+  return isBox || /[1-9]/.test(borderWidth) || hasIcon || element.matches(media);
 }
 
 /** Elements no browser knows: what Vue makes of a component that is not registered. */

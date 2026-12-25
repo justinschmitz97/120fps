@@ -26,17 +26,24 @@ export function keepFiles(root: string): void {
   const guard = (owner: any, name: string, position: number, instead: (args: any[], original: any) => unknown) => {
     const original = owner[name];
     owner[name] = function guarded(...args: any[]) {
-      return mayChange(args[position]) ? original.apply(this, args) : instead(args, original);
+      const [target, flags] = args;
+      const isWriting = typeof flags === "number" ? flags & 3 : /^([wa][xs]?\+?|rs?\+)$/.test(flags);
+      if (name.startsWith("open") && !isWriting) return original.apply(this, args);
+      const isKept = !mayChange(args[position]) || (name.startsWith("rename") && !mayChange(target));
+      return isKept ? instead(args, original) : original.apply(this, args);
     };
   };
   const later = (args: any[]) => void queueMicrotask(() => args.at(-1)?.(null));
-  for (const name of ["writeFile", "appendFile", "mkdir", "unlink", "rm", "rename", "copyFile", "cp"]) {
-    const position = /^(rename|copyFile|cp)$/.test(name) ? 1 : 0;
+  const second = ["rename", "copyFile", "cp", "symlink", "link"];
+  for (const name of [...second, "writeFile", "appendFile", "truncate", "mkdir", "unlink", "rm", "rmdir"]) {
+    const position = Number(second.includes(name));
     guard(fs, `${name}Sync`, position, () => {});
     guard(fs.promises, name, position, async () => {});
     guard(fs, name, position, later);
   }
-  guard(fs, "createWriteStream", 0, ([, ...options], original) => original(devNull, ...options));
+  const toNowhere = ([, ...options]: any[], original: any) => original(devNull, ...options);
+  for (const name of ["open", "openSync", "createWriteStream"]) guard(fs, name, 0, toNowhere);
+  guard(fs.promises, "open", 0, toNowhere);
   syncBuiltinESMExports();
   process.on("exit", () => {
     for (const file of created) fs.rmSync(file, { recursive: true, force: true });
