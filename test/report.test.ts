@@ -83,6 +83,8 @@ describe("the report", () => {
     const shown = (total: number) => lines({ metrics: [metric("mount", total)], findings: [finding] }).join("\n");
     expect(shown(20)).toContain("minor: formatRow is slow");
     expect(shown(60)).toContain("1. formatRow is slow");
+    const growing = { ...finding, id: "superlinear" as const, ms: 99 };
+    expect(lines({ metrics: [metric("mount", 20)], findings: [growing] })).toContain("1. formatRow is slow");
   });
 
   it("shows what changed next to the old number", () => {

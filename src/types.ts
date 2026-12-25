@@ -49,6 +49,8 @@ export interface Finding {
   title: string;
   fix: string;
   at?: Location;
+  /** The function or package it is about, when its place is a line in there; only until findings are merged. */
+  subject?: string;
   /** Next to an old version only. */
   status?: "new" | "remaining" | "fixed";
 }

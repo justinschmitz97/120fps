@@ -3,6 +3,7 @@ import type { Candidate } from "./diagnose.js";
 import type { Commit, RenderRecord } from "./runtime/page.js";
 import { locateCode } from "./locate.js";
 import { captured } from "./project.js";
+import { elementsOf, lineOf, loopsAround, propsOf } from "./syntax.js";
 import type { Location } from "./types.js";
 
 export interface Component {
@@ -11,6 +12,8 @@ export interface Component {
   scriptShare?: number;
 }
 
+/** Goes with every memo(): it compares the props and not what is in them. */
+export const IN_PLACE = "What it shows has to be replaced by a new object then, never changed in place.";
 const ENDLESS_RENDERS = 50;
 export const READS_LAYOUT =
   /[\w.]*\.(?:(?:offset|client|scroll)(?:Width|Height|Top|Left)\b|getBoundingClientRect\(\)|innerText)|getComputedStyle/g;
@@ -21,8 +24,8 @@ const READS_PAGE = new RegExp(`\\.current\\b|querySelector|getElementById|${READ
 export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Sample, own = 0) {
   const weigh = (records: { weight: number }[]) => records.reduce((sum, { weight }) => sum + weight, 0);
   const all = commits.flatMap((commit) => commit.renders);
-  // What functions of the project take, `own`, is not spread over all renders: it belongs to the components calling them.
-  const msPerWeight = (cost.script * Math.max(0, 1 - own)) / Math.max(1, weigh(commits));
+  // What functions of the project and of packages take, `own`, belongs to the components they run in, not to all renders.
+  const msPerWeight = (cost.script * (1 - own)) / Math.max(1, weigh(commits));
   // Together with the first render of each component, which has no record.
   const timesAll = commits[0]?.rerendered ? 1 : 1 + 1 / Math.max(1, commits.length - 1);
   const ownMs = (records: { type: number }[]) =>
@@ -56,7 +59,7 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
     const { parents } = rekeyed[0]!;
     const title = `${rekeyed.length}× ${name} is thrown away and rebuilt for data it already showed, because its key changes`;
     const fix = "Use a key that belongs to the item, like its id, without the index in it.";
-    const { at } = lineOfProp(stage, parents.map(component), name, "key") ?? component(parents[0]!);
+    const { at } = lineOfProp(stage, parents.map(component), "key", (tag) => tag === name) ?? component(parents[0]!);
     found.push({ id: "remount", ms: weigh(rekeyed) * msPerWeight + ownMs(rekeyed), title, fix, at });
   }
 
@@ -101,8 +104,8 @@ function findCascade(
   let fix = isFromOutside
     ? "Read the first value where the state starts, useState(() => …), or if a server renders this too, all of it with useSyncExternalStore and a value for the server."
     : isSetElsewhere
-      ? "Set the state where the value it follows changes, not in an effect afterwards."
-      : "Compute the value while rendering (in a useMemo if it is expensive) and drop this effect with its state.";
+      ? "Set the state where the value it follows changes, and if that is a prop while rendering: if (value !== last) { setLast(value); … }."
+      : "Compute the value while rendering (in a useMemo if it is expensive) and drop this state; what else the effect does stays.";
   if (isFlag)
     fix = "Keep it, as server rendering and portals need that flag, and wrap what both renders show alike in memo().";
   if (READS_PAGE.test(cause.code))
@@ -118,42 +121,48 @@ function describeWaste(stage: Stage, renders: RenderRecord[], component: (type: 
   const parents = render.parents.map(component);
   if (render.wasted === "context") {
     const [provider] = parents;
-    const passed = lineOfProp(stage, parents, "[\\w.]+", "value");
+    const { files, sourceOf } = stage.bundle;
+    const made = files.flatMap((file) =>
+      captured(sourceOf(file), /(?:const|let|var) (\w+)[^=\n]*= *(?:React\.)?createContext\b/g),
+    );
+    const isProvider = (tag: string) => /(Provider|Context)$/.test(tag) || made.includes(tag.split(".")[0]!);
+    const passed = lineOfProp(stage, parents, "value", isProvider);
     const context = passed?.tag.replace(/\.Provider$/, "") ?? "its context";
     return {
       title: `${title}: ${context} gets a new value on every render`,
-      fix: `Wrap the value that ${provider!.name} gives to ${context} in useMemo.`,
+      fix: `Wrap the value that ${provider!.name} gives to ${context} in a useMemo that depends on all it reads, and functions in it in useCallback.`,
       at: passed?.at ?? provider!.at,
     };
   }
   // memo() cannot be put around a component of a package.
   if (!at && !render.isMemo) return;
   if (render.wasted === "parent")
-    return { title, fix: `Wrap ${name} in memo(), which skips it as long as its props stay the same.`, at };
+    return { title, fix: `Wrap ${name} in memo(), which skips it as long as its props stay the same. ${IN_PLACE}`, at };
   const [prop] = render.keys.filter((key) => key !== "children");
-  const passed = lineOfProp(stage, parents, name, prop!);
+  const passed = lineOfProp(stage, parents, prop!, (tag) => tag === name);
   const list = render.keys.map((key) => `\`${key}\``).join(", ");
-  const keep = `Keep ${list} the same between renders (useCallback, useMemo or a module constant)`;
+  const isHandler = /^on[A-Z]/.test(prop!);
+  // A hook cannot be called in there, and a handler that closes over state is a new one after each change of it.
+  const keep =
+    isHandler && passed && loopsAround(passed.one).length
+      ? `Make one ${list} for all of them above the loop, in useCallback, and have ${name} call it with its own item`
+      : `Keep ${list} the same between renders (a module constant, or useCallback or useMemo that depends on all it reads)`;
+  const memo = render.isMemo ? `, so that the memo() around it works.` : ` and wrap ${name} in memo(). ${IN_PLACE}`;
+  const state = isHandler ? " Set state from the old one, setX((old) => …), so that it does not depend on it." : "";
   return {
     title: `${title}: ${(passed?.by ?? parents[0])?.name ?? "its parent"} passes a new ${list} each time`,
-    fix: render.isMemo ? `${keep}, so that the memo() around ${name} works.` : `${keep} and wrap ${name} in memo().`,
+    fix: `${keep}${memo}${state}`,
     at: passed?.at ?? at,
   };
 }
 
-/** Where one of the components around it writes `prop` on `tag`, a pattern. */
-function lineOfProp({ bundle }: Stage, parents: Component[], tag: string, prop: string) {
+/** Where the nearest of the components around it writes `prop` on such a tag; one that is made on the spot comes first. */
+function lineOfProp({ bundle }: Stage, parents: Component[], prop: string, isTag: (tag: string) => boolean) {
   for (const by of parents) {
-    if (!by.at) continue;
-    const { file, line } = by.at;
-    const lines = bundle.sourceOf(file).split("\n");
-    const nextLine = (start: number, pattern: RegExp) =>
-      lines.findIndex((text, index) => index >= start && pattern.test(text));
-    const opening = new RegExp(`<(${tag})(?=\\s|$)`);
-    for (let start = nextLine(line - 1, opening); start >= 0; start = nextLine(start + 1, opening)) {
-      const found = nextLine(start, new RegExp(`\\b${prop}=`));
-      if (found >= 0 && found <= nextLine(start, /[^=]>\s*$|\/>/))
-        return { by, tag: opening.exec(lines[start]!)![1]!, at: { file, line: found + 1 } };
-    }
+    const found = (by.at ? elementsOf(bundle, by.at, isTag) : []).flatMap((element) =>
+      propsOf(element, prop).map((one) => ({ by, tag: element.tagName.getText(), one })),
+    );
+    const passed = found.find(({ one }) => !/=\{[\w.]+\}$/.test(one.getText())) ?? found[0];
+    if (passed) return { ...passed, at: { file: by.at!.file, line: lineOf(passed.one) } };
   }
 }

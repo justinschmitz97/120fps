@@ -1,11 +1,11 @@
 import path from "node:path";
 import { Device, median, SCREEN_FRAMES, Stage, type Sample } from "./browser.js";
 import { adviseOn } from "./diagnose.js";
-import { findImport, findItem, functionAt, lineIn, loadLess, locateCode, locateStack } from "./locate.js";
-import { FRAMEWORK, profile } from "./profile.js";
+import { findImport, findTags, lineIn, loadLess, locateCode, locateStack } from "./locate.js";
+import { CLEAR_SHARE, FRAMEWORK, profile } from "./profile.js";
 import { posix } from "./project.js";
 import type { Overview } from "./runtime/fibers.js";
-import type { Finding, Scaling } from "./types.js";
+import type { Finding, Location, Scaling } from "./types.js";
 
 const SCALE_COUNTS = [50, 200, 800];
 /** Four times the items can take sixteen times as long, so stop well before it feels frozen. */
@@ -16,6 +16,8 @@ const ENTRY_ANIMATION_MS = 2000;
 const IDLE_LIMIT_MS = 100;
 /** Changes of the page per second: half of what a screen shows, far above clocks and tickers. */
 const IDLE_CHANGES = 30;
+/** Of what runs most often, so many are stopped to see whether the page gets quiet. */
+const MAX_STOPPED = 4;
 const HEAVY_BYTES = 300_000;
 const HEAVY_MS = 5;
 
@@ -68,22 +70,22 @@ async function measureScaling(stage: Stage, strictness: number): Promise<Checks 
   if (!grown) return { scaling, findings: [] };
   const [previous, last] = grown.slice(-2) as [Point, Point];
   const { functions, ms } = await profile(stage, render(last.count), () => stage.step("unmount"));
-  const [hot] = functions;
   const unexpected = last.ms - (previous.ms * last.count) / previous.count;
+  const hot = functions.find(({ share }) => share * ms >= unexpected / 2);
   // JavaScript that no function of the project explains is React or garbage collection.
-  if (grown === scripts && (hot?.share ?? 0) * ms < unexpected / 2) return { scaling, findings: [] };
+  if (grown === scripts && !hot) return { scaling, findings: [] };
   const advice = hot && adviseOn(stage, hot);
   const metric = `mount with ${last.count} ${prop}`;
   const times = `${Math.round(last.ms / previous.ms)}× ${grown === totals ? "as long" : "the JavaScript time"}`;
   const title = `Cost grows faster than \`${prop}\`: ${last.count / previous.count}× the items take ${times}${hot ? `, mostly in ${hot.name}` : ""}`;
   const fix = advice?.isKnown
     ? advice.fix
-    : hot?.via
-      ? `Every item calls ${hot.via}, which takes longer the more there are: call it once for the whole list.`
-      : "Something walks the whole list for every item: look for a loop or a search inside another one.";
+    : hot
+      ? `Look for what ${hot.name} does with the whole list for every item, and do that once for all of them.`
+      : "No function of yours explains that, so it is React, style or layout: render only the rows in view.";
   return {
     scaling: { ...scaling, growth: "superlinear" },
-    findings: [{ id: "superlinear", metric, ms: last.ms, title, fix, at: advice?.at }],
+    findings: [{ id: "superlinear", metric, ms: totals.at(-1)!.ms, title, fix, at: advice?.at }],
   };
 }
 
@@ -93,9 +95,9 @@ async function findBadKeys(stage: Stage): Promise<Finding[]> {
   await stage.step("render", stage.scene);
   const { lists } = await stage.run(() => window.__fps.longestList() as Overview);
   const missing = lists.flatMap(({ tag, code, isKeyless }) => {
-    const item = isKeyless ? findItem(stage.bundle, tag, locateCode(stage, code)) : undefined;
+    const items = isKeyless ? findTags(stage.bundle, tag, locateCode(stage, code)) : [];
     const title = `<${tag}> in this list has no key, so one more at its start changes all of them`;
-    return item && !item.hasKey ? [{ title, at: item.at }] : [];
+    return items.filter(({ isItem, hasKey }) => isItem && !hasKey).map(({ at }) => ({ title, at }));
   });
   const pattern = / :key="[^"]*(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
   const title = "Every render rebuilds all items, because their keys are new each time";
@@ -122,15 +124,44 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
     const { kind, stack } = leak!;
     const at = locateStack(stage, stack);
     if (!at || length < LEAK_CYCLES) return [];
-    const isOwn = /setInterval|addEventListener/.test(functionAt(stage, at).split("\n")[0]!);
-    const undo = kind === "setInterval" ? "call clearInterval" : "remove the listener";
+    const own = kind === "setInterval" ? "call clearInterval" : "remove the very same listener with the same options";
+    const foreign =
+      "end what this starts: call what it returns, or the destroy(), dispose() or unsubscribe() of that. If it has none, update that package";
     const place = stage.bundle.framework === "vue" ? "In onUnmounted, " : "Return a function from the effect to ";
-    const fix = isOwn
-      ? `${place}${undo}.`
-      : "What is called here never takes it back: update that package, or call it once for the app and not in a component.";
+    const fix = `${place}${startsHere(stage, at) ? own : foreign}.`;
     return [{ id: "leak", metric: "unmount", ms: 0, title: `Every mount leaves a ${kind} behind`, fix, at }];
   });
 }
+
+/** Whether the project itself starts it on this line, and not something that is called there. */
+const startsHere = ({ bundle }: Stage, { file, line }: Location) =>
+  /setInterval|setTimeout|requestAnimationFrame|addEventListener/.test(bundle.sourceOf(file).split("\n")[line - 1]!);
+
+/** Runs in the page: counts how often what somebody started runs, by the stack that did it first, and can stop it. */
+function traceTimers(): void {
+  const timers: Timers = { runs: {}, stopped: [] };
+  const starts = new Map<unknown, string>();
+  Error.stackTraceLimit = 50;
+  for (const name of ["setTimeout", "setInterval", "requestAnimationFrame"] as const) {
+    const start = window[name] as (...args: unknown[]) => number;
+    const traced = (callback: (...values: unknown[]) => void, ...others: unknown[]) => {
+      // What a package goes on with by itself leads back to the call that started it.
+      const stack = starts.get(callback) ?? new Error().stack!;
+      // The clock of this very check comes from no file.
+      if (!stack.includes("://")) return start(callback, ...others);
+      starts.set(callback, stack);
+      const run = (...values: unknown[]) => {
+        if (timers.stopped.includes(stack)) return;
+        timers.runs[stack] = (timers.runs[stack] ?? 0) + 1;
+        callback(...values);
+      };
+      return start(run, ...others);
+    };
+    Object.assign(window, { [name]: traced, __fpsTimers: timers });
+  }
+}
+
+type Timers = { runs: Record<string, number>; stopped: string[] };
 
 async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]> {
   const limit = IDLE_LIMIT_MS * strictness;
@@ -172,38 +203,39 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   // It may just be fading in, or drawing more often than any screen would show.
   const calm = await stage.copyTo(await Device.start(SCREEN_FRAMES));
   await calm.animate(true);
-  // Its cost may be all in React, where a profile does not lead back to the loop: whoever starts something many times.
-  await calm.run(() => {
-    const starts: Record<string, number> = {};
-    for (const name of ["setTimeout", "setInterval", "requestAnimationFrame"] as const) {
-      const start = window[name] as (...args: unknown[]) => number;
-      const counted: typeof start = (...args) => {
-        const stack = new Error().stack!;
-        starts[stack] = (starts[stack] ?? 0) + (name === "setInterval" ? 10_000 / (Number(args[1]) || 1) : 1);
-        return start(...args);
-      };
-      Object.assign(window, { [name]: counted, __fpsStarts: starts });
-    }
-  });
+  await calm.run(traceTimers);
   await calm.step("render", stage.scene);
   const deadline = Date.now() + ENTRY_ANIMATION_MS;
   let idle = await measure(calm, 1);
   while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
+  await calm.run(() => void (Reflect.get(window, "__fpsTimers").runs = {}));
   if (idle.isBusy) idle = await measure(calm, 3);
-  const starts = Object.entries(await calm.run((): Record<string, number> => Reflect.get(window, "__fpsStarts")));
-  const loops = starts.filter(([, count]) => count >= 10).sort(([, a], [, b]) => b - a);
-  const started = loops.map(([stack]) => locateStack(calm, stack)).find((at) => at);
-  const at = started ?? (idle.isBusy ? (await profile(calm, wait)).functions[0]?.at : undefined);
+  let at = idle.isBusy ? (await profile(calm, wait)).functions.find(({ share }) => share > CLEAR_SHARE)?.at : undefined;
+  const runs = Object.entries(await calm.run((): Timers["runs"] => Reflect.get(window, "__fpsTimers").runs)).sort(
+    ([, a], [, b]) => b - a,
+  );
+  const starts = Map.groupBy(runs, ([stack]) => JSON.stringify(locateStack(calm, stack)));
+  // The page gets quiet once the culprit no longer runs, even when all of its cost is in React.
+  for (const group of idle.isBusy ? [...starts.values()].slice(0, MAX_STOPPED) : []) {
+    const stacks = group.map(([stack]) => stack);
+    await calm.run((stacks) => void Reflect.get(window, "__fpsTimers").stopped.push(...stacks), stacks);
+    const rest = await measure(calm, 1);
+    if (idle.ms > limit ? rest.ms > idle.ms / 2 : rest.perSecond > idle.perSecond / 2) continue;
+    at = locateStack(calm, stacks[0]!);
+    break;
+  }
   await calm.device.browser.close();
   if (!idle.isBusy) return [];
   // A slow machine squeezes more than a second of the reference device into one of its own.
   const { ms, perSecond } = { ...idle, ms: Math.min(1000, idle.ms) };
   const isPausing = at && /IntersectionObserver|visibilitychange/.test(stage.bundle.sourceOf(at.file));
   const fix = at
-    ? `Do less each time, or run it less often${isPausing ? "" : ", and stop it while it is out of view"}.`
+    ? `${startsHere(stage, at) ? "Do" : "What is called here keeps running: have it do"} less each time, or run it less often${isPausing ? "" : ", and stop it while it is out of view"}.`
     : perSecond > IDLE_CHANGES * strictness
       ? "Update the page less often, and only when there is something new to show."
-      : "No JavaScript runs, but an animation has the page drawn anew for every frame: animate only transform or opacity.";
+      : runs.length
+        ? "No line of yours starts it by itself: leave out the packages in here one after the other until the page gets quiet."
+        : "No JavaScript runs, but an animation has the page drawn anew for every frame: animate only transform or opacity.";
   const work =
     ms > limit
       ? `Keeps the main thread busy for ${Math.round(ms)} ms`

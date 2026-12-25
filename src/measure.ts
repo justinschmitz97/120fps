@@ -479,8 +479,8 @@ class Run {
     const { after, before } = measured;
     const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };
     const askCloser = async (stage: Stage, samples: Sample[]) => {
-      const closer = { ...subject, cost: summarize(samples), relevantMs: subject.relevantMs * 0.6 };
-      return { findings: (await diagnose(stage, closer)).causes };
+      const { causes } = await diagnose(stage, { ...subject, cost: summarize(samples) }, 0.6);
+      return { findings: causes };
     };
     // A metric this fast has no cause that would be listed.
     const found =
@@ -523,7 +523,8 @@ class Run {
     ];
     report.notes = [...new Set(notes.filter((note) => typeof note === "string"))];
     const failing = metrics.filter(({ fails }) => fails).map(({ name }) => name);
-    const found = report.findings;
+    // Keys only matter when something renders again, which a server component never does.
+    const found = report.findings.filter(({ id }) => id !== "remount" || !report.notes.includes(SERVER_ONLY));
     if (this.before) for (const finding of found) finding.status ??= "new";
     // Apart, so that a cause that is gone does not hide the one that took its place on the same line.
     report.findings = STATUS.flatMap((status) =>
@@ -534,8 +535,8 @@ class Run {
     );
     const isBug = ({ id, at }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at);
     // Next to an older version the causes of a metric fail through its number, the rest when it is new.
-    const isAdded = ({ id, metric, status }: Finding) =>
-      status === "new" && (ALWAYS_FAILS.includes(id) || !metrics.some(({ name }) => name === metric));
+    const isAdded = ({ id, metric, ms, status }: Finding) =>
+      status === "new" && (ALWAYS_FAILS.includes(id) || (ms > 0 && !metrics.some(({ name }) => name === metric)));
     const fails = failing.length || found.some(this.before ? isAdded : isBug);
     report.verdict = fails ? "fail" : "pass";
   }
@@ -584,12 +585,12 @@ export function mergeFindings(findings: Finding[], failing: string[]): Finding[]
     if (id === "error" || id === "hang") return 2;
     return Number(ALWAYS_FAILS.includes(id) || failing.includes(metric));
   };
-  // Which line of a function is the slowest may change from one metric to the next; "An effect in …" is no name.
-  const place = ({ at, title }: Finding) => at && `${at.file}:${/^(?!An? )(.+?) is slow/.exec(title)?.[1] ?? at.line}`;
-  const groups = Map.groupBy(findings, (finding) => `${finding.id} ${place(finding) ?? finding.title}`);
+  // Which line of a function is the slowest may change from one metric to the next.
+  const about = ({ at, title, subject }: Finding) => subject ?? (at ? `${at.file}:${at.line}` : title);
+  const groups = Map.groupBy(findings, (finding) => `${finding.id} ${about(finding)}`);
   return [...groups.values()]
     .map((group) => {
-      const worst = group.reduce((a, b) => (b.ms > a.ms ? b : a));
+      const { subject, ...worst } = group.reduce((a, b) => (b.ms > a.ms ? b : a));
       const also = [...new Set(group.map(({ metric }) => metric))].filter((metric) => metric !== worst.metric);
       return { finding: { ...worst, also }, rank: Math.max(...group.map(rank)) };
     })

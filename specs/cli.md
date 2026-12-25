@@ -88,7 +88,8 @@
     each group by ms
   - interaction names cut to 26 characters, whole if two would look the same;
     `then click "B"`: control revealed by another one
-  - `pass` and every metric within budget: `minor:` instead of a number
+  - `pass` and every metric within budget: `minor:` instead of a number, unless
+    `superlinear` above `mount` budget
   - over budget, but not slower than old version: passes, says so, lists causes
 - finding: `new`/`remaining`/`fixed` before title, other metrics after cost
   - `fixed`: title only

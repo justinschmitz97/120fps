@@ -145,8 +145,11 @@ function measured(report: Report): string[] {
   const findings = report.findings.slice(0, MAX_FINDINGS);
   if (findings.length) lines.push("");
   const isFine = report.verdict === "pass" && report.metrics.every(({ total, budget }) => total <= budget);
-  for (const [index, { title, at, fix, ms: cost, metric, status }] of findings.entries()) {
-    lines.push(`  ${paint("bold", `${isFine ? "minor: " : `${index + 1}. `}${title}`)}`);
+  const mountBudget = report.metrics.find(({ name }) => name === "mount")?.budget ?? 0;
+  for (const [index, { id, title, at, fix, ms: cost, metric, status }] of findings.entries()) {
+    // With more data than the few made-up rows it would fail.
+    const isMinor = isFine && !(id === "superlinear" && cost > mountBudget);
+    lines.push(`  ${paint("bold", `${isMinor ? "minor: " : `${index + 1}. `}${title}`)}`);
     // Its line is one of the old version, and nothing is left to do.
     if (status === "fixed") continue;
     const costs = cost >= 1 ? `~${ms(cost)} ${UNITS[metric] ?? `of ${metric}`}` : metric;
