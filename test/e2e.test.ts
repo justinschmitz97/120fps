@@ -269,6 +269,112 @@ export default function Example() {
     });
   });
 
+  describe("in Vue", () => {
+    const DATA = `export const makeRows = (count: number) => {
+  let sum = 0;
+  for (let i = 0; i < count; i++) sum += Math.sqrt((i * sum) % 7);
+  return [sum];
+};`;
+    const ROWS = "Array.from({ length: 9000 }, (_, id) => ({ id, name: `row ${id}`, at: { x: id } }))";
+    it.each([
+      [
+        "a watcher that reads everything below",
+        `<script setup>
+import { reactive, ref, watch } from "vue";
+const state = reactive({ open: [], rows: ${ROWS} });
+const count = ref(0);
+watch(state, () => count.value++, { deep: true });
+</script>
+<template><button @click="state.open.push(1)">Open {{ count }}</button></template>
+`,
+        { id: "hot-function", title: "The deep watcher in Example.vue is slow" },
+        "watch(state",
+      ],
+      [
+        "a frame loop that outlives its component",
+        `<script setup>
+import { onMounted, ref } from "vue";
+const box = ref();
+function spin(time) {
+  box.value?.setAttribute("title", String(time));
+  requestAnimationFrame(spin);
+}
+onMounted(() => {
+  requestAnimationFrame(spin);
+});
+</script>
+<template><p ref="box">Spin</p></template>
+`,
+        {
+          id: "leak",
+          title: "Every mount leaves a requestAnimationFrame loop behind",
+          fix: "In onUnmounted, call cancelAnimationFrame() or clearTimeout() with the latest id.",
+        },
+        "  requestAnimationFrame(spin);\n});",
+      ],
+      [
+        "what a setup calls once",
+        `<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { makeRows } from "./data";
+onMounted(() => document.title);
+const rows = ref(makeRows(3_000_000));
+</script>
+<template><p>{{ rows.length }}</p></template>
+`,
+        {
+          id: "hot-function",
+          fix: expect.stringMatching(/^It runs before the component shows/),
+          at: { file: "data.ts" },
+        },
+        "",
+      ],
+      [
+        "the longer one of two lists with the same tag",
+        `<script setup>
+const groups = Array.from({ length: 20 }, (_, i) => i);
+const rows = ${ROWS};
+</script>
+<template>
+  <div>
+    <button v-for="group in groups" :key="group" :aria-pressed="group === 1">{{ group }}</button>
+    <button v-for="row in rows" :key="row.id" class="row" :title="row.name">{{ row.id }}</button>
+  </div>
+</template>
+`,
+        { id: "large-dom" },
+        '<button v-for="row in',
+      ],
+      [
+        "rows that are built anew because of their key",
+        `<script setup>
+import { ref } from "vue";
+const votes = ref(0);
+const rows = ${ROWS}.slice(0, 600);
+</script>
+<template>
+  <ul>
+    <button @click="votes++">Vote {{ votes }}</button>
+    <li v-for="row in rows" :key="row.id + Math.random()"><b>{{ row.name }}</b></li>
+  </ul>
+</template>
+`,
+        { id: "remount", metric: 'click "Vote 0"' },
+        "<li v-for",
+      ],
+    ])("names %s", async (_, source, expected, text) => {
+      const root = tempDir({
+        "package.json": '{ "dependencies": { "vue": "*" } }',
+        "Example.vue": source,
+        "data.ts": DATA,
+      });
+      const { reports } = await measure(root, "Example.vue");
+      const line = source.slice(0, source.indexOf(text)).split("\n").length;
+      const [first] = reports[0]!.findings.filter(({ id }) => id === expected.id);
+      expect(first, reasons(reports[0]!)).toMatchObject({ at: { file: "Example.vue", line }, ...expected });
+    });
+  });
+
   it("does not look for a script behind an animation in CSS", async () => {
     const css =
       "@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }";

@@ -1,9 +1,11 @@
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Device, median, SCREEN_FRAMES, Stage, type Sample } from "./browser.js";
 import { adviseOn } from "./diagnose.js";
-import { findImport, findTags, lineIn, loadLess, locateCode, locateStack } from "./locate.js";
+import { findImport, findTags, loadLess, locateCode, locateStack } from "./locate.js";
 import { CLEAR_SHARE, FRAMEWORK, profile } from "./profile.js";
 import { posix } from "./project.js";
+import { findNewKeys, STABLE_KEY } from "./renders.js";
 import type { Overview } from "./runtime/fibers.js";
 import type { Finding, Location, Scaling } from "./types.js";
 
@@ -23,6 +25,8 @@ const HEAVY_MS = 5;
 
 interface Checks {
   scaling?: Scaling;
+  /** What ended the search early; what it had found until then is true all the same. */
+  failure?: unknown;
   findings: Finding[];
 }
 
@@ -30,14 +34,15 @@ type Point = Scaling["points"][number];
 
 /** What no single render or interaction shows. A `strictness` below 1 also reports what is close to a limit, so noise does not look like a change. */
 export async function runChecks(stage: Stage, strictness = 1): Promise<Checks> {
-  const findings = [
-    ...(await findBadKeys(stage)),
-    ...(await findLeaks(stage)),
-    ...(await findIdleWork(stage, strictness)),
-    ...(await findHeavyImports(stage, strictness)),
-  ];
-  const scaled = await measureScaling(stage, strictness);
-  return { ...scaled, findings: [...findings, ...(scaled?.findings ?? [])] };
+  const findings: Finding[] = [];
+  try {
+    for (const check of [findBadKeys, findLeaks, findIdleWork, findHeavyImports])
+      findings.push(...(await check(stage, strictness)));
+    const scaled = await measureScaling(stage, strictness);
+    return { ...scaled, findings: [...findings, ...(scaled?.findings ?? [])] };
+  } catch (failure) {
+    return { findings, failure };
+  }
 }
 
 async function measureScaling(stage: Stage, strictness: number): Promise<Checks | undefined> {
@@ -91,25 +96,26 @@ async function measureScaling(stage: Stage, strictness: number): Promise<Checks 
 
 /** React complains about missing keys only in development, and Vue never about a key that is new each time. */
 async function findBadKeys(stage: Stage): Promise<Finding[]> {
-  const { files, sourceOf } = stage.bundle;
   await stage.step("render", stage.scene);
   const { lists } = await stage.run(() => window.__fps.longestList() as Overview);
   const missing = lists.flatMap(({ tag, code, isKeyless }) => {
     const items = isKeyless ? findTags(stage.bundle, tag, locateCode(stage, code)) : [];
     const title = `<${tag}> in this list has no key, so one more at its start changes all of them`;
-    return items.filter(({ isItem, hasKey }) => isItem && !hasKey).map(({ at }) => ({ title, at }));
+    return items
+      .filter(({ isItem, hasKey }) => isItem && !hasKey)
+      .map(({ at }) => ({ id: "remount" as const, ms: 0, title, fix: STABLE_KEY, at }));
   });
-  const pattern = / :key="[^"]*(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
-  const title = "Every render rebuilds all items, because their keys are new each time";
-  const place = (file: string) => lineIn({ file, line: 1 }, sourceOf(file), sourceOf(file).search(pattern));
-  const unstable = files.filter((file) => pattern.test(sourceOf(file))).map((file) => ({ title, at: place(file) }));
-  const fix = "Use a key that belongs to the item, like its id, and not its index.";
-  return [...missing, ...unstable].map((found) => ({ id: "remount", metric: "update", ms: 0, fix, ...found }));
+  return [...missing, ...findNewKeys(stage, 0)].map((found) => ({ ...found, metric: "update" }));
 }
 
 async function findLeaks(stage: Stage): Promise<Finding[]> {
+  await stage.run(traceTimers);
   await stage.step("unmount");
-  await stage.run(() => void (window.__fps.handles = new Map()));
+  await stage.run(() => {
+    // Loops that earlier mounts left behind would starve this page, and nobody saw where they started.
+    window.__fpsTimers.stopped.push(...Object.keys(window.__fpsTimers.runs));
+    window.__fps.handles = new Map();
+  });
   for (let cycle = 0; cycle < LEAK_CYCLES; cycle++) {
     await stage.step("render", stage.scene);
     await stage.step("unmount");
@@ -119,12 +125,30 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
     window.__fps.handles = null;
     return left;
   });
+  /** What asks for one frame after the other although its component is gone. */
+  const findLoops = async () => {
+    await stage.run(() => void (window.__fpsTimers.runs = {}));
+    await stage.step("unmount");
+    const runs = Object.entries(await stage.run(() => window.__fpsTimers.runs));
+    // An interval is a handle already.
+    const loops = runs.filter(([timer, count]) => count >= 2 * LEAK_CYCLES && !timer.startsWith("setInterval"));
+    return loops
+      .map(([timer]) => timer.split(/ ([^]*)/))
+      .map(([name, stack = ""]) => ({ kind: `${name} loop`, stack }));
+  };
+  let loops = await findLoops();
+  // An animation that nobody stopped may still come to its end.
+  if (loops.length) loops = await sleep(ENTRY_ANIMATION_MS).then(findLoops);
+  await stage.run(() => void Object.assign(window, window.__fpsTimers.originals));
   const groups = Map.groupBy(handles, ({ kind, stack }) => `${kind} ${stack}`);
-  return [...groups.values()].flatMap(({ length, 0: leak }) => {
-    const { kind, stack } = leak!;
+  const left = [...groups.values()].filter(({ length }) => length >= LEAK_CYCLES).map(([leak]) => leak!);
+  return [...left, ...loops].flatMap(({ kind, stack }) => {
     const at = locateStack(stage, stack);
-    if (!at || length < LEAK_CYCLES) return [];
-    const own = kind === "setInterval" ? "call clearInterval" : "remove the very same listener with the same options";
+    if (!at) return [];
+    const end = /Interval/.test(kind)
+      ? "clearInterval()"
+      : "cancelAnimationFrame() or clearTimeout() with the latest id";
+    const own = kind.endsWith("listener") ? "remove the very same listener with the same options" : `call ${end}`;
     const foreign =
       "end what this starts: call what it returns, or the destroy(), dispose() or unsubscribe() of that. If it has none, update that package";
     const place = stage.bundle.framework === "vue" ? "In onUnmounted, " : "Return a function from the effect to ";
@@ -139,20 +163,23 @@ const startsHere = ({ bundle }: Stage, { file, line }: Location) =>
 
 /** Runs in the page: counts how often what somebody started runs, by the stack that did it first, and can stop it. */
 function traceTimers(): void {
-  const timers: Timers = { runs: {}, stopped: [] };
-  const starts = new Map<unknown, string>();
+  const names = ["setTimeout", "setInterval", "requestAnimationFrame"] as const;
+  const originals = Object.fromEntries(names.map((name) => [name, window[name]]));
+  const timers: Timers = { runs: {}, stopped: [], originals };
+  let running: string | undefined;
   Error.stackTraceLimit = 50;
-  for (const name of ["setTimeout", "setInterval", "requestAnimationFrame"] as const) {
+  for (const name of names) {
     const start = window[name] as (...args: unknown[]) => number;
     const traced = (callback: (...values: unknown[]) => void, ...others: unknown[]) => {
-      // What a package goes on with by itself leads back to the call that started it.
-      const stack = starts.get(callback) ?? new Error().stack!;
+      // What goes on by itself leads back to the call that started it.
+      const timer = running ?? `${name} ${new Error().stack}`;
       // The clock of this very check comes from no file.
-      if (!stack.includes("://")) return start(callback, ...others);
-      starts.set(callback, stack);
+      if (!timer.includes("://")) return start(callback, ...others);
       const run = (...values: unknown[]) => {
-        if (timers.stopped.includes(stack)) return;
-        timers.runs[stack] = (timers.runs[stack] ?? 0) + 1;
+        if (timers.stopped.includes(timer)) return;
+        timers.runs[timer] = (timers.runs[timer] ?? 0) + 1;
+        running = timer;
+        queueMicrotask(() => (running = undefined));
         callback(...values);
       };
       return start(run, ...others);
@@ -161,7 +188,12 @@ function traceTimers(): void {
   }
 }
 
-type Timers = { runs: Record<string, number>; stopped: string[] };
+type Timers = { runs: Record<string, number>; stopped: string[]; originals: object };
+declare global {
+  interface Window {
+    __fpsTimers: Timers;
+  }
+}
 
 async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]> {
   const limit = IDLE_LIMIT_MS * strictness;
@@ -216,16 +248,15 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   const deadline = Date.now() + ENTRY_ANIMATION_MS;
   let idle = await measure(calm, 1);
   while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
-  await calm.run(() => void (Reflect.get(window, "__fpsTimers").runs = {}));
+  await calm.run(() => void (window.__fpsTimers.runs = {}));
   if (idle.isBusy) idle = await measure(calm, 3);
   let at = idle.isBusy ? (await profile(calm, wait)).functions.find(({ share }) => share > CLEAR_SHARE)?.at : undefined;
-  const counts = await calm.run((): Timers["runs"] => Reflect.get(window, "__fpsTimers").runs);
-  const runs = Object.entries(counts).sort(([, a], [, b]) => b - a);
+  const runs = Object.entries(await calm.run(() => window.__fpsTimers.runs)).sort(([, a], [, b]) => b - a);
   const starts = Map.groupBy(runs, ([stack]) => JSON.stringify(locateStack(calm, stack)));
   // The page gets quiet once the culprit no longer runs, even when all of its cost is in React.
   for (const group of idle.isBusy ? [...starts.values()].slice(0, MAX_STOPPED) : []) {
     const stacks = group.map(([stack]) => stack);
-    await calm.run((stacks) => void Reflect.get(window, "__fpsTimers").stopped.push(...stacks), stacks);
+    await calm.run((stacks) => void window.__fpsTimers.stopped.push(...stacks), stacks);
     const rest = await measure(calm, 1);
     if (idle.ms > limit ? rest.ms > idle.ms / 2 : rest.perSecond > idle.perSecond / 2) continue;
     at = locateStack(calm, stacks[0]!);

@@ -65,16 +65,22 @@ export function findTags(bundle: Stage["bundle"], tag: string, owner?: Location)
     const { file } = scope;
     const code = bundle.sourceOf(file);
     const inTemplate = [...(file.endsWith(".vue") ? code.matchAll(pattern) : [])].map(({ index, 0: text }) => {
-      return { at: lineIn({ file, line: 1 }, code, index), hasKey: true, isItem: /\sv-for=/.test(text) };
+      return { at: lineIn({ file, line: 1 }, code, index), hasKey: true, isItem: /\sv-for=/.test(text), text };
     });
     const inJsx = elementsOf(bundle, scope, (name) => name === tag).map((element) => {
       const { properties } = element.attributes;
       const hasKey = properties.some((one) => ts.isJsxSpreadAttribute(one) || one.name.getText() === "key");
-      return { at: { file, line: lineOf(element) }, hasKey, isItem: isItem(element) };
+      return { at: { file, line: lineOf(element) }, hasKey, isItem: isItem(element), text: element.getText() };
     });
     return [...inTemplate, ...inJsx];
   });
 }
+
+/** As they are called on the page: `@click` is `onClick` there. Directives and the key are not among them. */
+export const attributesOf = (tag: string) =>
+  [...tag.matchAll(/\s(@?):?(?!v-|key=|ref=)([\w-]+)[\w.]*=/g)].map(([, at, name]) =>
+    at ? `on${name![0]!.toUpperCase()}${name!.slice(1)}` : name!,
+  );
 
 /** The statement that brings a package or project file into the bundle; one that takes everything comes first. */
 export function findImport({ files, sourceOf }: Stage["bundle"], target: string) {

@@ -528,6 +528,7 @@ function assemble(
   const sheets = [...assets.keys()]
     .filter((name) => name.endsWith(".css"))
     .map((name) => `<link rel="stylesheet" href="${name}">`);
+  const isOwn = (id: string) => path.isAbsolute(id) && !packageOf(id);
   return {
     assets,
     publicDir,
@@ -536,9 +537,8 @@ function assemble(
     serverFile: [...reachable].find(([id]) => id.includes("__vite-browser-external"))?.[1].importer,
     html: `<!doctype html><html><head><meta charset="utf-8"><style>:where(html,body,#root){height:100%}</style>${sheets.join("")}</head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`,
     framework: project.framework,
-    files: [...reachable.keys()]
-      .filter((id) => path.isAbsolute(id) && !packageOf(id))
-      .map((id) => path.normalize(pathOf(id))),
+    // The script, template and styles of a .vue file are modules of their own.
+    files: [...new Set([...reachable.keys()].filter(isOwn).map((id) => path.normalize(pathOf(id))))],
     sourceOf: (file) => overlay?.get(file) ?? contentOf(file) ?? "",
     locate(asset, line, column) {
       const entry = chunks.get(asset)?.locate(line, column);

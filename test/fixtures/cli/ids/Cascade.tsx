@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
 function Item({ label }: { label: number }) {
-  return <li>{label}</li>;
+  let sum = label;
+  for (let step = 0; step < 3000; step++) sum += Math.sqrt(sum * step);
+  return <li>{Math.round(sum)}</li>;
 }
 
 export default function Cascade() {

@@ -1,9 +1,9 @@
 import type { Sample, Stage } from "./browser.js";
 import type { Candidate } from "./diagnose.js";
 import type { Commit, RenderRecord } from "./runtime/page.js";
-import { locateCode } from "./locate.js";
+import { lineIn, locateCode } from "./locate.js";
 import { captured } from "./project.js";
-import { elementsOf, lineOf, loopsAround, propsOf } from "./syntax.js";
+import { elementsOf, lineOf, loopsAround, propsOf, runsAlways } from "./syntax.js";
 import type { Location } from "./types.js";
 
 export interface Component {
@@ -15,6 +15,8 @@ export interface Component {
 /** Goes with every memo(): it compares the props and not what is in them. */
 export const IN_PLACE = "What it shows has to be replaced by a new object then, never changed in place.";
 const ENDLESS_RENDERS = 50;
+export const RUNS_ALWAYS =
+  "It has no list of dependencies, so it runs after every render: give it one as its second argument, with all it reads.";
 export const READS_LAYOUT =
   /[\w.]*\.(?:(?:offset|client|scroll)(?:Width|Height|Top|Left)\b|getBoundingClientRect\(\)|innerText)|getComputedStyle/g;
 const CREATES_CONTEXT = /(?:const|let|var) (\w+)[^=\n]*= *(?:React\.)?createContext\b/g;
@@ -58,9 +60,8 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
   for (const [name, rekeyed] of byName(commits.flatMap((commit) => commit.rekeyed))) {
     const { parents } = rekeyed[0]!;
     const title = `${rekeyed.length}× ${name} is thrown away and rebuilt for data it already showed, because its key changes`;
-    const fix = "Use a key that belongs to the item, like its id, without the index in it.";
     const { at } = lineOfProp(stage, parents.map(component), "key", (tag) => tag === name) ?? component(parents[0]!);
-    found.push({ id: "remount", ms: weigh(rekeyed) * msPerWeight + ownMs(rekeyed), title, fix, at });
+    found.push({ id: "remount", ms: weigh(rekeyed) * msPerWeight + ownMs(rekeyed), title, fix: STABLE_KEY, at });
   }
 
   const cascade = findCascade(stage, commits, component);
@@ -72,6 +73,23 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
   const again = rerendered + ownMs(later.flatMap(({ renders }) => renders)) + cost.layout * extraLayouts;
   found.push({ id: "cascade", ms: again, ...cause });
   return found;
+}
+
+export const STABLE_KEY = "Use a key that belongs to the item, like its id, and not its index.";
+/** Keys that are new each time, so that Vue builds all items anew. */
+export function findNewKeys({ bundle: { files, sourceOf } }: Stage, ms: number): Candidate[] {
+  const pattern = / :key="[^"]*(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
+  const title = "Every render rebuilds all items, because their keys are new each time";
+  return files
+    .map((file) => ({ file, code: sourceOf(file), index: sourceOf(file).search(pattern) }))
+    .filter(({ index }) => index >= 0)
+    .map(({ file, code, index }) => ({
+      id: "remount",
+      ms,
+      title,
+      fix: STABLE_KEY,
+      at: lineIn({ file, line: 1 }, code, index),
+    }));
 }
 
 /** An effect that sets state, so that everything renders once more. */
@@ -103,7 +121,7 @@ function findCascade(stage: Stage, commits: Commit[], component: (type: number) 
     fix = "Keep it, as server rendering and portals need that flag, and wrap what both renders show alike in memo().";
   if (READS_PAGE.test(code))
     fix = "It reads the page, so keep it, in useLayoutEffect to run before anything is painted, or do this in CSS.";
-  return { later, title, fix, at };
+  return { later, title, fix: runsAlways(stage.bundle, at) ? `${RUNS_ALWAYS} Better yet: ${fix}` : fix, at };
 }
 
 function describeWaste(stage: Stage, renders: RenderRecord[], component: (type: number) => Component) {

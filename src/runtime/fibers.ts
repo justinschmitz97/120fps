@@ -45,12 +45,12 @@ function childrenOf(node: Fiber): Fiber[] {
   return children;
 }
 
-type List = { type: number; code: string; tag: string; count: number; weight: number; isKeyless: boolean };
+const NO_LIST = { type: -1, tag: "", props: "", code: "", count: 0, weight: 0, isKeyless: false };
 
 /** The longest list, all lists, and how much each component renders, in React and in Vue. */
 function overview() {
-  /** One for all that the same component renders of the same tag. */
-  const lists: Record<string, List> = {};
+  /** One for all that the same component renders of the same tag with the same props. */
+  const lists: Record<string, typeof NO_LIST> = {};
   const parts: Record<string, number> = {};
   const visit = (node: Fiber, owner?: Function): number => {
     owner = componentOf(node) ?? owner;
@@ -60,7 +60,8 @@ function overview() {
     const weight = children.reduce((sum, child) => sum + visit(child, owner), 1);
     if (children.length >= 10) {
       const type = owner ? typeId(owner) : -1;
-      const list = (lists[`${type} ${tag} ${isKeyless}`] ??= { type, code: "", tag, count: 0, weight: 0, isKeyless });
+      const props = Object.keys(children[0]!.memoizedProps ?? children[0]!.props ?? {}).join();
+      const list = (lists[`${type} ${tag} ${props} ${isKeyless}`] ??= { ...NO_LIST, type, tag, props, isKeyless });
       Object.assign(list, { code: String(owner), count: list.count + children.length, weight: list.weight + weight });
     }
     parts[nameOf(node)] = (parts[nameOf(node)] ?? 0) + weight;
@@ -71,7 +72,7 @@ function overview() {
   // Rather the many items inside of a few heavy ones, but not what is written out, which has no key.
   const byWeight = Object.values(lists).sort((a, b) => b.weight - a.weight);
   const heavy = byWeight.filter(({ weight }) => weight >= byWeight[0]!.weight / 2).sort((a, b) => b.count - a.count);
-  const longest = heavy.find(({ isKeyless }) => !isKeyless) ?? heavy[0] ?? { type: -1, tag: "", count: 0 };
+  const longest = heavy.find(({ isKeyless }) => !isKeyless) ?? heavy[0] ?? NO_LIST;
   return { ...longest, lists: byWeight, size, parts, nodes: fps.domNodes() };
 }
 fps.longestList = overview;

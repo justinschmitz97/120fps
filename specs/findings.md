@@ -47,7 +47,7 @@
 | `cascade` | effect of the project sets state, so it renders again |
 | `large-dom` | > 1,500 nodes |
 | `superlinear` | exponent of time or of script alone ≥ 1.35 over last step of 50, 200, 800 items, ≥ 20 ms |
-| `leak` | interval or `window`/`document` listener left by each of 4 mounts |
+| `leak` | interval or `window`/`document` listener left by each of 4 mounts, or a loop of frames or timeouts |
 | `idle-work` | > 100 ms per second busy (at most 1,000), or page changed > 30 times per second, without input |
 | `heavy-import` | ≥ 300 kB (unminified): package that runs ≥ 5 ms on load, or file of the project |
 | `error` | step throws; note instead: asks for provider or parent, rejects a value as invalid, no project code in stack |
@@ -62,11 +62,13 @@
   - component of a package without `memo()`: not reported
   - failing update, nothing else explains it: `memo()` around the component, if
     that saves ≥ 25 %
-- `remount` by keys: 0 ms
+- `remount` by keys: 0 ms for a list without keys
+  - new key each time, Vue: share of elements built anew × the metric
   - place: element in the loop, React; new key each time in a template, Vue
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
-  - several elements could be the item: its component
+  - several elements could be the item: the one whose attributes it has, else
+    its component
 - `cascade`: place is the effect; cost is what rendered a second time
   - advice by what effect reads (browser, storage, subscription) and by where
     else the state is set
@@ -79,18 +81,21 @@
     component in a file of its own
   - import by name only if `* as` or the default is used as a whole
 - `leak` left by a package: end it by what it offers, else update it
+  - loop: still runs 2 s after the last unmount
 - `idle-work`: renders with animations and frames paused, then lets them run
   - timers and frames stopped by where they started, up to 4,
   those that run most often first; place is the one that calms the page
   - else function with > 40 % of the time, else none
-- search for causes fails: numbers stay, note
+- search for causes fails: numbers and what it found until then stay, note
 - `superlinear`: needs list or count prop; not for self-rendering scenes
   - counts stop once one takes > 500 ms
   - script alone: only with project function that takes ≥ half of what is
     beyond linear growth
-- fix text follows code: `styled()` in render, `Intl`, deep clone, nested search,
-  sort, styles
+- fix text follows code: `Intl`, deep clone, nested search, sort, styles
+  - `Intl.Collator` only for `localeCompare()` with options, else sort once
+  - effect without a list of dependencies: says so, also for `cascade`
   - Vue: `computed`, `onUnmounted`; slow expression of a template: its line
+    - time in reading all a deep `watch()` watches: its line, if only one
     - setup, watcher, effect: own words; tracking of reactive data: `shallowRef`
   - function called for every frame: draw less, only on change
   - `useMemo` only where there is none; time in a package: no pattern counts

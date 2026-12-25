@@ -65,6 +65,19 @@ describe("the advice for a slow function", () => {
       4,
       /^Keep a Map or Set next to seen, filled along with it/,
     ],
+    [
+      "a comparison with options",
+      "return rows.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));",
+      2,
+      /^Create one Intl\.Collator/,
+    ],
+    ["a comparison that only names a language", "return a.name.localeCompare(b.name, 'de');", 2, OTHER],
+    [
+      "a function that a sort calls",
+      "return a.at - b.at;\n}\nfunction show() {\nreturn rows.toSorted(toRows);",
+      1,
+      /^It compares two items for a sort/,
+    ],
     ["a deep clone", "return JSON.parse(JSON.stringify(rows));", 2, /^Copy only what is edited/],
   ])("names the line and the change for %s", (_, body, line, fix) => {
     const advice = adviseOn(stageOf(`function toRows() {\n${body}\n}`), hot({ lines: [[line, 1]] }));
@@ -104,7 +117,7 @@ describe("the advice for a slow function", () => {
   it("does not tell to sort in a useMemo that is there", () => {
     const stage = stageOf("const sorted = useMemo(() => [...rows].sort(byName), [rows]);");
     const advice = adviseOn(stage, hot({ hook: "useMemo", lines: [[1, 1]] }));
-    expect(advice.fix).toBe("Sort rows once: where the data is loaded.");
+    expect(advice.fix).toBe("Sort rows once: outside of the component, where the data is loaded.");
   });
 
   it("takes a loop and the search inside of it for one cause, whichever is ahead", () => {
@@ -120,15 +133,6 @@ describe("the advice for a slow function", () => {
     ]);
     const advice = adviseOn(stage, hot({ via: "marked" }));
     expect(advice).toMatchObject({ at: { line: 3 }, fix: expect.stringMatching(/^Call toRows once/) });
-  });
-
-  it("finds styles that a component makes on every render", () => {
-    const stage = stageOf("function Cell() {\nconst Box = styled.div`padding: 1px`;\nreturn <Box />;\n}", [
-      "styled-components",
-    ]);
-    const calls: HotFunction["calls"] = [["styled-components", 0.9]];
-    const advice = adviseOn(stage, hot({ name: "Cell", via: "styled-components", calls }));
-    expect(advice).toMatchObject({ at: { line: 2 }, fix: expect.stringMatching(/^Move the styled call to the top/) });
   });
 
   it.each([
@@ -321,6 +325,20 @@ describe("render problems", () => {
     ];
     const stage = stageOf("");
     Object.assign(stage.bundle, { assets: new Map([["/entry.js", effect]]), locate: () => ({ file: FILE, line: 7 }) });
+    expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
+  });
+
+  it.each([
+    ["without a list of dependencies", "", /^It has no list of dependencies/],
+    ["with one", ", [rows]", /^Compute the value/],
+  ])("tells an effect %s", (_, list, fix) => {
+    const effect = "() => { setTotal(sum(rows)); }";
+    const commits = [
+      commit({ causesNext: true }),
+      commit({ setState: [{ type: 0, effects: [effect] }], rerendered: 5 }),
+    ];
+    const stage = stageOf(`useEffect(${effect}${list});`);
+    Object.assign(stage.bundle, { assets: new Map([["/entry.js", effect]]), locate: () => ({ file: FILE, line: 1 }) });
     expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
   });
 

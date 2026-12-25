@@ -455,7 +455,9 @@ class Run {
     }
     const checks = await runChecks(this.current);
     this.report.scaling = checks.scaling;
-    if (!this.before) return void findings.push(...checks.findings);
+    if (!this.before) findings.push(...checks.findings);
+    if (checks.failure) throw checks.failure;
+    if (!this.before) return;
     const known = (await runChecks(this.before, 0.6)).findings;
     findings.push(...(await this.compare(checks.findings, known, () => runChecks(this.current, 0.6))));
     // What one metric lost and another still has is not fixed, and what is new in one of them is new.
