@@ -14,7 +14,8 @@ const SCALE_COUNTS = [50, 200, 800];
 const SCALE_LIMIT_MS = 500;
 const LEAK_CYCLES = 4;
 const IDLE_WINDOW_MS = 250;
-const ENTRY_ANIMATION_MS = 2000;
+/** Confetti and numbers that count up end by themselves until then. */
+const LONGEST_ANIMATION_MS = 5000;
 const IDLE_LIMIT_MS = 100;
 /** Changes of the page per second: half of what a screen shows, far above clocks and tickers. */
 const IDLE_CHANGES = 30;
@@ -36,10 +37,12 @@ type Point = Scaling["points"][number];
 export async function runChecks(stage: Stage, strictness = 1): Promise<Checks> {
   const findings: Finding[] = [];
   try {
-    for (const check of [findBadKeys, findLeaks, findIdleWork, findHeavyImports])
+    for (const check of [findBadKeys, findIdleWork, findHeavyImports])
       findings.push(...(await check(stage, strictness)));
     const scaled = await measureScaling(stage, strictness);
-    return { ...scaled, findings: [...findings, ...(scaled?.findings ?? [])] };
+    // Last, since what it leaves running and how it looks at timers would disturb the others.
+    findings.push(...(scaled?.findings ?? []), ...(await findLeaks(stage)));
+    return { ...scaled, findings };
   } catch (failure) {
     return { findings, failure };
   }
@@ -109,40 +112,34 @@ async function findBadKeys(stage: Stage): Promise<Finding[]> {
 }
 
 async function findLeaks(stage: Stage): Promise<Finding[]> {
+  /** What is due for so many mounts, by what started it, except what was due at the last look. */
+  const findDue = async (mounts: number) => {
+    const due = await stage.run(() => Object.values(window.__fpsTimers.due));
+    await stage.run(() => void (window.__fpsTimers.due = {}));
+    return [...Map.groupBy(due, String).values()].filter(({ length }) => length >= mounts).map(([timer]) => timer!);
+  };
   await stage.run(traceTimers);
   await stage.step("unmount");
-  await stage.run(() => {
-    // Loops that earlier mounts left behind would starve this page, and nobody saw where they started.
-    window.__fpsTimers.stopped.push(...Object.keys(window.__fpsTimers.runs));
-    window.__fps.handles = new Map();
-  });
+  // Loops of the whole app, or of earlier mounts, which nobody saw starting.
+  const old = await findDue(1);
+  await stage.run(() => void (window.__fps.handles = new Map()));
   for (let cycle = 0; cycle < LEAK_CYCLES; cycle++) {
     await stage.step("render", stage.scene);
     await stage.step("unmount");
   }
-  const handles = await stage.run(() => {
-    const left = [...window.__fps.handles!.values()];
-    window.__fps.handles = null;
-    return left;
-  });
-  /** What asks for one frame after the other although its component is gone. */
-  const findLoops = async () => {
-    await stage.run(() => void (window.__fpsTimers.runs = {}));
-    await stage.step("unmount");
-    const runs = Object.entries(await stage.run(() => window.__fpsTimers.runs));
-    // An interval is a handle already.
-    const loops = runs.filter(([timer, count]) => count >= 2 * LEAK_CYCLES && !timer.startsWith("setInterval"));
-    return loops
-      .map(([timer]) => timer.split(/ ([^]*)/))
-      .map(([name, stack = ""]) => ({ kind: `${name} loop`, stack }));
-  };
-  let loops = await findLoops();
-  // An animation that nobody stopped may still come to its end.
-  if (loops.length) loops = await sleep(ENTRY_ANIMATION_MS).then(findLoops);
-  await stage.run(() => void Object.assign(window, window.__fpsTimers.originals));
+  let loops = (await findDue(LEAK_CYCLES)).filter((timer) => !old.includes(timer));
+  await goLive(stage);
+  for (let waited = 0; loops.length && waited < LONGEST_ANIMATION_MS; waited += 1000) {
+    await sleep(1000);
+    const again = await findDue(LEAK_CYCLES);
+    loops = loops.filter((timer) => again.includes(timer));
+  }
+  const handles = await stage.run(() => [...window.__fps.handles!.values()]);
+  await stage.animate(false);
   const groups = Map.groupBy(handles, ({ kind, stack }) => `${kind} ${stack}`);
   const left = [...groups.values()].filter(({ length }) => length >= LEAK_CYCLES).map(([leak]) => leak!);
-  return [...left, ...loops].flatMap(({ kind, stack }) => {
+  const going = loops.map((timer) => ({ kind: `${timer.split(" ", 1)[0]} loop`, stack: timer }));
+  return [...left, ...going].flatMap(({ kind, stack }) => {
     const at = locateStack(stage, stack);
     if (!at) return [];
     const end = /Interval/.test(kind)
@@ -157,38 +154,52 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
   });
 }
 
+/** Like `animate`, but while frames follow each other without a pause, no step would ever come to its end. */
+async function goLive(stage: Stage): Promise<void> {
+  await stage.run(() => window.__fps.finishAnimations());
+  await stage.cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+  await stage.run(() => {
+    window.__fps.isLive = true;
+    void window.__fps.settle();
+  });
+}
+
 /** Whether the project itself starts it on this line, and not something that is called there. */
 const startsHere = ({ bundle }: Stage, { file, line }: Location) =>
   /setInterval|setTimeout|requestAnimationFrame|addEventListener/.test(bundle.sourceOf(file).split("\n")[line - 1]!);
 
-/** Runs in the page: counts how often what somebody started runs, by the stack that did it first, and can stop it. */
+/** Runs in the page: keeps what is due and counts how often it runs, by the stack that started it first, and can stop it. */
 function traceTimers(): void {
-  const names = ["setTimeout", "setInterval", "requestAnimationFrame"] as const;
-  const originals = Object.fromEntries(names.map((name) => [name, window[name]]));
-  const timers: Timers = { runs: {}, stopped: [], originals };
+  const timers: Timers = { runs: {}, stopped: [], due: {} };
   let running: string | undefined;
   Error.stackTraceLimit = 50;
-  for (const name of names) {
+  for (const name of ["setTimeout", "setInterval", "requestAnimationFrame"] as const) {
+    const end = name.replace("set", "clear").replace("request", "cancel") as "clearTimeout";
     const start = window[name] as (...args: unknown[]) => number;
+    const stop = window[end];
     const traced = (callback: (...values: unknown[]) => void, ...others: unknown[]) => {
       // What goes on by itself leads back to the call that started it.
       const timer = running ?? `${name} ${new Error().stack}`;
       // The clock of this very check comes from no file.
       if (!timer.includes("://")) return start(callback, ...others);
       const run = (...values: unknown[]) => {
+        delete timers.due[name + id];
         if (timers.stopped.includes(timer)) return;
         timers.runs[timer] = (timers.runs[timer] ?? 0) + 1;
         running = timer;
         queueMicrotask(() => (running = undefined));
         callback(...values);
       };
-      return start(run, ...others);
+      const id = start(run, ...others);
+      timers.due[name + id] = timer;
+      return id;
     };
-    Object.assign(window, { [name]: traced, __fpsTimers: timers });
+    const ended = (id: number) => (delete timers.due[name + id], stop(id));
+    Object.assign(window, { [name]: traced, [end]: ended, __fpsTimers: timers });
   }
 }
 
-type Timers = { runs: Record<string, number>; stopped: string[]; originals: object };
+type Timers = { runs: Record<string, number>; stopped: string[]; due: Record<string, string> };
 declare global {
   interface Window {
     __fpsTimers: Timers;
@@ -199,20 +210,14 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   const limit = IDLE_LIMIT_MS * strictness;
   /** Waits and counts the tasks that changed the page meanwhile. */
   const wait = (stage: Stage) =>
-    stage.run(
-      (duration) =>
-        new Promise<number>((done) => {
-          let changes = 0;
-          const observer = new MutationObserver(() => changes++);
-          const everything = { subtree: true, childList: true, attributes: true, characterData: true };
-          observer.observe(document.body, everything);
-          setTimeout(() => {
-            observer.disconnect();
-            done(changes);
-          }, duration);
-        }),
-      IDLE_WINDOW_MS,
-    );
+    stage.run(async (duration) => {
+      let changes = 0;
+      const observer = new MutationObserver(() => changes++);
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      await new Promise((done) => setTimeout(done, duration));
+      observer.disconnect();
+      return changes;
+    }, IDLE_WINDOW_MS);
   /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
   const measure = async (stage: Stage, windows: number) => {
     const totals: number[] = [];
@@ -223,17 +228,8 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
     const perSecond = (changes * 1000) / IDLE_WINDOW_MS / windows;
     return { ms, perSecond, isBusy: ms > limit || perSecond > IDLE_CHANGES * strictness };
   };
-  /** While frames follow each other without a pause, no step would ever come to its end. */
-  const renderLive = async (stage: Stage) => {
-    await stage.step("render", stage.scene);
-    await stage.run(() => window.__fps.finishAnimations());
-    await stage.cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
-    await stage.run(() => {
-      window.__fps.isLive = true;
-      void window.__fps.settle();
-    });
-  };
-  await renderLive(stage);
+  await stage.step("render", stage.scene);
+  await goLive(stage);
   // Otherwise the garbage of all earlier steps gets collected now.
   await stage.cdp.send("HeapProfiler.collectGarbage");
   // Images and fonts may still arrive in the first moments.
@@ -244,8 +240,9 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   // It may just be fading in, or drawing more often than any screen would show.
   const calm = await stage.copyTo(await Device.start(SCREEN_FRAMES));
   await calm.run(traceTimers);
-  await renderLive(calm);
-  const deadline = Date.now() + ENTRY_ANIMATION_MS;
+  await calm.step("render", calm.scene);
+  await goLive(calm);
+  const deadline = Date.now() + LONGEST_ANIMATION_MS;
   let idle = await measure(calm, 1);
   while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
   await calm.run(() => void (window.__fpsTimers.runs = {}));
@@ -259,7 +256,7 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
     await calm.run((stacks) => void window.__fpsTimers.stopped.push(...stacks), stacks);
     const rest = await measure(calm, 1);
     if (idle.ms > limit ? rest.ms > idle.ms / 2 : rest.perSecond > idle.perSecond / 2) continue;
-    at = locateStack(calm, stacks[0]!);
+    at = locateStack(calm, stacks[0]!) ?? at;
     break;
   }
   await calm.device.browser.close();
@@ -274,11 +271,7 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
       : runs.length
         ? "No line of yours starts it by itself: leave out the packages in here one after the other until the page gets quiet."
         : "No JavaScript runs, but an animation has the page drawn anew for every frame: animate only transform or opacity.";
-  const work =
-    ms > limit
-      ? `Keeps the main thread busy for ${Math.round(ms)} ms`
-      : `Changes the page ${Math.round(perSecond)} times`;
-  const title = `${work} per second while nobody touches it`;
+  const title = `${ms > limit ? `Keeps the main thread busy for ${Math.round(ms)} ms` : `Changes the page ${Math.round(perSecond)} times`} per second while nobody touches it`;
   return [{ id: "idle-work", metric: "idle", ms, title, fix, at }];
 }
 
@@ -292,14 +285,7 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
   let round = 0;
   // Under another address it is evaluated once more, which the code of an app may not expect.
   const load = () =>
-    empty.run(
-      (round) =>
-        import(`/entry.js?${round}` as string).then(
-          () => {},
-          () => {},
-        ),
-      round++,
-    );
+    empty.run(async (round) => void (await import(`/entry.js?${round}` as string).catch(() => {})), round++);
   const { packages } = await profile(empty, load);
   await empty.close();
   return heavy.flatMap(([name, { bytes, through }]) => {

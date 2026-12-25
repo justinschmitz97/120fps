@@ -194,7 +194,8 @@ function draw(): void {
 // It waits for frames that only come when a step asks for them. Apps have to do without it in other browsers, too.
 delete (Document.prototype as { startViewTransition?: unknown }).startViewTransition;
 const { requestAnimationFrame: frameOf, cancelAnimationFrame: cancelFrame } = window;
-const requestFrame = (callback: FrameRequestCallback) => frameOf((time) => callback(time + skipped));
+/** Chrome's own time of a frame stands still along with the animations, and stays behind from then on. */
+const requestFrame = (callback: FrameRequestCallback) => frameOf(() => callback(performance.now()));
 /** The app's callbacks for the next frame. Without a frame limit its animations would run hundreds of times per step. */
 let callbacks = new Map<number, FrameRequestCallback>();
 let lastId = 0;

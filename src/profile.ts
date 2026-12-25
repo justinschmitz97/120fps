@@ -2,7 +2,7 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { posix } from "./project.js";
-import { deepWatcher, functionNode, rolesOf } from "./syntax.js";
+import { functionNode, once, rolesOf } from "./syntax.js";
 import type { Location } from "./types.js";
 
 export interface HotFunction {
@@ -158,13 +158,15 @@ function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefin
   const own = stack.findIndex((frame) => isFramework(frame) || (frame.at && !frame.at.external));
   if (own < 0 || isFramework(stack[own]!)) {
     const isDeep = stack.some(({ name, at }) => name === "traverse" && at?.external === REACTIVITY);
-    const at = isDeep && deepWatcher(bundle);
+    const at = isDeep && once(bundle, "deep watcher", () => deepWatcher(bundle));
     return at ? { name: `The deep watcher in ${path.parse(at.file).base}`, at, hook: "deep watcher" } : undefined;
   }
   const end = stack.findIndex((frame, index) => index > own && isFramework(frame));
   const callers = stack
     .slice(own, end < 0 ? undefined : end)
-    .flatMap(({ name, at }) => (at && !at.external ? [describe(bundle, name, at)] : []));
+    .flatMap(({ name, at, place }) =>
+      at && !at.external ? [once(bundle, place + name, () => describe(bundle, name, at))] : [],
+    );
   // A callback, like the one for map(), is part of the function around it.
   const { name, at } = callers.find(({ kind }) => kind !== CALLBACK) ?? callers[0]!;
   const library = stack.slice(0, own).findLast(({ at }) => at?.external)?.at?.external;
@@ -176,6 +178,22 @@ function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefin
     via: own ? (library ?? stack[0]!.name) : undefined,
     hook: hook?.kind ?? (end < 0 ? CALLBACK : undefined),
   };
+}
+
+/** What makes a watcher a deep one, and a package that hands on what it is asked for may do so; or a whole reactive(). */
+const DEEP =
+  /\bdeep\b(?=\s*[:=,}])(?!\s*[:=]\s*(?:false|!1))|\bwatch(?:\$\d+)?\((\w+),(?!(?:(?!\bwatch(?:\$\d+)?\()[^])*\bdeep\b)/g;
+/** The only one in the whole output; of several nobody knows which one took the time. */
+function deepWatcher({ assets, locate }: Stage["bundle"]): Location | undefined {
+  const [found, another] = [...assets].flatMap(([asset, content]) => {
+    const text = asset.endsWith(".js") ? content.toString() : "";
+    return [...text.matchAll(DEEP)]
+      .filter(([, source]) => !source || new RegExp(`\\b${source} = .*\\breactive(\\$\\d+)?\\(`).test(text))
+      .map(({ index }) => text.slice(0, index).split("\n"))
+      .map((lines) => locate(asset, lines.length - 1, lines.at(-1)!.length))
+      .filter((at) => at && !FRAMEWORK.test(at.external ?? ""));
+  });
+  return another || found?.external ? undefined : found;
 }
 
 /** "An effect in useCards.ts" for a function that has no name of its own. */

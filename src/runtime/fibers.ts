@@ -47,11 +47,29 @@ function childrenOf(node: Fiber): Fiber[] {
 
 const NO_LIST = { type: -1, tag: "", props: "", code: "", count: 0, weight: 0, isKeyless: false };
 
+/** What the rows of a list in Vue were given and showed at the last look. */
+const rows = new WeakMap<object, { props: Fiber; html?: string }>();
+
+/** A prop that gave all these rows the same new value since then: how many have it, and how many show something else. */
+function sharedProps(tag: string, children: Fiber[]) {
+  const looks = children.flatMap(({ component, props, el }) => {
+    const { props: before, html } = (component && rows.get(component)) ?? {};
+    if (component) rows.set(component, { props: { ...props }, html: el.outerHTML });
+    const isEmit = (key: string) => key.charAt(2).toLowerCase() + key.slice(3) in (component.emitsOptions ?? {});
+    const isNew = (key: string) => !Object.is(before![key], props[key]) && !isEmit(key);
+    return before ? [{ keys: Object.keys(props).filter(isNew).join(), props, isOther: html !== el.outerHTML }] : [];
+  });
+  const [{ keys: prop, props } = { keys: "", props: {} }] = looks;
+  if (!prop || looks.some((look) => look.keys !== prop || look.props[prop] !== props[prop])) return [];
+  return [{ tag, prop, count: looks.length, others: looks.filter(({ isOther }) => isOther).length }];
+}
+
 /** The longest list, all lists, and how much each component renders, in React and in Vue. */
 function overview() {
   /** One for all that the same component renders of the same tag with the same props. */
   const lists: Record<string, typeof NO_LIST> = {};
   const parts: Record<string, number> = {};
+  const shared: ReturnType<typeof sharedProps> = [];
   const visit = (node: Fiber, owner?: Function): number => {
     owner = componentOf(node) ?? owner;
     const children = childrenOf(node);
@@ -63,6 +81,7 @@ function overview() {
       const props = Object.keys(children[0]!.memoizedProps ?? children[0]!.props ?? {}).join();
       const list = (lists[`${type} ${tag} ${props} ${isKeyless}`] ??= { ...NO_LIST, type, tag, props, isKeyless });
       Object.assign(list, { code: String(owner), count: list.count + children.length, weight: list.weight + weight });
+      shared.push(...sharedProps(tag, children));
     }
     parts[nameOf(node)] = (parts[nameOf(node)] ?? 0) + weight;
     return weight;
@@ -73,7 +92,7 @@ function overview() {
   const byWeight = Object.values(lists).sort((a, b) => b.weight - a.weight);
   const heavy = byWeight.filter(({ weight }) => weight >= byWeight[0]!.weight / 2).sort((a, b) => b.count - a.count);
   const longest = heavy.find(({ isKeyless }) => !isKeyless) ?? heavy[0] ?? NO_LIST;
-  return { ...longest, lists: byWeight, size, parts, nodes: fps.domNodes() };
+  return { ...longest, lists: byWeight, shared, size, parts, nodes: fps.domNodes() };
 }
 fps.longestList = overview;
 export type Overview = ReturnType<typeof overview>;
