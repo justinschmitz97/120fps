@@ -405,7 +405,7 @@ const rows = ${ROWS}.slice(0, 600);
     expect(listed(reports[0]!)).toEqual([
       'click "Dead": nothing listens to it',
       'click "Row": the same control in another row of a list (8 alike)',
-      'click "Covered": something else covers it',
+      'click "Covered": div covers it',
       `drag "Card": ${NO_CHANGE}`,
     ]);
     expect(given).toEqual({ title: "Title" });
@@ -638,6 +638,38 @@ export const Tip = () => createElement("i", { onMouseEnter: () => console.log("n
       `click "Ada": ${again}`,
       `hover "Bob": ${again}`,
     ]);
+  });
+
+  it("hovers once warm, where nothing lies on top", async () => {
+    const hovered = (work: string, cover: string) => `import { useState } from "react";
+let hovers = 0;
+export default function Chart() {
+  const [count, setCount] = useState(0);
+  const point = () => {
+    const end = performance.now() + (${work});
+    while (performance.now() < end);
+    setCount(count + 1);
+  };
+  return (
+    <div style={{ position: "relative", width: 200, height: 200 }}>
+      <div onMouseMove={point} style={{ height: 200 }}>Sales</div>
+      <header style={{ position: "absolute", ${cover} }}>{count}</header>
+    </div>
+  );
+}
+`;
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Center.tsx": hovered("60", "inset: 60"),
+      "Cold.tsx": hovered("hovers++ ? 0 : 1", "inset: 60"),
+      "Whole.tsx": hovered("60", "inset: 0"),
+    });
+    const { reports } = await measure(root, ".");
+    const [center, cold, whole] = reports.toSorted((a, b) => a.file.localeCompare(b.file));
+    const hoverOf = ({ metrics }: Report) => metrics.find(({ name }) => name === 'hover "Sales"')?.total;
+    expect(hoverOf(center!), reasons(center!)).toBeGreaterThan(60);
+    expect(hoverOf(cold!), reasons(cold!)).toBeLessThan(2 * cold!.environment!.deviceFactor);
+    expect(listed(whole!)).toEqual(['hover "Sales": header covers it']);
   });
 
   it("counts a control in thousands of rows once and still reaches what comes after them", async () => {

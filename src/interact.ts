@@ -130,8 +130,7 @@ async function findControls(NEVER: Record<string, string>) {
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;
     const isDisabled = !!target.closest(":disabled,[aria-disabled=true]");
     const drags = element.matches(DRAGGED) ? ["drag"] : handlerOf(element, /^dragover$/) ? ["drop"] : [];
-    const hovers = handlerOf(element, HOVER) ? ["hover"] : [];
-    const actions = isDisabled ? [] : [...drags, ...actionsOn(target), ...hovers];
+    const actions = isDisabled ? [] : [...drags, ...actionsOn(target), ...(handlerOf(element, HOVER) ? ["hover"] : [])];
     const isNative = target.matches("button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button]");
     if ((!actions.length && !isNative) || !isVisible(element)) continue;
     const role = element.getAttribute("role");
@@ -221,15 +220,16 @@ function chooseNext(path: number[]) {
   for (const event of ["input", "change"]) element.dispatchEvent(new Event(event, { bubbles: true }));
 }
 
-/** Where to move the pointer. A drag goes onto the first of its list, the first one onto the last, so that the order changes. */
-function pointFor({ path, kind }: Pick<Interaction, "path" | "kind">) {
+/** Onto the first of its list, the first one onto the last: where it lands, the order is another. */
+function dropPoint(path: number[]) {
   const element = path.reduce<Element>((parent, index) => parent.children[index]!, document.body);
   const { firstElementChild: first, lastElementChild: last } = element.parentElement!;
-  const other = kind === "hover" ? element : element === first ? last! : first!;
+  const other = element === first ? last! : first!;
   const { x, y, width, height } = other.getBoundingClientRect();
-  return { x: x + width / 2, y: y + height / 2 + (kind === "drag" && other === element ? 80 : 0) };
+  return { x: x + width / 2, y: y + height / 2 + (other === element ? 80 : 0) };
 }
 
+const hoverPoints = new WeakMap<Stage, [x: number, y: number]>();
 /** Brings the page to where the interaction can happen. Returns false when its control is not there, or why it is no use. */
 export async function prepare(stage: Stage, interaction: Interaction): Promise<boolean | string> {
   if (interaction.after) {
@@ -286,12 +286,13 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
       const topmost = ({ x, y }: { x: number; y: number }) => document.elementFromPoint(x, y);
       const free = spots.filter((spot) => element.contains(topmost(spot)));
       const clear = free.find((at) => [element, null].includes(topmost(at)!.closest("a,button,input,select,textarea")));
-      return clear ?? free[0] ?? "something else covers it";
+      return clear ?? free[0] ?? `${topmost(spots[0]!)?.localName ?? "something"} covers it`;
     },
     { ...interaction, after: undefined, id: undefined, TEXTS },
   );
   if (typeof point !== "object") return point ?? false;
-  if (interaction.kind !== "hover") await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
+  if (interaction.kind === "hover") hoverPoints.set(stage, [point.x, point.y]);
+  else await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
   if (interaction.text) await withLimit(stage.page.keyboard.type(interaction.text), interaction.name);
   await stage.run(() => window.__fps.settle());
   return true;
@@ -305,11 +306,11 @@ export async function perform(stage: Stage, interaction: Interaction): Promise<v
     if (kind === "press" || kind === "type") return keyboard.press(key);
     // On a Mac the arrow keys open a menu of the system instead.
     if (kind === "choose") return stage.run(chooseNext, interaction.path);
-    const target = /hover|drag/.test(kind) && (await stage.run(pointFor, { path: interaction.path, kind }));
-    if (target && kind === "hover") return mouse.move(target.x, target.y);
+    if (kind === "hover") return mouse.move(...hoverPoints.get(stage)!);
+    const drop = kind === "drag" && (await stage.run(dropPoint, interaction.path));
     await mouse.down();
     // In steps, since a drag only starts once the pointer has moved a little.
-    if (target) await mouse.move(target.x, target.y, { steps: 5 });
+    if (drop) await mouse.move(drop.x, drop.y, { steps: 5 });
     await mouse.up();
   };
   await withLimit(act(), interaction.name);

@@ -283,8 +283,7 @@ class Run {
         async (stage) => {
           // Where the last round left it, it would hover over the new element before anything is timed.
           if (interaction.kind === "hover") await stage.page.mouse.move(-1, -1);
-          await remount(stage);
-          return prepare(stage, this.controlOn(stage, interaction)!);
+          return remount(stage).then(() => prepare(stage, this.controlOn(stage, interaction)!));
         },
         (stage) => perform(stage, this.controlOn(stage, interaction)!),
       );
@@ -314,7 +313,7 @@ class Run {
 
   /** Samples one control on both versions and returns the controls that only show up after it. */
   private async interact(result: Measured, interaction: Interaction): Promise<Interaction[]> {
-    const { name, kind } = interaction;
+    const { name, kind, other } = interaction;
     const revealed: Interaction[] = [];
     let isUnchanged = false;
     for (let round = 0, rounds = INTERACTION_ROUNDS; round < rounds; round++)
@@ -340,7 +339,6 @@ class Run {
           const seen = isDoubtful && (await look());
           const cost = await stage.cost(() => result.work(stage));
           if (seen) isUnchanged = seen === (await look());
-          const { other } = interaction;
           if (isUnchanged && other && !interaction.after) {
             // Maybe this row is the chosen one already, so the next one takes its place, in the old version too.
             for (const one of this.untried) if (one.control === other.name) one.control = name;
@@ -351,9 +349,10 @@ class Run {
             return this.interact(result, interaction);
           }
           result[stage === this.current ? "after" : "before"].push(cost);
+          const isFast = cost.total < relevantMs(this.options.budgets.interaction ?? DEFAULT_BUDGETS.interaction);
+          // The first one ran cold. When the second is far below the budget, a hover needs no others.
+          if (kind === "hover" && round === 1 && isFast && !this.before) [rounds, result.after] = [round, [cost]];
           if (round) continue;
-          // The first one is the slowest, so a hover that is fast there needs no others.
-          if (kind === "hover" && !this.before && cost.total < DEFAULT_BUDGETS.update) rounds = 1;
           if (stage === this.current && kind === "type") await this.tryMoreText(result, interaction);
           if (!interaction.after && kind !== "hover") revealed.push(...(await this.findRevealed(stage, interaction)));
         } catch (error) {
