@@ -327,7 +327,7 @@ export const isSamePlace = ({ at }: Pick<Finding, "at">, { at: old }: Pick<Findi
 
 /** The function, component, package or listener that a title is about; the numbers in it differ from run to run. */
 const subjectOf = ({ title }: Finding) =>
-  /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?((?:An? )?\S+)/.exec(title)?.[1];
+  /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?((?:(?:An?|The) )?\S+)/.exec(title)?.[1];
 
 export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
   // There is only one such number per component, wherever it is located this time.
