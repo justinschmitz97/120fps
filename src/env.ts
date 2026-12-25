@@ -4,6 +4,9 @@ import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
 import type { Project } from "./project.js";
 
+export const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
+export const contentOf = (file: string) => (isFile(file) ? readFileSync(file, "utf8") : undefined);
+
 const PUBLIC = ["NEXT_PUBLIC_", "REACT_APP_", "PUBLIC_", "GATSBY_", "EXPO_PUBLIC_", "BUN_PUBLIC_"];
 
 const ADDRESS: [RegExp, string] = [/(URL|URI|ENDPOINT)$/, "https://example.invalid"];
@@ -15,18 +18,23 @@ const STARTED_IN = process.cwd();
 const LOCKS = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json"];
 const RUNNERS: Record<string, string> = { pnpm: "pnpm", yarn: "yarn", bun: "bunx" };
 
+/** The package manager whose name or lockfile is in this folder. */
+export function managerOf(directory: string): string | undefined {
+  const manifest = contentOf(path.join(directory, "package.json")) ?? "";
+  const [, named] = /"packageManager":\s*"(\w+)/.exec(manifest) ?? [];
+  const lock = LOCKS.find((name) => existsSync(path.join(directory, name)));
+  return named ?? lock?.replace("package", "npm").split(/[-.]/)[0];
+}
+
 /** How to start 120fps here: `npx` cannot start on Windows what pnpm installed. */
 export function commandIn(directory: string, isInstalled = false): string {
-  const has = (name: string) => existsSync(path.join(directory, name));
-  const isHere = isInstalled || has("node_modules/120fps");
-  const manifest = has("package.json") ? readFileSync(path.join(directory, "package.json"), "utf8") : "";
-  const manager = /"packageManager":\s*"(\w+)/.exec(manifest)?.[1] ?? LOCKS.find(has)?.split(/[-.]/)[0];
+  const isHere = isInstalled || existsSync(path.join(directory, "node_modules/120fps"));
+  const manager = managerOf(directory);
   const parent = path.dirname(directory);
   if (!manager && parent !== directory) return commandIn(parent, isHere);
   return `${(isHere && RUNNERS[manager ?? ""]) || "npx"} 120fps`;
 }
 
-export const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
 export const COMMAND = commandIn(STARTED_IN);
 export const relative = (file: string) => path.relative(STARTED_IN, file).replaceAll("\\", "/");
 

@@ -1,9 +1,8 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import type { Plugin } from "vite";
 import { exportsOf } from "./compare.js";
-import { firstExisting, mappedPaths, packageDirectory, packageEntry, posix, type Project } from "./project.js";
+import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, type Project } from "./project.js";
 import { routeOf } from "./shims.js";
 
 /** Browser stand-ins for the parts of Nuxt that need a running Nuxt app. Anything else from `#app` does nothing. */
@@ -48,14 +47,8 @@ export const addColors = async () => {
 
 type Source = Record<"from" | "name", string>;
 
-/** What the module of UnoCSS adds to Vite; the config file is the project's. */
-async function unocss(root: string): Promise<Plugin[]> {
-  const directory = packageDirectory("@unocss/vite", packageDirectory("@unocss/nuxt", root) ?? root);
-  return directory ? (await import(pathToFileURL(packageEntry(directory)).href)).default() : [];
-}
-
 /** Nuxt's auto-imports, taken from the files `nuxi prepare` writes into .nuxt. */
-export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin[]>[]] {
+export function nuxtPlugin(project: Project): [Plugin, Plugin, false | Promise<Plugin[] | undefined>] {
   const inside = globSync("*/.nuxt", { cwd: project.root });
   const generated = firstExisting(project.root, [".nuxt", ...inside]) ?? project.root;
   const read = (name: string) =>
@@ -79,7 +72,7 @@ export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin
     components.set(local!, isStandIn ? { from: "#app", name: local! } : { from: locate(from!), name: name! });
   }
 
-  const [hasUi, hasUno] = ["@nuxt/ui", "@unocss/nuxt"].map((name) => name in project.dependencies);
+  const [hasUi, hasUno = false] = ["@nuxt/ui", "@unocss/nuxt"].map((name) => name in project.dependencies);
   const standIns = [APP, i18n && I18N, hasUi && UI_COLORS, hasUno && `import "uno.css";`].filter(Boolean).join("\n");
   const missing = [...imports.values(), ...components.values()].filter(
     ({ from, name }) => from === "#app" && !new RegExp(`(const|function|,) ${name}( = |\\()`).test(standIns),
@@ -174,5 +167,7 @@ export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin
       return added.size ? { code: `${[...added].join(" ")} ${resolved}`, map: null } : null;
     },
   };
-  return [modules, autoImports, ...(hasUno ? [unocss(project.root)] : [])];
+  // What the module of UnoCSS adds to Vite; the config file is the project's.
+  const host = packageDirectory("@unocss/nuxt", project.root) ?? project.root;
+  return [modules, autoImports, hasUno && importPackage("@unocss/vite", host).then((plugin) => plugin?.())];
 }

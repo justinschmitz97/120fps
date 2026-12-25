@@ -7,16 +7,17 @@ import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
 import { keepFiles, withoutExit } from "./guard.js";
-import { environment, isFile } from "./env.js";
+import { contentOf, environment } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin } from "./nuxt.js";
 import { loadPostcss, tailwindPlugin } from "./postcss.js";
 import {
   findGlobalImports,
   firstExisting,
+  importFile,
+  importPackage,
   mappedPaths,
   packageDirectory,
-  packageEntry,
   posix,
   readPackage,
   type Import,
@@ -96,7 +97,6 @@ export const bundle = (input: BundleInput, notes: string[] = []) =>
     throw failure;
   });
 
-const contentOf = (file: string) => (isFile(file) ? readFileSync(file, "utf8") : undefined);
 const pathOf = (id: string) => id.split("?")[0]!;
 
 /** What the project's own config may change. */
@@ -274,7 +274,7 @@ async function bundlerAliases({ root }: Project, notes: string[]): Promise<Alias
   const file = bundlerConfig({ root });
   let config: any = {};
   if (file && !file.startsWith("next.")) {
-    const { default: given } = await import(pathToFileURL(path.join(root, file)).href);
+    const given = await importFile(path.join(root, file));
     config = typeof given === "function" ? await given({ env: "production" }, { mode: "production" }) : given;
     const loaders = otherLoaders(config.module?.rules);
     if (loaders.length) notes.push(`Built without ${loaders.join(", ")} of ${file}.`);
@@ -285,43 +285,31 @@ async function bundlerAliases({ root }: Project, notes: string[]): Promise<Alias
 
 async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promise<Plugin[]> {
   if (project.framework !== "vue") return [];
-  const hasJsx = own?.some(({ name }) => name === "vite:vue-jsx");
-  const missing = [
-    ...(own ? [] : ["@vitejs/plugin-vue"]),
-    ...(/\.[jt]sx$/.test(file) && !hasJsx ? ["@vitejs/plugin-vue-jsx"] : []),
-  ];
-  // Nuxt brings the plugins along, several packages deep.
-  const host = ["nuxt", "@nuxt/vite-builder"].reduce(
-    (from, name) => packageDirectory(name, from) ?? from,
-    project.root,
-  );
-  return Promise.all(
-    missing.map(async (name) => {
-      const directory = packageDirectory(name, host);
-      // Projects on webpack, Rspack or the Vue CLI do not have it.
-      if (!directory && name === "@vitejs/plugin-vue")
-        return (await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default();
-      if (!directory)
-        throw new UserError(`${name} is not installed; Vue needs it to compile ${path.basename(file)}.`, {
-          fix: `npm install --save-dev ${name}`,
-        });
-      return (await import(pathToFileURL(packageEntry(directory)).href)).default();
-    }),
-  );
+  // Projects on webpack, Rspack or the Vue CLI do not have it, and Nuxt has it several packages deep.
+  const plugins = own ? [] : [(await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default()];
+  if (!/\.[jt]sx$/.test(file) || own?.some(({ name }) => name === "vite:vue-jsx")) return plugins;
+  const name = "@vitejs/plugin-vue-jsx";
+  const vueJsx = await importPackage(name, project.root);
+  if (!vueJsx)
+    throw new UserError(`${name} is not installed; Vue needs it to compile ${path.basename(file)}.`, {
+      fix: `npm install --save-dev ${name}`,
+    });
+  return [...plugins, vueJsx()];
 }
 
 /** Next.js runs it by itself; a Vite project has it among its own plugins. */
 async function reactCompiler(project: Project, notes: string[], on?: boolean | object): Promise<Plugin | undefined> {
   if (on === false || project.viteConfig || !("babel-plugin-react-compiler" in project.dependencies)) return;
-  const [compiler, core, next] = ["babel-plugin-react-compiler", "@babel/core", "next"].map((name) =>
+  const [compiler, next = ""] = ["babel-plugin-react-compiler", "next"].map((name) =>
     packageDirectory(name, project.root),
   );
-  const babelEntry = core ? packageEntry(core) : path.join(next ?? "", "dist/compiled/babel/core.js");
-  if (!compiler || !existsSync(babelEntry))
+  const inNext = path.join(next, "dist/compiled/babel/core.js");
+  const babel =
+    (await importPackage("@babel/core", project.root)) ?? (existsSync(inNext) && (await importFile(inNext)));
+  if (!compiler || !babel)
     return void notes.push(
       "Built without the React Compiler, because @babel/core is not installed: your app may re-render less than this.",
     );
-  const babel = await import(pathToFileURL(babelEntry).href).then((module) => module.default ?? module);
   const options = typeof on === "object" ? on : {};
   return {
     name: "120fps:react-compiler",

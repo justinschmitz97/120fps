@@ -1,8 +1,9 @@
 import { existsSync, globSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import ts = require("typescript");
-import { argument, COMMAND } from "./env.js";
+import { argument, COMMAND, managerOf } from "./env.js";
 import { NothingToMeasure, UserError } from "./types.js";
 
 export interface Project {
@@ -54,10 +55,14 @@ function ancestors(directory: string): string[] {
   return parent === directory ? [directory] : [directory, ...ancestors(parent)];
 }
 
+const foldersUpTo = (top: string, from: string) =>
+  ancestors(from).filter((directory) => !path.relative(top, directory).startsWith(".."));
+
 /** The first of these names in `from` or above it, up to the workspace root. */
 export function nearest(from: string, names: string[], { workspace }: Pick<Project, "workspace">): string | undefined {
-  const directories = ancestors(from).filter((directory) => !path.relative(workspace, directory).startsWith(".."));
-  return directories.map((directory) => firstExisting(directory, names)).find(Boolean);
+  return foldersUpTo(workspace, from)
+    .map((directory) => firstExisting(directory, names))
+    .find(Boolean);
 }
 
 export function readPackage(directory: string): Record<string, any> {
@@ -117,8 +122,7 @@ export function checkInstalled(project: Project): void {
 export function installing(specifier: string, project: Project, importer = project.root): { fix?: string } {
   const { dependencies, workspace, root } = project;
   const [name] = /^(@[^/]+\/)?[^/]+/.exec(specifier) ?? [];
-  const lock = firstExisting(workspace, ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]);
-  const manager = lock ? path.basename(lock).split(/[-.]/)[0]! : "npm";
+  const manager = managerOf(workspace) ?? "npm";
   // A package of the workspace has to write its own files first.
   const manifest =
     specifier[0] === "."
@@ -174,10 +178,24 @@ export function packageEntry(directory: string): string {
   return path.join(directory, entry);
 }
 
+/** The default export of a module, else all it exports. */
+export async function importFile(file: string): Promise<any> {
+  const module = await import(pathToFileURL(file).href);
+  return module.default ?? module;
+}
+
+export async function importPackage(name: string, from: string): Promise<any> {
+  const directory = packageDirectory(name, from);
+  return directory && importFile(packageEntry(directory));
+}
+
 /** The provider wrapper for this component: the nearest `120fps.setup.*` up to the workspace root. */
 export function findSetup(file: string, project: Project): string | undefined {
-  const names = MODULE.map((ext) => `120fps.setup.${ext}`);
-  return nearest(path.dirname(file), names, project);
+  return nearest(
+    path.dirname(file),
+    MODULE.map((ext) => `120fps.setup.${ext}`),
+    project,
+  );
 }
 
 /** Where `paths` and `baseUrl` of the nearest tsconfig or jsconfig may point for this specifier. */
@@ -216,55 +234,42 @@ export function findSidecar(file: string, kind: "120fps" | "stories", exportName
   return firstExisting(path.dirname(file), names);
 }
 
+const ANY_SCRIPT = `{${SCRIPT}}`;
 const ENTRIES = [
-  "src/main",
-  "src/index",
-  "src/client",
-  "app/layout",
-  "src/app/layout",
-  "pages/_app",
-  "src/pages/_app",
-  "app/root",
-  "src/root",
+  "src/{main,index,client}",
+  "{,src/}app/layout",
+  "{,src/}pages/_app",
+  "{app,src}/root",
   "src/routes/__root",
-  "resources/js/app",
-  "entrypoints/popup/main",
-  "app/app",
+  "{resources/js,app,entrypoints/popup}/{app,main}",
   "src/App",
   // Often a server or a library, so only when there is nothing else.
-  "main",
-  "index",
-].flatMap((stem) => SCRIPT.map((ext) => `${stem}.${ext}`));
-const LAYOUTS = SCRIPT.map((ext) => `layout.${ext}`);
-export const PREVIEWS = SCRIPT.map((ext) => `.storybook/preview.${ext}`);
+  "{main,index}",
+].map((stem) => `${stem}.${ANY_SCRIPT}`);
+const PREVIEW = `.storybook/preview.${ANY_SCRIPT}`;
 const SHEETS = [
-  "app/globals",
-  "src/app/globals",
-  "app/global",
-  "src/app/global",
-  "src/styles/globals",
-  "styles/globals",
-  "src/styles/global",
-  "src/styles/index",
-  "src/styles/main",
-  "src/index",
-  "src/global",
-  "src/globals",
-  "src/style",
-  "src/css/app",
-  "src/styles",
-  "app/app",
-  "app/assets/css/main",
-  "resources/css/app",
-].flatMap((stem) => ["css", "scss", "less"].map((ext) => `${stem}.${ext}`));
+  "{,src/}app/{globals,global}",
+  "{,src/}styles/{globals,global,index,main}",
+  "{src,app}/{index,global,globals,style,styles,app}",
+  "{src,app/assets,resources}/css/{app,main}",
+].map((stem) => `${stem}.{css,scss,less}`);
+
+/** The first file for the first of these patterns that has any. */
+function firstMatch(directory: string, patterns: string[]): string | undefined {
+  const [name] = patterns.flatMap((pattern) => globSync(pattern, { cwd: directory }));
+  return name && path.join(directory, name);
+}
+
+export const findPage = ({ appRoot }: Project) => firstExisting(appRoot, ["index.html", "public/index.html"]);
+export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);
 
 /** Files that index.html loads itself. */
-function fromHtml({ appRoot }: Project, pattern: RegExp, directories = [""]): string[] {
-  const html = firstExisting(appRoot, ["index.html", "public/index.html"]);
+function fromHtml(project: Project, pattern: RegExp, directories = [""]): string[] {
+  const html = findPage(project);
   const names = html ? captured(readFileSync(html, "utf8"), pattern) : [];
   return names.flatMap((name) => {
     const places = directories.map((directory) => path.join(directory, name));
-    return firstExisting(appRoot, places) ?? [];
+    return firstExisting(project.appRoot, places) ?? [];
   });
 }
 
@@ -276,8 +281,8 @@ export function findEntry(project: Project): string | undefined {
   const [nested] = globSync("{,src/}app/{[[]*,(*}/layout.{tsx,jsx,js}", { cwd: root });
   return (
     script ??
-    firstExisting(appRoot, ENTRIES) ??
-    (nested ? path.join(root, nested) : firstExisting(root, [...ENTRIES, "app.vue", "app/app.vue", ...PREVIEWS]))
+    firstMatch(appRoot, ENTRIES) ??
+    (nested ? path.join(root, nested) : firstMatch(root, [...ENTRIES, "{,app/}app.vue", PREVIEW]))
   );
 }
 
@@ -286,31 +291,27 @@ export function findGlobalImports(project: Project, file: string): Import[] {
   const { root, appRoot } = project;
   const entry = findEntry(project);
   // In Next.js all layouts from the root down to the page load theirs, the outer ones first.
-  const isBelow = (folder: string) => !path.relative(root, folder).startsWith("..");
-  const layouts = /[\\/]layout\.\w+$/.test(entry ?? "")
-    ? ancestors(path.dirname(file))
-        .filter(isBelow)
-        .reverse()
-        .flatMap((folder) => firstExisting(folder, LAYOUTS) ?? [])
-    : [];
+  const around = /[\\/]layout\.\w+$/.test(entry ?? "") ? foldersUpTo(root, path.dirname(file)).reverse() : [];
+  const layouts = around.flatMap((folder) => firstMatch(folder, [`layout.${ANY_SCRIPT}`]) ?? []);
   const shell = layouts.length ? layouts : [entry ?? []].flat();
-  const preview = firstExisting(root, PREVIEWS);
   // Umi loads it by itself.
   const setup = globSync("src/global.{ts,js}{x,}", { cwd: root }).map((name) => path.join(root, name));
-  const files = new Set([shell.flatMap((one) => [one, ...localImports(one, project)]), preview ?? [], setup].flat());
+  const files = new Set(
+    [shell.flatMap((one) => [one, ...localImports(one, project)]), findPreview(project) ?? [], setup].flat(),
+  );
   const nuxt = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
   const [, css = ""] = (nuxt && readFileSync(nuxt, "utf8").match(/\bcss:\s*\[([^\]]*)\]/)) || [];
-  const asImport = (file: string) => ({ specifier: posix(file), importer: file });
   const loaded = [...files].flatMap(globalImports);
-  // The layout and Storybook often load the same one.
+  // The layout and Storybook often load the same one, which resolves only from the layout.
   const isFirst = ({ specifier }: Import, index: number) =>
     specifier[0] === "." || loaded.findIndex((other) => other.specifier === specifier) === index;
+  const asImport = (file: string) => ({ specifier: posix(file), importer: file });
   const found = [
     ...fromHtml(project, /<link[^>]+href=["']([^"']+\.(?:css|scss|sass|less))["']/g, ["", "public"]).map(asImport),
     ...captured(css, /["']([^"'\s,]+)["']/g).map((specifier) => ({ specifier, importer: nuxt! })),
     ...loaded.filter(isFirst),
   ];
-  const sheet = firstExisting(appRoot, SHEETS) ?? firstExisting(root, SHEETS);
+  const sheet = firstMatch(appRoot, SHEETS) ?? firstMatch(root, SHEETS);
   return !sheet || (found.length && !setup.length) ? found : [...found, asImport(sheet)];
 }
 
@@ -350,13 +351,11 @@ export function measureInstead(file: string, project = findProject(file)): strin
 
 export function localImports(entry: string, { appRoot }: Project): string[] {
   return captured(readFileSync(entry, "utf8"), /from\s+["']([^"']+)["']/g).flatMap((specifier) => {
-    const bases = specifier.startsWith(".")
-      ? [path.dirname(entry)]
-      : [path.dirname(entry), ...["src", "app", ""].map((directory) => path.join(appRoot, directory))];
+    const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
     const relative = specifier.replace(/^[@~]\//, "");
     const names = ["", ...SCRIPT.flatMap((ext) => [`.${ext}`, `/index.${ext}`])]
       .map((ext) => relative + ext)
       .filter((name) => /\.\w+$/.test(name));
-    return bases.map((base) => firstExisting(base, names)).find(Boolean) ?? [];
+    return [path.dirname(entry), ...roots].map((base) => firstExisting(base, names)).find(Boolean) ?? [];
   });
 }

@@ -948,7 +948,7 @@ export default function App({ brand }) {
   ]);
 });
 
-it("lets the app's state choose between the providers of two branches", () => {
+it("takes the providers of the second of two branches, which is the usual case", () => {
   const root = tempDir({
     "package.json": "{}",
     "src/main.jsx": `import { ThemeProvider, CacheProvider, CssBaseline, themes, useDirection } from "ui";
@@ -958,9 +958,7 @@ export default function App() {
 }`,
   });
   const [shell] = findAppShell(findProject(path.join(root, "src/main.jsx"))).shell!.values();
-  expect(shell).toContain(
-    "return isRtl ? <><CacheProvider><ThemeProvider theme={themes.rtl}><CssBaseline />{children}</ThemeProvider></CacheProvider></> : <><ThemeProvider theme={themes.ltr}><CssBaseline />{children}</ThemeProvider></>;",
-  );
+  expect(shell).toContain("return <><ThemeProvider theme={themes.ltr}><CssBaseline />{children}</ThemeProvider></>;");
 });
 
 it("takes along the styles an app renders as an element", () => {

@@ -12,7 +12,7 @@
 - Solid, Svelte, Astro, Angular, Lit: `skip`, names library
 - Vue 2, Yarn PnP (`.pnp.cjs`): refused before build, names version | `nodeLinker`
 - project's own React, Preact or Vue, never one bundled with 120fps
-- `@vitejs/plugin-vue` not installed: copy bundled with 120fps, project's
+- no `vite.config`: `@vitejs/plugin-vue` bundled with 120fps, project's
   `vue/compiler-sfc`
   - not installed: refused before build, names command of lockfile's package manager
 - React 16 + 17: old `ReactDOM.render`; no `react/jsx-runtime`: `createElement`
@@ -161,7 +161,7 @@
   - measured component is one of these files: without those it brings itself
   - outside those of setup file, which win
   - styles rendered as element, like `<CssBaseline />`, `<GlobalStyle />`
-    - in `a ? b : c`: those of the first branch with providers
+    - in `a ? b : c`: those of `c`, if it has providers
   - Vue: plugins + `app.config.globalProperties` of entry file
   - Vue: `…Provider`, `v-app`, `UApp` in template of
     `App.vue`, with fixed values and imports as props
@@ -194,7 +194,7 @@
   - Nuxt: `$route`, `$router`, `$config`, `$colorMode`
   - component with `async setup`: `<Suspense>` around it
   - Quasar CLI: Quasar with all its components, `quasar.css`
-- providers in both halves of `a ? b : c`: app's condition decides
+- providers in both halves of `a ? b : c`: those of `c`
 - lazily loaded pages of route tables: left out
   - component shows `RouterView`: kept
 - left out: providers with values from function parameters or `await`

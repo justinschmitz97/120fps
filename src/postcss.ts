@@ -1,7 +1,6 @@
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import type { Plugin } from "vite";
-import { nearest, packageDirectory, packageEntry, readPackage, type Project } from "./project.js";
+import { importFile, importPackage, nearest, packageDirectory, readPackage, type Project } from "./project.js";
 
 const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.${ext}`);
 
@@ -9,8 +8,7 @@ const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.$
 export async function loadPostcss(project: Project): Promise<{ plugins: any[] } | undefined> {
   const file = nearest(project.root, CONFIGS, project);
   if (!file) return;
-  const loaded = await import(pathToFileURL(file).href);
-  const exported = loaded.default ?? loaded;
+  const exported = await importFile(file);
   const config = typeof exported === "function" ? await exported({ env: "production" }) : exported;
   const entries: unknown[] = Array.isArray(config.plugins)
     ? config.plugins
@@ -19,10 +17,9 @@ export async function loadPostcss(project: Project): Promise<{ plugins: any[] } 
     entries.filter(Boolean).map(async (entry) => {
       const [name, options] = [entry].flat();
       if (typeof name !== "string") return entry;
-      const directory = packageDirectory(name, path.dirname(file)) ?? packageDirectory(name, project.root);
-      if (!directory) throw new Error(`postcss plugin "${name}" from ${path.basename(file)} is not installed`);
-      const plugin = await import(pathToFileURL(packageEntry(directory)).href);
-      return (plugin.default ?? plugin)(options === true ? undefined : options);
+      const plugin = (await importPackage(name, path.dirname(file))) ?? (await importPackage(name, project.root));
+      if (!plugin) throw new Error(`postcss plugin "${name}" from ${path.basename(file)} is not installed`);
+      return plugin(options === true ? undefined : options);
     }),
   );
   return { plugins };
@@ -39,15 +36,14 @@ export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | und
       if (!/\.css$/.test(id) || !/@import\s+["']tailwindcss|@(tailwind|theme|apply|utility|reference)\b/.test(css))
         return null;
       const host = ["postcss", "vite"].map((name) => packageDirectory(`@tailwindcss/${name}`, root)).find(Boolean);
-      const [node, oxide] = ["node", "oxide"].map((name) => packageDirectory(`@tailwindcss/${name}`, host ?? root));
+      const [node, oxide] = await Promise.all(
+        ["node", "oxide"].map((name) => importPackage(`@tailwindcss/${name}`, host ?? root)),
+      );
       if (!node || !oxide)
         return void notes.push(
           "Measured without Tailwind's utilities: none of its build packages, like @tailwindcss/postcss, is installed.",
         );
-      const [{ compile }, { Scanner }] = await Promise.all(
-        [node, oxide].map((directory) => import(pathToFileURL(packageEntry(directory)).href)),
-      );
-      const compiler = await compile(css, {
+      const compiler = await node.compile(css, {
         base: path.dirname(id),
         from: id,
         shouldRewriteUrls: true,
@@ -65,7 +61,7 @@ export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | und
         negated: false,
         ...source,
       }));
-      return { code: compiler.build(new Scanner({ sources }).scan()), map: null };
+      return { code: compiler.build(new oxide.Scanner({ sources }).scan()), map: null };
     },
   };
 }
