@@ -95,9 +95,9 @@ export function formatReport(report: Report, color = false): string {
   return withoutPaint(lines.map((line) => line.replaceAll("\n", "\n    ")).join("\n"), color);
 }
 
-const labelled = ({ title, metric, also, status, ...finding }: Finding): Finding => ({
+const labelled = ({ title, metric, also, ...finding }: Finding): Finding => ({
   ...finding,
-  title: status ? `${status}: ${title}` : title,
+  title: finding.status ? `${finding.status}: ${title}` : title,
   metric: also?.length ? `${metric} (also ${also.join(", ")})` : metric,
 });
 
@@ -121,12 +121,13 @@ function measured(report: Report): string[] {
   if (report.scaling) lines.push(`  ${scalingText(report.scaling)}`);
   const findings = report.findings.slice(0, MAX_FINDINGS);
   if (findings.length) lines.push("");
-  for (const [index, { title, at, fix, ms: cost, metric }] of findings.entries()) {
+  const isFine = report.verdict === "pass" && report.metrics.every(({ total, budget }) => total <= budget);
+  for (const [index, { title, at, fix, ms: cost, metric, status }] of findings.entries()) {
+    lines.push(`  ${paint("bold", `${isFine ? "minor: " : `${index + 1}. `}${title}`)}`);
+    // Its line is one of the old version, and nothing is left to do.
+    if (status === "fixed") continue;
     const costs = cost >= 1 ? `~${ms(cost)} ${UNITS[metric] ?? `of ${metric}`}` : metric;
-    const isFine = report.verdict === "pass" && report.metrics.every(({ total, budget }) => total <= budget);
-    const lead = isFine ? "minor: " : `${index + 1}. `;
-    lines.push(`  ${paint("bold", `${lead}${title}`)}`, `     ${at ? `${place(at)}  ` : ""}${costs}`);
-    lines.push(`     → ${fix}`);
+    lines.push(`     ${at ? `${place(at)}  ` : ""}${costs}`, `     → ${fix}`);
   }
   if (report.findings.length > findings.length)
     lines.push(`  … ${report.findings.length - findings.length} smaller findings in --json`);
@@ -173,7 +174,9 @@ export function toJson(reports: Report[], base?: string): string {
 export function formatMarkdown(reports: Report[], base?: string): string {
   const rows = worstFirst(reports).map((report) => {
     const [finding] = report.findings.map(labelled);
-    const cause = finding ? `${finding.title}${finding.at ? ` (\`${place(finding.at)}\`)` : ""}` : "";
+    const cause = finding
+      ? `${finding.title}${finding.at && finding.status !== "fixed" ? ` (\`${place(finding.at)}\`)` : ""}`
+      : "";
     const verdict = { pass: "✅ PASS", fail: "❌ FAIL", skip: "➖ SKIP", error: "⚠️ ERROR" }[report.verdict];
     const cells = [verdict, `\`${nameOf(report)}\``, problems(report).join("<br>"), cause];
     return `| ${cells.map((cell) => cell.replaceAll("|", "\\|").replaceAll("\n", " ")).join(" | ")} |`;

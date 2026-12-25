@@ -1,10 +1,10 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { median, type Sample } from "./browser.js";
-import { COMMAND } from "./env.js";
+import { COMMAND, isFile } from "./env.js";
 import { captured, findEntry, findProject, localImports, posix, readPackage } from "./project.js";
-import { UserError, type Metric } from "./types.js";
+import { UserError, type Finding, type Metric } from "./types.js";
 
 /** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
 export interface Overlay {
@@ -50,10 +50,8 @@ function git(...args: string[]): string {
 export interface Changes {
   overlay: Overlay;
   components: string[];
-  /** Components that did not change but use a changed hook, helper or stylesheet. */
-  users: string[];
-  /** Changed files without such a component. */
-  unused: string[];
+  /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed files without one. */
+  affected(): Record<"users" | "unused", string[]>;
   /** Changed components that git does not ignore, in a folder for build output. */
   leftOut: string[];
   /** Changed files that both sides would take as they are now: packages, variables, config. */
@@ -116,20 +114,22 @@ export function changesSince(ref: string, example: () => string | undefined = ()
   const present = [...oldNames.keys()].map((name) => path.join(top, name)).filter((file) => existsSync(file));
   // Svelte and Astro files are listed too, so that measuring them says why it cannot.
   const components = present.filter((file) => isComponent(file, top) || /\.(svelte|astro)$/.test(file));
+  // Also data and images, which a component can import.
   const others = present.filter(
     (file) =>
-      /\.([cm]?[jt]s|css|s[ac]ss|less)$/.test(file) &&
-      !/\.(test|spec|stories)\./.test(path.basename(file)) &&
-      !components.includes(file) &&
-      !FOR_EVERYTHING.test(file),
+      !/\.(test|spec|stories)\./.test(path.basename(file)) && !components.includes(file) && !FOR_EVERYTHING.test(file),
   );
-  const { users, unused } = usersOf([...others, ...components], top);
   const leftOut = present.filter((file) => /\.(tsx|jsx|vue)$/.test(file) && !isBeside(file) && isInOutput(file, top));
   return {
     overlay,
     components,
-    users: users.filter((file) => !components.includes(file)),
-    unused: unused.filter((file) => !components.includes(file)),
+    affected() {
+      const { users, unused } = usersOf([...others, ...components], top);
+      return {
+        users,
+        unused: unused.filter((file) => others.includes(file) && /\.([cm]?[jt]s|css|s[ac]ss|less)$/.test(file)),
+      };
+    },
     leftOut,
     uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
   };
@@ -139,88 +139,124 @@ export function changesSince(ref: string, example: () => string | undefined = ()
 const FOR_EVERYTHING =
   /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
 const STYLES = /\.(css|s[ac]ss|less)$/;
+const SCRIPT = /\.[cm]?[jt]sx?$/;
 /** An app's entry, which cannot be measured by itself. */
 const MOUNTS = /\b(createRoot|hydrateRoot|createApp|createSSRApp)\s*\(|ReactDOM\.(render|hydrate)\(|\brender\(\s*</;
+/** Files around whatever page is open, which are empty without one, and what those pages are called from there. */
+const SHELLS: [shell: RegExp, pages: RegExp][] = [
+  [/[\\/]layout\.[jt]sx?$/, /(^|[\\/])page\.[jt]sx?$/],
+  [/[\\/](_app|_document|__root)\.[jt]sx?$/, /^(?!api[\\/]).*\.[jt]sx?$/],
+  [/[\\/](root\.[jt]sx|app\.vue)$/, /^(routes|pages)[\\/]/],
+];
 
-const isMeasurable = (file: string, top: string) => isComponent(file, top) && !MOUNTS.test(readFileSync(file, "utf8"));
-
-/** A stylesheet that an app loads outside of any component shows on what its entry renders. */
-function rootsOf(loader: string, top: string): string[] {
-  const project = findProject(loader);
-  const entry = findEntry(project);
-  return entry ? [entry, ...localImports(entry, project)].filter((file) => isMeasurable(file, top)) : [];
+/** All that `next` leads to, nearest first. */
+function reach(start: string[], next: (file: string) => string[]): string[] {
+  const found = new Set(start);
+  for (const one of found) for (const other of next(one)) found.add(other);
+  return [...found];
 }
 
-/** A relative specifier says which file it means, so that one of the same name elsewhere does not count. */
-function isMeant(file: string, importer: string, specifier: string): boolean {
-  if (!specifier.startsWith(".")) return true;
-  const stem = (name: string) => name.replace(/\.[cm]?[jt]sx?$/, "");
-  const target = stem(path.resolve(path.dirname(importer), specifier));
-  return [file, stem(file), stem(file).replace(/[\\/]index$/, "")].includes(target);
-}
-
-/** Follows imports by name, which is quick and good enough to pick what to measure. Nearest first. */
-function usersOf(files: string[], top: string): Pick<Changes, "users" | "unused"> {
-  const importers = new Map<string, string[]>();
-  const autoImporters = `"(nuxt|unplugin-auto-import|unplugin-vue-components)"`;
-  const isAutoImporting = search(top, "-E", autoImporters, ["*package.json"]).length > 0;
-  for (let level = files; level.length;) {
-    const names = new Map(level.map((file) => [file, namesOf(file)]));
-    const imports = importsOf([...new Set([...names.values()].flat())], top);
-    for (const [file, own] of names) {
-      const found = imports.filter(
-        ([importer, name, specifier]) => own.includes(name) && isMeant(file, importer, specifier),
-      );
-      const auto = isAutoImporting ? autoImportsOf(file, top) : [];
-      const loaders = [...new Set([...found.map(([importer]) => importer), ...auto])].filter((one) => one !== file);
-      const isGlobal = STYLES.test(file) && !file.includes(".module.");
-      const roots = (one: string) =>
-        !isGlobal || STYLES.test(one) || isMeasurable(one, top) ? [one] : [one, ...rootsOf(one, top)];
-      importers.set(file, loaders.flatMap(roots));
+/** Follows imports by name, which is quick and good enough to pick what to measure. */
+function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
+  const { sources, importersOf } = readImports(top);
+  const pagesOf = (file: string) => {
+    const [, pages] = SHELLS.find(([shell]) => shell.test(file)) ?? [];
+    const folder = path.dirname(file) + path.sep;
+    const isPage = (one: string) => one !== file && one.startsWith(folder) && pages?.test(one.slice(folder.length));
+    // The start page has the shortest address.
+    return pages ? [...sources.keys()].filter(isPage).sort((a, b) => keyOf(a).length - keyOf(b).length) : [];
+  };
+  // A dialog may mount itself as well, but then components import it.
+  const isEntry = (file: string) =>
+    MOUNTS.test(sources.get(file)!) && !reach([file], importersOf).some((one) => one !== file && isComponent(one, top));
+  const isMeasurable = (file: string) =>
+    isComponent(file, top) && !isEntry(file) && (file.endsWith(".vue") || !pagesOf(file).length);
+  /** A stylesheet that an app loads outside of any component shows on its pages and on what its entry renders. */
+  const rootsOf = (loader: string) => {
+    try {
+      const project = findProject(loader);
+      const entry = pagesOf(loader).length ? loader : findEntry(project);
+      return entry ? [entry, ...pagesOf(entry), ...localImports(entry, project)].filter(isMeasurable) : [];
+    } catch (error) {
+      // A page outside of any project, or one of another framework.
+      if (error instanceof UserError) return [];
+      throw error;
     }
-    level = [...new Set(level.flatMap((file) => importers.get(file)!))].filter((file) => !importers.has(file));
-  }
-  const isUsed = (file: string) => {
-    const behind = new Set([file]);
-    for (const one of behind) for (const importer of importers.get(one) ?? []) behind.add(importer);
-    return [...behind].some((one) => isMeasurable(one, top));
   };
-  return {
-    users: [...new Set([...importers.values()].flat())].filter((file) => isMeasurable(file, top)),
-    unused: files.filter((file) => !isUsed(file)),
-  };
+  const isShown = (file: string) => STYLES.test(file) || (!pagesOf(file).length && isMeasurable(file));
+  const showing = (file: string) =>
+    STYLES.test(file) && !file.includes(".module.")
+      ? importersOf(file).flatMap((one) => (isShown(one) ? [one] : [one, ...rootsOf(one)]))
+      : importersOf(file);
+  const users = new Set(reach(files, showing).filter(isMeasurable));
+  const unused = files.filter((file) => !reach([file], showing).some((one) => users.has(one)));
+  return { users: [...users].filter((file) => !files.includes(file)), unused };
 }
 
-/** How imports may end that mean this file. */
-function namesOf(file: string): string[] {
-  const { dir, name, base } = path.parse(file);
+/** What a file and the imports that mean it have in common: no extension, no `index`, no underscore of Sass. */
+function keyOf(name: string, isSheet = STYLES.test(name)): string {
+  const stem = isSheet ? name.replace(STYLES, "").replace(/(?<=[\\/])_(?=[^\\/]+$)/, "") : name.replace(SCRIPT, "");
+  return stem.replace(/[\\/]index$/, "") + (isSheet ? ".css" : "");
+}
+
+/** The endings of imports that mean this file, and its own path for relative ones. */
+function keysOf(file: string): string[] {
+  const { dir, name } = path.parse(file);
   const directory = [dir, path.dirname(dir)].find((parent) => existsSync(path.join(parent, "package.json")));
   const manifest = directory ? readPackage(directory) : undefined;
   const isEntry = manifest?.name && (name === "index" || JSON.stringify(manifest).includes(`/${name}.`));
-  // Stylesheets are imported with their extension, Vue files mostly are.
-  const own = STYLES.test(file) ? [] : [`/${name === "index" ? path.basename(dir) : name}`];
-  const withExtension = STYLES.test(file) || base.endsWith(".vue") ? [`/${base}`] : [];
-  return [...own, ...withExtension, ...(isEntry ? [manifest.name] : [])];
+  // Vue files are imported with and without their extension.
+  const keys = [file, ...(file.endsWith(".vue") ? [file.slice(0, -4)] : [])].map((own) => keyOf(own));
+  return [...keys, ...keys.map((key) => `/${path.basename(key)}`), ...(isEntry ? [manifest.name] : [])];
 }
 
-const SCRIPTS = ["*.[cm][jt]s", "*.[jt]s", "*.[jt]sx", "*.vue"];
-const SOURCES = [...SCRIPTS, "*.css", "*.s[ac]ss", "*.less", "*.html"];
-
-function importsOf(names: string[], top: string): [importer: string, name: string, specifier: string][] {
-  const choices = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  const pattern = `(['"]|['"][^'"]*)(${choices})(\\.[cm]?[jt]sx?)?['"]`;
-  return search(top, "-oE", pattern, SOURCES).flatMap(([importer, quoted]) => {
-    const specifier = quoted.slice(1, -1);
-    const module = specifier.replace(/\.[cm]?[jt]sx?$/, "");
-    const isPackage = /^@[\w-]+\/[^/]+$/.test(specifier);
-    const name = names.find((name) => specifier === name || (!isPackage && name[0] === "/" && module.endsWith(name)));
-    return name ? [[importer, name, specifier]] : [];
-  });
+/** Reads every source file once, whatever the number of changes. */
+function readImports(top: string) {
+  const names = git("-C", top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/").match(/.+/g) ?? [];
+  const read = (pattern: RegExp) =>
+    names
+      .filter((name) => pattern.test(name) && !/(^|\/)node_modules\//.test(name))
+      .map((name) => path.join(top, name))
+      .filter(isFile)
+      .map((file): [string, string] => [file, readFileSync(file, "utf8")]);
+  const sources = new Map(read(/\.([cm]?[jt]sx?|vue|css|s[ac]ss|less|html)$/));
+  const importers = new Map<string, Set<string>>();
+  const add = (key: string, importer: string) =>
+    importers.get(key)?.add(importer) ?? importers.set(key, new Set([importer]));
+  for (const [importer, source] of sources) {
+    const isSheet = STYLES.test(importer);
+    const directory = path.dirname(importer);
+    for (const [quoted] of source.matchAll(/(?<=['"])[^'"\n]+(?=['"])/g)) {
+      const specifier = quoted.replace(/\?.*/, "");
+      // An address on the web.
+      if (specifier.includes("//")) continue;
+      const isPackage = !specifier.includes("/") || /^@[\w-]+\/[^/]+$/.test(specifier);
+      const isRelative = specifier.startsWith(".") || ((isSheet || importer.endsWith(".html")) && isPackage);
+      const target = isRelative ? path.resolve(directory, specifier) : specifier;
+      const key = (name: string) => (isRelative ? name : `/${path.basename(name)}`);
+      if (isPackage) add(specifier, importer);
+      if (isPackage && !isRelative) continue;
+      add(key(keyOf(target)), importer);
+      // Sass leaves out the extension.
+      if ((isSheet || importer.endsWith(".vue")) && !path.extname(specifier)) add(key(keyOf(target, true)), importer);
+    }
+  }
+  const isAutoImporting = read(/(^|\/)package\.json$/).some(([, source]) =>
+    /"(nuxt|unplugin-auto-import|unplugin-vue-components)"/.test(source),
+  );
+  const autoNames = isAutoImporting ? addAutoImports(sources, add) : () => [];
+  const known = new Map<string, string[]>();
+  const importersOf = (file: string) => {
+    const found =
+      known.get(file) ?? [...keysOf(file), ...autoNames(file)].flatMap((key) => [...(importers.get(key) ?? [])]);
+    known.set(file, found);
+    return found;
+  };
+  return { sources, importersOf };
 }
 
 /** What a file exports: the name an auto-import gives it and the one it has there. */
-export function exportsOf(file: string): [local: string, exported: string][] {
-  const source = readFileSync(file, "utf8");
+export function exportsOf(file: string, source = readFileSync(file, "utf8")): [local: string, exported: string][] {
   const listed = captured(source, /^export \{([^}]*)\}/gm);
   const names = [
     ...captured(source, /^export (?:async )?(?:const|let|function|class) (\w+)/gm),
@@ -233,42 +269,30 @@ export function exportsOf(file: string): [local: string, exported: string][] {
   return names.map((exported) => [exported === "default" ? own : exported, exported]);
 }
 
-/** A tag of an auto-registered component: PascalCase or kebab-case, `Lazy` or its folders in front. */
-function tagPattern(file: string): string {
-  const { dir, name } = path.parse(file);
-  const dashed = (text: string) => text.replace(/(?<=[a-z\d])(?=[A-Z])|-/g, "-?");
-  const below = file.split(/[\\/]components[\\/]/).at(-1)!;
-  const folders = below.split(/[\\/]/).slice(0, -1);
-  const prefix = folders.map((folder) => `(${dashed(folder)}-?)?`).join("");
-  return `<(lazy-?)?${prefix}${dashed(name === "index" ? path.basename(dir) : name)}([[:space:]/>]|$)`;
-}
-
 /** Nuxt and the unplugin pair make components and the exports of some folders known without an import. */
-function autoImportsOf(file: string, top: string): string[] {
-  const usersBy = (flags: string, pattern: string, files: string[]) =>
-    search(top, flags, pattern, files).map(([user]) => user);
-  if (/[\\/]components[\\/].*\.(vue|[jt]sx)$/.test(file)) return usersBy("-oiE", tagPattern(file), ["*.vue"]);
-  if (!/[\\/](composables|hooks|shared|stores|utils)[\\/]/.test(file)) return [];
-  const names = exportsOf(file).map(([local]) => local);
-  return names.length ? usersBy("-owE", names.join("|"), SCRIPTS) : [];
-}
-
-function search(top: string, flags: string, pattern: string, files: string[]): [file: string, match: string][] {
-  // An untracked node_modules that .gitignore does not name is larger than any buffer.
-  const sources = [...files, ":(exclude,glob)**/node_modules/**"];
-  const command = ["-c", "core.quotepath=off", "-C", top, "grep", "--untracked", flags, "-f", "-", "--", ...sources];
-  // The names of a large change are too long for a command line.
-  const { status, stdout, stderr } = spawnSync("git", command, {
-    input: pattern,
-    encoding: "utf8",
-    maxBuffer: 1 << 28,
-  });
-  if (status !== 0 && status !== 1) throw new Error(`git grep failed: ${stderr}`);
-  return stdout.split("\n").flatMap((line) => {
-    if (!line) return [];
-    const colon = line.indexOf(":");
-    return [[path.join(top, line.slice(0, colon)), line.slice(colon + 1)]];
-  });
+function addAutoImports(sources: Map<string, string>, add: (key: string, importer: string) => void) {
+  const exported = new Map<string, string[]>();
+  for (const [file, source] of sources)
+    if (SCRIPT.test(file) && /[\\/](composables|hooks|shared|stores|utils)[\\/]/.test(file))
+      exported.set(
+        file,
+        exportsOf(file, source).map(([local]) => local),
+      );
+  const names = new Set([...exported.values()].flat());
+  const plain = (tag: string) => `<${tag.replaceAll("-", "").toLowerCase()}`;
+  for (const [file, source] of sources) {
+    if (file.endsWith(".vue")) for (const tag of captured(source, /<([a-z][\w-]*)(?=[\s/>])/gi)) add(plain(tag), file);
+    if (!STYLES.test(file)) for (const word of source.match(/\w+/g) ?? []) if (names.has(word)) add(`${word}()`, file);
+  }
+  return (file: string): string[] => {
+    const [, below] =
+      /.*[\\/]components[\\/](.*?)([\\/]index)?(\.(client|server|global))?\.(vue|[jt]sx)$/.exec(file) ?? [];
+    if (!below) return (exported.get(file) ?? []).map((name) => `${name}()`);
+    // Its folders may stand in front of the name, and `Lazy` before them.
+    const parts = ["Lazy", ...below.split(/[\\/]/)];
+    const name = parts.pop()!;
+    return parts.reduceRight((tags, part) => [...tags, ...tags.map((tag) => part + tag)], [name]).map(plain);
+  };
 }
 
 const CERTAIN = 2.57;
@@ -309,4 +333,36 @@ function jumped(a: number[], b: number[]): boolean {
     return [usual[0]!, usual.at(-1)!];
   }) as [[number, number], [number, number]];
   return highA * 1.5 < lowB || highB * 1.5 < lowA;
+}
+
+type Origin = Overlay["origin"];
+
+/** Without a place on one side the other things decide. */
+export const isSamePlace = ({ at }: Pick<Finding, "at">, { at: old }: Pick<Finding, "at">, origin: Origin) =>
+  !at || !old || at.file === old.file || origin(at.file) === old.file;
+
+/** The function, component, package or listener that a title is about; the numbers in it differ from run to run. */
+const subjectOf = ({ title }: Finding) =>
+  /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?((?:An? )?\S+)/.exec(title)?.[1];
+
+export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
+  // There is only one such number per component, wherever it is located this time.
+  if (a.id !== b.id || a.id === "large-dom") return a.id === b.id;
+  return isSamePlace(a, b, origin) && (a.id === "idle-work" || subjectOf(a) === subjectOf(b));
+}
+
+/** Each finding as new or remaining, then those of the old version that are gone, as fixed. */
+export function withStatus(findings: Finding[], known: Finding[] = [], origin: Origin): Finding[] {
+  const left = [...known];
+  const wasThere = (finding: Finding) => known.some(({ title }) => title === finding.title);
+  const current = findings
+    .toSorted((a, b) => Number(wasThere(b)) - Number(wasThere(a)))
+    .map((finding): Finding => {
+      const index = left.findIndex((old) => isSame(finding, old, origin) && finding.ms <= old.ms * 1.5 + 2);
+      // Without a cost it is the number that tells: one leak more in the same file is a new one.
+      if (index >= 0 && !finding.ms) left.splice(index, 1);
+      return { ...finding, status: index < 0 ? "new" : "remaining" };
+    });
+  const gone = left.filter((old) => !old.ms || !findings.some((finding) => isSame(finding, old, origin)));
+  return [...current, ...gone.map((old): Finding => ({ ...old, status: "fixed" }))];
 }

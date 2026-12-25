@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Sample } from "../src/browser.js";
-import { changesSince, compareSamples, isComponent, looksSlower } from "../src/compare.js";
+import { changesSince, compareSamples, isComponent, looksSlower, withStatus } from "../src/compare.js";
+import type { Finding } from "../src/types.js";
 import { tempDir, write } from "./files.js";
 import { commitAll, git } from "./git.js";
 
@@ -65,6 +66,37 @@ describe("comparing timings", () => {
   });
 });
 
+describe("the status of a cause", () => {
+  const cause = (id: Finding["id"], title: string, ms = 40, file = "Table.tsx"): Finding => {
+    return { id, title, ms, metric: "", fix: "", at: { file, line: 1 } };
+  };
+  const leak = (kind: string, file?: string) => cause("leak", `Every mount leaves a ${kind} behind`, 0, file);
+  const nested = (name: string) => cause("superlinear", `Cost grows faster than \`rows\`: 4× the …, mostly in ${name}`);
+  const heavy = (name: string, size = 400) => cause("heavy-import", `Pulls in ${size} kB of ${name} (unminified)`);
+  const wasted = (name: string, times = 400) => cause("wasted-renders", `${name} re-renders ${times}× with nothing …`);
+
+  it.each([
+    ["the same function", "remaining", nested("findRow"), nested("findRow")],
+    ["another function", "new", nested("sortRows"), nested("findRow")],
+    ["another component in the same file", "new", wasted("Cell"), wasted("Row")],
+    ["a component that renders less often", "remaining", wasted("Row", 80), wasted("Row")],
+    ["another kind of leak in the same file", "new", leak("setInterval"), leak('"resize" listener')],
+    ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
+    ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
+    [
+      "a leak in a file that has moved",
+      "remaining",
+      leak("setInterval", "new/size.ts"),
+      leak("setInterval", "size.ts"),
+    ],
+    ["the same leak in another file", "new", leak("setInterval", "Row.tsx"), leak("setInterval", "size.ts")],
+  ])("of %s is %s", (_, status, now, before) => {
+    const origin = (file: string) => (file === "new/size.ts" ? "size.ts" : file);
+    const found = withStatus([now], [before], origin).map(({ status, title }) => [status, title]);
+    expect(found).toEqual([[status, now.title], ...(status === "new" ? [["fixed", before.title]] : [])]);
+  });
+});
+
 describe("what changed since a ref", () => {
   const start = process.cwd();
   afterEach(() => process.chdir(start));
@@ -100,10 +132,10 @@ describe("what changed since a ref", () => {
     });
     git(root, "add", "Staged.tsx");
 
-    const { components, users, overlay } = changesSince("HEAD");
+    const { components, affected, overlay } = changesSince("HEAD");
     const names = (files: string[]) => files.map((file) => path.relative(root, file)).sort();
     expect(names(components)).toEqual(["Changed.tsx", "Legacy.js", "Staged.tsx", "Untracked.tsx"]);
-    expect(names(users)).toEqual(["Total.tsx"]);
+    expect(names(affected().users)).toEqual(["Total.tsx"]);
     expect(overlay.get(path.join(root, "Changed.tsx"))).toBe(view("old"));
     expect(overlay.get(path.join(root, "Untracked.tsx"))).toBeNull();
     expect(overlay.get(path.join(root, "Same.tsx"))).toBeUndefined();
@@ -131,7 +163,7 @@ describe("what changed since a ref", () => {
       "apps/nuxt/composables/useTotal.ts",
     ])
       write(root, { [name]: `${files[name as keyof typeof files]}\n` });
-    const { users, unused } = changesSince("HEAD");
+    const { users, unused } = changesSince("HEAD").affected();
     const names = (list: string[]) => list.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort();
     expect(names(users)).toEqual(["apps/nuxt/Total.vue", "apps/shop/App.tsx", "apps/shop/Cart.tsx"]);
     expect(names(unused)).toEqual(["templates/{{name}}.ts"]);
@@ -164,7 +196,7 @@ describe("what changed since a ref", () => {
     for (const name of [...changed, "nuxt/composables/use-money.ts", "nuxt/components/base/Tag.vue"])
       write(root, { [name]: `${files[name as keyof typeof files]}\n` });
 
-    const { users } = changesSince("HEAD");
+    const { users } = changesSince("HEAD").affected();
     expect(users.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort()).toEqual([
       "nuxt/pages/About.vue",
       "nuxt/pages/Shop.vue",
@@ -175,6 +207,95 @@ describe("what changed since a ref", () => {
     ]);
   });
 
+  /** What a change of some of these files affects, by its short name. */
+  function affectedBy(files: Record<string, string>, changed: string[], config: string[] = []) {
+    const root = repository(files);
+    for (const setting of config) git(root, "config", setting, "true");
+    for (const name of changed) write(root, { [name]: `${files[name]}\n` });
+    const { users, unused } = changesSince("HEAD").affected();
+    const short = (list: string[]) => list.map((file) => path.relative(root, file).replaceAll("\\", "/"));
+    return { users: short(users), unused: short(unused) };
+  }
+
+  it("takes the pages for a stylesheet of the whole app, and never the files around them", () => {
+    const files = {
+      "web/package.json": `{ "dependencies": { "next": "*" } }`,
+      "web/app/layout.tsx": `import "./globals.css";\nimport { Header } from "../components/Header";\n${view("layout")}`,
+      "web/app/globals.css": "a { color: red }\n",
+      "web/app/about/page.tsx": view("about"),
+      "web/app/page.tsx": view("start"),
+      "web/components/Header.tsx": view("header"),
+      "old/package.json": `{ "dependencies": { "next": "*" } }`,
+      "old/pages/_app.tsx": `import "../site.css";\nimport { nav } from "../nav";\n${view("app")}`,
+      "old/pages/_document.tsx": `import { nav } from "../nav";\n${view("document")}`,
+      "old/pages/about.tsx": view("about"),
+      "old/pages/index.tsx": view("start"),
+      "old/pages/api/icon.tsx": view("icon"),
+      "old/site.css": "a { color: red }\n",
+      "old/nav.ts": "export const nav = 1;\n",
+    };
+    const { users, unused } = affectedBy(files, ["web/app/globals.css", "old/site.css", "old/nav.ts"]);
+    expect(users.filter((file) => file.startsWith("web"))).toEqual([
+      "web/app/page.tsx",
+      "web/app/about/page.tsx",
+      "web/components/Header.tsx",
+    ]);
+    expect(users.filter((file) => file.startsWith("old"))).toEqual(["old/pages/index.tsx", "old/pages/about.tsx"]);
+    expect(unused).toEqual(["old/nav.ts"]);
+  });
+
+  it("knows the ways to write an import, whatever git is set to", () => {
+    const files = {
+      "esm/hooks/index.ts": `export * from "./size.js";\n`,
+      "esm/hooks/size.ts": "export const size = 1;\n",
+      "esm/hooks/Inside.tsx": `import { size } from ".";\n${view("inside")}`,
+      "esm/Outside.tsx": `import { size } from "./hooks/index.js";\n${view("outside")}`,
+      "sass/_vars.scss": "$gap: 1px;\n",
+      "sass/card.scss": `@use "./vars";\n`,
+      "sass/Card.tsx": `import "./card.scss";\n${view("card")}`,
+      "sass/vars.ts": "",
+      "sass/Other.tsx": `import "./vars";\n${view("other")}`,
+      "css/base.css": "a { color: red }\n",
+      "css/page.css": `@import "base.css";\n`,
+      "css/Page.tsx": `import "./page.css";\n${view("page")}`,
+      "data/rows.json": "[]",
+      "data/List.tsx": `import rows from "./rows.json";\n${view("list")}`,
+      "data/README.md": "Rows",
+      "map/zoom.ts": "export const zoom = 1;\n",
+      "map/Marker.tsx": `import { zoom } from "./zoom";\ncreateRoot(pin).render(<b />);\n${view("marker")}`,
+      "map/Map.tsx": `import Marker from "./Marker";\n${view("map")}`,
+      "package.json": `{ "dependencies": { "nuxt": "*" } }`,
+      "nuxt/components/(a/c++.vue": "<template>a</template>\n",
+      "nuxt/components/Chart.client.vue": "<template>a</template>\n",
+      "nuxt/pages/Stats.vue": "<template><Chart /></template>\n",
+    };
+    const data = ["data/rows.json", "data/README.md", "map/zoom.ts"];
+    const changed = ["esm/hooks/size.ts", "sass/_vars.scss", "css/base.css", ...data];
+    const names = ["nuxt/components/(a/c++.vue", "nuxt/components/Chart.client.vue"];
+    const { users, unused } = affectedBy(files, [...changed, ...names], ["color.ui", "grep.lineNumber"]);
+    expect(users.sort()).toEqual([
+      "css/Page.tsx",
+      "data/List.tsx",
+      "esm/Outside.tsx",
+      "esm/hooks/Inside.tsx",
+      "map/Map.tsx",
+      "map/Marker.tsx",
+      "nuxt/pages/Stats.vue",
+      "sass/Card.tsx",
+    ]);
+    expect(unused).toEqual([]);
+  });
+
+  it("reads a large repository once, not once for each file that a change reaches", () => {
+    const names = Array.from({ length: 300 }, (_, index) => `Box${index}`);
+    const tags = names.map((name, index) => [`components/${name}.vue`, `<template><Box${index - 1} /></template>\n`]);
+    const files = { "package.json": `{ "dependencies": { "nuxt": "*" } }`, ...Object.fromEntries(tags) };
+    const started = Date.now();
+    expect(affectedBy(files, ["components/Box0.vue"]).users).toHaveLength(299);
+    // One search each took over 20 seconds.
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
   it("sets apart what it cannot compare, lists Svelte files and passes over tests", () => {
     const names = ["pnpm-lock.yaml", "vite.config.ts", "Old.svelte", "e2e/shop.spec.ts"];
     const root = repository(Object.fromEntries(names.map((name) => [name, "old"])));
@@ -182,9 +303,9 @@ describe("what changed since a ref", () => {
     // Nothing in .gitignore names it.
     write(root, { "node_modules/dep/package.json": "{}", "node_modules/dep/index.js": "old" });
 
-    const { components, unused, uncomparable } = changesSince("HEAD");
+    const { components, affected, uncomparable } = changesSince("HEAD");
     const short = (files: string[]) => files.map((file) => path.relative(root, file)).sort();
-    expect([short(components), unused, short(uncomparable)]).toEqual([
+    expect([short(components), affected().unused, short(uncomparable)]).toEqual([
       ["Old.svelte"],
       [],
       ["pnpm-lock.yaml", "vite.config.ts"],

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, median, Stage, type Device, type Sample } from "./browser.js";
 import { bundle, type BundleInput } from "./bundle.js";
-import { compareSamples, looksSlower, type Overlay } from "./compare.js";
+import { compareSamples, isSame, isSamePlace, looksSlower, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, type Work } from "./diagnose.js";
 import { discover, perform, prepare, watch, withMoreText, type Interaction } from "./interact.js";
@@ -116,6 +116,9 @@ class Run {
     private readonly report: Report,
   ) {}
 
+  /** Where the old version had a file that is somewhere else by now. */
+  private readonly origin = (file: string) => this.options.before!.origin(file);
+
   async execute(): Promise<void> {
     const { file, options, report } = this;
     const { device, exportName, budgets, progress = () => {} } = options;
@@ -140,7 +143,16 @@ class Run {
     const setup = findSetup(file, project);
     const libraries = librariesOf(made.source);
     const input = { file, project, exportName: made.exportName, setup, sidecar, stories, libraries, providers: [] };
-    const mounted = await loader.load(input);
+    const mounted = await loader.load(input).catch(async (error: UserError) => {
+      const { before } = options;
+      const isBroken = error instanceof UserError && /build|render/.test(error.details.kind ?? "");
+      if (!before || before.get(file) !== undefined || !isBroken) throw error;
+      const old = new Loader(open, made, emptyReport("")).load({ ...input, overlay: before });
+      const known: unknown = await old.catch((thrown: unknown) => thrown);
+      // An unchanged component that never worked here says nothing about the change.
+      if (!(known instanceof UserError) || known.message !== error.message) throw error;
+      throw new NothingToMeasure(`Fails without the change too: ${error.message}`, error.details);
+    });
     if (report.domNodes > MAX_NODES) {
       const title = `Renders ${report.domNodes.toLocaleString("en-US")} DOM nodes, too many to measure`;
       const fix = "Render only the rows in view (virtualize) or a page of them.";
@@ -373,10 +385,13 @@ class Run {
   /** Errors the old version throws as well are not the change's fault. */
   private async reportErrors(metric: string): Promise<void> {
     const { notes, findings } = this.report;
-    const [error] = await this.current.takeErrors();
-    const known = (await this.before?.takeErrors()) ?? [];
-    if (!error || known.some(({ message }) => message === error.message)) return;
-    const { stack } = error;
+    const thrownBy = async (stage: Stage) =>
+      (await stage.takeErrors()).map(({ message, stack }) => ({ message, at: locateStack(stage, stack) }));
+    const known = this.before ? await thrownBy(this.before) : [];
+    const isKnown = (one: (typeof known)[0]) =>
+      known.some((old) => old.message === one.message && isSamePlace(one, old, this.origin));
+    const error = (await thrownBy(this.current)).find((one) => !isKnown(one));
+    if (!error) return;
     // Validators throw their findings as formatted JSON.
     const message = error.message.length > 200 ? `${error.message.slice(0, 199)}…` : error.message;
     if (missingParent(message).name)
@@ -386,7 +401,7 @@ class Run {
       return void notes.push(
         `${metric} does not accept the made-up values, so its number is not usable. Give it real ones with --init: ${message}`,
       );
-    const at = locateStack(this.current, stack);
+    const { at } = error;
     if (!at)
       return void notes.push(
         `${metric} throws inside a library, maybe since the app around it is missing, so its number is not usable: ${message}`,
@@ -433,17 +448,19 @@ class Run {
     this.report.scaling = checks.scaling;
     if (!this.before) return void findings.push(...checks.findings);
     const known = (await runChecks(this.before, 0.6)).findings;
-    let compared = withStatus(checks.findings, known);
+    let compared = withStatus(checks.findings, known, this.origin);
     // The old side was also asked what is only close to a limit, so "fixed" needs the new one asked alike.
     if (compared.some(isFixed)) {
-      const near = withStatus((await runChecks(this.current, 0.6)).findings, known);
+      const near = withStatus((await runChecks(this.current, 0.6)).findings, known, this.origin);
       compared = [...compared.filter((one) => !isFixed(one)), ...near.filter(isFixed)];
     }
     findings.push(...compared);
-    // What one metric lost and another still has is not fixed.
-    this.report.findings = findings.filter(
-      (gone) => !isFixed(gone) || !findings.some((one) => !isFixed(one) && isSame(one, gone)),
-    );
+    // What one metric lost and another still has is not fixed, and what is new in one of them is new.
+    const has = (status: Finding["status"], cause: Finding) =>
+      findings.some((one) => one.status === status && isSame(one, cause, this.origin));
+    this.report.findings = findings
+      .filter((one) => !isFixed(one) || !(has("new", one) || has("remaining", one)))
+      .map((one) => (one.status === "remaining" && one.ms && has("new", one) ? { ...one, status: "new" } : one));
   }
 
   /** Next to an older version each cause is new, remaining or fixed. */
@@ -457,16 +474,19 @@ class Run {
         : { causes: [], rest: undefined };
     if (found.rest) this.report.notes.push(found.rest);
     if (!this.before) return found.causes;
-    // Explaining the old version takes time, and behind a number that did not move there is nothing new or fixed.
-    const isCompared = before.length && change !== "same";
-    const known = isCompared ? await diagnose(this.before, { ...subject, cost: summarize(before) }) : undefined;
-    const causes = withStatus(found.causes, known?.causes);
+    // Explaining the old version takes time, and behind a number that did not move only counted renders can be new.
+    const isSteady = change === "same";
+    const isCompared = before.length && (!isSteady || found.causes.some(isCounted));
+    // Asked for more than the new one, so that what is close to the limit does not pass for new.
+    const old = { ...subject, cost: summarize(before), relevantMs: subject.relevantMs * (isSteady ? 0.6 : 1) };
+    const known = isCompared ? await diagnose(this.before, old) : undefined;
+    const causes = withStatus(found.causes, known?.causes, this.origin);
     const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
     const hasNew = causes.some(({ status }) => status === "new");
     // Only a number that moved tells a change from what the profiler happened to see this time.
     return causes.flatMap((cause): Finding[] => {
-      if (isFixed(cause)) return change === "faster" || (change !== "same" && hasNew) ? [cause] : [];
-      const wasThere = change === "same" || (cause.id === "large-dom" && !hasGrown);
+      if (isFixed(cause)) return change === "faster" || (!isSteady && hasNew) ? [cause] : [];
+      const wasThere = (isSteady && !(isCompared && isCounted(cause))) || (cause.id === "large-dom" && !hasGrown);
       return [wasThere ? { ...cause, status: "remaining" } : cause];
     });
   }
@@ -490,13 +510,18 @@ class Run {
     const failing = metrics.filter(({ fails }) => fails).map(({ name }) => name);
     const found = report.findings;
     if (this.before) for (const finding of found) finding.status ??= "new";
-    report.findings = mergeFindings(found, failing);
+    // Apart, so that a cause that is gone does not hide the one that took its place on the same line.
+    report.findings = STATUS.flatMap((status) =>
+      mergeFindings(
+        found.filter((one) => one.status === status),
+        failing,
+      ),
+    );
     const isBug = ({ id, at }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at);
     // Next to an older version the causes of a metric fail through its number, the rest when it is new.
     const isAdded = ({ id, metric, status }: Finding) =>
       status === "new" && (ALWAYS_FAILS.includes(id) || !metrics.some(({ name }) => name === metric));
     const fails = failing.length || found.some(this.before ? isAdded : isBug);
-    report.findings.sort((a, b) => STATUS.indexOf(a.status) - STATUS.indexOf(b.status));
     report.verdict = fails ? "fail" : "pass";
   }
 }
@@ -533,34 +558,10 @@ function summarize(samples: Sample[]): Sample {
   return { total: of("total"), script: of("script"), layout: of("layout"), layouts: of("layouts") };
 }
 
-/** There can only be one of these per component, wherever it is located this time. */
-const SINGLE: Finding["id"][] = ["superlinear", "idle-work", "large-dom"];
-
-/** Their titles start with the function, and another one in the same file is another cause. */
-const NAMED: Finding["id"][] = ["hot-function", "layout-thrash", "style-injection"];
-const STATUS: Finding["status"][] = ["new", "remaining", "fixed"];
+const STATUS: Finding["status"][] = [undefined, "new", "remaining", "fixed"];
+/** Causes that are the same in every run, unlike what the profiler happens to see. */
+const isCounted = ({ id }: Finding) => id === "wasted-renders" || id === "remount" || id === "cascade";
 const isFixed = ({ status }: Finding) => status === "fixed";
-
-function isSame(a: Finding, b: Finding): boolean {
-  if (a.id !== b.id || SINGLE.includes(a.id)) return a.id === b.id;
-  return a.at?.file === b.at?.file && (!NAMED.includes(a.id) || a.title.split(" ")[0] === b.title.split(" ")[0]);
-}
-
-/** Each finding as new or remaining, then those of the old version that are gone, as fixed. */
-function withStatus(findings: Finding[], known: Finding[] = []): Finding[] {
-  const left = [...known];
-  const wasThere = (finding: Finding) => known.some(({ title }) => title === finding.title);
-  const current = findings
-    .toSorted((a, b) => Number(wasThere(b)) - Number(wasThere(a)))
-    .map((finding): Finding => {
-      const index = left.findIndex((old) => isSame(finding, old) && finding.ms <= old.ms * 1.5 + 2);
-      // Without a cost it is the number that tells: one leak more in the same file is a new one.
-      if (index >= 0 && !finding.ms) left.splice(index, 1);
-      return { ...finding, status: index < 0 ? "new" : "remaining" };
-    });
-  const gone = left.filter((old) => !old.ms || !findings.some((finding) => isSame(finding, old)));
-  return [...current, ...gone.map((old): Finding => ({ ...old, status: "fixed" }))];
-}
 
 /** The same cause shows up in several metrics; it is one thing to fix. What makes the component fail comes first. */
 export function mergeFindings(findings: Finding[], failing: string[]): Finding[] {

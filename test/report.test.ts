@@ -193,17 +193,22 @@ describe("the report", () => {
   it("shows what became of a finding, where else it costs, what was not tried, and seconds as such", () => {
     const shown = lines({
       metrics: [metric("mount", 1643)],
-      findings: [{ ...finding, status: "remaining", also: ["update"] }],
+      findings: [
+        { ...finding, status: "remaining", also: ["update"] },
+        { ...finding, title: "sortRows is slow", status: "fixed" },
+      ],
       untried: ["A", "B", "C", "D"].map((control) => ({ control, reason: "covered" })),
     });
-    expect(shown).toEqual(
-      expect.arrayContaining([
-        "mount 1.64 s still over budget (50 ms)",
-        "1. remaining: formatRow is slow",
-        "src/rows.ts:12 ~80 ms of mount (also update)",
-        "not tried: 4 (A, B, C, …), each with its reason in --json",
-      ]),
-    );
+    expect(shown.slice(3)).toEqual([
+      "mount 1.64 s still over budget (50 ms)",
+      "",
+      "1. remaining: formatRow is slow",
+      "src/rows.ts:12 ~80 ms of mount (also update)",
+      "→ Create the formatter once.",
+      "2. fixed: sortRows is slow",
+      "",
+      "not tried: 4 (A, B, C, …), each with its reason in --json",
+    ]);
   });
 
   it("wraps between words, below the start of the text, and keeps places in one piece", () => {
