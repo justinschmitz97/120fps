@@ -280,7 +280,12 @@ class Run {
       const result = unmeasured(
         "interaction",
         interaction.name,
-        (stage) => remount(stage).then(() => prepare(stage, this.controlOn(stage, interaction)!)),
+        async (stage) => {
+          // Where the last round left it, it would hover over the new element before anything is timed.
+          if (interaction.kind === "hover") await stage.page.mouse.move(-1, -1);
+          await remount(stage);
+          return prepare(stage, this.controlOn(stage, interaction)!);
+        },
         (stage) => perform(stage, this.controlOn(stage, interaction)!),
       );
       const revealed = await this.interact(result, interaction);
@@ -309,10 +314,10 @@ class Run {
 
   /** Samples one control on both versions and returns the controls that only show up after it. */
   private async interact(result: Measured, interaction: Interaction): Promise<Interaction[]> {
-    const { name } = interaction;
+    const { name, kind } = interaction;
     const revealed: Interaction[] = [];
     let isUnchanged = false;
-    for (let round = 0; round < INTERACTION_ROUNDS; round++)
+    for (let round = 0, rounds = INTERACTION_ROUNDS; round < rounds; round++)
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
         try {
@@ -330,15 +335,27 @@ class Run {
             return revealed;
           }
           // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
-          const isDoubtful = !round && stage === this.current && /click|press|drag/.test(interaction.kind);
-          const look = () => stage.run(lookAt, interaction.kind === "press");
+          const isDoubtful = !round && stage === this.current && /click|press|drag|hover/.test(kind);
+          const look = () => stage.run(lookAt, kind === "press");
           const seen = isDoubtful && (await look());
           const cost = await stage.cost(() => result.work(stage));
           if (seen) isUnchanged = seen === (await look());
+          const { other } = interaction;
+          if (isUnchanged && other && !interaction.after) {
+            // Maybe this row is the chosen one already, so the next one takes its place, in the old version too.
+            for (const one of this.untried) if (one.control === other.name) one.control = name;
+            const old = this.oldControls.get(name);
+            if (old?.other) this.oldControls.set(other.name, { ...old, ...old.other });
+            Object.assign(interaction, other, { other: undefined });
+            result.name = other.name;
+            return this.interact(result, interaction);
+          }
           result[stage === this.current ? "after" : "before"].push(cost);
           if (round) continue;
-          if (stage === this.current && interaction.kind === "type") await this.tryMoreText(result, interaction);
-          if (!interaction.after) revealed.push(...(await this.findRevealed(stage, interaction)));
+          // The first one is the slowest, so a hover that is fast there needs no others.
+          if (kind === "hover" && !this.before && cost.total < DEFAULT_BUDGETS.update) rounds = 1;
+          if (stage === this.current && kind === "type") await this.tryMoreText(result, interaction);
+          if (!interaction.after && kind !== "hover") revealed.push(...(await this.findRevealed(stage, interaction)));
         } catch (error) {
           if (!(error instanceof HangError)) throw error;
           if (stage === this.current) {

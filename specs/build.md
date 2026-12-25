@@ -139,6 +139,7 @@
 - Tailwind project, no global stylesheet loads Tailwind: note
 - package of a workspace without global stylesheet, component with classes and
   without a stylesheet of its own: note
+- stylesheet that is not there, behind an alias too: left out, with note
 - stylesheet that does not compile: error, exit 2, `file:line` + cause
   - missing font file, remote `@import`: no error
 - `@import` of CSS that does not resolve: names it and stylesheet that has it
@@ -155,6 +156,7 @@
 ## providers
 
 - `120fps.setup.tsx`, nearest to component, up to workspace root
+  - messages name `120fps.setup.ts` in Vue projects
 - providers around root in app's entry file, with values
   - measured component is one of these files: without those it brings itself
   - outside those of setup file, which win

@@ -22,6 +22,7 @@ import {
   packageNameOf,
   posix,
   readPackage,
+  setupName,
   type Import,
   type Project,
   installing,
@@ -153,7 +154,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   if (usesTailwind && !loadsTailwind)
     notes.push("Found no global stylesheet that loads Tailwind, so its utilities are missing here.");
   else if (isBare && /^(?![^]*(<style|\.(css|s[ac]ss|less)\b))[^]*\bclass(Name)?=/.test(contentOf(input.file) ?? ""))
-    notes.push("This package loads no global stylesheet. Import the one of your app in 120fps.setup.tsx.");
+    notes.push(`This package loads no global stylesheet. Import the one of your app in ${setupName(project)}.`);
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
   const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;
@@ -337,8 +338,11 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
       if (id.startsWith(STYLE)) {
         const style = styles[Number(id.slice(STYLE.length))]!;
         const found = await this.resolve(style.specifier, style.importer);
-        if (!found) notes.push(`Measured without ${style.specifier}, which does not resolve. Is it built?`);
-        return found ?? "\0empty:120fps";
+        const file = pathOf(found?.id ?? "");
+        // An alias becomes a path whether or not there is a file.
+        if (found && (existsSync(file) || !posix(file).startsWith(posix(project.workspace)))) return found;
+        notes.push(`Measured without ${style.specifier}, which does not resolve. Is it built?`);
+        return "\0empty:120fps";
       }
       if (importer === ENTRY) {
         if (path.isAbsolute(id)) return id;
@@ -632,6 +636,13 @@ function explain(error: unknown, input: BundleInput): UserError {
     text.match(/find stylesheet to import[^]*?["']([^"'\n]+)["'][^]*?\n +(\S.*\.s[ac]ss) \d/) ??
     [];
   if (missing) return unresolvedImport(missing, [path.resolve(importer)], project);
+  const [, command, written = ""] = text.match(/Command failed: (.+)([^]*?)(?=\n +at |$)/) ?? [];
+  if (command) {
+    // The reason comes last; cmd.exe needs two lines for it.
+    const reason = written.trim().split(/\s*\n/).slice(-2).join(" ");
+    const message = `A command that your build runs failed: ${command}${reason && `. ${reason}`}`;
+    return new UserError(message, { kind: "setup", fix: `Run it in your project folder to see more: ${command}` });
+  }
   // Plugins name the place; Rolldown, Sass and PostCSS only have it in the text.
   const placed = errors.find((candidate) => candidate.id && candidate.loc?.line);
   const [, file = placed?.id, line = placed?.loc!.line] =
@@ -643,9 +654,11 @@ function explain(error: unknown, input: BundleInput): UserError {
   // A stylesheet's error often has no line: the name it complains about leads there.
   const sheet = errors.find(({ id }) => /\.(css|s[ac]ss|less)$/.test(id ?? ""))?.id;
   const [, ...named] = reason.match(/(?:^|\s)[`'"]([^`'"]+)[`'"]/) ?? [];
-  const at = file
-    ? { file: path.resolve(project.root, pathOf(file)), line: Number(line) }
-    : sheet && { file: path.resolve(pathOf(sheet)), line: lineOf(sheet, named) || 1 };
+  // Escaped like this, it is a module of ours or of a plugin.
+  const at =
+    file && !file.startsWith("\\0")
+      ? { file: path.resolve(project.root, pathOf(file)), line: Number(line) }
+      : sheet && { file: path.resolve(pathOf(sheet)), line: lineOf(sheet, named) || 1 };
   return new UserError(`Build failed: ${reason}`, {
     ...(at && { at }),
     ...(sheet && { fix: "Correct the stylesheet, then measure again." }),

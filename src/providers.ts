@@ -4,7 +4,7 @@ import ts = require("typescript");
 import type { BundleInput, Provider } from "./bundle.js";
 import { sourceFiles } from "./env.js";
 import type { Location } from "./types.js";
-import { captured, nearest, packageDirectory, packageEntry, posix, type Project } from "./project.js";
+import { captured, nearest, packageDirectory, packageEntry, posix, setupName, type Project } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps } from "./props.js";
 import { routeOf, VALUES } from "./shims.js";
 
@@ -324,9 +324,7 @@ export function explainError(message: string, input: BundleInput, at?: Location)
   if (/Too many re-renders/.test(message))
     return "It sets state while rendering, which starts the next render. Set it in an event handler, or compute the value.";
   const isVue = project.framework === "vue";
-  const where = setup
-    ? `In ${path.basename(setup)}`
-    : `Create 120fps.setup.${isVue ? "ts" : "tsx"} next to your package.json`;
+  const where = setup ? `In ${path.basename(setup)}` : `Create ${setupName(project)} next to your package.json`;
   if (/data is undefined"?$/.test(message))
     return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))

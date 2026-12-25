@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page, Route } from "playwright-core";
 import type { Bundle } from "./bundle.js";
 import { locateStack } from "./locate.js";
+import { setupName } from "./project.js";
 import type { Page as Fps } from "./runtime/page.js";
 import { UserError, type Location } from "./types.js";
 // `import … from` would first scan these megabytes for exports.
@@ -343,7 +344,9 @@ export class Stage {
   /** What the component asked for and did not get. */
   get gaps(): string[] {
     return [
-      ...listed("No network here. To measure with data, stub fetch in 120fps.setup.tsx for", [...this.requests]),
+      ...listed(`No network here. To measure with data, stub fetch in ${setupName(this.bundle)} for`, [
+        ...this.requests,
+      ]),
       ...listed("Not in the project and no network here, so what these show or do is missing", [...this.missing]),
       ...this.fallout,
     ];

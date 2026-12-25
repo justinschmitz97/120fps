@@ -476,6 +476,64 @@ export default function Wizard() {
     );
   });
 
+  it("takes the next row when the first is chosen already, and hovers last, in the old version too", async () => {
+    const list = `import { useState } from "react";
+import { Tip } from "tips";
+export default function List() {
+  const [chosen, choose] = useState("Ada");
+  const [near, point] = useState("");
+  const pointAt = (name: string) => {
+    const end = performance.now() + 20;
+    while (performance.now() < end);
+    point(name);
+  };
+  return (
+    <div>
+      <ul>
+        {["Ada", "Bob", "Cem"].map((name) => (
+          <li key={name}>
+            <button onClick={() => choose(name)} onMouseEnter={() => pointAt(name)}>{name}</button>
+            <button onClick={() => choose(name)}>{name}</button>
+            {chosen === name ? "chosen" : "free"}
+          </li>
+        ))}
+      </ul>
+      <section>{["D", "E", "F", "G", "H"].map((name) => <button key={name} onClick={() => choose(name)}>{name}</button>)}</section>
+      <p>{chosen} {near}</p>
+      <Tip />
+    </div>
+  );
+}
+`;
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "tips.d.ts": `declare module "tips" { export const Tip: () => JSX.Element }`,
+      "node_modules/tips/package.json": `{ "name": "tips", "type": "module", "exports": "./index.js" }`,
+      "node_modules/tips/index.js": `import { createElement } from "react";
+export const Tip = () => createElement("i", { onMouseEnter: () => console.log("near") }, "Tip");
+`,
+      "List.tsx": list,
+    });
+    commitAll(root);
+    write(root, { "List.tsx": `// Names\n${list}` });
+    const { reports } = await measure(root, "List.tsx", "--vs", "HEAD");
+    const { metrics } = reports[0]!;
+    expect(metrics.slice(2).map(({ name }) => name)).toEqual([
+      'click "Bob"',
+      'click "Bob" (2)',
+      ...["D", "E", "F", "G", "H"].map((name) => `click "${name}"`),
+      'hover "Ada"',
+    ]);
+    expect(metrics.filter(({ before }) => before === null)).toEqual([]);
+    expect(metrics.at(-1)!.total).toBeGreaterThan(20);
+    const again = "the same control in another row of a list (2 alike)";
+    expect(listed(reports[0]!)).toEqual([
+      'hover "Tip": only a library listens to it',
+      `click "Ada": ${again}`,
+      `hover "Bob": ${again}`,
+    ]);
+  });
+
   it("counts a control in thousands of rows once and still reaches what comes after them", async () => {
     const root = tempDir({
       "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
