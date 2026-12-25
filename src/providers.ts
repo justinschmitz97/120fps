@@ -177,10 +177,9 @@ export function addKnownProvider(message: string, { project, file, providers }: 
 /** The provider or parent component that an error asks for, and the hook or part that needs it. */
 export function missingParent(message: string): { name?: string; asking?: string } {
   // "useCart must be used inside CartProvider", "`MenuItem` must be used within `Menu`"
-  const [, part, parent] =
-    message.match(
-      /(\w+)\W+(?:component )?(?:must|should|can only) be \w+ (?:with)?in(?:side)? (?:an? |the )?\W*([A-Z]\w+)(?!\w|\.\w)/,
-    ) ?? [];
+  const needsParent =
+    /(\w+)\W+(?:component )?(?:must|should|can only) be \w+ (?:with)?in(?:side)? (?:an? |the )?\W*([A-Z]\w+)(?!\w|\.\w)/;
+  const [, part, parent] = message.match(needsParent) ?? [];
   // "Cannot destructure property 'data' of 'useSession(...)' as it is undefined"
   const [, hook, subject] = message.match(/\b(use([A-Z]\w*?)(?:Context)?)(?:\$\d+)?\(\.\.\.\)' as it is/) ?? [];
   const name = message.match(/\b[A-Z]\w+Provider\b/)?.[0] ?? parent ?? (subject && `${subject}Provider`);

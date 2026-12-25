@@ -15,20 +15,13 @@ export function sceneMethods(
   const { scenes, overrides } = window.__fps;
   return {
     addScenes(source, fallbacks) {
-      const made: Scene[] = new Function("h", "any", "lib", "use", `return ${source}`)(
-        h,
-        anyValue,
-        (from: string) => libraries[from],
-        use,
-      );
+      const lib = (from: string) => libraries[from];
+      const build = new Function("h", "any", "lib", "use", `return ${source}`);
+      const made: Scene[] = build(h, anyValue, lib, use);
       if (!overrides) return void scenes.push(...made);
       const bases = made.length ? made.slice(0, fallbacks) : [{ name: "default" }];
-      scenes.push(
-        ...bases.map(({ name, props }) => ({
-          name: name === "default" ? "sidecar" : `sidecar, ${name}`,
-          props: { ...props, ...overrides },
-        })),
-      );
+      for (const { name, props } of bases)
+        scenes.push({ name: name === "default" ? "sidecar" : `sidecar, ${name}`, props: { ...props, ...overrides } });
     },
     given: (index) => scenes[index]!.props && excerpt(scenes[index]!.props),
     scaleKey: (index) => (scenes[index]!.view ? undefined : scaleKey(scenes[index]!.props)),
@@ -62,10 +55,8 @@ export function excerpt(props: Props): Props {
   return left ? { ...given, "…": `${left} more` } : given;
 }
 
-type Any = any;
-
 /** In Component Story Format, whether written as objects or with `preview.meta().story()`, which keeps them in `input`. */
-export function storiesOf(module: Record<string, Any> = {}): { name: string; story: Any; meta: Any }[] {
+export function storiesOf(module: Record<string, any> = {}): { name: string; story: any; meta: any }[] {
   const meta = module.default ?? {};
   return Object.entries(module)
     .filter(([name, story]) => isStory(name, story, meta))

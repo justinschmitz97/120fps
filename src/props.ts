@@ -29,8 +29,7 @@ const TABLE_PARTS: Record<string, (index: string) => string> = {
   Cell: (index) => `.getRowModel().rows.at(${index}).getAllCells()[0]`,
 };
 
-const COMPONENT_TYPE =
-  /^(ComponentType|FunctionComponent|FC|ElementType|ComponentClass|Component|FunctionalComponent|DefineComponent)$/;
+const COMPONENT_TYPE = /^((Function|Functional|Define)?Component|Component(Type|Class)|FC|ElementType)$/;
 const MAX_DEPTH = 5;
 const MAX_VARIANTS = 12;
 const MAX_MEMBERS = 6;
