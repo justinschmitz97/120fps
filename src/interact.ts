@@ -6,7 +6,7 @@ import type { Report } from "./types.js";
 export interface Interaction {
   /** `click "Sort"`; unique within a component. */
   name: string;
-  kind: "click" | "type" | "press" | "choose" | "scroll" | "drag";
+  kind: "click" | "type" | "press" | "choose" | "scroll" | "drag" | "hover";
   /** Child indexes from <body>, which survive a remount because the tree is rebuilt the same way. */
   path: number[];
   /** What is pressed, or the direction to scroll. */
@@ -17,8 +17,10 @@ export interface Interaction {
   label: string;
   /** What it does: its action and the code behind it. */
   id: string;
-  /** In a list the text says which row it is, not which control. */
+  /** In a list, and where the pointer only passes, the text is what it holds, not which control it is. */
   isInRow: boolean;
+  /** The same control in the next row, for when the first row is the one already chosen. */
+  other?: Pick<Interaction, "name" | "path" | "label">;
   /** What has to be clicked first for this element to exist. */
   after?: Interaction;
 }
@@ -29,10 +31,9 @@ const TEXTS = [
   ...Array.from({ length: 60 }, (_, index) => "1aA"[index % 3]!.repeat(index / 3 + 1)),
 ];
 
-const ORDER = [/^click submit/, /^type/, /^click/, /^(choose|press Arrow)/, /^drag/, /^press/, /^scroll/, /^/];
+const ORDER = [/^click submit/, /^type/, /^click/, /^(choose|press Arrow)/, /^drag/, /^press/, /^scroll/, /^late/, /^/];
 const NEVER: Record<string, string> = {
   upload: "no file is picked",
-  hover: "hovering is not measured",
   drop: "only a drop target, so it is not dragged itself",
 };
 
@@ -42,6 +43,7 @@ async function findControls(NEVER: Record<string, string>) {
   // Nobody clicks into a dialog that is still fading in.
   await finishAnimations();
   const POINTER = /^(click|(pointer|mouse)(down|up)|touchstart)$/;
+  const HOVER = /^(mouse|pointer)(enter|over|move)/;
   const handlerOf = (target: EventTarget, names: RegExp) => handlersOf(target).find(([name]) => names.test(name))?.[1];
   /** Where nobody listens, a click would only measure the browser. */
   const reactsToClick = (element: Element | null): boolean =>
@@ -116,11 +118,9 @@ async function findControls(NEVER: Record<string, string>) {
     if (element.matches("summary,input[type=checkbox],input[type=radio]")) return click;
     // What lies around a dialog only watches for clicks next to it, and a label passes them on.
     if (!element.matches("[role=presentation],[tabindex='-1'],form,label") && handlerOf(element, POINTER)) return click;
-    const scrolls = scrollsOn(element);
-    if (scrolls.length) return scrolls;
-    return handlerOf(element, /^(mouse|pointer)(enter|over|move)/) ? ["hover"] : [];
+    return scrollsOn(element);
   };
-  type Found = { action: string; label: string; tag: string; code: string; path: number[]; place: string };
+  type Found = { id: string; action: string; label: string; tag: string; code: string; path: number[]; place: string };
   /** By place and action, so that the rows of a list count once. */
   const found = new Map<string, Found & { reason?: string; count: number }>();
   for (const element of document.body.querySelectorAll("*")) {
@@ -130,7 +130,8 @@ async function findControls(NEVER: Record<string, string>) {
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;
     const isDisabled = !!target.closest(":disabled,[aria-disabled=true]");
     const drags = element.matches(DRAGGED) ? ["drag"] : handlerOf(element, /^dragover$/) ? ["drop"] : [];
-    const actions = isDisabled ? [] : [...drags, ...actionsOn(target)];
+    const hovers = handlerOf(element, HOVER) ? ["hover"] : [];
+    const actions = isDisabled ? [] : [...drags, ...actionsOn(target), ...hovers];
     const isNative = target.matches("button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button]");
     if ((!actions.length && !isNative) || !isVisible(element)) continue;
     const role = element.getAttribute("role");
@@ -149,16 +150,17 @@ async function findControls(NEVER: Record<string, string>) {
       if (alike) alike.count++;
       else {
         const reason = isRepeated ? "the same control in another row of a list" : unusable;
-        const handler = handlerOf(target, action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/);
+        const events = action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/;
+        const handler = action === "hover" ? handlerOf(element, HOVER) : handlerOf(target, events);
         const [label, code] = [labelOf(element), String(handler ?? "")];
-        found.set(key, { action, label, tag, code, path: pathOf(element), place, reason, count: 1 });
+        found.set(key, { id, action, label, tag, code, path: pathOf(element), place, reason, count: 1 });
       }
     }
   }
   const { scrollHeight, clientHeight } = document.documentElement;
   const globals = [window, document].flatMap((target) => handlersOf(target));
   if (scrollHeight > clientHeight && globals.some(([name]) => name === "scroll"))
-    found.set("", { action: "scroll y", label: "", tag: "the page", code: "", path: [], place: "", count: 1 });
+    found.set("", { id: "", action: "scroll y", label: "", tag: "the page", code: "", path: [], place: "", count: 1 });
   const shortcuts = globals.flatMap(([name, handler]) => (name.startsWith("key") ? [String(handler)] : []));
   return { found: [...found.values()], shortcuts };
 }
@@ -169,33 +171,35 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
   // Of many buttons the first ones, so that keys and scrolling get their turn.
   const lateClicks = found.filter(({ action, reason }) => action === "click" && !reason).slice(5);
   const rankOf = (control: (typeof found)[number]) =>
-    lateClicks.includes(control) ? ORDER.length : ORDER.findIndex((pattern) => pattern.test(control.action));
+    ORDER.findIndex((pattern) => pattern.test(lateClicks.includes(control) ? "late" : control.action));
   found.sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || rankOf(a) - rankOf(b));
   const timesUsed = new Map<string, number>();
-  const controls: Interaction[] = [];
+  const controls = new Map<string, Interaction>();
   const untried: Report["untried"] = [];
-  for (const { action, label, tag, code, path: indexes, place, reason, count } of found.slice(0, 200)) {
+  for (const { id, action, label, tag, code, path: indexes, place, reason, count } of found.slice(0, 200)) {
     const [kind, key] = action.split(" ") as [Interaction["kind"], string?];
     // The text of whatever scrolls says nothing about it.
     const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
     const at = !text && code ? locateCode(stage, code) : undefined;
     const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
     const name = `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
-    if (reason) {
-      untried.push({ control: name, reason: count > 1 ? `${reason} (${count} alike)` : reason });
-      continue;
-    }
     const used = (timesUsed.get(name) ?? 0) + 1;
     timesUsed.set(name, used);
-    const isInRow = place.includes("*");
-    const own = { kind, key, id: `${action} ${code}`, isInRow, path: indexes, label: label.replace(/\S*\d\S*/g, "") };
-    controls.push({ ...own, name: used > 1 ? `${name} (${used})` : name });
+    const spot = { name: used > 1 ? `${name} (${used})` : name, path: indexes, label: label.replace(/\S*\d\S*/g, "") };
+    const why = reason ?? (kind === "hover" && !locateCode(stage, code) ? "only a library listens to it" : undefined);
+    if (why) {
+      const first = controls.get(id);
+      if (first) first.other = spot;
+      untried.push({ control: name, reason: count > 1 ? `${why} (${count} alike)` : why });
+      continue;
+    }
+    controls.set(id, { ...spot, kind, key, id: `${action} ${code}`, isInRow: place.includes("*") || kind === "hover" });
   }
   // Those of a library are no shortcuts: it notices how the user moves the focus.
   if (shortcuts.some((code) => locateCode(stage, code)))
     untried.push({ control: "keyboard shortcuts", reason: "which keys they use is not known" });
   if (found.length > 200) untried.push({ control: "all further controls", reason: "only the first 200 are listed" });
-  return { controls, untried };
+  return { controls: [...controls.values()], untried };
 }
 
 /** Runs in the page: all that can be seen of it. A click moves the focus by itself, a key only when somebody reads it. */
@@ -217,13 +221,13 @@ function chooseNext(path: number[]) {
   for (const event of ["input", "change"]) element.dispatchEvent(new Event(event, { bubbles: true }));
 }
 
-/** Onto the first of its list, the first one onto the last: where it lands, the order is another. */
-function dropPoint(path: number[]) {
+/** Where to move the pointer. A drag goes onto the first of its list, the first one onto the last, so that the order changes. */
+function pointFor({ path, kind }: Pick<Interaction, "path" | "kind">) {
   const element = path.reduce<Element>((parent, index) => parent.children[index]!, document.body);
   const { firstElementChild: first, lastElementChild: last } = element.parentElement!;
-  const other = element === first ? last! : first!;
+  const other = kind === "hover" ? element : element === first ? last! : first!;
   const { x, y, width, height } = other.getBoundingClientRect();
-  return { x: x + width / 2, y: y + height / 2 + (other === element ? 80 : 0) };
+  return { x: x + width / 2, y: y + height / 2 + (kind === "drag" && other === element ? 80 : 0) };
 }
 
 /** Brings the page to where the interaction can happen. Returns false when its control is not there, or why it is no use. */
@@ -287,7 +291,7 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
     { ...interaction, after: undefined, id: undefined, TEXTS },
   );
   if (typeof point !== "object") return point ?? false;
-  await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
+  if (interaction.kind !== "hover") await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
   if (interaction.text) await withLimit(stage.page.keyboard.type(interaction.text), interaction.name);
   await stage.run(() => window.__fps.settle());
   return true;
@@ -301,10 +305,11 @@ export async function perform(stage: Stage, interaction: Interaction): Promise<v
     if (kind === "press" || kind === "type") return keyboard.press(key);
     // On a Mac the arrow keys open a menu of the system instead.
     if (kind === "choose") return stage.run(chooseNext, interaction.path);
-    const drop = kind === "drag" && (await stage.run(dropPoint, interaction.path));
+    const target = /hover|drag/.test(kind) && (await stage.run(pointFor, { path: interaction.path, kind }));
+    if (target && kind === "hover") return mouse.move(target.x, target.y);
     await mouse.down();
     // In steps, since a drag only starts once the pointer has moved a little.
-    if (drop) await mouse.move(drop.x, drop.y, { steps: 5 });
+    if (target) await mouse.move(target.x, target.y, { steps: 5 });
     await mouse.up();
   };
   await withLimit(act(), interaction.name);

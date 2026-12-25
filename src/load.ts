@@ -6,7 +6,7 @@ import type { BundleInput } from "./bundle.js";
 import type { Overlay } from "./compare.js";
 import { argument, COMMAND, madeUpEnv, sourceFiles } from "./env.js";
 import { locateStack } from "./locate.js";
-import { measureInstead, posix, type Project } from "./project.js";
+import { measureInstead, posix, setupName, type Project } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { explainError, isProvider, ownProvider, addKnownProvider } from "./providers.js";
 import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report } from "./types.js";
@@ -41,17 +41,17 @@ const linesUpTo = ({ file, line }: Location, count: number) =>
   readFileSync(file, "utf8").split("\n", line).slice(-count).join("\n");
 
 /** Why a component shows nothing that only picks or changes the page. */
-function emptyBecause(file: string, { root }: Project): string | undefined {
+function emptyBecause(file: string, project: Project): string | undefined {
   const lines = readFileSync(file, "utf8").split("\n");
   if (/<(nuxt-?page|router-?view|outlet)\b/i.test(lines.join())) {
-    const pages = sourceFiles("**/{pages,views,routes}/**/*.{vue,tsx,jsx}", root);
+    const pages = sourceFiles("**/{pages,views,routes}/**/*.{vue,tsx,jsx}", project.root);
     const page = pages.find((name) => name !== file && /\b(index|home)\w*\.\w+$/i.test(name)) ?? pages[0];
     return `It only shows the page of a route, and none is open here. Measure a page${page ? `: ${COMMAND} ${argument(page)}` : "."}`;
   }
   const index = lines.findIndex((text) => /<Navigate\b|\b(redirect|navigate(To)?|router\.(push|replace))\(/.test(text));
   if (index < 0) return;
   const [, condition] = linesUpTo({ file, line: index + 1 }, 4).match(/\bif \((.+)\)/) ?? [];
-  return `It renders nothing, and line ${index + 1} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in 120fps.setup.tsx next to your package.json.`;
+  return `It renders nothing, and line ${index + 1} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in ${setupName(project)} next to your package.json.`;
 }
 
 export class Loader {
@@ -149,7 +149,7 @@ export class Loader {
         at,
         fix: `${path.basename(input.setup)} itself throws this: fix line ${at.line} there.`,
       });
-    const elsewhere = "Set that up in 120fps.setup.tsx next to your package.json.";
+    const elsewhere = `Set that up in ${setupName(input.project)} next to your package.json.`;
     // With none of the props near the failing line, other values for them would change nothing.
     const names = ["props", ...this.made.props.map(([name]) => name)].join("|");
     const near = at && linesUpTo(at, 5);
@@ -179,7 +179,7 @@ export class Loader {
     // Requests that nobody answers are the reason then, and named in a note of their own.
     if (scene.lacks && !IS_MEANT.test(input.file) && !stage.requests.size)
       report.notes.push(
-        `Only ${scene.lacks} was measured. To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.`,
+        `Only ${scene.lacks} was measured. To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`,
       );
     for (const [theme, isInShell] of input.setup ? [] : this.themes)
       if (!input.shell || !isInShell)
@@ -205,7 +205,7 @@ export class Loader {
     const fix =
       "nuxt" in input.project.dependencies
         ? "Nuxt finds components when it prepares. Run: npx nuxi prepare"
-        : `Register them in 120fps.setup.ts next to your package.json: export const install = (app) => app.component("${names[0]}", …);`;
+        : `Register them in ${setupName(input.project)} next to your package.json: export const install = (app) => app.component("${names[0]}", …);`;
     // At most an element around them is left.
     if (nodes - unknown.length < 2) throw new UserError(message, { kind: "render", fix });
     this.report.notes.push(`${message} ${fix}`);

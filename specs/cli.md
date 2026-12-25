@@ -35,7 +35,8 @@
       `setup`: browser or packages missing; `usage`: command
     - page closed while in use (memory, crash): that reason
   - strings on one line, except `fix`
-  - `setup`: also full disk, denied file, a command the build cannot run;
+  - `setup`: also full disk, denied file, a command the build cannot run, with
+    last two lines it wrote;
     `fix` says it is not the component and where to report it, with versions
   - numbers: one decimal
 - `--init`: writes sidecar `<name>.120fps.<ext>` with made up props

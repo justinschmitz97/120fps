@@ -65,7 +65,8 @@
 - mount: into empty page, median of 12 rounds after 2 warm-ups
 - update: parent renders again with equal props, 12 rounds
   - Next.js file in `app` without `"use client"`, hook or handler: left out, note
-- interaction: click, key press, drag or scroll, 5 rounds, fresh mount each time
+- interaction: click, key press, drag, scroll or hover, 5 rounds, fresh mount
+  each time
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number: note
 - over budget, but < 2 times: measured again, lower number counts
@@ -76,7 +77,7 @@
 
 - choice depends on page only: same page → same controls, every run
 - order: submit, typing, 5 clicks, arrow keys and `<select>`, drag, Enter and
-  Escape, scrolling, other clicks
+  Escape, scrolling, other clicks, hovers
   - `<select>`: next option, `input` + `change` event; no key, same on every system
   - arrow keys: `listbox`, `menu`, `tablist`, `combobox`, `tab`, `menuitem` with
     key handler
@@ -87,7 +88,11 @@
   equal siblings
   - rows: > 8 siblings, or ≥ 3 with same class and number of children
   - fields: only with same name; checkbox ≠ radio button
-- one control may get several actions: click and scroll
+  - row where it changes nothing, like the chosen one: next row instead
+- one control may get several actions: click, scroll and hover
+- hover: elements with a `mouseenter`, `mouseover` or `mousemove` handler, or its
+  pointer event, of project; what it reveals is not tried
+  - first round < 16 ms, no `--vs`: only that one
 - clicks: only where control or something around it listens; at point where
   nothing covers it
 - hidden checkbox or radio: its visible label
@@ -100,17 +105,18 @@
 - drag: draggable element, by pointer to first of its list; first one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
-- click, key or drag: no change on page, no error, median < 16 ms → not timed
+- click, key, drag or hover: no change on page, no error, median < 16 ms → not
+  timed
 - every control left out: in `untried` with name and reason
   - no listener, disabled, repeated row, covered, beyond limits, no effect,
-    drop target, hover, upload, keyboard shortcuts of project
+    drop target, hover of a library, upload, keyboard shortcuts of project
 - name: accessible name ≤ 40 chars, else tag or role and `file:line` of handler
   - dialog and list: never named by their content
 - found again by place and text, words with digits aside; else tried on new
   page; still not there: left out
 - new after an action: other text or handler, so `Next` → `Finish` counts
-  - in rows of list, or without text: other place or handler
-- `untried`: 200 at most, clicks before hovers
+  - in rows of list, hovered or without text: other place or handler
+- `untried`: 200 at most
 
 ## when a component does not mount
 

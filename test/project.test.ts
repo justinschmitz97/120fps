@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vite from "vite";
@@ -21,6 +21,7 @@ import { pathToFileURL } from "node:url";
 import { routeOf, serverActionStubs, shimPlugin } from "../src/shims.js";
 import { nuxtPlugin } from "../src/nuxt.js";
 import { tailwindPlugin } from "../src/postcss.js";
+import { writeSidecar } from "../src/sidecar.js";
 import { vueWrapper } from "../src/vue-sfc.js";
 import { write, tempDir } from "./files.js";
 
@@ -419,6 +420,42 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     expect(assets).toContain(".from-source");
   });
 
+  it("measures without a global stylesheet whose alias leads nowhere, and never names its own files", async () => {
+    const app = (target: string) =>
+      tempDir({
+        "package.json": JSON.stringify({ type: "module", dependencies: { react: "*" } }),
+        "vite.config.js": `export default { resolve: { alias: { "@": ${JSON.stringify(target)} } } };`,
+        "src/main.jsx": `import "@/theme.css";`,
+        "src/Card.jsx": `export default () => <p />;`,
+      });
+    const inside = app("./assets");
+    write(inside, {
+      "vite.config.js": `export default { resolve: { alias: { "@": import.meta.dirname + "/assets" } } };`,
+    });
+    expect((await build(inside, "src/Card.jsx")).notes).toEqual([
+      "Measured without @/theme.css, which does not resolve. Is it built?",
+    ]);
+    const failure = await build(app(path.join(tmpdir(), "120fps-nowhere")), "src/Card.jsx").catch((error) => error);
+    expect(failure.message).toContain("Could not load");
+    expect(failure.details.at).toBeUndefined();
+  });
+
+  it("passes on what a command of the build said before it failed", async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({ type: "module", dependencies: { react: "*" } }),
+      "vite.config.js": `import { execSync } from "node:child_process";
+        export default { plugins: [{ name: "routes", resolveId(id) {
+          if (id === "routes") execSync("node routes.cjs", { cwd: import.meta.dirname, stdio: "pipe" });
+        } }] };`,
+      "routes.cjs": `console.error("Reading routes\\n\\nNo database\\nSet DB_URL"); process.exit(1);`,
+      "src/Card.jsx": `import routes from "routes"; export default () => <p>{routes}</p>;`,
+    });
+    await expect(build(root, "src/Card.jsx")).rejects.toMatchObject({
+      message: "A command that your build runs failed: node routes.cjs. No database Set DB_URL",
+      details: { kind: "setup", fix: expect.stringMatching(/: node routes\.cjs$/) },
+    });
+  });
+
   it("says that a package of a workspace has no stylesheet of its own", async () => {
     const root = tempDir({
       "package.json": "{}",
@@ -502,6 +539,15 @@ describe("what to run for a package that is missing", () => {
 });
 
 describe("finding the props a user wrote", () => {
+  it("does not suggest a React component as the scene of a Vue one", () => {
+    const root = tempDir({
+      "package.json": `{ "dependencies": { "vue": "*" } }`,
+      "Card.tsx": `import { defineComponent } from "vue";\nexport default defineComponent({ props: { title: String }, setup: () => () => null });`,
+    });
+    const sidecar = writeSidecar(path.join(root, "Card.tsx"));
+    expect(readFileSync(sidecar, "utf8")).toMatch(/^\/\/ Props for Card\. .*\nexport default \{\n/);
+  });
+
   const directory = tempDir({ "data-table.stories.tsx": "", "Row.120fps.tsx": "" });
 
   it.each([
@@ -851,6 +897,13 @@ describe("the next step for a component that fails", () => {
     ["a prop on the line", { file, line: 8 }, /^Give it real props .*--init/],
   ])("follows from %s", (_, at, fix) => {
     expect(explain(at).details).toMatchObject({ kind: "render", fix: expect.stringMatching(fix) });
+  });
+
+  it("names the setup file that a Vue project needs", () => {
+    const project = { ...input.project, framework: "vue" };
+    const given = [{ ...input, setup: undefined, project }, { message: "broken" }, { file, line: 7 }];
+    const { details } = (loader as unknown as { explain(...given: unknown[]): UserError }).explain(...given);
+    expect(details.fix).toContain("in 120fps.setup.ts next to");
   });
 
   it.each([

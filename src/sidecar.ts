@@ -11,11 +11,12 @@ const MAX_VALUE_LENGTH = 1500;
 export function writeSidecar(file: string, exportName?: string): string {
   const { dir, ext } = path.parse(file);
   const name = scenesName(file, exportName);
-  const isVue = ext === ".vue";
-  const sidecar = path.join(dir, `${name}.120fps${isVue ? ".ts" : ext}`);
+  const project = findProject(file);
+  const isVue = project.framework === "vue";
+  const sidecar = path.join(dir, `${name}.120fps${ext === ".vue" ? ".ts" : ext}`);
   if (existsSync(sidecar))
     throw new UserError(`${path.basename(sidecar)} already exists. Edit the props in it, or delete it first.`);
-  const made = synthesizeProps(file, exportName, findProject(file));
+  const made = synthesizeProps(file, exportName, project);
   // A default export has no name here, and a component is written in PascalCase.
   const named = made.exportName === "default" ? name : made.exportName;
   const component = named.replace(/(^|[-_.])(\w)/g, (_, __, letter: string) => letter.toUpperCase());
