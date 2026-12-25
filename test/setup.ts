@@ -19,6 +19,10 @@ export default function setup() {
     for (const run of existsSync(parent) ? readdirSync(parent) : [])
       if (/^\d+$/.test(run) && !isRunning(Number(run)))
         rmSync(path.join(parent, run), { recursive: true, force: true });
-  execFileSync(process.execPath, ["node_modules/typescript/bin/tsc"], { cwd: repository, stdio: "inherit" });
+  const run = (...command: string[]) => execFileSync(process.execPath, command, { cwd: repository, stdio: "inherit" });
+  run("node_modules/typescript/bin/tsc");
+  // Not a full build, since that empties the folder other runs are using.
+  if (!existsSync(path.join(repository, "dist/vendor")))
+    run("node_modules/vite/bin/vite.js", "build", "--config", "vendor.config.js");
   return () => [SCRATCH, VUE_SCRATCH].forEach((directory) => rmSync(directory, { recursive: true, force: true }));
 }
