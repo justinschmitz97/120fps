@@ -15,6 +15,7 @@ const report = (overrides: Partial<Report>): Report => ({
   domNodes: 12,
   metrics: [],
   findings: [],
+  untried: [],
   notes: [],
   ...overrides,
 });
