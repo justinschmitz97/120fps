@@ -1,8 +1,8 @@
-import { globSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import type { BundleInput, Provider } from "./bundle.js";
-import { sourceFiles } from "./env.js";
+import { filesIn, sourceFiles } from "./env.js";
 import type { Location } from "./types.js";
 import { captured, nearest, packageDirectory, packageEntry, posix, setupName, type Project } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps } from "./props.js";
@@ -118,10 +118,10 @@ const TEXT_FILES = "{,src/,app/,public/,i18n/,src/i18n/}{locales,messages,lang,t
 
 /** The texts of the default language, where apps keep them: one file, or one for each namespace. */
 function defaultTexts(root: string): object | undefined {
-  const files = globSync(TEXT_FILES, { cwd: root });
-  const texts = files.sort().map((name) => {
-    const { config } = ts.readConfigFile(path.join(root, name), ts.sys.readFile);
-    return [path.basename(name, ".json"), config as object] as const;
+  const files = filesIn(root, TEXT_FILES);
+  const texts = files.sort().map((file) => {
+    const { config } = ts.readConfigFile(file, ts.sys.readFile);
+    return [path.basename(file, ".json"), config as object] as const;
   });
   if (texts.length) return /^en(-US)?$/.test(texts[0]![0]) ? texts[0]![1] : Object.fromEntries(texts);
 }

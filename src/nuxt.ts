@@ -2,7 +2,7 @@ import { existsSync, globSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { exportsOf } from "./compare.js";
-import { contentOf } from "./env.js";
+import { contentOf, filesIn } from "./env.js";
 import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, type Project } from "./project.js";
 import { routeOf } from "./shims.js";
 
@@ -91,8 +91,7 @@ export function nuxtPlugin(project: Project): [Plugin, false | Promise<Plugin[] 
   const imported = path.join(generated, "imports.d.ts");
   const app = mappedPaths("~/", imported)[0] ?? firstExisting(project.root, ["app", "src", ""])!;
   // What was written since the last `nuxi prepare` is not in imports.d.ts yet.
-  for (const file of globSync("{composables,utils}/{*,*/index}.{ts,js,mjs}", { cwd: app })) {
-    const from = posix(path.join(app, file));
+  for (const from of filesIn(app, "{composables,utils}/{*,*/index}.{ts,js,mjs}").map(posix)) {
     for (const [local, name] of exportsOf(from)) if (!imports.has(local)) imports.set(local, { from, name });
   }
   const autoImports: Plugin = {

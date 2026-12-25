@@ -74,12 +74,15 @@ export function secretsAbove(file: string): string[] {
   return [...all].sort((a, b) => b.length - a.length);
 }
 
+/** Files only: a folder can be called `pdf.js` too. */
+export const filesIn = (directory: string, pattern: string, exclude = (_name: string) => false): string[] =>
+  globSync(pattern, { cwd: directory, exclude })
+    .map((name) => path.join(directory, name))
+    .filter(isFile);
+
 /** Files of the project itself, by a glob pattern. */
 export const sourceFiles = (pattern: string, directory: string): string[] =>
-  globSync(pattern, {
-    cwd: directory,
-    exclude: (inner) => /^(node_modules|dist|build|\..+)$/.test(path.basename(inner)),
-  }).flatMap((file) => [path.join(directory, file)].filter(isFile));
+  filesIn(directory, pattern, (inner) => /^(node_modules|dist|build|\..+)$/.test(path.basename(inner)));
 
 /** A value for each variable the sources read, for when the component does not load without. */
 export function madeUpEnv({ workspace }: Project): Record<string, string> {

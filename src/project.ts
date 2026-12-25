@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts = require("typescript");
-import { argument, COMMAND, isFile } from "./env.js";
+import { argument, COMMAND, filesIn, isFile } from "./env.js";
 import { NothingToMeasure, UserError } from "./types.js";
 
 export interface Project {
@@ -259,10 +259,8 @@ const SHEETS = [
 ].map((stem) => `${stem}.{css,scss,less}`);
 
 /** The first file for the first of these patterns that has any. */
-function firstMatch(directory: string, patterns: string[]): string | undefined {
-  const names = patterns.flatMap((pattern) => globSync(pattern, { cwd: directory }));
-  return firstExisting(directory, names, isFile);
-}
+const firstMatch = (directory: string, patterns: string[]): string | undefined =>
+  patterns.flatMap((pattern) => filesIn(directory, pattern))[0];
 
 export const findPage = ({ appRoot }: Project) => firstExisting(appRoot, ["index.html", "public/index.html"]);
 export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);

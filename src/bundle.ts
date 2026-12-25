@@ -7,7 +7,7 @@ import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
 import { keepFiles, withoutExit } from "./guard.js";
-import { contentOf, environment, isFile } from "./env.js";
+import { contentOf, environment, filesIn, isFile } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin } from "./nuxt.js";
 import { loadPostcss, tailwindPlugin } from "./postcss.js";
@@ -565,7 +565,7 @@ const lineOf = (file: string, texts: string[]) =>
 function failOnMissingSheet(logged: string, project: Project): void {
   const [, specifier, directory] = plainText(logged).match(/resolve `@import "(.+)"` from (.+)/) ?? [];
   if (!specifier || !directory) return;
-  const sheets = globSync("*.{css,s[ac]ss,less,vue}", { cwd: directory }).map((name) => path.join(directory, name));
+  const sheets = filesIn(directory, "*.{css,s[ac]ss,less,vue}");
   const error = unresolvedImport(specifier, sheets, project);
   const importer = path.relative(project.root, error.details.at?.file ?? directory);
   throw Object.assign(error, { message: `${posix(importer)}: ${error.message}` });

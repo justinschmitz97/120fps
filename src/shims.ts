@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Alias, Plugin, Rollup } from "vite";
 import ts = require("typescript");
+import { filesIn } from "./env.js";
 import { mappedPaths, measureInstead, packageDirectory, packageNameOf, posix, type Project } from "./project.js";
 import { NothingToMeasure } from "./types.js";
 
@@ -117,9 +118,8 @@ export function routeOf(file: string, root: string) {
 /** Globals that a browser extension, Electron's preload script or Tauri sets, as far as this project has them. */
 function hostGlobals({ dependencies, root }: Project): string[] {
   const packages = Object.keys(dependencies).join(" ");
-  const preloads =
-    "electron" in dependencies ? globSync("{src,app,electron}/**/*preload*{,/*}.{ts,js}", { cwd: root }) : [];
-  const exposed = preloads.map((name) => readFileSync(path.join(root, name), "utf8")).join("\n");
+  const preloads = "electron" in dependencies ? filesIn(root, "{src,app,electron}/**/*preload*{,/*}.{ts,js}") : [];
+  const exposed = preloads.map((file) => readFileSync(file, "utf8")).join("\n");
   return [
     ...(/\b(wxt|plasmo|crxjs|types\/chrome|webextension-polyfill)\b/.test(packages) ? ["chrome", "browser"] : []),
     ...(packages.includes("@docusaurus/core") ? ["docusaurus"] : []),

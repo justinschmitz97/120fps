@@ -1,6 +1,7 @@
-import { globSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
+import { filesIn } from "./env.js";
 import { captured, findEntry, findPage, findPreview, localImports, posix, type Project } from "./project.js";
 import { vueWrapper } from "./vue-sfc.js";
 
@@ -42,7 +43,7 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
 export function findDocumentAttributes(project: Project, notes: string[], component: string) {
   const page = findPage(project);
   const pattern = "{,src/}{app/{,*/,*/*/}layout,pages/_document}.{tsx,jsx,js}";
-  const layouts = globSync(pattern, { cwd: project.root }).map((name) => path.join(project.root, name));
+  const layouts = filesIn(project.root, pattern);
   const isAround = (layout: string) => component.startsWith(path.dirname(layout) + path.sep);
   const rankOf = (layout: string) => (isAround(layout) ? -layout.length : layout.length);
   layouts.sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
