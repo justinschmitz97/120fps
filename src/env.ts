@@ -108,9 +108,9 @@ function exampleEnv({ root, workspace }: Project) {
       .map((name) => path.join(directory, name)),
   );
   return files.flatMap((file) =>
-    Object.entries(parseEnv(readFileSync(file, "utf8"))).flatMap(([name, value]) => {
+    variablesIn(file).flatMap(([name, value]) => {
       // "your-project-url" is meant for people, and clients throw at it.
-      const isHint = ADDRESS[0].test(name) && !/^\/|:\/\//.test(value!);
+      const isHint = ADDRESS[0].test(name) && !/^\/|:\/\//.test(value ?? "");
       return value ? [[name, isHint ? ADDRESS[1] : value] as const] : [];
     }),
   );
@@ -124,8 +124,8 @@ export function environment(
   madeUp: Record<string, string> = {},
 ) {
   const directory = path.resolve(project.appRoot, envDir || ".");
-  // Astro and Rsbuild have their own prefix.
-  const prefixes = [envPrefix ?? (project.viteConfig ? "VITE_" : ["VITE_", "PUBLIC_"])].flat();
+  // Astro and Rsbuild have their own prefix, and so has Bun.
+  const prefixes = [envPrefix ?? (project.viteConfig ? "VITE_" : ["VITE_", "PUBLIC_", "BUN_PUBLIC_"])].flat();
   const load = (from: string, prefix: string | string[]) => vite.loadEnv("production", from, prefix);
   const set = { ...load(directory, ""), ...load(project.root, "") };
   const shared = load(project.root, PUBLIC);

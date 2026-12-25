@@ -4,19 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Alias, Plugin, Rollup } from "vite";
 import ts = require("typescript");
-import { mappedPaths, measureInstead, packageDirectory, posix, type Project } from "./project.js";
+import { mappedPaths, measureInstead, packageDirectory, packageNameOf, posix, type Project } from "./project.js";
 import { NothingToMeasure } from "./types.js";
 
 export const VALUES = JSON.stringify(posix(fileURLToPath(new URL("runtime/values.js", import.meta.url))));
 const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}, reload() {}, prefetch: async () => {}, pathname: PATH, route: PATH, asPath: PATH, basePath: BASE, query: PARAMS, isReady: true, events: { on() {}, off() {}, emit() {} } }`;
-
-const UMI = `import { createElement as h } from "react"; const history = ${ROUTER}; const place = { pathname: "/", search: "", hash: "" }; const params = {}; const search = [new URLSearchParams(), () => {}];
-const intl = { locale: "en-US", formatMessage: ({ id, defaultMessage }) => defaultMessage ?? id };
-export { history }; export const request = (url) => fetch(url); export const getIntl = () => intl; export const useIntl = getIntl; export const FormattedMessage = intl.formatMessage;
-export const getLocale = () => intl.locale; export const getAllLocales = () => [intl.locale]; export const setLocale = () => {};
-export const useLocation = () => place; export const useParams = () => params; export const useSearchParams = () => search; export const useNavigate = () => history.push; export const useMatch = () => null;
-export const useModel = () => params; export const useAccess = () => params; export const Access = ({ children }) => children; export const Outlet = () => null;
-export const Link = ({ to, prefetch, replace, state, ...rest }) => h("a", { ...rest, href: to?.pathname ?? to }); export const NavLink = Link;`;
 
 /** The page data comes from Laravel or Rails; the rest of the library works without them. */
 const inertia = (name: string) => `export * from "${name}"; import { anyValue } from ${VALUES};
@@ -77,8 +69,6 @@ export default ({ src, variable, weight, style, fallback } = {}, name) => {
   "next/script": `export default () => null;`,
   "next/head": `export default () => null;`,
   "next/cache": `export const revalidatePath = () => {}; export const revalidateTag = () => {}; export const unstable_cache = (f) => f; export const unstable_noStore = () => {}; export const cacheLife = () => {}; export const cacheTag = () => {};`,
-  umi: UMI,
-  "@umijs/max": UMI,
   gatsby: `import { createElement as h } from "react"; import { anyValue } from ${VALUES}; const data = anyValue("query");
 export const Link = ({ to, activeClassName, activeStyle, partiallyActive, replace, state, ...rest }) => h("a", { ...rest, href: to }); export const navigate = () => {}; export const withPrefix = (path) => path;
 export const graphql = () => {}; export const useStaticQuery = () => data; export const StaticQuery = ({ render, children }) => (render ?? children)(data); export const Script = () => null; export const Slice = Script;`,
@@ -187,11 +177,10 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         const found = await this.resolve(path.join(folder, name!), importer);
         if (found) return found;
       }
-      const owner = id.startsWith("next/") ? "next" : id;
       // A stand-in passes on what it does not replace, from the package itself.
       const isOwn = importer === `\0${id}`;
-      if (id in SHIMS && !isOwn && (/^(client-only|dotenv\/config)$/.test(id) || owner in project.dependencies))
-        return `\0${id}`;
+      const isUsed = /^(client-only|dotenv\/config)$/.test(id) || packageNameOf(id) in project.dependencies;
+      if (id in SHIMS && !isOwn && isUsed) return `\0${id}`;
       const legacy = id in LEGACY && packageDirectory(path.dirname(id), project.root);
       if (legacy && !existsSync(path.join(legacy, `${path.basename(id)}.js`))) return `\0${id}`;
       if (id === "server-only")
@@ -204,10 +193,10 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
       if (id === GLOBALS)
         return `${SILENT_GLOBAL} for (const key of ${JSON.stringify(globals)}) globalThis[key] = silent;`;
       if (id.startsWith("\0@generated/")) return generatedByDocusaurus(id.slice(12), project.root);
-      const shim = id.startsWith("\0") && { ...SHIMS, ...LEGACY }[id.slice(1)];
-      if (typeof shim === "string" && id.slice(1) in SESSIONS)
-        notes.push(`The signed-in user and page data of ${id.slice(1)} are made up.`);
-      if (typeof shim === "string")
+      const name = id.startsWith("\0") ? id.slice(1) : "";
+      if (name in SESSIONS) notes.push(`The signed-in user and page data of ${name} are made up.`);
+      const shim = { ...SHIMS, ...LEGACY }[name];
+      if (shim !== undefined)
         return `const BASE = process.env.__NEXT_ROUTER_BASEPATH ?? "", PATH = ${JSON.stringify(route.path)}, PARAMS = ${JSON.stringify(route.params)};\n${shim}`;
       const url = `import url from ${JSON.stringify(`${id}?url`)};`;
       if (hasSvgComponents && id.endsWith(".svg")) {

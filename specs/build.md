@@ -90,7 +90,7 @@
 
 ## stand-ins
 
-- common `next/*` modules, Umi
+- common `next/*` modules
 - Gatsby: static queries get made-up data, with note
   - images of `gatsby-plugin-image`: empty boxes of their size
 - Next.js + Nuxt routes
@@ -98,7 +98,7 @@
   - `usePathname`: route of file's own folder, else `/`; other names: undefined
 - Vue Router: each `:name` of `path: "…"` in files or folders named `*rout*`,
   and of `pages/[name].vue`, is `"1"`
-- TanStack Start server functions, Umi `request`: never answer, count as open
+- TanStack Start server functions: never answer, count as open
 - Docusaurus: `@site/*`, `@theme/*` (`src/theme`, then theme-classic),
   `@docusaurus/*`, own config; no page context, so whole pages fail
 - `window.docusaurus`, `chrome` + `browser` (extension packages), names of
@@ -134,7 +134,6 @@
   - entry is a Next.js `layout`: of all layouts around the file, outer ones first
 - stylesheets linked in `index.html` | listed in `nuxt.config`
   - none found: conventional one, like `src/index.css` or `app/globals.css`
-- Umi: `src/global.tsx` imports + `src/global.css`
 - Tailwind 4: compiled before Vite's import step, which drops late `@import`s
   - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note

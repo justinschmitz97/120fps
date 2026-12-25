@@ -156,17 +156,6 @@ it("takes the stylesheets of all layouts around a page, the outer ones first", (
   expect(sheetsFor("components/Card.tsx")).toEqual(["./globals.css"]);
 });
 
-it("finds the stylesheets that Umi loads by itself", () => {
-  const root = tempDir({
-    "package.json": "{}",
-    "src/global.tsx": `import "../tailwind.css";`,
-    "src/global.less": "",
-  });
-  const file = path.join(root, "src/Card.tsx");
-  const found = findGlobalImports(findProject(file), file);
-  expect(found.map(({ specifier }) => path.basename(specifier))).toEqual(["tailwind.css", "global.less"]);
-});
-
 it("stands in for what React 16 does not have yet", async () => {
   const root = tempDir({
     "package.json": "{}",
@@ -1092,7 +1081,7 @@ describe("what Nuxt generates", () => {
       "export { defineAppConfig, useThing } from '#app/nuxt';\nexport { cn } from '../utils/cn';\nexport { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';\n",
     "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\nexport const NuxtImg: typeof import("../../node_modules/@nuxt/image/dist/NuxtImg.vue")['default']\nexport const NuxtLayout: typeof import("../../node_modules/nuxt/dist/app/components/nuxt-layout.mjs")['default']\nexport const NuxtWelcome: typeof import("../../node_modules/nuxt/dist/app/components/welcome.vue")['default']\n`,
   });
-  const [modules, autoImports] = nuxtPlugin(findProject(path.join(root, "app/pages/index.vue")));
+  const [{ transform, ...modules }] = nuxtPlugin(findProject(path.join(root, "app/pages/index.vue")));
   const { resolveId, load } = modules as unknown as Record<"resolveId" | "load", (id: string) => unknown>;
   const context = {
     resolve: async (target: string, importer: string) =>
@@ -1134,8 +1123,8 @@ describe("what Nuxt generates", () => {
     ["the welcome page itself", '_resolveComponent("NuxtWelcome")', "__nuxt_NuxtWelcome", "components/welcome.vue"],
     ["an image of @nuxt/image, as a stand-in", '_resolveComponent("NuxtImg")', "__nuxt_NuxtImg", "#app"],
   ])("imports %s", (_, code, expected, from) => {
-    const transform = autoImports!.transform as unknown as (code: string, id: string) => { code: string };
-    const result = transform(code, "/app/carousel.vue").code;
+    const { handler } = transform as unknown as { handler: (code: string, id: string) => { code: string } };
+    const result = handler(code, "/app/carousel.vue").code;
     expect(result).toContain(` ${expected}`);
     expect(result).toContain(`${from}";`);
   });

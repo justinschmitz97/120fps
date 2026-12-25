@@ -297,10 +297,8 @@ export function findGlobalImports(project: Project, file: string): Import[] {
   const around = /[\\/]layout\.\w+$/.test(entry ?? "") ? foldersUpTo(root, path.dirname(file)).reverse() : [];
   const layouts = around.flatMap((folder) => firstMatch(folder, [`layout.${ANY_SCRIPT}`]) ?? []);
   const shell = layouts.length ? layouts : [entry ?? []].flat();
-  // Umi loads it by itself.
-  const setup = globSync("src/global.{ts,js}{x,}", { cwd: root }).map((name) => path.join(root, name));
   const files = new Set(
-    [shell.flatMap((one) => [one, ...localImports(one, project)]), findPreview(project) ?? [], setup].flat(),
+    [shell.flatMap((one) => [one, ...localImports(one, project)]), findPreview(project) ?? []].flat(),
   );
   const nuxt = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
   const [, css = ""] = (nuxt && readFileSync(nuxt, "utf8").match(/\bcss:\s*\[([^\]]*)\]/)) || [];
@@ -315,7 +313,7 @@ export function findGlobalImports(project: Project, file: string): Import[] {
     ...loaded.filter(isFirst),
   ];
   const sheet = firstMatch(appRoot, SHEETS) ?? firstMatch(root, SHEETS);
-  return !sheet || (found.length && !setup.length) ? found : [...found, asImport(sheet)];
+  return found.length || !sheet ? found : [asImport(sheet)];
 }
 
 function globalImports(importer: string): Import[] {

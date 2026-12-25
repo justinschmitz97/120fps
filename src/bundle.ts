@@ -130,8 +130,7 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
         ...(!project.viteConfig && { typescript: { onlyRemoveTypeImports: false } }),
       },
     }),
-    // Bun hands these to import.meta.env too.
-    envPrefix: project.viteConfig ? env.prefixes : [...env.prefixes, "BUN_PUBLIC_"],
+    envPrefix: env.prefixes,
   };
 }
 
@@ -552,6 +551,10 @@ function assemble(
   };
 }
 
+/** The first line of the file that has one of these texts, or 0. */
+const lineOf = (file: string, texts: string[]) =>
+  (contentOf(pathOf(file)) ?? "").split("\n").findIndex((line) => texts.some((text) => line.includes(text))) + 1;
+
 function failOnMissingSheet(logged: string, project: Project): void {
   const [, specifier, directory] = plainText(logged).match(/resolve `@import "(.+)"` from (.+)/) ?? [];
   if (!specifier || !directory) return;
@@ -562,9 +565,9 @@ function failOnMissingSheet(logged: string, project: Project): void {
 }
 
 function unresolvedImport(specifier: string, importers: string[], project: Project): UserError {
-  const isNamed = (text = "") => text.includes(`"${specifier}"`) || text.includes(`'${specifier}'`);
-  const file = importers.map(pathOf).find((id) => path.isAbsolute(id) && isNamed(contentOf(id)));
-  const at = file && { file, line: contentOf(file)!.split("\n").findIndex(isNamed) + 1 };
+  const quoted = [`"${specifier}"`, `'${specifier}'`];
+  const file = importers.map(pathOf).find((id) => path.isAbsolute(id) && lineOf(id, quoted));
+  const at = file && { file, line: lineOf(file, quoted) };
   const question = at ? ". Is it installed, generated or built?" : " from this package. Is it installed?";
   const [mapped] = file && specifier[0] !== "." ? mappedPaths(specifier, file) : [];
   // With nothing but a baseUrl, every package counts as mapped onto its own name.
@@ -639,14 +642,10 @@ function explain(error: unknown, input: BundleInput): UserError {
   const reason = reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "");
   // A stylesheet's error often has no line: the name it complains about leads there.
   const sheet = errors.find(({ id }) => /\.(css|s[ac]ss|less)$/.test(id ?? ""))?.id;
-  const [, named] = reason.match(/(?:^|\s)[`'"]([^`'"]+)[`'"]/) ?? [];
-  const namedOn =
-    (contentOf(pathOf(sheet ?? ""))
-      ?.split("\n")
-      .findIndex((text) => text.includes(named!)) ?? 0) + 1;
+  const [, ...named] = reason.match(/(?:^|\s)[`'"]([^`'"]+)[`'"]/) ?? [];
   const at = file
     ? { file: path.resolve(project.root, pathOf(file)), line: Number(line) }
-    : sheet && { file: path.resolve(pathOf(sheet)), line: namedOn || 1 };
+    : sheet && { file: path.resolve(pathOf(sheet)), line: lineOf(sheet, named) || 1 };
   return new UserError(`Build failed: ${reason}`, {
     ...(at && { at }),
     ...(sheet && { fix: "Correct the stylesheet, then measure again." }),
