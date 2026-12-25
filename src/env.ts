@@ -34,20 +34,41 @@ export function argument(file: string, exportName?: string): string {
   return /[\s()[\]&]/.test(target) ? `"${target}"` : target;
 }
 
-/** Every form in which a value of a `.env` file above `file` may end up in a text, the longest first. */
+function variablesIn(file: string): [name: string, value?: string][] {
+  try {
+    return Object.entries(parseEnv(readFileSync(file, "utf8")));
+  } catch (error) {
+    // The folder of a Python environment, or a file that nobody could take a value from.
+    if (/^(EISDIR|EACCES|EPERM)$/.test((error as NodeJS.ErrnoException).code ?? "")) return [];
+    throw error;
+  }
+}
+
+/** As it is, on one line as the page shows it, and each line of a key. */
+function formsOf(value: string): string[] {
+  const lines = value.split(/\\n|\s*\n\s*/);
+  return [value, lines.join(" ").replace(/\s+/g, " ").trim(), ...lines]
+    .filter((text) => text.length >= 6)
+    .flatMap((text) => [
+      text,
+      encodeURIComponent(text),
+      JSON.stringify(text).slice(1, -1),
+      Buffer.from(text).toString("base64").replace(/=+$/, ""),
+    ]);
+}
+
+/** Every form in which a secret of a `.env` file above `file` may end up in a text, the longest first. */
 export function secretsAbove(file: string): string[] {
   const directory = path.dirname(file);
   const forms = globSync(".env{,.*}", { cwd: directory })
     .filter((name) => !/\.(example|sample|template)$/.test(name))
-    .flatMap((name) => Object.values(parseEnv(readFileSync(path.join(directory, name), "utf8"))))
+    .flatMap((name) => variablesIn(path.join(directory, name)))
+    .filter(([name]) => !["VITE_", ...PUBLIC].some((prefix) => name.startsWith(prefix)))
     // Replacing a plain word or a port number would garble the report, and neither is a secret.
-    .flatMap((value = "") =>
-      value.length < 6 || /^([a-z]+|[\d.]+)$/i.test(value)
-        ? []
-        : [value, encodeURIComponent(value), Buffer.from(value).toString("base64").replace(/=+$/, "")],
-    );
+    .flatMap(([, value = ""]) => (/^([a-z]+|[\d.]+)$/i.test(value) ? [] : formsOf(value)));
   const isTop = existsSync(path.join(directory, ".git")) || directory === path.dirname(directory);
-  return (isTop ? forms : [...forms, ...secretsAbove(directory)]).sort((a, b) => b.length - a.length);
+  const all = new Set(isTop ? forms : [...forms, ...secretsAbove(directory)]);
+  return [...all].sort((a, b) => b.length - a.length);
 }
 
 /** Files of the project itself, by a glob pattern. */

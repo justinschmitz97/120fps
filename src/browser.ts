@@ -98,6 +98,8 @@ async function download(): Promise<string | undefined> {
   show();
   const cli = path.join(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")), "cli.js");
   const installer = spawn(process.execPath, [cli, "install", "--only-shell", "chromium"], { stdio: "pipe" });
+  // The run may end before the download does.
+  process.once("exit", () => installer.kill());
   installer.stdout.on("data", (text) => {
     const [, percent, size] = /.*\b(\d+)% of ([\d.]+ \w+)/s.exec(text) ?? [];
     if (percent) state = percent === "100" ? "Unpacking Chromium" : `Downloading Chromium: ${percent}% of ${size}`;
@@ -233,6 +235,8 @@ export class Stage {
   hasFallbackFonts = false;
   private readonly crash: Promise<never>;
   private fail!: (reason: UserError) => void;
+  /** Why the page is gone; an action that was cut off by it only says that it is. */
+  failure?: UserError;
 
   private constructor(
     readonly page: Page,
@@ -240,7 +244,7 @@ export class Stage {
     readonly bundle: Bundle,
     readonly device: Device,
   ) {
-    this.crash = new Promise((_, reject) => (this.fail = reject));
+    this.crash = new Promise((_, reject) => (this.fail = (reason) => reject((this.failure ??= reason))));
     page.once("crash", () => this.fail(new UserError(CRASHED, { kind: "render", fix: GROWS })));
     // `run` reports a crash; before its first call nobody listens yet.
     this.crash.catch(() => {});
@@ -469,12 +473,16 @@ async function largestProcess(browser: Browser): Promise<number> {
   const session = await browser.newBrowserCDPSession();
   const { processInfo } = await session.send("SystemInfo.getProcessInfo");
   const isWindows = process.platform === "win32";
-  const [command, ...args] = isWindows ? ["tasklist", "/fo", "csv", "/nh"] : ["ps", "-A", "-o", "pid=,rss="];
+  const [command, ...args] = isWindows ? ["tasklist", "/fo", "csv", "/nh"] : ["ps", "-A", "-o", "pid=", "-o", "rss="];
   // Without `ps`, as in a slim container, only the page's own answer counts.
   const { stdout } = await promisify(execFile)(command!, args).catch(() => ({ stdout: "" }));
-  // `"chrome.exe","123","Console","1","456.789 K"` or `123 456789`
-  const sizeOf = (id: number) => new RegExp(`(?:^ *|",")${id}\\b.*?([\\d.,\\s]+)( K"\\s*)?$`, "m").exec(stdout)?.[1];
-  return Math.max(...processInfo.map(({ id }) => Number(sizeOf(id)?.replace(/\D/g, "") ?? 0) * 1024));
+  return Math.max(...processInfo.map(({ id }) => bytesOf(id, stdout)));
+}
+
+/** From a row like `"chrome.exe","123","Console","1","456.789 K"` or `  123 456789`. */
+export function bytesOf(id: number, rows: string): number {
+  const [, size = "0"] = new RegExp(`(?:^ *|",")${id}\\b.*?([\\d.,\\p{Zs}]+)( K"\\s*)?$`, "mu").exec(rows) ?? [];
+  return Number(size.replace(/\D/g, "")) * 1024;
 }
 
 /** Closing a frozen page would wait forever. */

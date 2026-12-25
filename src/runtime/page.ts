@@ -276,7 +276,7 @@ function lacks(): string | undefined {
 /** Media, controls, and boxes with a color, a border or an icon font, even when only the app gives them a size. */
 function isPainted(element: Element): boolean {
   const { backgroundColor, backgroundImage, borderWidth, boxShadow } = getComputedStyle(element);
-  const isBox = !/, 0\)$/.test(backgroundColor) || `${backgroundImage}${boxShadow}` !== "nonenone";
+  const isBox = !/^rgba\(.*, 0\)$/.test(backgroundColor) || `${backgroundImage}${boxShadow}` !== "nonenone";
   const hasIcon = ["::before", "::after"].some((pseudo) => /["(]/.test(getComputedStyle(element, pseudo).content));
   const media = "img, svg, canvas, video, audio, iframe, input, textarea, select, button, progress, meter";
   return isBox || /[1-9]/.test(borderWidth) || hasIcon || element.matches(media);

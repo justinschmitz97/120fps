@@ -8,6 +8,7 @@ First match wins:
    - component, or props object laid over made up props
 2. `X.stories.tsx`: every story
    - React: `args`, `render`, decorators, `parameters`, `loaders`; Vue: `args`
+   - loader without answer after 1 s: story goes on with what is loaded
 3. made up from prop types by TypeScript checker
 
 - `Table.tsx#Row`: looks for `Row.120fps.tsx` and `Row.stories.tsx`
@@ -17,8 +18,8 @@ First match wins:
 - broken story: skipped; none renders → made up props, with note
 - made up props throw or render nothing → required props only
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
-- file with ≥ 2 more exports `Card…` next to `Card`, ≤ 2 DOM nodes: `skip`,
-  names parts + file to write
+- `Card` shows no text and nothing painted, file has ≥ 2 more exports
+  `Card…`: `skip`, names parts + file to write
 
 ## made up values
 

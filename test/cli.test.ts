@@ -194,14 +194,16 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       "ui/Price.tsx": "export default ({ label }: { label: string }) => <p>{label}</p>;\n",
       "ui/Price.test.tsx": "",
       "ui/Old.svelte": "<p />\n",
-      "ui/format.ts": "export const format = 1;\n",
-      "ui/Total.tsx": 'import { format } from "./format";\nexport default () => <p>{format}</p>;\n',
+      "ui/[format-id].ts": "export const format = 1;\n",
+      "ui/chart.js/README.md": "",
+      ".env/pyvenv.cfg": "",
+      "ui/Total.tsx": 'import { format } from "./[format-id]";\nexport default () => <p>{format}</p>;\n',
     });
     const options = { env: { TEMP: temp, TMP: temp, TMPDIR: temp } };
     const [folder, single, helper, typo] = await Promise.all([
       run(root, ["ui", "--json"], options),
       run(root, ["ui/Price.tsx"], options),
-      run(root, ["ui/format.ts", "--json"]),
+      run(root, ["ui/[format-id].ts", "--json"]),
       run(root, ["iu"]),
     ]);
     const { reports } = reportsOf(folder);

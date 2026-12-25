@@ -1,7 +1,10 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Alias } from "vite";
-import { keepFiles } from "./guard.js";
-import { firstExisting, NEXT_CONFIGS, type Project } from "./project.js";
+import { withLimit } from "./browser.js";
+import { keepFiles, withoutExit } from "./guard.js";
+import { firstExisting, nearest, NEXT_CONFIGS, posix, readPackage, type Project } from "./project.js";
 
 export const toAliases = (given: object, root: string): Alias[] =>
   Object.entries(given).flatMap(([find, target]) => {
@@ -31,8 +34,25 @@ function webpackSettings(config: any, dir: string) {
   } catch {}
 }
 
-/** The project's next.config, as far as a Vite build can follow it; nothing without one. */
-export async function nextConfig(vite: typeof import("vite"), { root, workspace }: Project, notes: string[]) {
+/** Vite hands a config function one argument and Next.js two, so a file of ours calls it. */
+function callerOf(file: string, workspace: string): string {
+  const { type } = readPackage(path.dirname(nearest(path.dirname(file), ["package.json"], { workspace })!));
+  const ext = type === "module" || /\.m[jt]s$/.test(file) ? "mjs" : "cts";
+  const caller = path.join(mkdtempSync(path.join(tmpdir(), `120f${process.pid}-`)), `next-config.${ext}`);
+  const code = `import * as given from ${JSON.stringify(posix(file))};
+const config = given.default?.default ?? given.default ?? given;
+export default () => typeof config === "function" ? config("phase-production-build", { defaultConfig: {} }) : config;`;
+  writeFileSync(caller, code);
+  return caller;
+}
+
+const configs: Record<string, ReturnType<typeof readConfig>> = {};
+/** The project's next.config, read once for all builds of this run. */
+export const nextConfig = (vite: typeof import("vite"), project: Project) =>
+  (configs[project.root] ??= readConfig(vite, project));
+
+/** As far as a Vite build can follow it; nothing without one. */
+async function readConfig(vite: typeof import("vite"), { root, workspace }: Project) {
   const file = firstExisting(root, NEXT_CONFIGS);
   if (!file) return;
   keepFiles(workspace);
@@ -41,13 +61,9 @@ export async function nextConfig(vite: typeof import("vite"), { root, workspace 
   process.env = { NODE_ENV: "production", SKIP_ENV_VALIDATION: "1", ...vite.loadEnv("production", root, "") };
   // What the config prints must not end up in the report.
   process.stdout.write = process.stderr.write.bind(process.stderr);
-  let timer: NodeJS.Timeout | undefined;
   try {
-    // A function gets the phase where Vite's gets its environment.
-    const loaded = await Promise.race([
-      vite.loadConfigFromFile("phase-production-build" as never, file, root, "silent"),
-      new Promise<never>((_, reject) => (timer = setTimeout(reject, 10_000, new Error("It took over 10 s.")))),
-    ]);
+    const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
+    const loaded = await withoutExit(withLimit(loading, "it", 10_000));
     const config: any = loaded?.config ?? {};
     const webpack = webpackSettings(config, root);
     const turbopack = config.turbopack ?? config.experimental?.turbo;
@@ -59,19 +75,22 @@ export async function nextConfig(vite: typeof import("vite"), { root, workspace 
       ...(webpack?.plugins.length ? ["webpack plugins"] : []),
       ...otherLoaders([webpack?.module.rules, turbopack?.rules]),
     ];
-    if (leftOut.length) notes.push(`Built without ${leftOut.join(", ")} of ${path.basename(file)}.`);
+    const notes = leftOut.length ? [`Built without ${leftOut.join(", ")} of ${path.basename(file)}.`] : [];
     const { prependData, additionalData = prependData, loadPaths = [], includePaths = [] } = config.sassOptions ?? {};
     const sass = { additionalData, loadPaths: [...loadPaths, ...includePaths].map((dir) => path.resolve(root, dir)) };
+    // The config may set some of these itself.
+    const shared = Object.entries(process.env).filter(([name]) => name.startsWith("NEXT_PUBLIC_"));
+    const defined = [...shared, ...Object.entries(config.env ?? {})];
     return {
-      resolve: { alias: toAliases({ ...webpack?.resolve.alias, ...turbopack?.resolveAlias }, root) },
-      define: Object.fromEntries(
-        Object.entries(config.env ?? {}).map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)]),
-      ),
-      css: { preprocessorOptions: { scss: sass, sass } },
-      reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler ?? false) as boolean | object,
+      notes,
+      config: {
+        resolve: { alias: toAliases({ ...webpack?.resolve.alias, ...turbopack?.resolveAlias }, root) },
+        define: Object.fromEntries(defined.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])),
+        css: { preprocessorOptions: { scss: sass, sass } },
+        reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler ?? false) as boolean | object,
+      },
     };
   } finally {
-    clearTimeout(timer);
     process.env = env;
     process.stdout.write = write;
   }

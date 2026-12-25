@@ -6,7 +6,7 @@ import type { Alias, InlineConfig, Plugin, Rollup, UserConfig } from "vite";
 import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
-import { keepFiles } from "./guard.js";
+import { keepFiles, withoutExit } from "./guard.js";
 import { environment } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin } from "./nuxt.js";
@@ -26,7 +26,7 @@ import {
 } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
 import { shimPlugin, webpackStyleImports } from "./shims.js";
-import { UserError, type Location } from "./types.js";
+import { NothingToMeasure, UserError, type Location } from "./types.js";
 
 export interface BundleInput {
   file: string;
@@ -89,7 +89,11 @@ const EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".jsx", ".vue"];
 
 /** `notes` are filled even when the build fails: what it left out may be the reason. */
 export const bundle = (input: BundleInput, notes: string[] = []) =>
-  build(input, notes).catch((error) => Promise.reject(explain(error, input)));
+  build(input, notes).catch((error) => {
+    const failure = explain(error, input);
+    if (!(failure instanceof NothingToMeasure)) failure.details.kind ??= "build";
+    throw failure;
+  });
 
 const contentOf = (file: string) =>
   statSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, "utf8") : undefined;
@@ -233,20 +237,17 @@ type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reactCompil
 
 async function userConfig(vite: typeof import("vite"), project: Project, notes: string[]): Promise<OwnConfig> {
   if (!project.viteConfig) {
-    const next = await nextConfig(vite, project, notes).catch(
+    const next = await nextConfig(vite, project).catch(
       (error) => void notes.push(`next.config could not be loaded, built without it: ${reasonOf(error, project)}`),
     );
+    if (next) notes.push(...next.notes);
     // An alias that cannot be read is named once an import needs it.
-    return next ?? { resolve: { alias: await bundlerAliases(project, notes).catch(() => []) } };
+    return next?.config ?? { resolve: { alias: await bundlerAliases(project, notes).catch(() => []) } };
   }
   keepFiles(project.workspace);
   try {
-    const loaded = await vite.loadConfigFromFile(
-      { command: "build", mode: "production" },
-      project.viteConfig,
-      project.root,
-      "silent",
-    );
+    const env = { command: "build", mode: "production" } as const;
+    const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
     const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
     const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
     // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
@@ -445,7 +446,11 @@ function withSourceMap(id: string, { workspace }: Project) {
   const code = contentOf(id);
   const [, url = ""] = code?.match(/\/\/# sourceMappingURL=(\S+)\s*$/) ?? [];
   const map = url && !url.startsWith("data:") && contentOf(path.resolve(path.dirname(id), url));
-  return map ? { code: code!, map } : undefined;
+  try {
+    return map ? { code: code!, map: JSON.parse(map) } : undefined;
+  } catch {
+    // Half written, or a pointer to where Git keeps the real one.
+  }
 }
 
 /** The old version may import a file that is gone by now. An alias has been replaced by its path here. */
@@ -640,13 +645,13 @@ interface BuildError extends Error {
   loc?: { line: number };
 }
 
-function explain(error: unknown, input: BundleInput): Error {
+function explain(error: unknown, input: BundleInput): UserError {
   const { project } = input;
   // Rolldown hands on what a plugin threw in a list of its own.
   const errors = [error, ...((error as { errors?: unknown[] }).errors ?? [])] as BuildError[];
-  const thrown = errors.find((candidate) => candidate instanceof UserError);
+  const thrown = errors.find((candidate): candidate is UserError => candidate instanceof UserError);
   // Rollup puts the plugin in front of the message and the file below it.
-  if (thrown) return Object.assign(thrown, { message: reasonOf(thrown, project) }) as UserError;
+  if (thrown) return Object.assign(thrown, { message: reasonOf(thrown, project) });
   const text = plainText(error);
   const [, extended] =
     text.match(/failed to resolve "extends":"([^"]+)"|Failed to load tsconfig '([^']+)'/)?.filter(Boolean) ?? [];

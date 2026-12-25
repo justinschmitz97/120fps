@@ -13,7 +13,7 @@ import {
   installing,
   measureInstead,
 } from "../src/project.js";
-import { addKnownProvider, explainError, ownProvider } from "../src/providers.js";
+import { addKnownProvider, explainError, outerProviders, ownProvider } from "../src/providers.js";
 import { Loader } from "../src/load.js";
 import type { UserError } from "../src/types.js";
 import { pathToFileURL } from "node:url";
@@ -71,17 +71,27 @@ it.each([
   expect(commandIn(path.join(root, "app"))).toBe(command);
 });
 
-it("finds the values of .env files up to the git top, except harmless ones and examples", () => {
+it("finds the secrets of .env files up to the git top, in every form a report may show them", () => {
   const root = tempDir({
     ".git/HEAD": "",
-    ".env": "TOKEN=abc123xyz\nMODE=production\nPORT=300000\n",
+    ".env": "TOKEN=abc123xyz\nMODE=production\nPORT=300000\nNEXT_PUBLIC_DIR=src/widgets\n",
     ".env.example": "KEY=your-key-here\n",
-    "app/.env.local": "NEXT_PUBLIC_KEY=pk_live_42\n",
+    "app/.env.local": `KEY='first+line\nsecond"line'\nRAW=third+line\\nfourth+line\n`,
+    // A Python environment.
+    "app/ui/.env/pyvenv.cfg": "home = /usr/bin\n",
   });
-  const secrets = secretsAbove(path.join(root, "app/Page.tsx"));
-  // Three forms of each of the two, and nothing of the rest.
-  expect(secrets).toHaveLength(6);
-  expect(secrets).toEqual(expect.arrayContaining(["pk_live_42", "abc123xyz"]));
+  const secrets = secretsAbove(path.join(root, "app/ui/Page.tsx"));
+  const plain = [
+    "first+line",
+    'second"line',
+    'first+line second"line',
+    'first+line\nsecond"line',
+    "third+line fourth+line",
+    "abc123xyz",
+  ];
+  const written = ["first%2Bline", "second%22line", 'second\\"line', "YWJjMTIzeHl6"];
+  expect(secrets).toEqual(expect.arrayContaining([...plain, ...written]));
+  expect(secrets.filter((secret) => /production|3000|your|widgets/.test(secret))).toEqual([]);
 });
 
 it("refuses Vue 2 at once", () => {
@@ -248,7 +258,7 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       ...files,
     });
     await expect(build(root, "src/Card.jsx")).rejects.toMatchObject({
-      details: { at: { file: path.join(root, "src/index.css"), line: 2 } },
+      details: { kind: "build", at: { file: path.join(root, "src/index.css"), line: 2 } },
     });
   });
 
@@ -257,7 +267,10 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       "package.json": react({ next: "*", "babel-plugin-react-compiler": "*" }),
       ".env": "ONLY_IN_DOTENV=from-dotenv\nBUN_PUBLIC_A=from-bun\n",
       "next.config.mjs": `console.log("printed by the config");
-        export default (phase) => ({
+        globalThis.timesRead = (globalThis.timesRead ?? 0) + 1;
+        process.env.NEXT_PUBLIC_VERSION = "version from the config";
+        export default (phase, { defaultConfig }) => ({
+          ...defaultConfig,
           env: { FROM_CONFIG: phase + " " + process.env.ONLY_IN_DOTENV },
           basePath: "/docs",
           turbopack: { resolveAlias: { "turbo-alias": "./src/turbo.js" } },
@@ -270,25 +283,41 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       "src/turbo.js": `export default "by turbopack";`,
       "src/webpack.js": `export default "by webpack";`,
       "src/Card.jsx": `import a from "turbo-alias"; import b from "webpack-alias";
-        export default () => <p>{a}{b}{process.env.FROM_CONFIG}{import.meta.env.BUN_PUBLIC_A}</p>;`,
+        export default () => <p>{a}{b}{process.env.FROM_CONFIG}{process.env.NEXT_PUBLIC_VERSION}{import.meta.env.BUN_PUBLIC_A}</p>;`,
     });
+    await build(root, "src/Card.jsx");
     const built = await build(root, "src/Card.jsx");
     const script = String(built.assets.get("/entry.js"));
-    for (const text of ["by turbopack", "by webpack", "phase-production-build from-dotenv", "from-bun"])
-      expect(script).toContain(text);
+    const given = ["phase-production-build from-dotenv", "version from the config", "from-bun"];
+    for (const text of ["by turbopack", "by webpack", ...given]) expect(script).toContain(text);
+    expect(globalThis).toMatchObject({ timesRead: 1 });
     // No word about the React Compiler: Next.js runs it only when its config says so.
     expect(built.notes).toEqual(["Built without basePath, raw-loader of next.config.mjs."]);
     expect(process.env.ONLY_IN_DOTENV).toBeUndefined();
   });
 
-  it("builds without a next.config that throws, and says so", async () => {
+  it.each([
+    ["next.config.js", "throws", `throw new Error("needs a database");`, /^next\.config .*needs a database$/],
+    ["next.config.js", "ends the process", "process.exit(1);", /^next\.config .*It calls process\.exit\(1\)\.$/],
+    ["vite.config.js", "ends the process", "process.exit(1);", /^vite\.config\.js .*It calls process\.exit\(1\)\.$/],
+  ])("builds without a %s that %s, and says so", async (name, _, code, note) => {
+    const root = tempDir({ "package.json": react(), [name]: code, "src/Card.jsx": `export default () => <p />;` });
+    const { exit } = process;
+    expect((await build(root, "src/Card.jsx")).notes).toEqual([expect.stringMatching(note)]);
+    expect(process.exit).toBe(exit);
+  });
+
+  it("reads a next.config in CommonJS, with what it requires", async () => {
     const root = tempDir({
       "package.json": react(),
-      "next.config.js": `throw new Error("needs a database");`,
-      "src/Card.jsx": `export default () => <p />;`,
+      "node_modules/wrap/package.json": "{}",
+      "node_modules/wrap/index.js": "module.exports = (config) => ({ ...config, basePath: '/docs' });",
+      "next.config.js": `module.exports = require("wrap")({ env: { DIR: require("path").basename(__dirname) } });`,
+      "src/Card.jsx": `export default () => <p>{process.env.DIR}</p>;`,
     });
-    const { notes } = await build(root, "src/Card.jsx");
-    expect(notes).toEqual([expect.stringMatching(/^next\.config could not be loaded.*needs a database/)]);
+    const { assets, notes } = await build(root, "src/Card.jsx");
+    expect(String(assets.get("/entry.js"))).toContain(path.basename(root));
+    expect(notes).toEqual(["Built without basePath of next.config.js."]);
   });
 
   it("reads Parcel's aliases, and names loaders and Babel plugins it leaves out", async () => {
@@ -372,6 +401,16 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     });
   });
 
+  it("builds with built code whose source map Git has not fetched", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "utils/index.js": "export const total = 424242;\n//# sourceMappingURL=index.js.map\n",
+      "utils/index.js.map": "version https://git-lfs.github.com/spec/v1\n",
+      "src/Card.jsx": `import { total } from "../utils/index.js"; export default () => <p>{total}</p>;`,
+    });
+    expect(await scriptOf(root, "src/Card.jsx")).toContain("424242");
+  });
+
   it("names the file a tsconfig alias points to", async () => {
     const root = tempDir({
       "package.json": react(),
@@ -387,13 +426,14 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
 describe("what to run for a package that is missing", () => {
   const root = tempDir({
     ".git/HEAD": "",
-    "package.json": JSON.stringify({ dependencies: { "@acme/gone": "*" } }),
+    "package.json": JSON.stringify({ dependencies: { "@acme/gone": "*", "@acme/stored": "*" } }),
     "pnpm-lock.yaml": "",
     "packages/lib/package.json": JSON.stringify({ scripts: { "build:lib": "tsc" } }),
   });
   mkdirSync(path.join(root, "node_modules/@acme"), { recursive: true });
   symlinkSync(path.join(root, "packages/lib"), path.join(root, "node_modules/@acme/lib"), "junction");
-  symlinkSync(path.join(root, "packages/gone"), path.join(root, "node_modules/@acme/gone"), "junction");
+  symlinkSync("../../packages/gone", path.join(root, "node_modules/@acme/gone"), "junction");
+  symlinkSync("../.pnpm/stored/node_modules/stored", path.join(root, "node_modules/@acme/stored"), "junction");
 
   it.each([
     ["one that package.json does not list", "date-fns/format", "Run: pnpm add date-fns"],
@@ -408,6 +448,7 @@ describe("what to run for a package that is missing", () => {
       "@acme/gone",
       "@acme/gone is a package of this workspace, but packages/gone is gone. Restore it.",
     ],
+    ["one that pnpm no longer has", "@acme/stored", "Run: pnpm install"],
   ])("handles %s", (_, specifier, fix) => {
     expect(installing(specifier, findProject(path.join(root, "Card.tsx"))).fix).toBe(fix);
   });
@@ -642,7 +683,7 @@ describe("what is added when an error asks for a library", () => {
     "node_modules/next-intl/package.json": "{}",
     "node_modules/react-router/package.json": "{}",
     "node_modules/@tanstack/react-router/package.json": "{}",
-    "messages/en.json": `{ "Cart": { "title": "Your cart" } }`,
+    "messages/en.json": `{ "Cart": { "title": "YOUR PATH" } }`,
     "Chart.ts": "export function Chart() {}",
     "Card.tsx": `import Chart from "./Chart";\nconst route = getRouteApi("/posts/$postId");`,
   });
@@ -650,13 +691,25 @@ describe("what is added when an error asks for a library", () => {
   const input = { file, exportName: "Card", project: findProject(file), libraries: [], providers: [] };
 
   it.each([
-    ["the app's texts", "No intl context found", `messages: {"Cart":{"title":"Your cart"}}`, undefined],
+    ["the app's texts", "No intl context found", `messages: {"Cart":{"title":"YOUR PATH"}}`, undefined],
     ["loader data", "useLoaderData must be used within a data router.", `__any("loader")`, "your loader's data"],
     ["the route the component names", "Invariant failed", `path: "/posts/$postId"`, "your loader's data"],
   ])("comes with %s", (_, message, part, without) => {
     const [provider] = addKnownProvider(message, input)!;
     expect(provider!.wrap).toContain(part);
     expect(provider!.without).toBe(without);
+  });
+
+  it.each([
+    ["the project has the two packages", ["i18next", "react-i18next"], 1],
+    ["only next-i18next itself can reach them", [], 0],
+  ])("comes for next-i18next when %s", (_, installed, count) => {
+    const packages = installed.map((name) => [`node_modules/${name}/package.json`, "{}"]);
+    const app = tempDir({
+      "package.json": `{ "dependencies": { "next-i18next": "*" } }`,
+      ...Object.fromEntries(packages),
+    });
+    expect(outerProviders({ ...input, project: findProject(path.join(app, "Card.tsx")) })).toHaveLength(count);
   });
 
   it("names the import that leaves an element undefined", () => {
@@ -682,7 +735,7 @@ describe("the next step for a component that fails", () => {
     ["no prop near the line", { file, line: 7 }, /^No prop is used there/],
     ["a prop on the line", { file, line: 8 }, /^Give it real props .*--init/],
   ])("follows from %s", (_, at, fix) => {
-    expect(explain(at).details.fix).toMatch(fix);
+    expect(explain(at).details).toMatchObject({ kind: "render", fix: expect.stringMatching(fix) });
   });
 });
 

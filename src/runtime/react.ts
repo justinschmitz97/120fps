@@ -102,7 +102,9 @@ export function storyScenes(h: Any, stories: Module, component: Any, Controlled:
     const parameters = { ...meta.parameters, ...story.parameters };
     const context = { args, globals: {}, parameters, loaded: {}, viewMode: "story", name, id: name, title: meta.title };
     const loaders = [meta.loaders, story.loaders].flat().filter(Boolean);
-    Object.assign(context.loaded, ...(await Promise.all(loaders.map((load) => load(context)))));
+    const loading = loaders.map(async (load) => void Object.assign(context.loaded, await load(context)));
+    // Nobody answers a request here; the story then shows what it does without that data.
+    await Promise.race([Promise.all(loading), new Promise((done) => setTimeout(done, 1000))]);
     const decorators = [story.decorators, meta.decorators].flat().filter(Boolean);
     const of = story.component ?? meta.component ?? component;
     if (!render && of === component && !decorators.length) return { name, props: args };

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Report } from "../src/types.js";
@@ -145,7 +145,12 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       "actions.ts": `"use server";\nexport async function save() {\n  return { id: 1 };\n}\n`,
       "Account.tsx": "export default () => <p>Please sign in to see your account.</p>;\n",
       "Bare.tsx": "export default () => <div><div /></div>;\n",
+      "Black.tsx": `export default () => <div style={{ background: "#000", height: 9 }} />;\n`,
       "Close.tsx": effect("window.close();"),
+      "Frame.tsx": `export const Frame = ({ gap = 1 }: { gap?: number }) => <div style={{ padding: gap }} />;
+export const FrameTitle = () => <b>Title</b>;
+export const FrameBody = () => <p>Body</p>;
+`,
       "Late.tsx": `import { lazy } from "react";
 const Rows = lazy(async () => {
   await new Promise((done) => setTimeout(done, 600));
@@ -185,13 +190,15 @@ export default function Sdk() {
     expect(remarks).toEqual([
       ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
+      ["Black.tsx pass 1"],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
+      ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Late.tsx pass 3"],
       [
         "Order.tsx pass 1",
         "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: Cannot read properties of undefined (reading 'id')",
       ],
-      ["Panel.tsx skip 1", "Panel alone is an empty frame for its parts PanelTitle, PanelBody."],
+      ["Panel.tsx pass 1"],
       ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
       [
         "Sdk.tsx skip 0",
@@ -213,13 +220,17 @@ export default function Sdk() {
       ...kept,
       "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
       "Card.tsx": "export default () => <p>Card</p>;\n",
-      "vite.config.mjs": `import fs from "node:fs";
+      "vite.config.mjs": `import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 const at = (name) => new URL(name, import.meta.url);
 const file = fs.openSync(at("a.txt"), "w");
 fs.writeSync(file, "changed");
 fs.closeSync(file);
 fs.truncateSync(at("b.txt"));
 fs.renameSync(at("c.txt"), at("d.txt"));
+fs.rmSync(at("other.txt"), { force: true });
+execFileSync(process.execPath, ["-e", "fs.writeFileSync('other.txt', 'by another program')"]);
+fs.writeFileSync(at("own.txt"), "");
 if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
 export default {};
 `,
@@ -228,6 +239,8 @@ export default {};
     expect(reports[0]).toMatchObject({ verdict: "pass" });
     const names = Object.keys(kept);
     expect(names.map((name) => readFileSync(path.join(root, name), "utf8"))).toEqual(["a", "b", "c"]);
+    expect(existsSync(path.join(root, "other.txt"))).toBe(true);
+    expect(existsSync(path.join(root, "own.txt"))).toBe(false);
   });
 
   it("names Vue components that nobody registered", async () => {

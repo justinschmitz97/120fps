@@ -111,7 +111,14 @@ export class Loader {
     const madeUp = this.made.props.slice(0, 6).map(([name]) => name);
     const values = madeUp.length ? `made-up values for ${madeUp.join(", ")}` : "";
     const init = `${COMMAND} ${this.report.file} --init`;
-    if (!error && sidecar) return new UserError(`It renders nothing with the props in ${sidecar}.`);
+    if (!error && sidecar) return new UserError(`It renders nothing with the props in ${sidecar}.`, { kind: "render" });
+    const { parts = [] } = this.made;
+    if (!error && parts.length > 1) {
+      const { name, ext } = path.parse(input.file);
+      const { component } = this.report;
+      const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: export default () => <${component}>…</${component}>;`;
+      return new NothingToMeasure(`${component} alone is an empty frame for its parts ${parts.join(", ")}.`, { fix });
+    }
     if (!error)
       return new NothingToMeasure(
         `It renders nothing ${values ? `with ${values}` : "on its own"}. Measure a component that uses it, or give it props that show something: ${init}`,
@@ -119,6 +126,7 @@ export class Loader {
     if (this.emptyInApp) return this.emptyInApp;
     if (at && input.setup && path.resolve(at.file) === path.resolve(input.setup))
       return new UserError(error.message, {
+        kind: "render",
         at,
         fix: `${path.basename(input.setup)} itself throws this: fix line ${at.line} there.`,
       });
@@ -138,13 +146,13 @@ export class Loader {
         : near !== undefined && !new RegExp(`\\b(${names})\\b`).test(near)
           ? `No prop is used there, so the value comes from a module, a context or a store. ${elsewhere}`
           : `Give it real props${values && ` instead of ${values}`}: ${init}`;
-    return new UserError(error.message, { at, fix: explainError(error.message, input, at) ?? props });
+    const fix = explainError(error.message, input, at) ?? props;
+    return new UserError(error.message, { kind: "render", at, fix });
   }
 
   /** What was measured, with which props, and what is around it. */
   private async describe(input: BundleInput, stage: Stage, { names, given }: Scenes, scene: Tried): Promise<void> {
     const { report, made } = this;
-    const { parts = [] } = made;
     const relative = (file: string) => posix(path.relative(input.project.root, file));
     report.domNodes = scene.nodes;
     this.reportUnregistered(scene, input);
@@ -154,13 +162,6 @@ export class Loader {
     report.props = made.props.length ? `made up from ${source}` : "none";
     if (given) report.props = path.basename((input.sidecar ?? input.stories)!);
 
-    if (!given && scene.nodes < 3 && parts.length > 1 && !scene.isControl) {
-      const { name, ext } = path.parse(input.file);
-      const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: export default () => <${report.component}>…</${report.component}>;`;
-      throw new NothingToMeasure(`${report.component} alone is an empty frame for its parts ${parts.join(", ")}.`, {
-        fix,
-      });
-    }
     // Requests that nobody answers are the reason then, and named in a note of their own.
     if (scene.lacks && !IS_MEANT.test(input.file) && !stage.requests.size)
       report.notes.push(
@@ -188,7 +189,7 @@ export class Loader {
     const message = `Not registered, so only empty tags: ${names.join(", ")}.`;
     const fix = `Register them in 120fps.setup.ts next to your package.json: export const install = (app) => app.component("${names[0]}", …);`;
     // At most an element around them is left.
-    if (nodes - unknown.length < 2) throw new UserError(message, { fix });
+    if (nodes - unknown.length < 2) throw new UserError(message, { kind: "render", fix });
     this.report.notes.push(`${message} ${fix}`);
   }
 
@@ -301,8 +302,7 @@ const lookAt = (stage: Stage, isPatient: boolean) =>
     const deadline = performance.now() + (isPatient ? 1500 : 0);
     while (/^(nothing|a loading state)$/.test(lacks() ?? "") && performance.now() < deadline)
       await new Promise((done) => setTimeout(done, 50));
-    const isControl = !!document.querySelector('body :is(button, a, input, img, svg):not([aria-hidden="true"])');
-    return { nodes: domNodes(), unknown: unknownTags(), lacks: lacks(), isControl };
+    return { nodes: domNodes(), unknown: unknownTags(), lacks: lacks() };
   }, isPatient);
 
 /** The providers' own markup is not the component's. */

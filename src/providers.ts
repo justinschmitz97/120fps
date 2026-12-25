@@ -130,7 +130,11 @@ const nextI18next = (root: string) =>
 
 /** What goes around the providers an error asked for. */
 export const outerProviders = ({ project }: BundleInput): Provider[] => [
-  ...("next-i18next" in project.dependencies ? [nextI18next(project.root)] : []),
+  // Up to version 12 it brings the two along, where pnpm hides them from the project.
+  ...("next-i18next" in project.dependencies &&
+  ["i18next", "react-i18next"].every((name) => packageDirectory(name, project.root))
+    ? [nextI18next(project.root)]
+    : []),
   ...(nearest(project.root, ["node_modules/@tanstack/react-router"], project) ? [TANSTACK_ROUTER] : []),
   ...("@docusaurus/core" in project.dependencies ? [DOCUSAURUS] : []),
 ];
@@ -174,9 +178,8 @@ export function addKnownProvider(message: string, { project, file, providers }: 
     const texts = known.wrap.includes("TEXTS") ? defaultTexts(project.root) : undefined;
     // TanStack Router: the route that the component names, else the front page.
     const [, route = "/"] = readFileSync(file, "utf8").match(/(?:getRouteApi\(|\bfrom:\s*)["'](\/[^"']*)/) ?? [];
-    const wrap = known.wrap
-      .replace("TEXTS", () => JSON.stringify(texts ?? {}))
-      .replaceAll("PATH", () => JSON.stringify(route));
+    // In one go, since a text of the app may hold such a word, too.
+    const wrap = known.wrap.replace(/TEXTS|PATH/g, (word) => JSON.stringify(word === "PATH" ? route : (texts ?? {})));
     const without = /LoaderData/.test(message) ? "your loader's data" : texts ? undefined : known.without;
     return [{ ...known, from, wrap, without }, ...others];
   }
