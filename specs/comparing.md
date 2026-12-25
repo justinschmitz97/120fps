@@ -57,6 +57,7 @@
   - metric unchanged: `remaining`, old side not explained
     - except causes that count renders (`wasted-renders`, `remount`, `cascade`)
 - old side searched with 0.6 × the limits; before `fixed`, the new side too
+  - `fixed` only if above the full limit on the old side
 - same cause: same id, file and function, component, package or kind of leak
   - file git detects as moved: same file
   - `large-dom`: always the same; `idle-work`: by file only

@@ -4,7 +4,7 @@ import { CRASHED, HangError, median, Stage, type Device, type Sample } from "./b
 import { bundle, type BundleInput } from "./bundle.js";
 import { compareSamples, isSame, isSamePlace, looksSlower, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
-import { diagnose, type Work } from "./diagnose.js";
+import { diagnose, limitOf, type Work } from "./diagnose.js";
 import { discover, lookAt, perform, prepare, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
@@ -496,11 +496,13 @@ class Run {
     const causes = isSteady
       ? withStatus(found.causes, known, this.origin)
       : await this.compare(found.causes, known, () => askCloser(this.current, after));
+    // What was only close to its limit was no cause to fix.
+    const oldLimit = isCompared ? limitOf({ ...subject, cost: summarize(before) }) : 0;
     const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
     const hasNew = causes.some(({ status }) => status === "new");
     // Only a number that moved tells a change from what the profiler happened to see this time.
     return causes.flatMap((cause): Finding[] => {
-      if (isFixed(cause)) return change === "faster" || (!isSteady && hasNew) ? [cause] : [];
+      if (isFixed(cause)) return cause.ms >= oldLimit && (change === "faster" || (!isSteady && hasNew)) ? [cause] : [];
       const wasThere = (isSteady && !(isCompared && isCounted(cause))) || (cause.id === "large-dom" && !hasGrown);
       return [wasThere ? { ...cause, status: "remaining" } : cause];
     });

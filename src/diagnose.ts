@@ -29,14 +29,18 @@ interface Subject extends Work {
 /** A finding before it is known whether it matters; without a place it is nothing the reader can change. */
 export type Candidate = Omit<Finding, "metric">;
 
+/** What a cause has to cost to be listed: nobody goes after less than 5 ms in a metric that passes. */
+export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
+  Math.max(fails ? 1 : 5, relevantMs, cost.total * MIN_SHARE);
+
 /** Explains where the time of one metric goes. */
 export async function diagnose(
   stage: Stage,
-  { name, cost: measured, fails, relevantMs, prepare, work }: Subject,
+  subject: Subject,
   strictness = 1,
 ): Promise<{ causes: Finding[]; rest?: string }> {
-  // Nobody goes after less than 5 ms in a metric that passes.
-  const needed = Math.max(fails ? 1 : 5, relevantMs, measured.total * MIN_SHARE) * strictness;
+  const { name, cost: measured, fails, prepare, work } = subject;
+  const needed = limitOf(subject) * strictness;
   const profiled = await profile(stage, work, prepare, needed / (measured.total - measured.layout));
   // Chrome does not count promise callbacks as script, and Vue renders in one.
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
