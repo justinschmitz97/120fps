@@ -20,7 +20,6 @@ export interface Synthesized {
 /** The packages and files whose exports a scene list takes with `lib(from)`. */
 export const librariesOf = (source: string): string[] => [...new Set(captured(source, /\blib\("([^"]+)"\)/g))];
 
-/** Where a TanStack table has its parts. */
 const TABLE_PARTS: Record<string, (index: string) => string> = {
   Table: () => "",
   ReactTable: () => "",
@@ -195,7 +194,6 @@ function wrappedFunction(symbol: ts.Symbol | undefined, checker: ts.TypeChecker,
   return isWrapped && node && ts.isFunctionLike(node) ? node : undefined;
 }
 
-/** The type of the component that a file exports as `symbol`, if it is one. */
 function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.TypeChecker): ts.Type | undefined {
   const target = targetOf(symbol, checker);
   if (!(target.flags & ts.SymbolFlags.Value)) return;
@@ -449,14 +447,10 @@ class ValueWriter {
     if ([type, ...members].some((one) => COMPONENT_TYPE.test((one.aliasSymbol ?? one.symbol)?.name ?? ""))) return ICON;
     if (type.isUnion()) return this.unionValue(type, next);
     if (flags & ts.TypeFlags.TypeParameter) {
-      const constraint = checker.getBaseConstraintOfType(type);
+      const known = checker.getBaseConstraintOfType(type);
+      if (known?.isUnion() || known?.getCallSignatures().length) return next(known);
       // `T extends object` does not say what is in it.
-      const isKnown =
-        constraint &&
-        (constraint.isUnion() ||
-          constraint.getCallSignatures().length ||
-          checker.getPropertiesOfType(constraint).length);
-      return isKnown ? next(constraint) : this.untyped(name, depth);
+      return known && checker.getPropertiesOfType(known).length ? next(known) : this.untyped(name, depth);
     }
     if (type.isIntersection()) {
       const primitive = type.types.find((member) => member.flags & (TEXT_LIKE | ts.TypeFlags.BooleanLike));
@@ -592,7 +586,6 @@ function rangeName(name: string, type: ts.Type, siblings: ts.Symbol[]): string {
   return isEnd && ["from", "to"].every((end) => siblings.some((one) => one.name === end)) ? `${name}Date` : name;
 }
 
-/** `typeof features` → the exported constant that has this type. */
 function exportedValue({ symbol }: ts.Type): string | undefined {
   const declaration = symbol?.valueDeclaration && ts.findAncestor(symbol.valueDeclaration, ts.isVariableDeclaration);
   if (declaration && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)

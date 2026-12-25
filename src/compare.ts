@@ -47,7 +47,9 @@ function git(...args: string[]): string {
   });
 }
 
-export interface Changes {
+const linesOf = (top: string, ...args: string[]) => git("-C", top, ...args).match(/.+/g) ?? [];
+
+interface Changes {
   overlay: Overlay;
   components: string[];
   /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed scripts and sheets without one, `framing` those of them that only the app's entry or a layout uses. */
@@ -80,16 +82,16 @@ export function changesSince(ref: string, example: () => string | undefined = ()
       `Git finds no common commit with "${ref}". Is it spelled right? In CI, check out the full history (actions/checkout with fetch-depth: 0).`,
       { fix: `Compare with the last commit: ${COMMAND} --vs HEAD` },
     );
-  const lines = (...args: string[]) => git("-C", top, ...args).match(/.+/g) ?? [];
+
   /** What each changed file was called; null when it is new. */
   const oldNames = new Map<string, string | null>();
-  for (const line of lines("diff", "--name-status", "--find-renames", base)) {
+  for (const line of linesOf(top, "diff", "--name-status", "--find-renames", base)) {
     const [letter, name, newName] = line.split("\t") as [string, string, string?];
     oldNames.set(name, letter === "A" ? null : name);
     if (newName) oldNames.set(newName, name);
   }
-  const untracked = lines("ls-files", "--others", "--exclude-standard", "--exclude=node_modules/");
-  for (const name of untracked) oldNames.set(name, null);
+  for (const name of linesOf(top, "ls-files", "--others", "--exclude-standard", "--exclude=node_modules/"))
+    oldNames.set(name, null);
 
   const nameOf = (file: string) => posix(path.relative(top, file));
   const contents = new Map<string, string>();
@@ -136,7 +138,6 @@ const SHELLS: [shell: RegExp, pages: RegExp][] = [
   [/[\\/](root\.[jt]sx|app\.vue)$/, /^(routes|pages)[\\/]/],
 ];
 
-/** All that `next` leads to, nearest first. */
 function reach(start: string[], next: (file: string) => string[]): string[] {
   const found = new Set(start);
   for (const one of found) for (const other of next(one)) found.add(other);
@@ -201,7 +202,7 @@ function keysOf(file: string): string[] {
 
 /** Reads every source file once, whatever the number of changes. */
 function readImports(top: string) {
-  const names = git("-C", top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/").match(/.+/g) ?? [];
+  const names = linesOf(top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/");
   const read = (pattern: RegExp) =>
     names
       .filter((name) => pattern.test(name) && !/(^|\/)node_modules\//.test(name))
@@ -334,7 +335,6 @@ export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
   return isSamePlace(a, b, origin) && (a.id === "idle-work" || subjectOf(a) === subjectOf(b));
 }
 
-/** Each finding as new or remaining, then those of the old version that are gone, as fixed. */
 export function withStatus(findings: Finding[], known: Finding[] = [], origin: Origin): Finding[] {
   const left = [...known];
   const wasThere = (finding: Finding) => known.some(({ title }) => title === finding.title);

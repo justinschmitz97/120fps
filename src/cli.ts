@@ -135,11 +135,9 @@ async function main(): Promise<number> {
         `Not slower, but still over budget.${report.findings.some(({ status }) => status !== "fixed") ? "" : ` To see why: ${COMMAND} ${name}`}`,
       );
     const isHelper = report.verdict === "skip" && target.isNamed && /\.[jt]s$/.test(target.file);
-    // `[id].ts` and `c++.ts` are names, too.
-    const helper = path.parse(target.file).name.replace(/\W/g, "\\$&");
-    const imports = new RegExp(`from\\s+["'][^"']*/${helper}["']`);
-    const user =
-      isHelper && sourcesIn(".").find((one) => isComponent(one, "") && imports.test(readFileSync(one, "utf8")));
+    const imports = ['"', "'"].map((quote) => `/${path.parse(target.file).name}${quote}`);
+    const isUser = (file: string) => imports.some((end) => readFileSync(file, "utf8").includes(end));
+    const user = isHelper && sourcesIn(".").find((file) => isComponent(file, "") && isUser(file));
     if (user) report.error!.fix ??= `Measure a component that uses it: ${COMMAND} ${argument(user)}`;
     reports.push(report);
     if (!values.json) show(`${format.formatReport(report, hasColor)}\n`);
