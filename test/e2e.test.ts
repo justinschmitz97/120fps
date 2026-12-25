@@ -537,7 +537,7 @@ export default function Table() {
       "package.json": '{ "dependencies": { "react": "*", "texts": "*" } }',
       "node_modules/texts/package.json": '{ "name": "texts", "type": "module", "exports": "./index.js" }',
       "node_modules/texts/index.js":
-        'export const read = () => { throw new Error(process.env.NODE_ENV === "production" ? 27 : "No texts yet") };\n',
+        'export const read = () => { throw new Error(process.env.NODE_ENV === "development" ? "No texts yet" : 27) };\n',
       "Title.jsx": 'import { read } from "texts";\nexport default () => <h1>{read()}</h1>;\n',
     });
     const { reports } = await measure(root, "Title.jsx");
