@@ -382,7 +382,7 @@ describe("what counts as a component", () => {
     expect(() => scenesOf(broken)).toThrow(
       expect.objectContaining({
         message: "Syntax error: '}' expected.",
-        details: { at: expect.objectContaining({ line: 2 }) },
+        details: { kind: "build", at: expect.objectContaining({ line: 2 }) },
       }),
     );
   });
@@ -418,7 +418,8 @@ it.each([
 it("gives a story its parameters and what its loaders load", async () => {
   const story = {
     parameters: { layout: "full" },
-    loaders: [async () => ({ user: "Jane" })],
+    // The second one waits for an answer that never comes.
+    loaders: [async () => ({ user: "Jane" }), () => new Promise(() => {})],
     render: (_: object, { loaded, parameters }: { loaded: object; parameters: object }) => ({
       ...loaded,
       ...parameters,

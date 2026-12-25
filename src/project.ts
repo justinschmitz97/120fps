@@ -107,9 +107,10 @@ export function checkInstalled(project: Project): void {
   if (packageDirectory(name, project.root)) return;
   if (firstExisting(project.workspace, [".pnp.cjs"]))
     throw new UserError("120fps needs a node_modules folder, but this project uses Yarn Plug'n'Play.", {
+      kind: "setup",
       fix: "Put nodeLinker: node-modules into .yarnrc.yml and run: yarn install",
     });
-  throw new UserError(`${name} is not installed in this project.`, installing(name, project));
+  throw new UserError(`${name} is not installed in this project.`, { kind: "setup", ...installing(name, project) });
 }
 
 /** How to get a missing package. What package.json does not list may just as well be an alias. */
@@ -133,11 +134,12 @@ export function installing(specifier: string, project: Project, importer = proje
     if (script) return { fix: `Build that package first, in ${folder}: ${manager} run ${script}` };
   }
   const links = name ? [root, workspace].map((folder) => path.join(folder, "node_modules", name)) : [];
-  const gone = links.find((link) => lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(link));
-  if (gone)
-    return {
-      fix: `${name} is a package of this workspace, but ${posix(path.relative(workspace, readlinkSync(gone)))} is gone. Restore it.`,
-    };
+  const [gone] = links
+    .filter((link) => lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(link))
+    .map((link) => posix(path.relative(workspace, path.resolve(path.dirname(link), readlinkSync(link)))))
+    // Below node_modules it is one of pnpm's own links.
+    .filter((target) => !target.includes("node_modules"));
+  if (gone) return { fix: `${name} is a package of this workspace, but ${gone} is gone. Restore it.` };
   if (name && name in dependencies) return { fix: `Run: ${manager} install` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
   return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name ?? "") ? { fix: `Run: ${manager} add ${name}` } : {};

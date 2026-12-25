@@ -10,6 +10,7 @@ import {
   toJson,
   wrap,
 } from "../src/report.js";
+import { bytesOf } from "../src/browser.js";
 import { UserError, type Finding, type Metric, type Report } from "../src/types.js";
 import { reportsOf, run, tempDir } from "./files.js";
 
@@ -151,6 +152,16 @@ describe("the report", () => {
     expect(error!.message).toBe("a *** *** *** PASS");
   });
 
+  it.each([
+    ["the end of a label", 'click "Key: live_4…" → click "Save"', 'click "Key: ***…" → click "Save"'],
+    ["a text, but what was not cut stays", 'click "Go live_4"', 'click "Go live_4"'],
+    ["a text, but not in the path of the file", "src/live_42abc/Card.tsx", "src/live_42abc/Card.tsx"],
+  ])("hides what is left of a secret in %s", (_, text, shown) => {
+    const at = { file: "src/live_42abc/Card.tsx", line: 1 };
+    const { error } = tidy(report({ error: { message: text, at } }), ["live_42abc"]);
+    expect(error).toEqual({ message: shown, at });
+  });
+
   it("prints every JSON report with the same fields, the worst first", () => {
     const failing = report({
       file: "src/Slow.tsx",
@@ -275,6 +286,21 @@ describe("the report", () => {
 });
 
 describe("the browser", () => {
+  it.each([
+    ["ps on Linux", "    1  688\n  123  1368\n  124  4212\n"],
+    ["ps on macOS", "    1  22336\n  123   1368\n12345 432912\n"],
+    [
+      "tasklist in English",
+      '"chrome.exe","1123","Console","1","5 K"\r\n"chrome.exe","123","Console","1","1,368 K"\r\n',
+    ],
+    [
+      "tasklist in French",
+      '"chrome.exe","123","Console","1","1\u202f368 K"\r\n"chrome.exe","124","Console","1","9 K"\r\n',
+    ],
+  ])("reads the memory of one process from %s", (_, rows) => {
+    expect(bytesOf(123, rows)).toBe(1368 * 1024);
+  });
+
   /** At most 300 MB, against a limit of 150 MB. */
   it.each([
     ["one timer at a time", "let left = 30; const add = () => { keep(); if (--left) setTimeout(add, 20); }; add();"],
@@ -307,9 +333,11 @@ describe("the browser", () => {
   });
 
   it.each([
-    { crashes: 1, verdict: "pass", message: undefined },
-    { crashes: 2, verdict: "error", message: expect.stringMatching(/^The page crashed twice/) },
-  ])("blames the component only when its page crashes twice: $crashes", async ({ crashes, verdict, message }) => {
+    { crashes: 1, when: "loads", verdict: "pass", message: undefined },
+    { crashes: 2, when: "loads", verdict: "error", message: expect.stringMatching(/^The page crashed twice/) },
+    { crashes: 2, when: "is clicked", verdict: "error", message: expect.stringMatching(/^The page crashed twice/) },
+  ])("blames the component only when its page crashes twice: $crashes, when it $when", async (example) => {
+    const { crashes, when, verdict, message } = example;
     const { Device } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
     const { measure } = (await import("../dist/measure.js" as string)) as typeof import("../src/measure.js");
     const device = await Device.start();
@@ -320,11 +348,18 @@ describe("the browser", () => {
       if (left-- > 0)
         context.once("page", (page) => {
           const crash = async () => (await context.newCDPSession(page)).send("Page.crash");
-          page.once("domcontentloaded", () => void crash().catch(() => {}));
+          if (when === "loads") page.once("domcontentloaded", () => void crash().catch(() => {}));
+          else
+            page.mouse.up = async () => {
+              void crash().catch(() => {});
+              await page.waitForEvent("crash");
+              // What an action says that was cut off, whatever the reason.
+              throw new Error("mouse.up: Target page, context or browser has been closed");
+            };
         });
       return context;
     };
-    const file = path.join(import.meta.dirname, "fixtures/react/Greeting.tsx");
+    const file = path.join(import.meta.dirname, `fixtures/react/${when === "loads" ? "Greeting" : "Freeze"}.tsx`);
     try {
       const report = await measure(file, { device: Promise.resolve(device), budgets: {} });
       expect({ verdict: report.verdict, message: report.error?.message }).toEqual({ verdict, message });
@@ -337,13 +372,19 @@ describe("the browser", () => {
     const manifest = JSON.stringify({ babel: { plugins: ["macros"] } });
     const root = tempDir({ "package.json": manifest, "Card.jsx": "export default () => <p>{</p>;\n" });
     const [card] = reportsOf(await run(root, ["Card.jsx", "--json"])).reports;
-    expect(card).toMatchObject({ verdict: "error", notes: ["Built without babel.plugins of package.json."] });
+    expect(card).toMatchObject({
+      verdict: "error",
+      error: { kind: "build" },
+      notes: ["Built without babel.plugins of package.json."],
+    });
   });
 
   // Elsewhere it is found at a fixed path.
   it.runIf(process.platform === "win32")("that cannot be had is one short error with a way out", async () => {
     const root = tempDir({ "package.json": "{}", "Card.jsx": "export default () => <p>Card</p>;\n" });
-    const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", "PROGRAMFILES", "PROGRAMFILES(X86)"];
+    // Windows sets PROGRAMFILES anew from PROGRAMW6432 for every process.
+    const programs = ["PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"];
+    const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", ...programs];
     const env = { ...Object.fromEntries(places.map((name) => [name, root])), HTTPS_PROXY: "http://127.0.0.1:9" };
     const { code, stdout, stderr } = await run(root, ["Card.jsx"], { env });
     expect(`${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "")).toBe(

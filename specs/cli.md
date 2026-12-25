@@ -30,6 +30,9 @@
   - run aborts (wrong usage, no browser, …): one entry, verdict `error`,
     `file` only for a missing one; message on stderr too
   - `error`: `kind`, `message`, `at`, `fix`; unexpected crash: `internal`
+    - `build`: does not compile; `render`: throws or shows nothing; `hang`;
+      `setup`: browser or packages missing; `usage`: command
+    - page closed while in use (memory, crash): that reason
   - strings on one line, except `fix`
   - numbers: one decimal
 - `--init`: writes sidecar `<name>.120fps.<ext>` with made up props
@@ -95,8 +98,11 @@
 - colors: terminal only; `NO_COLOR` and `FORCE_COLOR` win; no green
 - text of component (labels, exceptions): control characters removed,
   one line, cut after 400 characters
-- values of `.env*` files above the component → `***`, also URL-encoded and
-  base64; kept: under 6 chars, plain words, numbers
+- values of `.env*` files above the component → `***`
+  - also URL-encoded, base64, JSON-escaped, on one line, line by line
+  - cut text: also a value's beginning before `…`, from 4 chars
+  - kept: under 6 chars, plain words, numbers, names with public prefix,
+    paths in `file`
 - output of project's own config, plugins and Sass: dropped
 - `GITHUB_STEP_SUMMARY` set: counts and table appended to that file
 - hints start with `pnpm`, `yarn`, `bunx` or `npx 120fps`: by lockfile or

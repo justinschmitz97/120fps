@@ -67,7 +67,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     // One component that breaks the tool must not cost the results of the others.
     if (error instanceof NothingToMeasure) report.verdict = "skip";
     else report.notes = [...new Set([...report.notes, ...run.buildNotes])];
-    report.error = error instanceof HangError ? { message: error.message } : describeError(error);
+    const cause = run.failure ?? error;
+    report.error = cause instanceof HangError ? { kind: "hang", message: cause.message } : describeError(cause);
   } finally {
     process.chdir(cwd);
     // After an early error the browser may still be starting, and nobody should wait for that.
@@ -108,6 +109,10 @@ class Run {
     private readonly options: MeasureOptions,
     private readonly report: Report,
   ) {}
+
+  get failure(): UserError | undefined {
+    return this.current?.failure ?? this.before?.failure;
+  }
 
   async execute(): Promise<void> {
     const { file, options, report } = this;
@@ -155,7 +160,8 @@ class Run {
     if (this.before) await this.confirm(measured.filter(({ after, before }) => looksSlower(after, before)));
     else await this.recheck(measured);
     report.metrics = measured.map((one) => toMetric(one, budgets));
-    await this.explain(measured).catch(({ message }: Error) => {
+    await this.explain(measured).catch((error: Error) => {
+      const { message } = this.failure ?? error;
       report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
     });
     this.finish();
@@ -352,7 +358,7 @@ class Run {
     if (!error || known.some(({ message }) => message === error.message)) return;
     const { stack } = error;
     // Validators throw their findings as formatted JSON.
-    const message = error.message.slice(0, 200);
+    const message = error.message.length > 200 ? `${error.message.slice(0, 199)}…` : error.message;
     if (missingParent(message).name)
       return void notes.push(`${metric} needs what the app has around it, so its number is not usable: ${message}`);
     // Forms and clients check what they get, and that was made up.

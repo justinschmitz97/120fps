@@ -36,14 +36,28 @@ export function describeError(error: unknown): NonNullable<Report["error"]> {
   };
 }
 
+/** Also the beginning that is left of a secret where a text was cut short. */
+function hide(text: string, secrets: string[]): string {
+  const left = (cut: string, secret: string) =>
+    secret.split("").findLastIndex((_, end) => end > 2 && cut.endsWith(secret.slice(0, end + 1))) + 1;
+  return secrets
+    .reduce((rest, secret) => rest.replaceAll(secret, "***"), text)
+    .replace(/[^…]+(?=…)/g, (cut) => {
+      const length = Math.max(0, ...secrets.map((secret) => left(cut, secret)));
+      return length ? `${cut.slice(0, -length)}***` : cut;
+    });
+}
+
 /** The component's own texts end up in names and messages, so they must not redraw the terminal or flood it. */
 export function tidy(report: Report, secrets: string[] = []): Report {
+  // A path that holds a value of a .env file still has to lead to the file.
+  const places = new Set([report, report.error?.at, ...report.findings.map(({ at }) => at)].map((one) => one?.file));
   return JSON.parse(
     JSON.stringify(report, (key, value) => {
       if (typeof value === "number") return Math.round(value * 10) / 10;
       if (typeof value !== "string") return value;
-      const clean = stripVTControlCharacters(value).replace(/[^\P{Cc}\n]/gu, " ");
-      const text = secrets.reduce((rest, secret) => rest.replaceAll(secret, "***"), clean);
+      const shown = places.has(value) ? value : hide(value, secrets);
+      const text = stripVTControlCharacters(shown).replace(/[^\P{Cc}\n]/gu, " ");
       // A fix can hold a whole setup file to copy.
       const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");
       return line.length > MAX_TEXT && key !== "fix" ? `${line.slice(0, MAX_TEXT)}…` : line;

@@ -79,6 +79,7 @@ export function synthesizeProps(
 
 function syntaxError(file: string, { messageText, start, file: source }: ts.Diagnostic): UserError {
   return new UserError(`Syntax error: ${ts.flattenDiagnosticMessageText(messageText, " ")}`, {
+    kind: "build",
     at: { file, line: source!.getLineAndCharacterOfPosition(start!).line + 1 },
   });
 }

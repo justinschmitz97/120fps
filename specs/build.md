@@ -38,9 +38,11 @@
   - `react-native-web` in dependencies: used for `react-native`; `.web.*` files first
   - React Compiler when `babel-plugin-react-compiler` in dependencies
   - loaders of webpack config, `plugins` of Babel config: named in note
-- `next.config`: run like a Vite config, 10 s limit, output to stderr
+- `next.config`: run once per root, 10 s limit, output dropped
+  - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
-  - applied: `env`, `sassOptions` (`additionalData`, include + load paths),
+  - applied: `env`, `NEXT_PUBLIC_*` it sets in `process.env`,
+    `sassOptions` (`additionalData`, include + load paths),
     `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
   - `reactCompiler`: off unless set, options passed on
   - named in note: `basePath`, `images`, `compiler.styledComponents` | `emotion`
@@ -48,7 +50,9 @@
   - cannot load: built without it, with note; text searched for what it sets
 - JSON turned into code by a project plugin: read as code
 - `.jsx` + `.tsx` in Vue projects: Vue's JSX plugin, never React's runtime
+- `process.exit()` in `next.config` or `vite.config`: counts as failed to load
 - built `.js` of the repository with source map: findings name the source
+  - map is no valid JSON: ignored
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
 - Prisma client not generated: message says to run `npx prisma generate`
@@ -150,6 +154,7 @@
   - Vue: component named by "must be used within X", open: project's
     `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
 - React, always, without note: TanStack Router, Docusaurus' router, next-i18next with the English texts
+  (only if `i18next` + `react-i18next` resolve from root)
 - Vue, always, without note:
   - Vue Router installed and app's own not applied: empty router
   - `push` + `replace` stay on page, unknown route name resolves to `/`

@@ -11,13 +11,14 @@ const isInside = (file: string, directory: string) => !/^\.\.|^\w:/.test(path.re
 /** Plugins write type declarations and routes. Files that are there stay as they are, new ones go away at the end. */
 export function keepFiles(root: string): void {
   if (roots.push(root) > 1) return;
-  const mayChange = (target: unknown): boolean => {
+  const mayChange = (target: unknown, isCreating: boolean): boolean => {
     if (typeof target !== "string" && !(target instanceof URL)) return true;
     const file = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
     const isKept = roots.some((root) => isInside(file, root)) && !/[\\/]node_modules([\\/]|$)/.test(file);
     if (!isKept || file === process.env.GITHUB_STEP_SUMMARY || created.some((known) => isInside(file, known)))
       return true;
     if (existsSync(file)) return false;
+    if (!isCreating) return true;
     let top = file;
     while (!existsSync(path.dirname(top))) top = path.dirname(top);
     created.push(top);
@@ -29,7 +30,9 @@ export function keepFiles(root: string): void {
       const [target, flags] = args;
       const isWriting = typeof flags === "number" ? flags & 3 : /^([wa][xs]?\+?|rs?\+)$/.test(flags);
       if (name.startsWith("open") && !isWriting) return original.apply(this, args);
-      const isKept = !mayChange(args[position]) || (name.startsWith("rename") && !mayChange(target));
+      const isKept =
+        !mayChange(args[position], !/^(rm|unlink|truncate)/.test(name)) ||
+        (name.startsWith("rename") && !mayChange(target, false));
       return isKept ? instead(args, original) : original.apply(this, args);
     };
   };
@@ -48,4 +51,13 @@ export function keepFiles(root: string): void {
   process.on("exit", () => {
     for (const file of created) fs.rmSync(file, { recursive: true, force: true });
   });
+}
+
+/** A config that misses a variable may end the process, and with it the whole run. */
+export function withoutExit<Result>(work: Promise<Result>): Promise<Result> {
+  const { exit } = process;
+  const ended = new Promise<never>((_, reject) => {
+    process.exit = (code) => reject(new Error(`It calls process.exit(${code ?? ""}).`)) as never;
+  });
+  return Promise.race([work, ended]).finally(() => (process.exit = exit));
 }

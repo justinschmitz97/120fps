@@ -68,7 +68,7 @@ async function main(): Promise<number> {
   // Loads the browser driver, which the texts above should not wait for.
   const { anyComponent, changesSince, isBeside, isComponent } = await import("./compare.js");
   const example = () => {
-    const file = anyComponent() ?? sourcesIn(".").find((one) => statSync(one).isFile() && isComponent(one, ""));
+    const file = anyComponent() ?? sourcesIn(".").find((one) => isComponent(one, ""));
     return file && argument(file);
   };
   const changes = values.vs || !positionals.length ? changesSince(values.vs ?? "HEAD", example) : undefined;
@@ -108,9 +108,11 @@ async function main(): Promise<number> {
   // The browser starts while the compiler and the bundler still load.
   const browser = await import("./browser.js");
   const scratch = useScratch();
-  device = browser.Device.start();
+  if (targets.length) device = browser.Device.start();
   // Added after the browser driver's own exit handler, which ends the browser first.
-  void device.then(() => process.on("exit", () => remove(scratch))).catch(() => {});
+  void Promise.resolve(device)
+    .then(() => process.on("exit", () => remove(scratch)))
+    .catch(() => {});
   const hasColor = styleText("bold", "", { stream: process.stdout }) !== "";
   const { isTTY, columns } = process.stdout;
   const show = (text: string) => print(isTTY ? format.wrap(text, Math.max(40, columns)) : text);
@@ -120,7 +122,7 @@ async function main(): Promise<number> {
     status(`${label}…`, true);
     const { measure } = await import("./measure.js");
     const progress = (step: string) => status(`${label}: ${step}…`);
-    const options = { device, budgets, exportName: target.exportName, before: changes?.overlay, progress };
+    const options = { device: device!, budgets, exportName: target.exportName, before: changes?.overlay, progress };
     const report = format.tidy(await measure(target.file, options), secretsAbove(target.file));
     status("");
     const name = argument(target.file, target.exportName);
@@ -129,7 +131,9 @@ async function main(): Promise<number> {
     if (report.metrics.some(({ fails, total, budget }) => !fails && total > budget))
       report.notes.push(`Not slower, but still over budget. To see why: ${COMMAND} ${name}`);
     const isHelper = report.verdict === "skip" && target.isNamed && /\.[jt]s$/.test(target.file);
-    const imports = new RegExp(`from\\s+["'][^"']*/${path.parse(target.file).name}["']`);
+    // `[id].ts` and `c++.ts` are names, too.
+    const helper = path.parse(target.file).name.replace(/\W/g, "\\$&");
+    const imports = new RegExp(`from\\s+["'][^"']*/${helper}["']`);
     const user =
       isHelper && sourcesIn(".").find((one) => isComponent(one, "") && imports.test(readFileSync(one, "utf8")));
     if (user) report.error!.fix ??= `Measure a component that uses it: ${COMMAND} ${argument(user)}`;
@@ -231,13 +235,13 @@ function expand(
 ): Target[] {
   // A file that exists may have a `#` in its own name or in a folder's.
   const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$]+)$/.exec(target)) || [];
-  if (existsSync(name) && statSync(name).isFile()) return [{ file: path.resolve(name), exportName, isNamed: true }];
+  if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
   const isFolder = existsSync(name);
   const root = path.resolve(isFolder ? name : ".");
   const found = isFolder ? sourcesIn(name) : matches(name.replaceAll("\\", "/"));
   const files = found
     .map((file) => path.resolve(root, file))
-    .filter((file) => statSync(file).isFile())
+    .filter(isFile)
     .filter((file) => isComponent(file, root) || isBeside(file) || /\.(svelte|astro)$/.test(file))
     .sort();
   if (files.some((file) => !isBeside(file))) return files.map((file) => ({ file }));
@@ -254,8 +258,14 @@ function expand(
   throw Object.assign(new UserError(`${name} does not exist in ${process.cwd()}.`, { fix }), { file: name });
 }
 
+const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
+
+/** A folder can be called `chart.js` as well. */
 const sourcesIn = (folder: string) =>
-  globSync("**/*.{tsx,jsx,vue,js,svelte,astro}", { cwd: folder, exclude: (entry) => entry === "node_modules" });
+  globSync("**/*.{tsx,jsx,vue,js,svelte,astro}", {
+    cwd: folder,
+    exclude: (entry) => entry === "node_modules",
+  }).filter((name) => isFile(path.join(folder, name)));
 
 /** Next.js folders like `[id]` look like a character class. */
 function matches(pattern: string): string[] {
@@ -307,7 +317,9 @@ function parseBudgets(list?: string): Partial<Budgets> {
 }
 
 process.removeAllListeners("warning");
-process.on("SIGINT", () => process.exit(130));
+// While a config of the project loads, `process.exit` is another one.
+const { exit } = process;
+process.on("SIGINT", () => exit(130));
 main()
   .catch((thrown) => {
     status("");
@@ -323,5 +335,5 @@ main()
     // Everything is printed by now. A browser that has just been started has to be there to leave no files behind.
     await (await Promise.race([device, setTimeout(3000)]).catch(() => {}))?.browser.close();
     // A pipe may still be busy with a long report.
-    toStdout("", () => process.exit(code));
+    toStdout("", () => exit(code));
   });
