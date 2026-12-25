@@ -124,7 +124,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     expect(reports[0]!.metrics.slice(2).map(({ name }) => name)).toEqual([
       'type "Country"',
       'click "History"',
-      'choose in "Country"',
+      'press ArrowDown in "Country"',
       `press ArrowDown in <listbox> (Picker.tsx:${line})`,
       'press Enter in "Country"',
       'press Escape in "Country"',
