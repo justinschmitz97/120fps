@@ -326,6 +326,8 @@ class ValueWriter {
     const full: Given[] = best?.isTyped ? best.full : this.readNames().map((name) => [name, this.untyped(name)]);
     const scenes = [scene("default", full)];
     if (best && best.required.length < full.length) scenes.push(scene("required props only", best.required));
+    const switches = best?.variants.filter(({ value }) => value === "true").map(({ name }): Given => [name, "true"]);
+    if (switches?.length) scenes.push(scene("every switch on", [...full, ...switches]));
     const fallbacks = scenes.length;
     scenes.push(...others.map(({ label, full }, index) => scene(label ?? `other props ${index + 1}`, full)));
     const variants = best?.variants ?? [];

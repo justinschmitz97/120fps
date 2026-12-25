@@ -4,9 +4,9 @@ import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import type { BundleInput } from "./bundle.js";
 import type { Overlay } from "./compare.js";
-import { COMMAND, madeUpEnv } from "./env.js";
+import { argument, COMMAND, madeUpEnv, sourceFiles } from "./env.js";
 import { locateStack } from "./locate.js";
-import { measureInstead, posix } from "./project.js";
+import { measureInstead, posix, type Project } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { explainError, isProvider, ownProvider, addKnownProvider } from "./providers.js";
 import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report } from "./types.js";
@@ -36,6 +36,23 @@ const isServerOnly = ({ file, project }: BundleInput) =>
   "next" in project.dependencies &&
   /^(src\/)?app\//.test(posix(path.relative(project.root, file))) &&
   !/^\s*["']use client["']|\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=/m.test(readFileSync(file, "utf8"));
+
+const linesUpTo = ({ file, line }: Location, count: number) =>
+  readFileSync(file, "utf8").split("\n", line).slice(-count).join("\n");
+
+/** Why a component shows nothing that only picks or changes the page. */
+function emptyBecause(file: string, { root }: Project): string | undefined {
+  const lines = readFileSync(file, "utf8").split("\n");
+  if (/<(nuxt-?page|router-?view|outlet)\b/i.test(lines.join())) {
+    const pages = sourceFiles("**/{pages,views,routes}/**/*.{vue,tsx,jsx}", root);
+    const page = pages.find((name) => name !== file && /\b(index|home)\w*\.\w+$/i.test(name)) ?? pages[0];
+    return `It only shows the page of a route, and none is open here. Measure a page${page ? `: ${COMMAND} ${argument(page)}` : "."}`;
+  }
+  const index = lines.findIndex((text) => /<Navigate\b|\b(redirect|navigate(To)?|router\.(push|replace))\(/.test(text));
+  if (index < 0) return;
+  const [, condition] = linesUpTo({ file, line: index + 1 }, 4).match(/\bif \((.+)\)/) ?? [];
+  return `It renders nothing, and line ${index + 1} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in 120fps.setup.tsx next to your package.json.`;
+}
 
 export class Loader {
   private triedShell = false;
@@ -119,6 +136,8 @@ export class Loader {
       const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: export default () => <${component}>…</${component}>;`;
       return new NothingToMeasure(`${component} alone is an empty frame for its parts ${parts.join(", ")}.`, { fix });
     }
+    const reason = error ? undefined : emptyBecause(input.file, input.project);
+    if (reason) return new NothingToMeasure(reason);
     if (!error)
       return new NothingToMeasure(
         `It renders nothing ${values ? `with ${values}` : "on its own"}. Measure a component that uses it, or give it props that show something: ${init}`,
@@ -133,12 +152,7 @@ export class Loader {
     const elsewhere = "Set that up in 120fps.setup.tsx next to your package.json.";
     // With none of the props near the failing line, other values for them would change nothing.
     const names = ["props", ...this.made.props.map(([name]) => name)].join("|");
-    const near =
-      at &&
-      readFileSync(at.file, "utf8")
-        .split("\n")
-        .slice(Math.max(0, at.line - 5), at.line)
-        .join("\n");
+    const near = at && linesUpTo(at, 5);
     const props = sidecar
       ? `Check the props in ${sidecar}.`
       : !this.made.props.length
@@ -188,7 +202,10 @@ export class Loader {
     const source = readFileSync(input.file, "utf8");
     const names = [...new Set(unknown)].map((tag) => source.match(new RegExp(`<(${tag})\\b`, "i"))?.[1] ?? tag);
     const message = `Not registered, so only empty tags: ${names.join(", ")}.`;
-    const fix = `Register them in 120fps.setup.ts next to your package.json: export const install = (app) => app.component("${names[0]}", …);`;
+    const fix =
+      "nuxt" in input.project.dependencies
+        ? "Nuxt finds components when it prepares. Run: npx nuxi prepare"
+        : `Register them in 120fps.setup.ts next to your package.json: export const install = (app) => app.component("${names[0]}", …);`;
     // At most an element around them is left.
     if (nodes - unknown.length < 2) throw new UserError(message, { kind: "render", fix });
     this.report.notes.push(`${message} ${fix}`);
@@ -198,13 +215,15 @@ export class Loader {
   private async loadInApp(input: BundleInput): Promise<Mounted | undefined> {
     if (this.triedShell) return;
     this.triedShell = true;
-    const { shell, themes } = findAppShell(input.project);
+    const { shell: found = new Map<string, string>(), themes } = findAppShell(input.project);
     this.themes = themes;
-    const plugins = new Map([...(shell ?? [])].filter(([file]) => !file.endsWith(".vue")));
+    // What the measured component puts around its own content must not come twice.
+    const shell = new Map([...found].filter(([file]) => path.resolve(file) !== path.resolve(input.file)));
+    const plugins = new Map([...shell].filter(([file]) => !file.endsWith(".vue")));
     // A wrapper around the root may need more of the app than the plugins do.
-    for (const attempt of [shell, plugins.size !== shell?.size ? plugins : undefined])
+    for (const attempt of plugins.size === shell.size ? [shell] : [shell, plugins])
       try {
-        if (attempt?.size) return await this.load({ ...input, shell: attempt, providers: [] });
+        if (attempt.size) return await this.load({ ...input, shell: attempt, providers: [] });
       } catch (error) {
         // Without the app's providers the error is about the component itself, so that is the one to show.
         if (!(error instanceof UserError)) throw error;

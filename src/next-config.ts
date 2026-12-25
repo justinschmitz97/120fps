@@ -69,7 +69,7 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
     const turbopack = config.turbopack ?? config.experimental?.turbo;
     const leftOut = [
       ...(webpack ? [] : ["webpack()"]),
-      ...["basePath", "images"].filter((name) => config[name]),
+      ...(config.images ? ["images"] : []),
       ...["styledComponents", "emotion", "define"].filter((name) => config.compiler?.[name]),
       ...(config.experimental?.swcPlugins ? ["swcPlugins"] : []),
       ...(webpack?.plugins.length ? ["webpack plugins"] : []),
@@ -79,8 +79,8 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
     const { prependData, additionalData = prependData, loadPaths = [], includePaths = [] } = config.sassOptions ?? {};
     const sass = { additionalData, loadPaths: [...loadPaths, ...includePaths].map((dir) => path.resolve(root, dir)) };
     // The config may set some of these itself.
-    const shared = Object.entries(process.env).filter(([name]) => name.startsWith("NEXT_PUBLIC_"));
-    const defined = [...shared, ...Object.entries(config.env ?? {})];
+    const shared = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("NEXT_PUBLIC_")));
+    const defined = Object.entries({ __NEXT_ROUTER_BASEPATH: config.basePath ?? "", ...shared, ...config.env });
     return {
       notes,
       config: {

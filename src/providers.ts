@@ -4,9 +4,9 @@ import ts = require("typescript");
 import type { BundleInput, Provider } from "./bundle.js";
 import { sourceFiles } from "./env.js";
 import type { Location } from "./types.js";
-import { nearest, packageDirectory, packageEntry, posix, type Project } from "./project.js";
+import { captured, nearest, packageDirectory, packageEntry, posix, type Project } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps } from "./props.js";
-import { VALUES } from "./shims.js";
+import { routeOf, VALUES } from "./shims.js";
 
 /** Providers that need nothing from the app, so they can be added without asking. */
 const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
@@ -89,15 +89,23 @@ const TANSTACK_ROUTER = silent(
   `(node) => React.createElement(__RouterContext, { router: __tanstack }, node)`,
 );
 const NUXT = silent(
-  `import * as __nuxt from "#app";`,
-  `(app) => Object.assign(app.config.globalProperties, { $route: __nuxt.useRoute(), $router: __nuxt.useRouter(), $config: __nuxt.useRuntimeConfig(), $colorMode: __nuxt.useState("color-mode").value })`,
+  `import * as __nuxt from "#app"; await __nuxt.addColors?.();`,
+  `(app) => Object.assign(app.config.globalProperties, { $route: __nuxt.useRoute(), $router: __nuxt.useRouter(), $config: __nuxt.useRuntimeConfig(), $localePath: __nuxt.useLocalePath?.(), $colorMode: __nuxt.useState("color-mode").value })`,
 );
 /** A guard or an unknown route name must not fail a click that works in the app, so nobody goes anywhere. */
-const VUE_ROUTER = silent(
-  `import { createRouter as __router, createMemoryHistory as __history } from "vue-router";`,
-  `(app) => { const own = app.config.globalProperties.$router; const router = own ?? __router({ history: __history(), routes: [{ path: "/:all(.*)*", component: { render: () => null } }] }); own ?? app.use(router);
-const { resolve } = router; const stay = async () => {}; Object.assign(router, { push: stay, replace: stay, resolve(...to) { try { return resolve(...to); } catch { return resolve("/"); } } }); }`,
-);
+const vueRouter = ({ root }: Project, file: string) => {
+  // Without the parameters that the app's routes have, reading one of them fails.
+  const names = sourceFiles("**/{*rout*/**/*,*rout*}.{ts,js}", root).flatMap((routes) =>
+    captured(readFileSync(routes, "utf8"), /(?<=\bpath:\s*["'`][^"'`]*):(\w+)/g),
+  );
+  const params = { ...routeOf(file, root).params, ...Object.fromEntries(names.map((name) => [name, "1"])) };
+  return silent(
+    `import { createRouter as __router, createMemoryHistory as __history } from "vue-router";`,
+    `(app) => { const own = app.config.globalProperties.$router; const router = own ?? __router({ history: __history(), routes: [{ path: "/:all(.*)*", component: { render: () => null } }] }); own ?? app.use(router);
+const { resolve } = router; const stay = async () => {}; Object.assign(router, { push: stay, replace: stay, resolve(...to) { try { return resolve(...to); } catch { return resolve("/"); } } });
+const { currentRoute } = router; router.isReady().then(() => (currentRoute.value = { ...currentRoute.value, params: { ...${JSON.stringify(params)}, ...currentRoute.value.params } }), () => {}); }`,
+  );
+};
 /** Quasar's CLI writes the entry file that does this, and a build step that finds the components. */
 const QUASAR = silent(
   `import * as __quasar from "quasar"; import "quasar/dist/quasar.css"; const { Quasar: __Quasar, ...__parts } = __quasar;`,
@@ -147,7 +155,7 @@ export const shellId = (file: string) =>
   posix(file.endsWith(".vue") ? path.join(path.dirname(file), "120fps-shell.vue") : file + SHELL);
 
 /** With the app's own ones, the entry's outermost, and those Vue does without when missing, so that no error asks for them. */
-export function allProviders({ project, setup, shell, providers }: BundleInput): Provider[] {
+export function allProviders({ file, project, setup, shell, providers }: BundleInput): Provider[] {
   const shells = [...(shell?.keys() ?? [])].map((file, index) =>
     file.endsWith(".vue")
       ? silent(`import shell${index} from ${JSON.stringify(shellId(file))};`, `(app, around) => around(shell${index})`)
@@ -161,7 +169,7 @@ export function allProviders({ project, setup, shell, providers }: BundleInput):
   return [
     ...shells,
     ...providers,
-    ...(nearest(root, ["node_modules/vue-router"], project) ? [VUE_ROUTER] : []),
+    ...(nearest(root, ["node_modules/vue-router"], project) ? [vueRouter(project, file)] : []),
     ...("@quasar/app-vite" in dependencies ? [QUASAR] : []),
   ];
 }
@@ -210,14 +218,15 @@ export function ownProvider(message: string, input: BundleInput, at?: Location):
     (asking && parentInReach(name, asking, from?.file ?? file, project)) ||
     (name !== "Provider" && exportedParent(name, project));
   if (!own || providers.some((present) => present.from === own.name)) return;
-  const props = synthesizeProps(own.file, own.name, project)
-    .props.filter(([key, value]) => key !== "children" && !librariesOf(value).length)
+  const [exported, part] = own.name.split(".");
+  const props = (part ? [] : synthesizeProps(own.file, own.name, project).props)
+    .filter(([key, value]) => key !== "children" && !librariesOf(value).length)
     .map(([key, value]) => `${JSON.stringify(key)}: ${value}`);
   // A closed menu or dialog would leave its parts out.
   if (!isProvider(own.name)) props.unshift('"open": true');
   return {
     from: own.name,
-    imports: `import { ${own.name} as __${own.name} } from ${JSON.stringify(own.from)};`,
+    imports: `import { ${exported} as __${exported} } from ${JSON.stringify(own.from)};`,
     wrap: `(node) => React.createElement(__${own.name}, { ${props.join(", ")} }, node)`,
   };
 }
@@ -243,11 +252,13 @@ function parentInReach(parent: string, part: string, file: string, project: Proj
 }
 
 function exportedParent(name: string, project: Project) {
-  const isExport = new RegExp(`export\\s+(?:function|const|class)\\s+${name}\\b|export\\s*\\{[^}]*\\b${name}\\b`);
-  const file = sourceFiles("**/*.{tsx,jsx,js}", project.root).find((candidate) =>
-    isExport.test(readFileSync(candidate, "utf8")),
-  );
-  return file && { name, file, from: posix(file) };
+  // `Aside.Provider = function …` is how Shopify's Hydrogen has it.
+  const part = name.replace("Provider", ".Provider");
+  const written = `(export\\s+(?:function|const|class)\\s+${name}\\b|export\\s*\\{[^}]*\\b${name}\\b)`;
+  for (const file of sourceFiles("**/*.{tsx,jsx,js}", project.root)) {
+    const found = readFileSync(file, "utf8").match(new RegExp(`${written}|^${part}\\s*=`, "m"));
+    if (found) return { name: found[1] ? name : part, file, from: posix(file) };
+  }
 }
 
 /** "Component must be used within `TabsRoot`": a component of the project, else one of the library that says so. */

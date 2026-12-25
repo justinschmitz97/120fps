@@ -1,8 +1,9 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Plugin } from "vite";
 import { exportsOf } from "./compare.js";
-import { firstExisting, mappedPaths, posix, type Project } from "./project.js";
+import { firstExisting, mappedPaths, packageDirectory, packageEntry, posix, type Project } from "./project.js";
 import { routeOf } from "./shims.js";
 
 /** Browser stand-ins for the parts of Nuxt that need a running Nuxt app. Anything else from `#app` does nothing. */
@@ -31,16 +32,37 @@ export const NuxtLink = link, NuxtLinkLocale = link;
 export const ClientOnly = (_, { slots }) => slots.default?.();
 export const NuxtImg = (_, { attrs }) => h("img", attrs), NuxtPicture = NuxtImg;`;
 
+/** Needs `useI18n` of vue-i18n; the rest of @nuxtjs/i18n reads what only its build and a running Nuxt app know. */
+const I18N = `import { useI18n as __useI18n } from "vue-i18n";
+const locales = ref([{ code: "en", name: "English" }]);
+export const useI18n = (options) => Object.assign(__useI18n(options), { locales, localeProperties: ref(locales.value[0]), setLocale: async () => {} });
+export const useLocalePath = () => (to) => to, useSwitchLocalePath = () => () => "/", useRouteBaseName = () => (to) => to?.name, useLocaleHead = () => ref({ htmlAttrs: {}, link: [], meta: [] });`;
+
+/** What Nuxt UI's plugin writes into the page: the colors that the app config picks. */
+const UI_COLORS = `import * as palettes from "#build/ui-colors";
+export const addColors = async () => {
+  const colors = palettes.colors ?? (await palettes.loadColors?.());
+  const shade = (name, color) => (step) => \`--ui-color-\${name}-\${step}:var(--color-\${color === "neutral" ? "old-neutral" : color}-\${step},\${colors?.[color]?.[step]});\`;
+  const rules = Object.entries(useAppConfig().ui?.colors ?? {}).map(([name, color]) => \`--ui-\${name}:var(--ui-color-\${name}-500);\` + [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(shade(name, color)).join(""));
+  document.head.append(Object.assign(document.createElement("style"), { textContent: \`:root{\${rules.join("")}}\` })); };`;
+
 type Source = Record<"from" | "name", string>;
 
+/** What the module of UnoCSS adds to Vite; the config file is the project's. */
+async function unocss(root: string): Promise<Plugin[]> {
+  const directory = packageDirectory("@unocss/vite", packageDirectory("@unocss/nuxt", root) ?? root);
+  return directory ? (await import(pathToFileURL(packageEntry(directory)).href)).default() : [];
+}
+
 /** Nuxt's auto-imports, taken from the files `nuxi prepare` writes into .nuxt. */
-export function nuxtPlugin(project: Project): Plugin[] {
+export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin[]>[]] {
   const inside = globSync("*/.nuxt", { cwd: project.root });
   const generated = firstExisting(project.root, [".nuxt", ...inside]) ?? project.root;
   const read = (name: string) =>
     existsSync(path.join(generated, name)) ? readFileSync(path.join(generated, name), "utf8") : "";
-  const locate = (specifier: string) =>
-    specifier.startsWith(".") ? posix(path.resolve(generated, specifier)) : specifier.replace(/^#.*/, "#app");
+  const i18n = packageDirectory("@nuxtjs/i18n", project.root);
+  const locate = (from: string) =>
+    /^\.(?!.*@nuxtjs\/i18n\/dist)/.test(from) ? posix(path.resolve(generated, from)) : from.replace(/^[#.].*/, "#app");
   const imports = new Map<string, Source>();
   for (const [, names, from] of read("imports.d.ts").matchAll(/^export \{([^}]+)\} from '([^']+)'/gm))
     for (const entry of names!.split(",")) {
@@ -51,21 +73,25 @@ export function nuxtPlugin(project: Project): Plugin[] {
   for (const [, local, from, name] of read("components.d.ts").matchAll(
     /^export const (\w+): (?:LazyComponent<)?typeof import\("([^"]+)"\)\['([^']+)'\]/gm,
   )) {
-    // The images of @nuxt/image need its plugin and its server.
-    const isStandIn = /node_modules\/.*nuxt\/dist/.test(from!) || /^Nuxt(Img|Picture)$/.test(local!);
+    // The images of @nuxt/image need its plugin and its server; the welcome page of a new project needs nothing.
+    const isStandIn =
+      /node_modules\/.*(nuxt|@nuxtjs\/i18n)\/dist(?!.*\/welcome)/.test(from!) || /^Nuxt(Img|Picture)$/.test(local!);
     components.set(local!, isStandIn ? { from: "#app", name: local! } : { from: locate(from!), name: name! });
   }
 
+  const [hasUi, hasUno] = ["@nuxt/ui", "@unocss/nuxt"].map((name) => name in project.dependencies);
+  const standIns = [APP, i18n && I18N, hasUi && UI_COLORS, hasUno && `import "uno.css";`].filter(Boolean).join("\n");
   const missing = [...imports.values(), ...components.values()].filter(
-    ({ from, name }) => from === "#app" && !new RegExp(`(const|function|,) ${name}( = |\\()`).test(APP),
+    ({ from, name }) => from === "#app" && !new RegExp(`(const|function|,) ${name}( = |\\()`).test(standIns),
   );
   const appModule = [
     `const PARAMS = ${JSON.stringify(routeOf("", project.root).params)};`,
     existsSync(path.join(generated, "app.config.mjs"))
       ? `import appConfig from "#build/app.config";`
       : "const appConfig = {};",
-    APP,
-    ...new Set(missing.map(({ name }) => `export const ${name} = () => {};`)),
+    standIns,
+    // It may be a component, like NuxtLayout, whose content belongs to the page.
+    ...new Set(missing.map(({ name }) => `export const ${name} = (_, context) => context?.slots?.default?.();`)),
     "globalThis.$fetch ??= async () => null;",
   ].join("\n");
 
@@ -92,6 +118,8 @@ export function nuxtPlugin(project: Project): Plugin[] {
     async resolveId(id, importer) {
       if (id === "#imports" || id === "#components") return `\0${id}`;
       if (/^#app(\/|$)/.test(id)) return "\0#app";
+      // One copy for the app and the module, which pnpm hides from the project.
+      if (id === "vue-i18n" && i18n) return this.resolve(id, path.join(i18n, "package.json"), { skipSelf: true });
       if (!id.startsWith("#") && !importer?.startsWith("\0#") && !importer?.startsWith(posix(generated))) return null;
       // Only the tsconfig in .nuxt knows where these are.
       const [mapped] = mappedPaths(id, imported);
@@ -146,5 +174,5 @@ export function nuxtPlugin(project: Project): Plugin[] {
       return added.size ? { code: `${[...added].join(" ")} ${resolved}`, map: null } : null;
     },
   };
-  return [modules, autoImports];
+  return [modules, autoImports, ...(hasUno ? [unocss(project.root)] : [])];
 }
