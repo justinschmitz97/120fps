@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
@@ -26,6 +26,7 @@ export function commandIn(directory: string, isInstalled = false): string {
   return `${(isHere && RUNNERS[manager ?? ""]) || "npx"} 120fps`;
 }
 
+export const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
 export const COMMAND = commandIn(STARTED_IN);
 export const relative = (file: string) => path.relative(STARTED_IN, file).replaceAll("\\", "/");
 

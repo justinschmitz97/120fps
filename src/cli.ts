@@ -1,19 +1,10 @@
-import {
-  appendFileSync,
-  existsSync,
-  globSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { appendFileSync, existsSync, globSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs, styleText } from "node:util";
 import * as format from "./report.js";
-import { argument, COMMAND, relative, secretsAbove } from "./env.js";
+import { argument, COMMAND, isFile, relative, secretsAbove } from "./env.js";
 import type { Device } from "./browser.js";
 import type { Changes } from "./compare.js";
 import { DEFAULT_BUDGETS, UserError, type Budgets, type Report } from "./types.js";
@@ -74,7 +65,9 @@ async function main(): Promise<number> {
   const changes = values.vs || !positionals.length ? changesSince(values.vs ?? "HEAD", example) : undefined;
   const base = changes && (values.vs ?? "the last commit");
   const found: Partial<Changes> = positionals.length ? {} : changes!;
-  const { components = [], users = [], unused = [], leftOut = [] } = found;
+  const { components = [], leftOut = [] } = found;
+  // Reads the whole repository, which a component that was named does not need.
+  const { users, unused } = found.affected?.() ?? { users: [], unused: [] };
   const matched = positionals.flatMap((target) => expand(target, isComponent, isBeside, example));
   // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
   const tests = matched.filter(({ file }) => isBeside(file) && !matched.every((one) => isBeside(one.file)));
@@ -263,8 +256,6 @@ function expand(
   const fix = names ? `Did you mean ${names}?` : "Give the path from this folder.";
   throw Object.assign(new UserError(`${name} does not exist in ${process.cwd()}.`, { fix }), { file: name });
 }
-
-const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
 
 /** A folder can be called `chart.js` as well. */
 const sourcesIn = (folder: string) =>

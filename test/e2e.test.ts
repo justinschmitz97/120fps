@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Report } from "../src/types.js";
 import { causes, lineOf, measure, tempDir, write } from "./files.js";
-import { commitAll } from "./git.js";
+import { commitAll, git } from "./git.js";
 
 const REACT = path.join(import.meta.dirname, "fixtures/react");
 const VUE = path.join(import.meta.dirname, "fixtures/vue");
@@ -300,6 +300,84 @@ export default {};
         "fixed shout",
       ]);
       expect(code).toBe(0);
+    });
+
+    it("tells what is new from what was there on the same line, in the same step or under another name", async () => {
+      const code = (sort: string, ms: number, folder: string, onClick: string) =>
+        [
+          `import { useState } from "react";`,
+          `import { useSize } from "./${folder}/useSize";`,
+          `function ${sort}(text: string) { const end = performance.now() + ${ms}; while (performance.now() < end); return text; }`,
+          `const fail = (text: string) => { throw new Error(text); };`,
+          "export default function Card() {",
+          "  const [count, setCount] = useState(0);",
+          "  useSize();",
+          `  return <button onMouseDown={() => fail("known")} onClick={() => { setCount(count + 1); ${onClick} }}>{${sort}("Go")}{count}</button>;`,
+          "}\n",
+        ].join("\n");
+      const size = `import { useEffect } from "react";\nexport const useSize = () => useEffect(() => addEventListener("resize", () => {}), []);\n`;
+      const root = tempDir({
+        "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+        "Card.tsx": code("sortAll", 80, "hooks", ""),
+        "hooks/useSize.ts": size,
+        // Only a search for all components that a change affects would stumble over it.
+        "other/package.json": "{",
+        "other/label.ts": "export const label = 1;\n",
+      });
+      commitAll(root);
+      rmSync(path.join(root, "hooks"), { recursive: true });
+      write(root, {
+        "Card.tsx": code("sortFast", 40, "lib", `fail("added");`),
+        "lib/useSize.ts": size,
+        "other/label.ts": "export const label = 2;\n",
+      });
+      git(root, "add", "-A");
+
+      const { reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
+      expect(reports[0]!.findings.map(({ status, title }) => `${status}: ${title}`).sort()).toEqual([
+        "fixed: sortAll is slow",
+        'new: click "Go0" throws: added',
+        "new: sortFast is slow",
+        'remaining: Every mount leaves a "resize" listener behind',
+      ]);
+    });
+
+    it("notices that another component re-renders now, although the update takes as long as before", async () => {
+      const part = (name: string) =>
+        `const ${name} = ({ row }: { row: number }) => { let x = 0; for (let k = 0; k < 40000; k++) x += Math.sqrt(k); return <p>{row} {x > 0}</p>; };\n`;
+      const code = (row: string, cell: string) =>
+        `import { memo } from "react";\nconst rows = Array.from({ length: 300 }, (_, row) => row);\n${part("Row")}${part("Cell")}const First = ${row};\nconst Second = ${cell};\nexport default () => <div>{rows.map((row) => <First key={row} row={row} />)}{rows.map((row) => <Second key={row} row={row} />)}</div>;\n`;
+      const root = tempDir({
+        "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+        "Card.tsx": code("Row", "memo(Cell)"),
+      });
+      commitAll(root);
+      write(root, { "Card.tsx": code("memo(Row)", "Cell") });
+
+      const { reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
+      const { metrics, findings } = reports[0]!;
+      expect(metrics.find(({ name }) => name === "update")).toMatchObject({ change: "same" });
+      const wasted = findings.filter(({ id }) => id === "wasted-renders");
+      expect(wasted.map(({ status, title }) => `${status} ${title.split(" ")[0]}`)).toEqual(["new Cell"]);
+    });
+
+    it("fails for what the change breaks elsewhere, not for what was broken before", async () => {
+      const label = `export const label = () => "a";\n`;
+      const root = tempDir({
+        "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+        "label.ts": label,
+        "Broken.tsx": `import { label } from "./label";\nexport default () => { throw new Error(\`no \${typeof label}\`); };\n`,
+        "Fine.tsx": `import { label } from "./label";\nexport default () => <p>{label()}</p>;\n`,
+      });
+      commitAll(root);
+      write(root, { "label.ts": label.replace('"a"', '{ throw new Error("no label"); }') });
+
+      const { code, reports } = await measure(root);
+      expect(reports.map(({ file, verdict, error }) => [file, verdict, error?.message])).toEqual([
+        ["Fine.tsx", "error", "no label"],
+        ["Broken.tsx", "skip", "Fails without the change too: no function"],
+      ]);
+      expect(code).toBe(2);
     });
   });
 });
