@@ -21,6 +21,7 @@ export const emptyReport = (file: string): Report => ({
   domNodes: 0,
   findings: [],
   metrics: [],
+  untried: [],
   notes: [],
 });
 

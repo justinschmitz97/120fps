@@ -41,11 +41,16 @@ export interface Finding {
     | "heavy-import"
     | "hang"
     | "error";
+  /** The one that `ms` belongs to. */
   metric: string;
+  /** Other metrics with the same cause. */
+  also?: string[];
   ms: number;
   title: string;
   fix: string;
   at?: Location;
+  /** Next to an old version only. */
+  status?: "new" | "remaining" | "fixed";
 }
 
 export interface Scaling {
@@ -72,15 +77,20 @@ export interface Report {
   metrics: Metric[];
   scaling?: Scaling;
   findings: Finding[];
+  /** Controls that were found, but not measured. */
+  untried: { control: string; reason: string }[];
   notes: string[];
-  error?: { message: string; at?: Location; fix?: string };
+  error?: { kind?: ErrorKind; message: string; at?: Location; fix?: string };
 }
+
+/** `usage`: the command; `setup`: browser or installation; `build`: does not compile; `render`: throws. */
+export type ErrorKind = "usage" | "setup" | "build" | "render" | "hang";
 
 /** Something the reader can fix, so it is shown without a stack trace. */
 export class UserError extends Error {
   constructor(
     message: string,
-    readonly details: { at?: Location; fix?: string } = {},
+    readonly details: { kind?: ErrorKind; at?: Location; fix?: string } = {},
   ) {
     super(message);
   }
