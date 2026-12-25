@@ -68,7 +68,11 @@ export async function measure(target: string, options: MeasureOptions): Promise<
     process.chdir(cwd);
     // After an early error the browser may still be starting, and nobody should wait for that.
     const device = await Promise.race([options.device, undefined]);
-    if (device) report.browserVersion = device.browser.version();
+    if (device) {
+      const rounds = { mount: ROUNDS, update: ROUNDS, interaction: INTERACTION_ROUNDS };
+      const browserVersion = device.browser.version();
+      report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds };
+    }
     if (device?.note) report.notes.unshift(device.note);
     await device?.closePages();
   }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vite from "vite";
 import { describe, expect, it } from "vitest";
-import { environment, madeUpEnv } from "../src/env.js";
+import { commandIn, environment, madeUpEnv, secretsAbove } from "../src/env.js";
 import { findAppShell } from "../src/app-shell.js";
 import { checkInstalled, findGlobalImports, findProject, findSidecar, measureInstead } from "../src/project.js";
 import { explainError, ownProvider } from "../src/providers.js";
@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import { routeOf, serverActionStubs, shimPlugin } from "../src/shims.js";
 import { nuxtPlugin } from "../src/nuxt.js";
 import { vueWrapper } from "../src/vue-sfc.js";
-import { tempDir } from "./files.js";
+import { write, tempDir } from "./files.js";
 
 describe("finding the project of a file", () => {
   const manifest = (dependencies: Record<string, string>) => JSON.stringify({ dependencies });
@@ -35,7 +35,7 @@ describe("finding the project of a file", () => {
 });
 
 it.each([
-  ["renders one, further down", "list.tsx", "Measure the client components it renders."],
+  ["renders one, further down", "list.tsx", "pick.tsx"],
   ["renders none", "chart.tsx", "no client component of your own, so there is nothing to measure"],
 ])("says what to measure for a server component that %s", (_, file, advice) => {
   const root = tempDir({
@@ -47,6 +47,32 @@ it.each([
     "format.ts": "",
   });
   expect(measureInstead(path.join(root, file), findProject(path.join(root, file)))).toContain(advice);
+});
+
+it.each([
+  ["pnpm-lock.yaml", "{}", true, "pnpm 120fps"],
+  ["yarn.lock", "{}", true, "yarn 120fps"],
+  ["bun.lock", "{}", true, "bunx 120fps"],
+  ["package-lock.json", '{ "packageManager": "pnpm@10.0.0" }', true, "pnpm 120fps"],
+  ["pnpm-lock.yaml", "{}", false, "npx 120fps"],
+  ["package-lock.json", "{}", true, "npx 120fps"],
+])("names the command that starts in a project with %s", (lock, manifest, isInstalled, command) => {
+  const root = tempDir({ [lock]: "", "package.json": manifest, "app/package.json": "{}" });
+  if (isInstalled) write(root, { "node_modules/120fps/package.json": "{}" });
+  expect(commandIn(path.join(root, "app"))).toBe(command);
+});
+
+it("finds the values of .env files up to the git top, except harmless ones and examples", () => {
+  const root = tempDir({
+    ".git/HEAD": "",
+    ".env": "TOKEN=abc123xyz\nMODE=production\nPORT=300000\n",
+    ".env.example": "KEY=your-key-here\n",
+    "app/.env.local": "NEXT_PUBLIC_KEY=pk_live_42\n",
+  });
+  const secrets = secretsAbove(path.join(root, "app/Page.tsx"));
+  // Three forms of each of the two, and nothing of the rest.
+  expect(secrets).toHaveLength(6);
+  expect(secrets).toEqual(expect.arrayContaining(["pk_live_42", "abc123xyz"]));
 });
 
 it("refuses Vue 2 at once", () => {

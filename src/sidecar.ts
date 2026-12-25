@@ -15,10 +15,13 @@ export function writeSidecar(file: string, exportName?: string): string {
   const sidecar = path.join(dir, `${name}.120fps${isVue ? ".ts" : ext}`);
   if (existsSync(sidecar))
     throw new UserError(`${path.basename(sidecar)} already exists. Edit the props in it, or delete it first.`);
-  const { props } = synthesizeProps(file, exportName, findProject(file));
+  const made = synthesizeProps(file, exportName, findProject(file));
+  // A default export has no name here, and a component is written in PascalCase.
+  const named = made.exportName === "default" ? name : made.exportName;
+  const component = named.replace(/(^|[-_.])(\w)/g, (_, __, letter: string) => letter.toUpperCase());
   const lines: string[] = [];
   const unclear: string[] = [];
-  for (const [key, value] of props) {
+  for (const [key, value] of made.props) {
     const code = value
       .replaceAll(ICON, "() => null")
       .replaceAll(TEXT_ELEMENT, isVue ? TEXT_ELEMENT : "<span>Text</span>");
@@ -33,7 +36,7 @@ export function writeSidecar(file: string, exportName?: string): string {
     `// Props for ${name}. What you leave out is made up.`,
     ...(isVue
       ? []
-      : [`// For children or state, export a component instead: export default () => <${name}>…</${name}>`]),
+      : [`// For children or state, export a component instead: export default () => <${component}>…</${component}>`]),
     "export default {",
     ...lines,
     "};\n",

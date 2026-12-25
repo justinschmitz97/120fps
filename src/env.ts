@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
@@ -9,6 +9,46 @@ const PUBLIC = ["NEXT_PUBLIC_", "REACT_APP_", "PUBLIC_", "GATSBY_", "EXPO_PUBLIC
 const ADDRESS: [RegExp, string] = [/(URL|URI|ENDPOINT)$/, "https://example.invalid"];
 /** Forms that any app takes: an address that leads nowhere, some text, and t3's switch for server variables. */
 const MADE_UP: [RegExp, string][] = [ADDRESS, [/_(KEY|SECRET|TOKEN|ID)$/, "made-up"], [/^SKIP_ENV_VALIDATION$/, "1"]];
+
+// Measuring changes into the project, so hints keep the folder the command was started in.
+const STARTED_IN = process.cwd();
+const LOCKS = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json"];
+const RUNNERS: Record<string, string> = { pnpm: "pnpm", yarn: "yarn", bun: "bunx" };
+
+/** How to start 120fps here: `npx` cannot start on Windows what pnpm installed. */
+export function commandIn(directory: string, isInstalled = false): string {
+  const has = (name: string) => existsSync(path.join(directory, name));
+  const isHere = isInstalled || has("node_modules/120fps");
+  const manifest = has("package.json") ? readFileSync(path.join(directory, "package.json"), "utf8") : "";
+  const manager = /"packageManager":\s*"(\w+)/.exec(manifest)?.[1] ?? LOCKS.find(has)?.split(/[-.]/)[0];
+  const parent = path.dirname(directory);
+  if (!manager && parent !== directory) return commandIn(parent, isHere);
+  return `${(isHere && RUNNERS[manager ?? ""]) || "npx"} 120fps`;
+}
+
+export const COMMAND = commandIn(STARTED_IN);
+export const relative = (file: string) => path.relative(STARTED_IN, file).replaceAll("\\", "/");
+
+export function argument(file: string, exportName?: string): string {
+  const target = exportName ? `${relative(file)}#${exportName}` : relative(file);
+  return /[\s()[\]&]/.test(target) ? `"${target}"` : target;
+}
+
+/** Every form in which a value of a `.env` file above `file` may end up in a text, the longest first. */
+export function secretsAbove(file: string): string[] {
+  const directory = path.dirname(file);
+  const forms = globSync(".env{,.*}", { cwd: directory })
+    .filter((name) => !/\.(example|sample|template)$/.test(name))
+    .flatMap((name) => Object.values(parseEnv(readFileSync(path.join(directory, name), "utf8"))))
+    // Replacing a plain word or a port number would garble the report, and neither is a secret.
+    .flatMap((value = "") =>
+      value.length < 6 || /^([a-z]+|[\d.]+)$/i.test(value)
+        ? []
+        : [value, encodeURIComponent(value), Buffer.from(value).toString("base64").replace(/=+$/, "")],
+    );
+  const isTop = existsSync(path.join(directory, ".git")) || directory === path.dirname(directory);
+  return (isTop ? forms : [...forms, ...secretsAbove(directory)]).sort((a, b) => b.length - a.length);
+}
 
 /** Files of the project itself, by a glob pattern. */
 export const sourceFiles = (pattern: string, directory: string): string[] =>

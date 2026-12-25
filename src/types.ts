@@ -62,8 +62,8 @@ export interface Scaling {
 export interface Report {
   /** Of 120fps. */
   version: string;
-  /** Of the browser that measured; empty when it never got that far. */
-  browserVersion: string;
+  /** What the numbers depend on; `deviceFactor` turns times of this machine into those of a mid-range phone. */
+  environment?: { browserVersion: string; deviceFactor: number; build: string; rounds: Record<MetricKind, number> };
   file: string;
   component: string;
   /** `skip`: there is nothing to measure, for example because it renders nothing on its own. */
@@ -83,11 +83,13 @@ export interface Report {
   error?: { kind?: ErrorKind; message: string; at?: Location; fix?: string };
 }
 
-/** `usage`: the command; `setup`: browser or installation; `build`: does not compile; `render`: throws. */
-export type ErrorKind = "usage" | "setup" | "build" | "render" | "hang";
+/** `usage`: the command; `setup`: browser or installation; `build`: does not compile; `render`: throws; `internal`: a bug of 120fps. */
+export type ErrorKind = "usage" | "setup" | "build" | "render" | "hang" | "internal";
 
 /** Something the reader can fix, so it is shown without a stack trace. */
 export class UserError extends Error {
+  /** The one that is missing. */
+  file?: string;
   constructor(
     message: string,
     readonly details: { kind?: ErrorKind; at?: Location; fix?: string } = {},

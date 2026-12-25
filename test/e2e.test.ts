@@ -11,8 +11,9 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   it("passes a fast component, but not a file without one that was named", async () => {
     const { code, reports } = await measure(REACT, "Greeting.tsx", "format.tsx");
     expect(reports.map(({ verdict, findings }) => [verdict, findings])).toEqual([
-      ["pass", []],
+      // The worst first, whatever the order of the files.
       ["skip", []],
+      ["pass", []],
     ]);
     expect(code).toBe(2);
   });
@@ -25,11 +26,11 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   });
 
   it.each([
-    ["a misspelled file", ["src/Greting.tsx"], "Did you mean Greeting.tsx?"],
-    ["a misspelled option", ["Greeting.tsx", "--bugdet", "mount=9"], "Did you mean --budget?"],
-  ])("corrects %s", async (_, args, fix) => {
+    ["a misspelled file", ["src/Greting.tsx"], "src/Greting.tsx", "Did you mean Greeting.tsx?"],
+    ["a misspelled option", ["Greeting.tsx", "--bugdet", "mount=9"], "", "Did you mean --budget?"],
+  ])("corrects %s", async (_, args, file, fix) => {
     const { code, reports } = await measure(REACT, ...args);
-    expect(reports).toMatchObject([{ verdict: "error", file: "", metrics: [], error: { fix } }]);
+    expect(reports).toMatchObject([{ verdict: "error", file, metrics: [], error: { kind: "usage", fix } }]);
     expect(code).toBe(2);
   });
 

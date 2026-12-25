@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { causes, lineOf, reportsOf, run, tempDir, write } from "./files.js";
@@ -26,6 +26,9 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     ["an unknown budget", ["--budget", "paint=5"], 'interaction=<ms>, not "paint=5"'],
     ["a bad budget before a good one", ["--budget", "paint=5", "--budget", "mount=5"], 'not "paint=5"'],
     ["a budget without a number", ["--budget", "mount=fast"], 'interaction=<ms>, not "mount=fast"'],
+    ["a budget with two values", ["--budget", "mount=5=6"], 'not "mount=5=6"'],
+    ["a budget that every object has", ["--budget", "constructor=5"], 'not "constructor=5"'],
+    ["--vs without a ref", ["--vs"], "For example: --vs HEAD"],
     ["--init next to another option", ["ui", "--init", "--json"], "Leave out the other options."],
     ["an empty ref", ["--vs="], "--vs needs a git ref"],
     ["a glob without a component", ["src/*.ts"], "No component in src/*.ts."],
@@ -41,10 +44,12 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       env: { GITHUB_STEP_SUMMARY: summary },
     });
     const output = `${stdout}${stderr}`;
+    // Without a terminal every step has its own line.
+    expect(stderr, output).toContain("2 of 3 ui/Price.tsx: building…\n");
     expect(stdout, output).toMatch(/mount +[\d,]+ ms {2}over budget \(20 ms\)/);
     expect(stdout, output).toContain("note: Wrapped in providers from src/main.tsx.");
     expect(stdout, output).toMatch(
-      /\n3 components: 1 fail, 1 error, 0 skip, 1 pass\nFAIL {2}ui\/Slow\.tsx .*over budget.*\nERROR ui\/Broken\.tsx {2}price list is missing\n$/,
+      /\n3 components: 1 fail, 1 error, 1 pass\nFAIL {2}ui\/Slow\.tsx .*over budget.*\nERROR ui\/Broken\.tsx {2}price list is missing\n120fps /,
     );
     const table = readFileSync(summary, "utf8");
     expect(table).toMatch(/\| ❌ FAIL \| `ui\/Slow\.tsx` \| .*mount [\d,]+ ms over budget \(20 ms\).*\| Slow is slow/);
@@ -166,6 +171,44 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(code).toBe(2);
   });
 
+  it("takes a # in a folder's name for what it is and names the component in the header", async () => {
+    const root = tempDir({ "package.json": "{}", "#a/side-item.tsx": "export default () => <p />;\n" });
+    const { code, stdout, stderr } = await run(root, ["#a/side-item.tsx", "--init"]);
+    expect(stdout, stderr).toContain("Wrote #a/side-item.120fps.tsx.");
+    expect(readFileSync(path.join(root, "#a/side-item.120fps.tsx"), "utf8")).toContain("<SideItem>…</SideItem>");
+    expect(code).toBe(0);
+  });
+
+  it("says what a folder left out, names what to run instead and leaves no temp folder behind", async () => {
+    const temp = tempDir({ "120f999999999/leftover": "" });
+    const root = tempDir({
+      "package.json": '{ "private": true, "dependencies": { "react": "*", "react-dom": "*" } }',
+      "ui/Price.tsx": "export default ({ label }: { label: string }) => <p>{label}</p>;\n",
+      "ui/Price.test.tsx": "",
+      "ui/Old.svelte": "<p />\n",
+      "ui/format.ts": "export const format = 1;\n",
+      "ui/Total.tsx": 'import { format } from "./format";\nexport default () => <p>{format}</p>;\n',
+    });
+    const options = { env: { TEMP: temp, TMP: temp, TMPDIR: temp } };
+    const [folder, single, helper, typo] = await Promise.all([
+      run(root, ["ui", "--json"], options),
+      run(root, ["ui/Price.tsx"], options),
+      run(root, ["ui/format.ts", "--json"]),
+      run(root, ["iu"]),
+    ]);
+    const { reports } = reportsOf(folder);
+    expect(reports.map(({ file, verdict }) => [file, verdict]).sort()).toEqual([
+      ["ui/Old.svelte", "skip"],
+      ["ui/Price.tsx", "pass"],
+      ["ui/Total.tsx", "pass"],
+    ]);
+    expect(folder.stdout).toContain("Not measured: 1 tests, stories and 120fps files.");
+    expect(single.stdout).toContain("To measure with real ones: npx 120fps ui/Price.tsx --init");
+    expect(helper.stdout).toContain("Measure a component that uses it: npx 120fps ui/Total.tsx");
+    expect(typo.stderr).toContain("Did you mean ui?");
+    expect(readdirSync(temp).filter((name) => name.startsWith("120f"))).toEqual([]);
+  });
+
   it("names a component that exists for a folder without one", async () => {
     const root = tempDir({ "package.json": "{}", "ui/Price.tsx": "export default () => <p />;\n", "empty/a.md": "" });
     const { code, stderr } = await run(root, ["empty"]);
@@ -200,7 +243,9 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     write(root, { "theme.css": "h2 {\n  color: blue;\n}\n", "label.ts": `export const label = "new";\n` });
     const helpers = await run(root, []);
     expect(helpers.stdout).toContain("note: Measured because it uses code that changed.");
-    expect(helpers.stdout).toContain("7 components compared with the last commit: 0 fail, 0 error, 2 skip, 5 pass");
+    expect(helpers.stdout).toContain(
+      "5 components compared with the last commit: 0 fail, 0 error, 5 pass; 2 not measured",
+    );
     expect(helpers.stdout).toMatch(/SKIP {2}User\d\.tsx {2}Uses code that changed, but only the 5 nearest/);
     expect(helpers.stdout).toContain("SKIP  theme.css  Changed, but no component imports it by itself.");
     // None of the changed files is a component.
@@ -217,8 +262,10 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(code).toBe(1);
 
     git(root, "commit", "-qam", "change");
-    const nothing = await run(root, []);
-    expect(nothing.stdout).toContain("No component changed since the last commit.");
+    const nothing = reportsOf(await run(root, ["--json"]));
+    expect(nothing.reports).toMatchObject([
+      { verdict: "skip", base: "the last commit", error: { message: "No component changed since the last commit." } },
+    ]);
     expect(nothing.code).toBe(0);
   });
 

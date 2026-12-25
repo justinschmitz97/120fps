@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters, styleText } from "node:util";
-import { UserError, type Location, type Metric, type Report, type Scaling } from "./types.js";
+import { UserError, type Finding, type Location, type Metric, type Report, type Scaling } from "./types.js";
 
 const MAX_FINDINGS = 6;
 const MAX_LISTED = 40;
@@ -12,7 +12,6 @@ export const VERSION: string = JSON.parse(readFileSync(new URL("../package.json"
 
 export const emptyReport = (file: string): Report => ({
   version: VERSION,
-  browserVersion: "",
   file,
   component: "",
   verdict: "error",
@@ -27,22 +26,27 @@ export const emptyReport = (file: string): Report => ({
 
 export function describeError(error: unknown): NonNullable<Report["error"]> {
   if (error instanceof UserError) return { message: error.message, ...error.details };
+  if ((error as NodeJS.ErrnoException)?.code === "ENAMETOOLONG")
+    return { kind: "setup", message: "The path is too long for Windows: move the project to a shorter folder." };
   const stack = String((error as Error)?.stack ?? error).split("\n");
   return {
+    kind: "internal",
     message: `120fps itself failed: ${stack.slice(0, 4).join("\n")}`,
     fix: `Report it: https://github.com/justinschmitz97/120fps/issues (120fps ${VERSION}, Node ${process.version}, ${process.platform})`,
   };
 }
 
 /** The component's own texts end up in names and messages, so they must not redraw the terminal or flood it. */
-export function tidy(report: Report): Report {
+export function tidy(report: Report, secrets: string[] = []): Report {
   return JSON.parse(
     JSON.stringify(report, (key, value) => {
       if (typeof value === "number") return Math.round(value * 10) / 10;
       if (typeof value !== "string") return value;
-      const text = stripVTControlCharacters(value).replace(/[^\P{Cc}\n]/gu, " ");
+      const clean = stripVTControlCharacters(value).replace(/[^\P{Cc}\n]/gu, " ");
+      const text = secrets.reduce((rest, secret) => rest.replaceAll(secret, "***"), clean);
       // A fix can hold a whole setup file to copy.
-      return text.length > MAX_TEXT && key !== "fix" ? `${text.slice(0, MAX_TEXT)}…` : text;
+      const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");
+      return line.length > MAX_TEXT && key !== "fix" ? `${line.slice(0, MAX_TEXT)}…` : line;
     }),
   );
 }
@@ -52,16 +56,16 @@ type Style = Parameters<typeof styleText>[0];
 const paint = (style: Style, text: string) => styleText(style, text, { validateStream: false });
 const withoutPaint = (text: string, color: boolean) => (color ? text : stripVTControlCharacters(text));
 
-const COLORS = { fail: "red", error: "red", skip: "bold", pass: "green" } as const;
+const COLORS = { fail: "red", error: "red", skip: "bold", pass: "bold" } as const;
 const WORST_FIRST: Report["verdict"][] = ["fail", "error", "skip", "pass"];
 
 function nameOf({ file, component }: Report): string {
   return ["", path.basename(file).replace(/\..*$/, "")].includes(component) ? file : `${file} #${component}`;
 }
 
-function titleOf(report: Report, columns = 0): string {
+function titleOf(report: Report, columns = 0, name = nameOf(report)): string {
   const verdict = paint(["bold", COLORS[report.verdict]], report.verdict.toUpperCase().padEnd(columns));
-  return `${verdict} ${paint("bold", nameOf(report))}`;
+  return `${verdict} ${paint("bold", name)}`;
 }
 
 export function formatReport(report: Report, color = false): string {
@@ -71,10 +75,22 @@ export function formatReport(report: Report, color = false): string {
     lines.push(`  ${message}`);
     if (at) lines.push(`  at ${place(at)}`);
     if (fix) lines.push(`  → ${fix}`);
-  } else lines.push(...measured(report));
+  } else lines.push(...measured({ ...report, findings: report.findings.map(labelled) }), ...untriedLines(report));
   if (report.notes.length) lines.push("", ...report.notes.map((note) => paint("dim", `  note: ${note}`)));
   // A line break inside a component's text must not pass for a line of ours.
   return withoutPaint(lines.map((line) => line.replaceAll("\n", "\n    ")).join("\n"), color);
+}
+
+const labelled = ({ title, metric, also, status, ...finding }: Finding): Finding => ({
+  ...finding,
+  title: status ? `${status}: ${title}` : title,
+  metric: also?.length ? `${metric} (also ${also.join(", ")})` : metric,
+});
+
+function untriedLines({ untried }: Report): string[] {
+  const names = untried.slice(0, 3).map(({ control }) => control);
+  const list = `${names.join(", ")}${untried.length > 3 ? ", …" : ""}`;
+  return untried.length ? ["", `  not tried: ${untried.length} (${list}), each with its reason in --json`] : [];
 }
 
 function measured(report: Report): string[] {
@@ -101,28 +117,59 @@ function measured(report: Report): string[] {
 /** The end of a run: how many of each, and what did not pass, the worst first. */
 export function formatSummary(reports: Report[], base?: string, color = false): string {
   const open = worstFirst(reports).filter(({ verdict }) => verdict !== "pass");
-  const lines = open.map(
-    (report) => `${titleOf(report, 5)}  ${(problems(report)[0] ?? report.findings[0]!.title).split("\n")[0]}`,
-  );
-  if (open.length > MAX_LISTED) lines.splice(MAX_LISTED, Infinity, `… ${open.length - MAX_LISTED} more in --json`);
+  // Files that were not measured for the same reason share a row.
+  const groups = Map.groupBy(open, (report) => (report.verdict === "skip" ? report.error?.message : report));
+  const lines = [...groups.values()].map((group) => {
+    const [report] = group as [Report];
+    const names = group.slice(0, 3).map(nameOf).join(", ");
+    const title = titleOf(report, 5, group.length > 3 ? `${names} and ${group.length - 3} more` : names);
+    return `${title}  ${(problems(report)[0] ?? labelled(report.findings[0]!).title).split("\n")[0]}`;
+  });
+  if (lines.length > MAX_LISTED) lines.splice(MAX_LISTED, Infinity, `… ${lines.length - MAX_LISTED} more in --json`);
   return withoutPaint([countsOf(reports, base), ...lines].join("\n"), color);
+}
+
+export function environmentLine(reports: Report[]): string {
+  const { version, environment: by } = reports.find(({ environment }) => environment) ?? {};
+  if (!by) return "";
+  return `120fps ${version} · browser ${by.browserVersion} · ${by.build} build · times of a mid-range phone, ${by.deviceFactor}× those of this machine`;
+}
+
+/** The same shape for every outcome, the worst first. */
+export function toJson(reports: Report[], base?: string): string {
+  const complete = worstFirst(reports).map((report) => ({
+    ...report,
+    base: base ?? null,
+    environment: report.environment ?? null,
+    given: report.given ?? null,
+    scaling: report.scaling ?? null,
+    error: report.error ? { kind: null, at: null, fix: null, ...report.error } : null,
+    metrics: report.metrics.map((metric) => ({ before: null, change: null, ...metric })),
+    findings: report.findings.map((finding) => ({ also: [], at: null, status: null, ...finding })),
+  }));
+  return JSON.stringify(complete, null, 2);
 }
 
 /** Markdown for the GitHub job summary. */
 export function formatMarkdown(reports: Report[], base?: string): string {
   const rows = worstFirst(reports).map((report) => {
-    const [finding] = report.findings;
+    const [finding] = report.findings.map(labelled);
     const cause = finding ? `${finding.title}${finding.at ? ` (\`${place(finding.at)}\`)` : ""}` : "";
     const verdict = { pass: "✅ PASS", fail: "❌ FAIL", skip: "➖ SKIP", error: "⚠️ ERROR" }[report.verdict];
     const cells = [verdict, `\`${nameOf(report)}\``, problems(report).join("<br>"), cause];
     return `| ${cells.map((cell) => cell.replaceAll("|", "\\|").replaceAll("\n", " ")).join(" | ")} |`;
   });
-  return `### 120fps\n\n${countsOf(reports, base)}\n\n| Verdict | Component | Problem | Main finding |\n|---|---|---|---|\n${rows.join("\n")}\n`;
+  return `### 120fps\n\n${countsOf(reports, base)}\n\n| Verdict | Component | Problem | Main finding |\n|---|---|---|---|\n${rows.join("\n")}\n\n${environmentLine(reports)}\n`;
 }
 
 function countsOf(reports: Report[], base?: string): string {
-  const counts = WORST_FIRST.map((verdict) => `${reports.filter((one) => one.verdict === verdict).length} ${verdict}`);
-  return `${reports.length} component${reports.length === 1 ? "" : "s"}${base ? ` compared with ${base}` : ""}: ${counts.join(", ")}`;
+  const of = (verdict: Report["verdict"]) => reports.filter((one) => one.verdict === verdict).length;
+  const compared = base ? ` compared with ${base}` : "";
+  const measured = reports.length - of("skip");
+  const head = measured
+    ? `${measured} component${measured === 1 ? "" : "s"}${compared}: ${of("fail")} fail, ${of("error")} error, ${of("pass")} pass`
+    : `No component to measure${compared}`;
+  return of("skip") ? `${head}; ${of("skip")} not measured` : head;
 }
 
 /** Times the limit, or times the old number. */
@@ -164,7 +211,7 @@ function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, 
     const ratio = Math.max(total, before) / Math.max(Math.min(total, before), 0.1);
     const times =
       ratio < 1.95 ? `${Math.round((ratio - 1) * 100)}%` : `${Number(ratio.toFixed(ratio < 9.95 ? 1 : 0))}×`;
-    found.push([change === "slower" ? "red" : "green", `${times} ${change} than before (${ms(before)})`]);
+    found.push([change === "slower" ? "red" : "bold", `${times} ${change} than before (${ms(before)})`]);
   }
   return found;
 }
@@ -191,16 +238,21 @@ function short(name: string): string {
 
 const place = ({ file, line }: Location) => `${file}:${line}`;
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
-const ms = (value: number) => `${value < 9.95 ? value.toFixed(1) : count(value)} ms`;
+const ms = (value: number) =>
+  value < 999.5 ? `${value < 9.95 ? value.toFixed(1) : count(value)} ms` : `${(value / 1000).toPrecision(3)} s`;
 
 /** Goes on below the start of the text and breaks only between words, so a `file:line` stays in one piece. */
 export function wrap(text: string, width: number): string {
   const lengthOf = (part: string) => stripVTControlCharacters(part).length;
   return text.replace(/^.+$/gm, (line) => {
-    const indent = " ".repeat(/^ *(\d+\. |→ |note: )?/.exec(stripVTControlCharacters(line))![0].length);
+    const [lead] = /^ *(\d+\. |→ |note: |[A-Z]{4,5} +|\S.*? {2,}(?=[\d,.]+ m?s\b))?/.exec(
+      stripVTControlCharacters(line),
+    )!;
+    // Under the number of a row, unless that leaves no room on a narrow screen.
+    const indent = " ".repeat(lead.length > width / 2 ? 4 : lead.length);
     const lines = [""];
     for (const word of line.match(/ *\S+/g) ?? []) {
-      const isFull = lines.at(-1)!.trim() && lengthOf(lines.at(-1)! + word) > width;
+      const isFull = lengthOf(lines.at(-1)!.trimEnd()) > indent.length && lengthOf(lines.at(-1)! + word) > width;
       if (isFull) lines.push(indent + word.trimStart());
       else lines[lines.length - 1] += word;
     }

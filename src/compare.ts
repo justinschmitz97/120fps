@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { median, type Sample } from "./browser.js";
+import { COMMAND } from "./env.js";
 import { captured, posix, readPackage } from "./project.js";
 import { UserError, type Metric } from "./types.js";
 
@@ -55,6 +56,8 @@ export interface Changes {
   unused: string[];
   /** Changed components that git does not ignore, in a folder for build output. */
   leftOut: string[];
+  /** Changed files that both sides would take as they are now: packages, variables, config. */
+  uncomparable: string[];
 }
 
 function attempt(...args: string[]): string | undefined {
@@ -73,17 +76,18 @@ export function anyComponent(): string | undefined {
 }
 
 /** Everything that differs from the point where this branch left `ref`, uncommitted and new files included. */
-export function changesSince(ref: string): Changes {
+export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {
   const top = attempt("rev-parse", "--show-toplevel");
   if (!top || !attempt("rev-parse", "HEAD"))
-    throw new UserError(
-      "Name a component to measure: npx 120fps src/Button.tsx. To find the ones that changed, 120fps needs a git repository with a commit.",
-    );
+    throw new UserError("To find the components that changed, 120fps needs a git repository with a commit.", {
+      fix: `Name a component to measure: ${COMMAND} ${example() ?? "<file>"}`,
+    });
   // A pull request checkout only has the remote branches.
   const base = attempt("merge-base", ref, "HEAD") ?? attempt("merge-base", `origin/${ref}`, "HEAD");
   if (!base)
     throw new UserError(
       `Git finds no common commit with "${ref}". Is it spelled right? In CI, check out the full history (actions/checkout with fetch-depth: 0).`,
+      { fix: `Compare with the last commit: ${COMMAND} --vs HEAD` },
     );
   const lines = (...args: string[]) => git("-C", top, ...args).match(/.+/g) ?? [];
   /** What each changed file was called; null when it is new. */
@@ -109,21 +113,30 @@ export function changesSince(ref: string): Changes {
     },
   };
   const present = [...oldNames.keys()].map((name) => path.join(top, name)).filter((file) => existsSync(file));
-  const components = present.filter((file) => isComponent(file, top));
-  const others = present.filter((file) => /\.([cm]?[jt]s|css|s[ac]ss|less)$/.test(file) && !components.includes(file));
+  // Svelte and Astro files are listed too, so that measuring them says why it cannot.
+  const components = present.filter((file) => isComponent(file, top) || /\.(svelte|astro)$/.test(file));
+  const others = present.filter(
+    (file) =>
+      /\.([cm]?[jt]s|css|s[ac]ss|less)$/.test(file) &&
+      !/\.(test|spec|stories)\./.test(path.basename(file)) &&
+      !components.includes(file) &&
+      !FOR_EVERYTHING.test(file),
+  );
   const { users, unused } = usersOf(others, top);
   const leftOut = present.filter((file) => /\.(tsx|jsx|vue)$/.test(file) && !isBeside(file) && isInOutput(file, top));
   return {
     overlay,
     components,
     users: users.filter((file) => !components.includes(file)),
-    unused: [...unused, ...present.filter((file) => FOR_EVERYTHING.test(file))],
+    unused,
     leftOut,
+    uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
   };
 }
 
 /** Changes to these may slow down any component. */
-const FOR_EVERYTHING = /(^|[\\/])(\.env[^\\/]*|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
+const FOR_EVERYTHING =
+  /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
 const ENTRY = /(^|[\\/])(_?app|main|index|root|client|_?layout|default|entry[-.\w]*)\.([jt]sx?|vue)$/i;
 const STYLES = /\.(css|s[ac]ss|less)$/;
 

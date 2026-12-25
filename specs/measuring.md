@@ -27,7 +27,7 @@
 
 ## report
 
-- JSON `browserVersion`: of the browser that measured, next to `version`
+- JSON `environment.browserVersion`: of the browser that measured
 - total within its spread of the budget: one note, verdict unchanged
   - not for metrics compared with an old version
 
