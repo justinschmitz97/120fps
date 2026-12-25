@@ -8,60 +8,43 @@ npx 120fps src/InvoiceTable.tsx
 
 ```
 FAIL src/InvoiceTable.tsx
-  props none · 983 DOM nodes
-
   mount                         114 ms  over budget (50 ms)
-  update                         78 ms  over budget (16 ms)
-  click "open"                   64 ms
-  click "paid"                   43 ms
-  click "all"                   7.7 ms
 
   1. formatDay is slow
-     src/utils/format.ts:6  ~52 ms of mount, update, click "open", click "paid"
-     → Create the Intl.DateTimeFormat at the top level of the module, one per locale and options, and reuse it.
-  2. formatMoney is slow
-     src/utils/format.ts:2  ~28 ms of mount, update, click "open"
-     → Create the Intl.NumberFormat at the top level of the module, one per locale and options, and reuse it.
+     src/utils/format.ts:6  ~52 ms of mount
+     → Create the Intl.DateTimeFormat at the top level of the module, ...
 ```
 
-No config, no stories, no test IDs. Works with React, Preact and Vue, in Vite,
-Next.js, Nuxt, Astro, TanStack Start, React Router and webpack projects.
+React, Preact and Vue, in Vite, Next.js, Nuxt, Astro or webpack. Needs
+Node ≥ 22.12 and installed dependencies.
 
 ## use
 
-| command | does |
+| command | measures |
 |---|---|
-| `npx 120fps` | measures the components you changed, before and after |
-| `npx 120fps src/Table.tsx` | measures one component |
-| `npx 120fps src/Table.tsx#Row` | measures another export of the file |
-| `npx 120fps src/components` | measures a folder; quoted globs work too |
-| `npx 120fps src/Table.tsx --vs HEAD` | did my change help? compares with last commit |
-| `npx 120fps --vs origin/main` | measures what this branch changed, fails on what got slower |
+| `npx 120fps src/Table.tsx` | one component |
+| `npx 120fps src/Table.tsx#Row` | another export |
+| `npx 120fps src/components` | a folder or quoted glob |
+| `npx 120fps src/Table.tsx --vs HEAD` | did my change help? |
+| `npx 120fps` | changes since the last commit |
+| `npx 120fps --vs origin/main` | what this branch changed |
 
-Options:
+A component takes about 4 s on a developer machine, 9 of 10 under 15 s.
 
-- `--json`: full report on stdout, for scripts and agents
-- `--init`: writes `Table.120fps.tsx` to give component real props
-- `--budget mount=50,update=16,interaction=100`: limits in ms,
-  defaults shown; with `--vs` only the limits you set count
-- `--version`, `--help`
-
-Exit code:
-
-- `0`: fine, or none of the changed files is a component
-- `1`: too slow, slower than before, leak, or an exception or endless loop on
-  update, click or removal
-- `2`: could not measure: throws or never ends while rendering, lacks a provider,
-  or a file you name has no component
+- `--vs <ref>`: compare with a git ref
+- `--json`: full report
+- `--init`: writes `Table.120fps.tsx` with editable props
+- `--budget <list>`: ms limits for every component, default
+  `mount=50,update=16,interaction=100`; with `--vs` only yours count
+- `-v`, `--version`, `-h`, `--help`
 
 ## with a coding agent
 
-Add to `CLAUDE.md`, `AGENTS.md` or rules file:
+Add to `CLAUDE.md`/`AGENTS.md`:
 
 ```
 After changing a component, run `npx 120fps <file> --vs HEAD`.
-Fix findings at the file:line they name, run it again, stop when it exits 0.
-To speed up a component, run it without --vs until it exits 0.
+Fix findings at the file:line they name, until it exits 0.
 ```
 
 ## as CI gate
@@ -72,95 +55,76 @@ jobs:
   speed:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       - run: npm ci
       - run: npx 120fps --vs origin/${{ github.base_ref }}
 ```
 
-- GitLab or any other CI needs git with full history (`GIT_DEPTH: 0`) and
-  Node ≥ 22.12:
+pnpm: run `pnpm add -D 120fps` once and change:
 
-  ```sh
-  npm ci
-  git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
-  npx 120fps --vs "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
-  ```
-- Linux images without a desktop browser also need its system libraries, once,
-  as root: `npx playwright-core install-deps chromium`
-- after 4 minutes no further changed component is started; the rest is listed
-- measures only components changed by pull request, and up to 5 that use
-  changed code; old and new version in turns on same machine
-- no baseline files, no calibration per runner
-- slow component that did not get slower: passes, marked "still over budget"
-- on GitHub, writes table into job summary
+```yaml
+      - uses: pnpm/action-setup@v6 # before setup-node; needs packageManager
+      - run: pnpm install --frozen-lockfile # instead of npm ci
+      - run: pnpm exec 120fps --vs origin/${{ github.base_ref }}
+```
 
-## what it finds
-
-- function that eats time, with fix for common causes:
-  `Intl` in loops, nested searches, deep clones, sorting per render
-- re-renders with nothing new to show, and prop or context value causing them
-- components defined while rendering, keys that change, state set from effects
-- layout read and written in turns, styles injected per render
-- lists too long for DOM, cost that grows faster than data
-- timers and listeners left behind, work while idle, endless loops,
-  heavy imports
+- Measures changed components and up to 5 users of changed code. After 4
+  minutes it lists the rest unmeasured.
+- To leave a component out, name what to gate, changed or not:
+  `npx 120fps src/checkout --vs origin/main`
+- Slim Linux images, as root: `npx playwright-core install-deps chromium`
+  (Alpine: `apk add chromium`)
 
 ## props and providers
 
-- props, first match wins:
-  1. `Table.120fps.tsx`, default export: props object (missing props are made up)
-     or component that renders the scene
-  2. `Table.stories.tsx`
-  3. made up from TypeScript types, in plain JavaScript from what the code does with
-     them; lists get 20 entries, empty Vue slots a text
-- `--json`: `props` says which one it was, `given` shows an excerpt of the values
-- providers:
-  - your app's, taken from its entry file or layout
-  - `120fps.setup.tsx` beside `package.json`, inside those of your app
+Props, first match wins: `Table.120fps.tsx` (default export: props or a
+component), `Table.stories.tsx`, else made up.
 
-    ```tsx
-    import { ThemeProvider } from "./src/theme";
+Your app's providers and global styles are picked up. Add others in
+`120fps.setup.tsx` beside `package.json`, in place of the `div`:
 
-    export default ({ children }) => <ThemeProvider>{children}</ThemeProvider>;
-    export const setup = () => { globalThis.fetch = async () => Response.json([]); };
-    ```
-  - one is missing: error names it and prints the setup file to start from
-- Vue plugins, in `120fps.setup.ts`:
+```tsx
+export default ({ children }) => <div className="dark">{children}</div>;
+export const setup = () => { globalThis.fetch = async () => Response.json([]); };
+```
 
-  ```ts
-  import { createPinia } from "pinia";
+Vue plugins, here Pinia, in `120fps.setup.ts`:
 
-  export const install = (app) => app.use(createPinia());
-  ```
-- global styles: taken from entry file or layout
+```ts
+import { createPinia } from "pinia";
 
-## numbers
+export const install = (app) => app.use(createPinia());
+```
 
-- main-thread CPU ms on mid-range phone; machine speed measured and divided out,
-  so numbers hold on a busy laptop or CI runner
-- counted: JavaScript, style, layout, painting, effects, and timers up to 0.5 s
-  that a click or key starts, like a debounced search
-- not counted: longer timers, idle callbacks, network, GPU, CSS animations
-- production build, real Chromium, median of up to 12 rounds (controls: 5)
-- browser: `CHROME_PATH`, else installed Chromium, Chrome or Edge, else
-  downloaded once (`HTTPS_PROXY` counts)
-- `--vs`: change counts only when > 2 ms, > 10 % and outside noise
+## exit codes
+
+- `0`: fine
+- `1`: too slow, slower, hangs, leaks or throws
+- `2`: could not measure: throws or never ends while rendering, or a file you
+  name has no component
+
+A changed file not measured is listed and leaves the exit code.
 
 ## limits
 
-- needs Node ≥ 22.12 and installed dependencies; Yarn: `nodeLinker: node-modules`
-- React ≥ 16, Preact and Vue 3; Svelte, Solid and Angular are skipped
-- runs in browser only: async server components and code that needs Node.js
-  are skipped; measure client components they render
-- no network and no login: stub `fetch` or session in `120fps.setup.tsx`,
-  else you measure loading state or sign-in form
-- variables: from `.env` files, else from `.env.example`
-- monorepo: run it anywhere in the repository; packages need no build
-- never changes your files; what plugins of your build write goes away again
-- main-thread work of one component, no page load and no network time
-- modeled on a mid-range phone, not measured on one
+- Skipped: Svelte, Solid, Angular, async server components, Node.js code.
+- No Yarn Plug'n'Play: set `nodeLinker: node-modules`.
+- No network or login: stub them in the setup file.
+- Umi's runtime config is not applied. Whole Docusaurus pages fail.
+- Not measured: page load, graphics card, CSS animations, later animation
+  frames, timers over 0.5 s.
+- An unchanged component that already failed the same way is skipped.
+- A page over 1.5 GB is an error.
+- Times are scaled to a mid-range phone. Between two runs, those from 5 ms up
+  usually differ by 10 to 15 %, 1 in 10 by over 30 %.
+
+More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),
+[numbers](https://github.com/justinschmitz97/120fps/blob/main/specs/measuring.md#cost),
+[all limits](https://github.com/justinschmitz97/120fps/blob/main/specs/README.md#limits),
+[command line](https://github.com/justinschmitz97/120fps/blob/main/specs/cli.md),
+[changelog](https://github.com/justinschmitz97/120fps/blob/main/CHANGELOG.md).

@@ -7,7 +7,7 @@
   - metric fails: ≥ 1 ms
 - causes searched for: every failing metric, mount, update, 2 slowest
   interactions
-  - `--vs`: failing metrics only
+  - with old version: see comparing
   - share of a function near that limit: up to 4× the samples
 - same cause in several metrics: one finding, its metric is the one it costs
   the most
@@ -16,20 +16,22 @@
   that render beside it
 - cost of a render: its part of the script time React itself took; time that
   belongs to no function and not to React is charged to nobody
-- no place known: none shown, never line 1 instead
+- no place known: none shown; > 100,000 nodes: line 1 of the file
 - place: in project, never inside package
   - several with the same code: the one kept in a variable of that name
 - advice: only what the code proves, else names the condition
-- finding of 0 ms: fails no run, except `leak`
-- slow function: line of the pattern to change, if it holds > 20 % of the time
-  or no line holds > 40 %; else line with > 40 %, else call into package, else
-  first line
+- slow function, place: first that applies
+  - effect without a dependency list: that effect
+  - line of the pattern to change, if it holds > 20 % of the time
+  - line with > 40 %
+  - call into package, else first line
 - library call: charged to project function making it, place: the call
 - callback without name: charged to named function, effect or `useMemo`
   around it; one kept in a variable, also inside `memo()`: that name
 - function has no pattern in > 20 % of its time: general advice
 - failing metric, causes explain less than half
-  - every package with ≥ 25 % of the metric, at its only element, else import
+  - every package with ≥ 25 % of the unexplained time, at its only element,
+    else import
   - no such package: component that is ≥ 40 % of all components and elements,
     at its JSX
   - note with split into script, layout, painting and what to try for the
@@ -61,14 +63,14 @@
   - context: place is the `value` of the provider
   - something below shows other content, or state asked for it: not wasted
   - handler made in a loop: one above it that gets the item
-  - `memo()`: always says to replace what is shown, not change it in place
+  - advice that adds `memo()`: replace shown data, never change it in place
   - component of a package without `memo()`: not reported
   - failing update, nothing else explains it: `memo()` around the component, if
     that saves ≥ 25 %: time of React and of what rendered, not of frames
     - has `memo()` already, or did not render: not reported
 - `remount` by keys: 0 ms for a list without keys
   - new key each time, Vue: share of elements built anew × the metric
-  - place: element in the loop, React; new key each time in a template, Vue
+  - place: element in the loop (React), `:key` in the template (Vue)
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
   - several elements could be the item: the one whose attributes it has, else
@@ -83,7 +85,8 @@
   a type import; cost is its code running once
   - `await import()` in a handler or async function; for rendering, a lazy
     component in a file of its own
-  - import by name only if `* as` or the default is used as a whole
+  - `* as` used as a whole: import by name
+  - package has a file of that name: import from it
 - `leak` left by a package: end it by what it offers, else update it
   - loop: one per mount, starts itself again for 5 s after the last unmount,
     with frames running; ends sooner: an animation
@@ -106,7 +109,8 @@
       whole output has only one, packages included
     - setup, watcher, effect: own words; tracking of reactive data: `shallowRef`
   - function called for every frame: draw less, only on change
-  - `useMemo` only where there is none; time in a package: no pattern counts
+  - `useMemo` only where there is none
+  - time in a package: no pattern counts, except `cloneDeep`
   - Map or Set: search for an equal value, in a list all items share
     - list from a parameter: only if it is long
     - list grows in the loop: kept next to it

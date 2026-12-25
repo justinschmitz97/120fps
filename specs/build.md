@@ -6,15 +6,17 @@
 - workspace root: topmost `package.json`, no higher than repo's `.git`
 - framework, first match:
   - extension `.vue`, `.svelte`, `.astro`
-  - first import from `react`, `preact`, `vue`, `solid-js`, `lit`, or `@jsxImportSource`
+  - first import from `react`, `preact`, `vue`, `solid-js`, `lit` |
+    `@jsxImportSource`
   - dependencies: `react`, then `vue` | `nuxt`, then `preact`, then others
   - none: React
 - Solid, Svelte, Astro, Angular, Lit: `skip`, names library
-- Vue 2, Yarn PnP (`.pnp.cjs`): refused before build, names version | `nodeLinker`
+- Vue 2, Yarn PnP (`.pnp.cjs`): refused before build, names version |
+  `nodeLinker`
 - project's own React, Preact or Vue, never one bundled with 120fps
 - no `vite.config`: `@vitejs/plugin-vue` bundled with 120fps, project's
   `vue/compiler-sfc`
-  - not installed: refused before build, names command of lockfile's package manager
+  - `vue` not installed: refused, names command of lockfile's package manager
 - React 16 + 17: old `ReactDOM.render`; no `react/jsx-runtime`: `createElement`
 - Preact: `preact/compat` for `react` + `react-dom`; no findings about renders
 
@@ -31,7 +33,8 @@
   - `build`, `server`, `base`, `test`
   - deploy, check, report and whole-build framework plugins
 - config fails to load: built without it, with note
-- own plugin fails in `buildStart` (generator that needs PHP): built without it, with note
+- own plugin fails in `buildStart`, like a PHP generator: built without it,
+  with note
   - build then misses a file: plugin's error shown
 - no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
   - tsconfig `paths` + `baseUrl`
@@ -39,7 +42,8 @@
     `rsbuild.config`, object | function
   - `alias` of `package.json` (Parcel)
   - import with nothing but types: dropped, also under `verbatimModuleSyntax`
-  - `react-native-web` in dependencies: used for `react-native`; `.web.*` files first
+  - `react-native-web` in dependencies: used for `react-native`
+    - `.web.*` files first
   - React Compiler when `babel-plugin-react-compiler` in dependencies
   - loaders of webpack config, `plugins` of Babel config: named in note
 - `next.config`: run once per root, 10 s limit, output dropped
@@ -56,7 +60,8 @@
 - own plugins' `closeBundle`: not called
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
-- `.jsx` + `.tsx` in Vue projects: Vue's JSX plugin, never React's runtime
+- `.jsx` + `.tsx` in Vue projects, never React's runtime
+  - project's `@vitejs/plugin-vue-jsx`; missing: error with install command
 - `process.exit()` in `next.config` or `vite.config`: counts as failed to load
 - built `.js` of the repository with source map: findings name the source
   - map is no valid JSON: ignored
@@ -83,13 +88,15 @@
 - unbuilt workspace package: sources used, `dist/x.css` | `.mjs` → `src/x`
   - folder without `index` is no source
 - `@/` + `~/` without config: `src/`, `app/`, root
-- package that `node_modules` code requires but nobody installed: throws when required
-- each line of project code gets lines of its own in the bundle, since the
-  profiler counts by line
-- project's plugins write below root: existing files stay unchanged, new ones
-  deleted at exit; `node_modules` exempt
+- missing package that `node_modules` code requires: throws when required
+- bundle: no line holds code of two source lines of the project
+- config + plugins write below workspace root:
+  - existing files stay unchanged, new ones deleted at exit
+  - `node_modules` exempt; commands they start are not watched
 - import that does not resolve: message names importer, line and next step
-  - `install`, `add` of the lockfile's package manager, `build` | `build:*` script
+  - `install` | `add` with the lockfile's package manager
+  - unbuilt workspace package: its `build`, `generate`, `ready`, `prepare` or
+    `build:*` script
   - tsconfig `paths` to a missing file: names the target
 
 ## stand-ins
@@ -127,18 +134,18 @@
   - local: project's files loaded
   - Google: family `__Name` then `fallback` | generic family; note names fonts
 - `"use server"` files: every export does nothing, note names those in use
-  - error about `undefined` after such a call: not reported
 - Pinia: one store set active as soon as `pinia` loads
 - build reaches `import "server-only"` → `skip`
-- page fails to load for lack of Node.js and a project file pulls in Node's modules → `skip`, names file
+- page fails to load, and a project file pulls in Node's modules: `skip`,
+  names file
 
 ## global styles
 
 - stylesheets + i18n imports of entry file, its imports, Storybook preview
-  - entry is a Next.js `layout`: of all layouts around the file, outer ones first
+  - entry is a Next.js `layout`: all layouts around the file, outer first
 - stylesheets linked in `index.html` | listed in `nuxt.config`
   - none found: conventional one, like `src/index.css` or `app/globals.css`
-- Tailwind 4: compiled before Vite's import step, which drops late `@import`s
+- Tailwind 4: compiled before Vite's `@import` step
   - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note
 - package of a workspace without global stylesheet, component with classes and
@@ -167,6 +174,7 @@
   - outside those of setup file, which win
   - styles rendered as element, like `<CssBaseline />`, `<GlobalStyle />`
     - in `a ? b : c`: those of `c`, if it has providers
+  - providers in both halves of `a ? b : c`: those of `c`
   - Vue: plugins + `app.config.globalProperties` of entry file
   - Vue: `…Provider`, `v-app`, `UApp` in template of
     `App.vue`, with fixed values and imports as props
@@ -191,15 +199,16 @@
     - not a `…Provider`: `open`, and inside parents added before
   - Vue: component named by "must be used within X", open: project's
     `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
-- React, always, without note: TanStack Router, Docusaurus' router, next-i18next with the English texts
-  (only if `i18next` + `react-i18next` resolve from root)
+- React, always, without note:
+  - TanStack Router, Docusaurus' router
+  - next-i18next with the English texts, if `i18next` + `react-i18next`
+    resolve from root
 - Vue, always, without note:
   - Vue Router installed and app's own not applied: empty router
   - `push` + `replace` stay on page, unknown route name resolves to `/`
   - Nuxt: `$route`, `$router`, `$config`, `$colorMode`
   - component with `async setup`: `<Suspense>` around it
   - Quasar CLI: Quasar with all its components, `quasar.css`
-- providers in both halves of `a ? b : c`: those of `c`
 - lazily loaded pages of route tables: left out
   - component shows `RouterView`: kept
 - left out: providers with values from function parameters or `await`
@@ -209,7 +218,6 @@
 ## errors
 
 - `file:line` in project and next step, where known
-- file or package of workspace missing: names folder + script that builds it
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
   - `useLoaderData`: setup with a router whose loader returns real data
