@@ -615,15 +615,20 @@ it("compiles a stylesheet for Tailwind with what only the bundler can resolve", 
     ),
     "node_modules/@tailwindcss/oxide/index.mjs": "export class Scanner { scan() { return []; } }",
     "node_modules/@tailwindcss/node/index.mjs": `export const compile = async (css, { base, customCssResolver }) => {
-      const found = await Promise.all(["#build/ui.css", "tailwindcss"].map((id) => customCssResolver(id, base)));
+      const found = await Promise.all(["#build/ui.css", "tailwindcss", "tw-animate-css"].map((id) => customCssResolver(id, base)));
       return { root: "none", sources: [], build: () => JSON.stringify(found) };
     };`,
   });
   const { transform } = tailwindPlugin(findProject(path.join(root, "Card.jsx")), []) as any;
-  const context = { resolve: async (id: string) => ({ id: id === "tailwindcss" ? "/lib.js" : "/.nuxt/ui.css" }) };
+  const context = {
+    resolve: async (id: string) => {
+      if (id === "tw-animate-css") throw new Error('"." is not exported under the conditions ["import"]');
+      return { id: id === "tailwindcss" ? "/lib.js" : "/.nuxt/ui.css" };
+    },
+  };
   const { code } = await transform.call(context, `@import "tailwindcss";`, path.join(root, "main.css"));
-  // The package's own stylesheet is Tailwind's to find.
-  expect(JSON.parse(code)).toEqual(["/.nuxt/ui.css", null]);
+  // The stylesheets of packages are Tailwind's to find.
+  expect(JSON.parse(code)).toEqual(["/.nuxt/ui.css", null, null]);
 });
 
 describe("the variables of a checkout", () => {

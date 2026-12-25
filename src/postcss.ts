@@ -54,7 +54,8 @@ export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | und
         onDependency() {},
         // It knows no aliases, and what it leaves out it cannot compile either.
         customCssResolver: async (sheet: string, base: string) => {
-          const found = await this.resolve(sheet, path.join(base, "index.css"));
+          // Packages that export nothing but a stylesheet make it throw.
+          const found = await this.resolve(sheet, path.join(base, "index.css")).catch(() => null);
           return found && /\.css$/.test(found.id) ? found.id : undefined;
         },
       });
