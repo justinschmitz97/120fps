@@ -532,6 +532,18 @@ export default function Table() {
     expect(message.length).toBeLessThan(200);
   });
 
+  it("asks a package that only throws a number in production what it means", async () => {
+    const root = tempDir({
+      "package.json": '{ "dependencies": { "react": "*", "texts": "*" } }',
+      "node_modules/texts/package.json": '{ "name": "texts", "type": "module", "exports": "./index.js" }',
+      "node_modules/texts/index.js":
+        'export const read = () => { throw new Error(process.env.NODE_ENV === "production" ? 27 : "No texts yet") };\n',
+      "Title.jsx": 'import { read } from "texts";\nexport default () => <h1>{read()}</h1>;\n',
+    });
+    const { reports } = await measure(root, "Title.jsx");
+    expect(reports[0]!.error!.message).toBe('"No texts yet"');
+  });
+
   it("plays media that is not there, allows a made-up camera and names what stays blank", async () => {
     const source = `import { useEffect, useRef } from "react";
 export default function Studio() {

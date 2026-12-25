@@ -106,7 +106,7 @@ export class Loader {
   private nextAttempt(input: BundleInput, hasLoaded: boolean, error?: Thrown, at?: Location) {
     if (error) {
       const { message } = error;
-      if (input.development === undefined && /^\d*$|minified|errors\.md#\d/i.test(message))
+      if (input.development === undefined && /^"?\d*"?$|minified|errors\.md#\d/i.test(message))
         return { development: true };
       const providers = addKnownProvider(message, input);
       if (providers) return { providers };
