@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts = require("typescript");
-import { argument, COMMAND } from "./env.js";
+import { argument, COMMAND, isFile } from "./env.js";
 import { NothingToMeasure, UserError } from "./types.js";
 
 export interface Project {
@@ -55,8 +55,8 @@ export const modulesAt = (stem: string) => [
 /** What the first group of `pattern` finds in `text`, each time. */
 export const captured = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((match) => match[1]!);
 
-export function firstExisting(directory: string, names: string[]): string | undefined {
-  return names.map((name) => path.join(directory, name)).find((file) => existsSync(file));
+export function firstExisting(directory: string, names: string[], test: (file: string) => boolean = existsSync) {
+  return names.map((name) => path.join(directory, name)).find((file) => test(file));
 }
 
 function ancestors(directory: string): string[] {
@@ -260,8 +260,8 @@ const SHEETS = [
 
 /** The first file for the first of these patterns that has any. */
 function firstMatch(directory: string, patterns: string[]): string | undefined {
-  const [name] = patterns.flatMap((pattern) => globSync(pattern, { cwd: directory }));
-  return name && path.join(directory, name);
+  const names = patterns.flatMap((pattern) => globSync(pattern, { cwd: directory }));
+  return firstExisting(directory, names, isFile);
 }
 
 export const findPage = ({ appRoot }: Project) => firstExisting(appRoot, ["index.html", "public/index.html"]);
@@ -355,6 +355,6 @@ export function localImports(entry: string, { appRoot }: Project): string[] {
   return captured(readFileSync(entry, "utf8"), /from\s+["']([^"']+)["']/g).flatMap((specifier) => {
     const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
     const names = modulesAt(specifier.replace(/^[@~]\//, "")).filter((name) => /\.\w+$/.test(name));
-    return [path.dirname(entry), ...roots].map((base) => firstExisting(base, names)).find(Boolean) ?? [];
+    return [path.dirname(entry), ...roots].map((base) => firstExisting(base, names, isFile)).find(Boolean) ?? [];
   });
 }

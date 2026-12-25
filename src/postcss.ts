@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { importFile, importPackage, nearest, packageDirectory, readPackage, type Project } from "./project.js";
@@ -17,7 +18,12 @@ export async function loadPostcss(project: Project): Promise<{ plugins: any[] } 
     entries.filter(Boolean).map(async (entry) => {
       const [name, options] = [entry].flat();
       if (typeof name !== "string") return entry;
-      const plugin = (await importPackage(name, path.dirname(file))) ?? (await importPackage(name, project.root));
+      // Or a file inside a package, like `tailwindcss/nesting`.
+      const inside = async () => createRequire(file).resolve(name, { paths: [project.root] });
+      const plugin =
+        (await importPackage(name, path.dirname(file))) ??
+        (await importPackage(name, project.root)) ??
+        (await inside().then(importFile, () => {}));
       if (!plugin) throw new Error(`postcss plugin "${name}" from ${path.basename(file)} is not installed`);
       return plugin(options === true ? undefined : options);
     }),

@@ -7,10 +7,12 @@ import { commandIn, environment, madeUpEnv, secretsAbove } from "../src/env.js";
 import { findAppShell, findDocumentAttributes } from "../src/app-shell.js";
 import {
   checkInstalled,
+  findEntry,
   findGlobalImports,
   findProject,
   findSidecar,
   installing,
+  localImports,
   measureInstead,
 } from "../src/project.js";
 import { addKnownProvider, allProviders, explainError, outerProviders, ownProvider } from "../src/providers.js";
@@ -20,7 +22,7 @@ import { UserError } from "../src/types.js";
 import { pathToFileURL } from "node:url";
 import { routeOf, serverActionStubs, shimPlugin } from "../src/shims.js";
 import { nuxtPlugin } from "../src/nuxt.js";
-import { tailwindPlugin } from "../src/postcss.js";
+import { loadPostcss, tailwindPlugin } from "../src/postcss.js";
 import { writeSidecar } from "../src/sidecar.js";
 import { vueWrapper } from "../src/vue-sfc.js";
 import { write, tempDir } from "./files.js";
@@ -155,6 +157,21 @@ it("takes the stylesheets of all layouts around a page, the outer ones first", (
   };
   expect(sheetsFor("app/shop/[id]/page.tsx")).toEqual(["./globals.css", "./shop.css"]);
   expect(sheetsFor("components/Card.tsx")).toEqual(["./globals.css"]);
+});
+
+it("never reads a folder that is named like a file", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    ".git/HEAD": "",
+    "public/pdf.js/LICENSE": "",
+    "src/main.js/LICENSE": "",
+    "src/index.jsx": `import pdf from "../public/pdf.js"; fetch(process.env.API_KEY);`,
+  });
+  const entry = path.join(root, "src/index.jsx");
+  const project = findProject(entry);
+  expect(findEntry(project)).toBe(entry);
+  expect(localImports(entry, project)).toEqual([]);
+  expect(madeUpEnv(project)).toEqual({ API_KEY: "made-up" });
 });
 
 it("stands in for what React 16 does not have yet", async () => {
@@ -438,6 +455,57 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const failure = await build(app(path.join(tmpdir(), "120fps-nowhere")), "src/Card.jsx").catch((error) => error);
     expect(failure.message).toContain("Could not load");
     expect(failure.details.at).toBeUndefined();
+  });
+
+  it("takes the stylesheet that a plugin makes up under another name", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "vite.config.js": `const made = (import.meta.dirname + "/src/__uno.css").replaceAll("\\\\", "/");
+        export default { plugins: [{ name: "uno", resolveId: (id) => (id === "uno.css" ? made : null),
+          load: (id) => (id === made ? ".made-up { color: red }" : null) }] };`,
+      "src/main.jsx": `import "uno.css";`,
+      "src/Card.jsx": `export default () => <p />;`,
+    });
+    const built = await build(root, "src/Card.jsx");
+    expect(built.notes).toEqual([]);
+    expect([...built.assets.values()].join()).toContain(".made-up");
+  });
+
+  it("compiles JSX in a .js file, whatever the tsconfig says about it", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { jsx: "preserve", allowJs: true }, include: ["src"] }),
+      "src/Card.js": `export default () => <p />;`,
+    });
+    expect(await scriptOf(root, "src/Card.js")).toContain('jsx_runtime.jsx("p"');
+  });
+
+  it("takes a postcss plugin that is a file inside a package, and names one that is missing", async () => {
+    const app = (plugin: string) =>
+      tempDir({
+        "package.json": react(),
+        "node_modules/css-tools/package.json": "{}",
+        "node_modules/css-tools/nesting/index.js": `module.exports = () => ({ postcssPlugin: "nesting" });`,
+        "postcss.config.cjs": `module.exports = { plugins: { "${plugin}": {} } };`,
+      });
+    const load = (plugin: string) => loadPostcss(findProject(path.join(app(plugin), "Card.jsx")));
+    expect(await load("css-tools/nesting")).toEqual({ plugins: [{ postcssPlugin: "nesting" }] });
+    await expect(load("css-tools/gone")).rejects.toThrow('"css-tools/gone" from postcss.config.cjs is not installed');
+  });
+
+  it("asks to build a workspace package whose sources have only a folder of that name", async () => {
+    const root = tempDir({
+      ".git/HEAD": "",
+      "package.json": react({ "@acme/ui": "*" }),
+      "packages/ui/package.json": JSON.stringify({ exports: { "./*": "./dist/*.js" }, scripts: { build: "tsc" } }),
+      "packages/ui/src/button/button.jsx": "",
+      "src/Card.jsx": `import Button from "@acme/ui/button"; export default () => <Button />;`,
+    });
+    mkdirSync(path.join(root, "node_modules/@acme"), { recursive: true });
+    symlinkSync(path.join(root, "packages/ui"), path.join(root, "node_modules/@acme/ui"), "junction");
+    await expect(build(root, "src/Card.jsx")).rejects.toMatchObject({
+      details: { fix: "Build that package first, in packages/ui: npm run build" },
+    });
   });
 
   it("passes on what a command of the build said before it failed", async () => {
@@ -918,12 +986,33 @@ describe("the next step for a component that fails", () => {
       /^It renders nothing, and line 3 leads to another page if !user\./,
     ],
     ["the props of any other", "export default () => null;", /^It renders nothing on its own\./],
+    [
+      "no redirect that waits for a click",
+      `export default function Bar() {\n  const pay = () => router.push("/pay");\n  return <Cart onPay={pay} onClose={() => navigate("/")} />;\n}`,
+      /^It renders nothing on its own\./,
+    ],
+    [
+      "a redirect that an effect calls",
+      `export default function Guard() {\n  useEffect(() => {\n    const leave = async () => router.push("/");\n    leave();\n  }, []);\n}`,
+      /^It renders nothing, and line 3 leads to another page\./,
+    ],
   ])("names %s when nothing shows", (_, source, message) => {
     const root = tempDir({ "package.json": "{}", "src/App.tsx": source, "src/pages/Home.tsx": "" });
     const file = path.join(root, "src/App.tsx");
     const empty = new Loader(null!, { props: [] } as never, { file: "src/App.tsx" } as never);
     const given = { ...input, file, setup: undefined, project: findProject(file) };
     expect((empty as unknown as { explain(input: object): UserError }).explain(given).message).toMatch(message);
+  });
+
+  it("finds the redirect of a Vue file in its script only", () => {
+    const source = `<template>\n  <Cart @pay="router.push('/pay')" />\n</template>\n<script setup>\nfunction pay() { router.push("/pay"); }\nonMounted(() => router.replace("/"));\n</script>`;
+    const root = tempDir({ "package.json": "{}", "src/App.vue": source });
+    const file = path.join(root, "src/App.vue");
+    const empty = new Loader(null!, { props: [] } as never, { file: "src/App.vue" } as never);
+    const given = { ...input, file, setup: undefined, project: findProject(file) };
+    expect((empty as unknown as { explain(input: object): UserError }).explain(given).message).toMatch(
+      / line 6 leads /,
+    );
   });
 
   it("does not put the measured component's own providers around it", async () => {

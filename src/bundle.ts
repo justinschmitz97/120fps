@@ -7,7 +7,7 @@ import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
 import { keepFiles, withoutExit } from "./guard.js";
-import { contentOf, environment } from "./env.js";
+import { contentOf, environment, isFile } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin } from "./nuxt.js";
 import { loadPostcss, tailwindPlugin } from "./postcss.js";
@@ -194,6 +194,8 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       rollupOptions: {
         input: ENTRY,
         moduleTypes: { ".js": "jsx" },
+        // Without it, `.js` follows the tsconfig, which may leave the JSX in.
+        ...(project.framework !== "vue" && { transform: { jsx: { runtime: "automatic", development: false } } }),
         // One icon from a package of thousands loads that icon only.
         experimental: { lazyBarrel: true },
         shimMissingExports: true,
@@ -339,8 +341,9 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
         const style = styles[Number(id.slice(STYLE.length))]!;
         const found = await this.resolve(style.specifier, style.importer);
         const file = pathOf(found?.id ?? "");
-        // An alias becomes a path whether or not there is a file.
-        if (found && (existsSync(file) || !posix(file).startsWith(posix(project.workspace)))) return found;
+        // An alias becomes a path, file or not, and keeps the name. A plugin that makes a sheet up changes it.
+        const isMadeUp = path.basename(file) !== path.basename(style.specifier);
+        if (found && (isMadeUp || existsSync(file) || !posix(file).startsWith(posix(project.workspace)))) return found;
         notes.push(`Measured without ${style.specifier}, which does not resolve. Is it built?`);
         return "\0empty:120fps";
       }
@@ -458,7 +461,7 @@ function workspaceSource(id: string, importer: string): string | undefined {
         const stem = entry.replace(/^\.\//, "").replace(/(\.d)?\.\w+$/, "");
         return [stem, stem.replace(/^[^/]+/, "src")];
       });
-  return firstExisting(directory, stems.flatMap(modulesAt));
+  return firstExisting(directory, stems.flatMap(modulesAt), isFile);
 }
 
 function entrySource(input: BundleInput, styleCount: number): string {
