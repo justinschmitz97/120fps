@@ -28,5 +28,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: pnpm exec playwright-core install --with-deps --only-shell chromium
       - run: pnpm test
