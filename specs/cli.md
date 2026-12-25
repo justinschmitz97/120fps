@@ -5,11 +5,12 @@
 - file, `file#Export`, folder or glob; several allowed
   - a file that exists wins over `#`
 - no target: compares components changed since `--vs` ref, default `HEAD`
-- skipped unless named as only target: tests, stories, sidecars, setup files
+- tests, stories, sidecars, setup files: left out unless only such are named
   - their number is named in the first report's notes
 - `.svelte`, `.astro` in folders, globs and changes: listed as `skip`
-- skipped unless named as file: mocks, `node_modules`, `.next`, `.nuxt`,
-  `build`, `dist`, `coverage` outside `src`, `app`, `components`
+- skipped unless named as file: `__tests__`, `__mocks__`, `node_modules`,
+  `.next`, `.nuxt`, `build`, `dist`, `coverage` outside `src`, `app`,
+  `components`
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
 - `.js` counts as component only when it contains JSX
@@ -24,8 +25,10 @@
 - `--vs <ref>`: see comparing
 - `--json`: array of reports on stdout, worst first
   - same fields in every entry; absent → `null`, `also` → `[]`
-  - `version`: of 120fps; `base`: compared ref or `null`
-  - `environment`: `browserVersion`, `deviceFactor`, `build`, `rounds` (max, per kind);
+  - `version`: of 120fps
+  - `base`: compared ref, "the last commit" without `--vs`, else `null`
+  - `environment`: `browserVersion`, `deviceFactor`, `build`,
+    `rounds` (max per kind);
     `null` without browser
   - nothing changed: one `skip` entry, empty `file`, reason in `error`
   - run aborts (wrong usage, no browser, …): one entry, verdict `error`,
@@ -44,9 +47,9 @@
   - a file that fails is named, the rest is written, exit 2
   - together with another option: refused
   - `.vue` component: `<name>.120fps.ts`
-  - props too vaguely typed, or whose value takes > 1,500 chars: named in comment
+  - prop typed too vaguely | value > 1,500 chars: named in comment
 - `--budget mount=50,update=16,interaction=100`: ms, any subset
-  - counts with `--vs` too
+  - counts with `--vs` too; holds for every component of the run
   - repeatable; same name twice: last one wins
 - misspelled option: rejected, closest one named
 - `--vs` without value or unknown ref: error names a valid form
@@ -56,14 +59,13 @@
 
 - `pass`
 - `fail`:
-  - no old version: metric over budget, exception, interaction hang or leak
+  - no old version: metric over budget, exception, hang, leak, idle work with a
+    line of the project, > 100,000 DOM nodes
   - with old version: metric slower, over explicit `--budget`, or `new` finding
     outside the metrics' causes, see comparing
 - `skip`: no component, set of parts, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
-  or broken without the change too
-  - changed lockfile, `package.json`, `.env*`, tsconfig, tool config:
-    cannot be compared
+  or broken without the change too; further cases: see comparing
   - async server component: names a component file it renders
 - `error`: component fails to build or mount, or 120fps itself fails
 - one broken component never stops others
@@ -72,13 +74,14 @@
 
 ## exit code
 
-- 1: any `fail`, also for exception on update, interaction or unmount
+- 1: any `fail`, also exception or hang on update or interaction
 - 2: no `fail`, but
-  - `error`, also for exception while rendering first, or wrong usage
+  - `error`, also exception on mount or removal, endless loop on mount, or
+    wrong usage
   - `skip` of file user named
   - only `skip` in named folder or glob
 - 0: else, also when no component changed or all changed ones are `skip`
-- 130: Ctrl+C; browser process killed
+- 130: Ctrl+C
 
 ## output
 
@@ -96,11 +99,12 @@
   - `fixed`: title only
 - controls not tried: count and 3 names, without hovers, drags and scrolling;
   reasons in JSON
-- one named component, `pass`, made-up props: last lines name `--init`
+- one named component that was measured: last line names `--vs HEAD`
+  - `pass` with made-up props: also `--init`
 - ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
-  - else: one line per component; its step after 5 s without output
+  - else: one line per component; its step after 4.5 s without a new one
 - several components, or changed ones: ends with
   - counts of measured ones, ref compared with, number not measured
   - `FAIL` by times over budget or slower, `ERROR`, `SKIP`; ≤ 40 rows
