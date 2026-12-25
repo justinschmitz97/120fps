@@ -35,6 +35,8 @@
       `setup`: browser or packages missing; `usage`: command
     - page closed while in use (memory, crash): that reason
   - strings on one line, except `fix`
+  - `setup`: also full disk, denied file, a command the build cannot run;
+    `fix` says it is not the component and where to report it, with versions
   - numbers: one decimal
 - `--init`: writes sidecar `<name>.120fps.<ext>` with made up props
   - never overwrites
@@ -64,6 +66,8 @@
   - async server component: names a component file it renders
 - `error`: component fails to build or mount, or 120fps itself fails
 - one broken component never stops others
+- no file named: after 4 minutes no further changed component is started;
+  each is listed as `skip`
 
 ## exit code
 
@@ -104,6 +108,8 @@
 - colors: terminal only; `NO_COLOR` and `FORCE_COLOR` win; no green
 - text of component (labels, exceptions): control characters removed,
   one line, cut after 400 characters
+  - exception messages: quoted, inner `"` as `'`, cut to 196 characters,
+    base64 data URLs as `data:…`
 - values of `.env*` files above the component → `***`
   - also URL-encoded, base64, JSON-escaped, on one line, line by line
   - cut text: also a value's beginning before `…`, from 4 chars

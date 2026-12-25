@@ -20,6 +20,10 @@ export const SCREEN_FRAMES = [
   // An installed Chrome or Edge would contact its maker's servers in the background.
   "--host-resolver-rules=MAP * ~NOTFOUND",
   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+  // Nobody is there to start a video or to allow the camera, and the real one is never used.
+  "--autoplay-policy=no-user-gesture-required",
+  "--use-fake-device-for-media-stream",
+  "--use-fake-ui-for-media-stream",
 ];
 /** A frame starts as soon as there is something to draw: the same work without waiting for the next 1/60 s. */
 const UNLIMITED_FRAMES = [...SCREEN_FRAMES, "--disable-frame-rate-limit", "--disable-gpu-vsync"];
@@ -40,6 +44,11 @@ const CONTENT_TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 const PIXEL = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
+/** A WAV file of 50 ms of silence, in place of videos and sounds that are not there. */
+const SILENCE = Buffer.concat([
+  Buffer.from("UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAAA=", "base64"),
+  Buffer.alloc(400, 128),
+]);
 
 /** `note`: why another browser than the one in `CHROME_PATH` measures. */
 async function launch(args: string[]): Promise<{ browser: Browser; note?: string }> {
@@ -71,10 +80,12 @@ async function launch(args: string[]): Promise<{ browser: Browser; note?: string
   const problem = await download();
   const downloaded = await playwright.chromium.launch({ args }).catch((error: Error) => {
     const isAlpine = existsSync("/etc/alpine-release");
-    const install = isAlpine ? "apk add chromium" : "npx playwright-core install --with-deps chromium";
+    // The exact version: another one would fetch another browser.
+    const { version } = createRequire(import.meta.url)(PLAYWRIGHT);
+    const install = isAlpine ? "apk add chromium" : `npx playwright-core@${version} install-deps chromium`;
     const fix =
       process.platform === "linux" && !problem
-        ? `Install one with the system libraries it needs: ${install}`
+        ? `Add the system libraries the browser needs, as root: ${install}`
         : "Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.";
     throw new UserError(`Could not start a browser: ${problem ?? causeOf(error)}`, { kind: "setup", fix });
   });
@@ -87,6 +98,7 @@ const CHROMIUM_PATHS = [
   path.join(process.env.LOCALAPPDATA ?? "", "Chromium/Application/chrome.exe"),
 ];
 
+const PLAYWRIGHT = createRequire(import.meta.url).resolve("playwright-core/package.json");
 const causeOf = ({ message }: Error) =>
   /error while loading shared libraries: .*/.exec(message)?.[0] ??
   message.replace(/^browserType\.launch: \s*/, "").split("\n")[0]!;
@@ -96,7 +108,7 @@ async function download(): Promise<string | undefined> {
   let state = "No Chromium, Chrome or Edge found. Downloading Chromium once";
   const show = () => writeSync(2, process.stderr.isTTY ? `\r\x1b[K${state}…` : `${state}…\n`);
   show();
-  const cli = path.join(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")), "cli.js");
+  const cli = path.join(path.dirname(PLAYWRIGHT), "cli.js");
   const installer = spawn(process.execPath, [cli, "install", "--only-shell", "chromium"], { stdio: "pipe" });
   // The run may end before the download does.
   process.once("exit", () => installer.kill());
@@ -296,13 +308,16 @@ export class Stage {
     const asset = isOwn ? readAsset(this.bundle, pathname) : undefined;
     if (asset) {
       const contentType = CONTENT_TYPES[path.extname(pathname)] ?? "application/octet-stream";
-      return route.fulfill({ contentType, body: Buffer.from(asset) });
+      // Without the header Chrome does not start a worker under the policy of the page.
+      const headers = { "Cross-Origin-Embedder-Policy": "credentialless" };
+      return route.fulfill({ contentType, body: Buffer.from(asset), headers });
     }
     // Data requests stay open: the component shows its loading state instead of choking on a made-up answer.
     const address = (isOwn ? pathname : href.split("?")[0]!).replace(SECRET, "…");
     if (/^(fetch|xhr)$/.test(type)) return void this.requests.add(`${request.method()} ${address}`);
-    if (/^(image|font|stylesheet|script|eventsource|ping)$/.test(type)) this.missing.add(isOwn ? pathname : host);
+    if (/^(image|media|font|stylesheet|script|eventsource|ping)$/.test(type)) this.missing.add(isOwn ? pathname : host);
     if (type === "image") return route.fulfill({ contentType: "image/gif", body: PIXEL });
+    if (type === "media") return route.fulfill({ contentType: "audio/wav", body: SILENCE });
     const headers = { "Access-Control-Allow-Origin": "*" };
     return route.fulfill({ status: 404, contentType: "application/json", body: "null", headers });
   }
@@ -329,7 +344,7 @@ export class Stage {
   get gaps(): string[] {
     return [
       ...listed("No network here. To measure with data, stub fetch in 120fps.setup.tsx for", [...this.requests]),
-      ...listed("Not loaded, since it is not in the project and there is no network here", [...this.missing]),
+      ...listed("Not in the project and no network here, so what these show or do is missing", [...this.missing]),
       ...this.fallout,
     ];
   }
@@ -442,16 +457,14 @@ export class Stage {
 
   async takeErrors() {
     const errors = await this.run(() => window.__fps.takeErrors());
-    return errors
-      .map((error) => ({ ...error, message: error.message.trim().replace(/\s+/g, " ") }))
-      .filter(({ message, stack, isLate, afterAction }) => {
-        const at = locateStack(this, stack);
-        const place = at ? `${path.basename(at.file)}:${at.line}` : "a library";
-        const reason = "maybe since server actions return nothing here, so that step's number is not usable";
-        if (afterAction) this.fallout.add(`${place} throws, ${reason}: ${message}`);
-        // A library that stumbles over its own animation once the component is gone does no harm.
-        return !afterAction && (!isLate || at);
-      });
+    return errors.filter(({ message, stack, isLate, afterAction }) => {
+      const at = locateStack(this, stack);
+      const place = at ? `${path.basename(at.file)}:${at.line}` : "a library";
+      const reason = "maybe since server actions return nothing here, so that step's number is not usable";
+      if (afterAction) this.fallout.add(`${place} throws, ${reason}: ${message}`);
+      // A library that stumbles over its own animation once the component is gone does no harm.
+      return !afterAction && (!isLate || at);
+    });
   }
 
   close(): Promise<void> {

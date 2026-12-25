@@ -24,16 +24,38 @@ export const emptyReport = (file: string): Report => ({
   notes: [],
 });
 
+const reportAt = () =>
+  `https://github.com/justinschmitz97/120fps/issues (120fps ${VERSION}, Node ${process.version}, ${process.platform})`;
+
+/** What the system refuses says nothing about the component. */
+const SYSTEM_ERRORS: Record<string, string> = {
+  ENAMETOOLONG: "The path is too long for Windows: move the project to a shorter folder.",
+  ENOSPC: "The disk is full: free some space, then run it again.",
+  EACCES: "No permission: give your user access to that file or folder, then run it again.",
+  EPERM: "The system refused: close what holds that file, then run it again.",
+};
+
 export function describeError(error: unknown): NonNullable<Report["error"]> {
-  if (error instanceof UserError) return { message: error.message, ...error.details };
-  if ((error as NodeJS.ErrnoException)?.code === "ENAMETOOLONG")
-    return { kind: "setup", message: "The path is too long for Windows: move the project to a shorter folder." };
-  const stack = String((error as Error)?.stack ?? error).split("\n");
-  return {
-    kind: "internal",
-    message: `120fps itself failed: ${stack.slice(0, 4).join("\n")}`,
-    fix: `Report it: https://github.com/justinschmitz97/120fps/issues (120fps ${VERSION}, Node ${process.version}, ${process.platform})`,
-  };
+  const { code = "", path: refused = code } = (error ?? {}) as NodeJS.ErrnoException;
+  const system = SYSTEM_ERRORS[code];
+  if (!(error instanceof UserError) && !system) {
+    const stack = String((error as Error)?.stack ?? error).split("\n");
+    const message = `120fps itself failed: ${stack.slice(0, 4).join("\n")}`;
+    return { kind: "internal", message, fix: `Report it: ${reportAt()}` };
+  }
+  let known: NonNullable<Report["error"]> =
+    error instanceof UserError
+      ? { message: error.message, ...error.details }
+      : { kind: "setup", message: `${system} (${refused})` };
+  // A plugin that calls a program of its own, such as a code generator in another language.
+  const command = known.kind === "build" && /Command failed: (.+)/.exec(known.message)?.[1];
+  if (command) {
+    const fix = `Run it in your project folder to see why it fails: ${command}`;
+    known = { kind: "setup", message: `A command that your build runs failed: ${command}`, fix };
+  }
+  if (known.kind !== "setup") return known;
+  const whose = `This is about this machine or installation, not your component. If 120fps is wrong, report it: ${reportAt()}`;
+  return { ...known, fix: known.fix ? `${known.fix}\n${whose}` : whose };
 }
 
 /** Also the beginning that is left of a secret where a text was cut short. */

@@ -29,7 +29,7 @@ Providers: 120fps.setup.tsx beside package.json,
 Times are main-thread milliseconds on a mid-range phone.
 Exit code: 0 fine, 1 too slow/slower/hangs/leaks/throws, 2 could not measure
 (throws while rendering, or a file you name has no component). A changed file
-that cannot be measured is listed and leaves the exit code as it is.`;
+not measured, also one past 4 minutes, is listed and leaves the exit code.`;
 
 const OPTIONS = {
   vs: { type: "string" },
@@ -110,7 +110,14 @@ async function main(): Promise<number> {
   const { isTTY, columns } = process.stdout;
   const show = (text: string) => print(isTTY ? format.wrap(text, Math.max(40, columns)) : text);
   const reports: Report[] = [];
+  const skip = (file: string, message: string) =>
+    reports.push({ ...format.emptyReport(relative(file)), verdict: "skip", error: { message } });
+  const forOne = `${COMMAND} <file> --vs ${values.vs ?? "HEAD"}`;
   for (const [index, target] of targets.entries()) {
+    if (!positionals.length && performance.now() > CHANGES_MS) {
+      skip(target.file, `No component is started after ${CHANGES_MS / 60_000} minutes. Measure it with: ${forOne}`);
+      continue;
+    }
     const label = `${targets.length > 1 ? `${index + 1} of ${targets.length} ` : ""}${relative(target.file)}`;
     status(`${label}…`, true);
     const { measure } = await import("./measure.js");
@@ -135,12 +142,10 @@ async function main(): Promise<number> {
     reports.push(report);
     if (!values.json) show(`${format.formatReport(report, hasColor)}\n`);
   }
-  const skip = (file: string, message: string) =>
-    reports.push({ ...format.emptyReport(relative(file)), verdict: "skip", error: { message } });
   for (const file of users.slice(MAX_USERS))
     skip(file, `Uses code that changed, but only the ${MAX_USERS} nearest such components are measured.`);
-  const naming = `Name one it affects: ${COMMAND} <file> --vs ${values.vs ?? "HEAD"}`;
-  for (const file of unused) skip(file, `Changed, but no component imports it by itself. ${naming}`);
+  for (const file of unused)
+    skip(file, `Changed, but no component imports it by itself. Name one it affects: ${forOne}`);
   for (const file of leftOut)
     skip(file, `Changed, but left out as build output. To measure it: ${COMMAND} ${argument(file)}`);
   for (const file of changes?.uncomparable ?? [])
@@ -214,6 +219,8 @@ function useScratch(): string {
 }
 
 const MAX_USERS = 5;
+/** A check of a pull request has to end. */
+const CHANGES_MS = 240_000;
 
 interface Target {
   file: string;

@@ -152,6 +152,21 @@ describe("the report", () => {
     expect(describeError(long).message).toContain("The path is too long");
   });
 
+  it.each([
+    ["what the system refuses", { code: "ENOSPC" }, "setup", "The disk is full"],
+    [
+      "a command that the build cannot run",
+      new UserError("Build failed: Error: Command failed: php artisan wayfinder:generate", { kind: "build" }),
+      "setup",
+      "A command that your build runs failed: php artisan wayfinder:generate",
+    ],
+    ["a browser that does not start", new UserError("No browser.", { kind: "setup" }), "setup", "No browser."],
+  ])("calls %s a fault of the machine and says where to report it", (_, thrown, kind, message) => {
+    const error = describeError(thrown);
+    expect([error.kind, error.message.startsWith(message)]).toEqual([kind, true]);
+    expect(error.fix).toMatch(/not your component\. .+issues \(120fps [\d.]+, Node v/);
+  });
+
   it("keeps a message on one line and hides what a .env file holds, however it is written", () => {
     const secret = "s3cr3t key";
     const forms = [secret, encodeURIComponent(secret), Buffer.from(secret).toString("base64")];
@@ -417,8 +432,9 @@ describe("the browser", () => {
     const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", ...programs];
     const env = { ...Object.fromEntries(places.map((name) => [name, root])), HTTPS_PROXY: "http://127.0.0.1:9" };
     const { code, stdout, stderr } = await run(root, ["Card.jsx"], { env });
-    expect(`${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "")).toBe(
-      "Could not start a browser: connect ECONNREFUSED 127.0.0.1:9\n→ Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.\n",
+    const said = `${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "");
+    expect(said.replace(/\(120fps .*\)/, "(…)")).toBe(
+      "Could not start a browser: connect ECONNREFUSED 127.0.0.1:9\n→ Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.\nThis is about this machine or installation, not your component. If 120fps is wrong, report it: https://github.com/justinschmitz97/120fps/issues (…)\n",
     );
     expect(code).toBe(2);
   });

@@ -95,12 +95,23 @@ const fps = (window.__fps = { ...api, ...empty, ready: false, isLive: true, isLa
 
 // --- errors ---
 
-function report(error: unknown): void {
+/** What a component throws is its text, so it must not read like lines of ours. */
+function quote(text: string): string {
+  const line = text
+    .replace(/data:[^,\s]*;base64,[\w+/=]+/g, "data:…")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replaceAll('"', "'");
+  // Short enough that nobody who cuts messages at 200 cuts off the closing mark.
+  return line && `"${line.length > 196 ? `${line.slice(0, 195)}…` : line}"`;
+}
+
+function report(error: unknown, shown = quote): void {
   const { name, message, stack = "" } = error instanceof Error ? error : new Error(String(error));
   // A cleanup that aborts its request rejects it, since requests stay open here.
   if (/ResizeObserver loop/.test(message) || name === "AbortError") return;
   const afterAction = fps.calledAction && /undefined/.test(message);
-  if (fps.errors.length < 20) fps.errors.push({ message, stack, isLate: fps.isLate, afterAction });
+  if (fps.errors.length < 20) fps.errors.push({ message: shown(message), stack, isLate: fps.isLate, afterAction });
 }
 window.addEventListener("error", (event) => report(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => report(event.reason));
@@ -114,7 +125,7 @@ function takeErrors(): State["errors"] {
 
 /** Without a click the component itself ends the page, over and over for a user. */
 function reportEnd(what: string): void {
-  if (!navigator.userActivation.isActive) report(new Error(`It ${what} by itself, so nobody could use it.`));
+  if (!navigator.userActivation.isActive) report(new Error(`It ${what} by itself, so nobody could use it.`), String);
 }
 (window as unknown as { navigation: EventTarget }).navigation.addEventListener("navigate", (event) => {
   if ((event as Event & { navigationType: string }).navigationType === "reload") reportEnd("reloads the page");
@@ -249,6 +260,13 @@ async function step(action: "render" | "update" | "unmount", scene = 0, size?: S
   if (action === "unmount") await idle();
   await settle();
 }
+
+const { getContext } = HTMLCanvasElement.prototype;
+const GPU_NOTE = "It draws with WebGL or WebGPU. Only main-thread time is counted, not what the graphics card does.";
+HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: unknown) {
+  if (/^webg(l|pu)/.test(type) && !fps.notes.includes(GPU_NOTE)) fps.notes.push(GPU_NOTE);
+  return getContext.call(this, type, options);
+} as typeof getContext;
 
 // --- what is on the page ---
 
