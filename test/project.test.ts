@@ -4,7 +4,7 @@ import path from "node:path";
 import * as vite from "vite";
 import { describe, expect, it } from "vitest";
 import { commandIn, environment, madeUpEnv, secretsAbove } from "../src/env.js";
-import { findAppShell } from "../src/app-shell.js";
+import { findAppShell, findDocumentAttributes } from "../src/app-shell.js";
 import {
   checkInstalled,
   findGlobalImports,
@@ -155,7 +155,10 @@ it(
   async () => {
     const root = tempDir({
       "package.json": JSON.stringify({ dependencies: { react: "*" } }),
-      "vite.config.js": `export default { plugins: [{ name: "routes", buildStart() { this.error("needs PHP"); } }] };`,
+      "vite.config.js": `export default { plugins: [
+        { name: "routes", buildStart() { this.error("needs PHP"); } },
+        { name: "sizes", closeBundle() { throw new Error("no dist"); } },
+      ] };`,
       "node_modules/watcher/package.json": "{}",
       "node_modules/watcher/index.js": `try { require("not-installed"); } catch {}`,
       "src/server.js": `import fs from "node:fs"; import "watcher"; export const read = () => fs.readFileSync("a");`,
@@ -166,6 +169,18 @@ it(
     expect(path.normalize(built.serverFile!)).toBe(path.join(root, "src/server.js"));
   },
 );
+
+/** What the module sets on a page's `<html>` and `<body>`. */
+function attributesFrom(source: string) {
+  const set: Record<string, Record<string, string>> = { html: {}, body: {} };
+  const document = {
+    querySelector: (tag: string) => ({
+      setAttribute: (name: string, value: string) => (set[tag]![name] = value),
+    }),
+  };
+  new Function("document", source)(document);
+  return set;
+}
 
 /** The page's own scripts only exist once they are compiled. */
 async function build(root: string, name: string) {
@@ -180,6 +195,40 @@ const scriptOf = async (root: string, name: string) => String((await build(root,
 describe("building the way the project's own bundler does", { timeout: 60_000 }, () => {
   const react = (dependencies: Record<string, string> = {}) =>
     JSON.stringify({ dependencies: { react: "*", ...dependencies } });
+
+  it("gives a static image its size as Next does, to require() too", async () => {
+    const root = tempDir({
+      "package.json": react({ next: "*" }),
+      "node_modules/next/package.json": "{}",
+      "node_modules/next/dist/compiled/image-size/index.js": "module.exports = () => ({ width: 40, height: 30 });",
+      "src/a.png": "png",
+      "src/Card.jsx": `export default () => <p>{require("./a.png").default.width}</p>;`,
+    });
+    expect(await scriptOf(root, "src/Card.jsx")).toContain("width: 40");
+  });
+
+  it("says which file no plugin can read, in place of importing it as nothing", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "src/data.yaml": "title: Hello\n",
+      "src/Card.jsx": `import data from "./data.yaml"; export default () => <p>{data}</p>;`,
+    });
+    await expect(build(root, "src/Card.jsx")).rejects.toThrow("No plugin of this build reads src/data.yaml.");
+  });
+
+  it("takes the classes of index.html and names the stylesheets it links from elsewhere", async () => {
+    const root = tempDir({
+      "package.json": react(),
+      "index.html": `<html lang="de" class="<%= theme %>"><head><link rel="stylesheet" href="//fonts.test/a.css?v=1"></head>
+<body class="font-sans" data-side="left" data-mode='{{ mode }}' onload="go()"></body></html>`,
+      "src/Card.jsx": `export default () => <p />;`,
+    });
+    const built = await build(root, "src/Card.jsx");
+    expect(built.notes).toEqual([expect.stringContaining("these stylesheets are missing: //fonts.test/a.css.")]);
+    expect(String(built.assets.get("/entry.js"))).toContain("font-sans");
+    const { source } = findDocumentAttributes(findProject(path.join(root, "src/Card.jsx")), [])!;
+    expect(attributesFrom(source)).toEqual({ html: { lang: "de" }, body: { class: "font-sans", "data-side": "left" } });
+  });
 
   it.each([
     ["an @import of a file that is not there", { "src/index.css": '/* theme */\n@import "./nope.css";\n' }],
@@ -669,15 +718,15 @@ export default function App({ brand }) {
 it("lets the app's state choose between the providers of two branches", () => {
   const root = tempDir({
     "package.json": "{}",
-    "src/main.jsx": `import { ThemeProvider, CacheProvider, themes, useDirection } from "ui";
+    "src/main.jsx": `import { ThemeProvider, CacheProvider, CssBaseline, themes, useDirection } from "ui";
 export default function App() {
   const isRtl = useDirection() === "rtl";
-  return isRtl ? <CacheProvider><ThemeProvider theme={themes.rtl}><Page /></ThemeProvider></CacheProvider> : <ThemeProvider theme={themes.ltr}><Page /></ThemeProvider>;
+  return isRtl ? <CacheProvider><ThemeProvider theme={themes.rtl}><CssBaseline /><Page /></ThemeProvider></CacheProvider> : <ThemeProvider theme={themes.ltr}><CssBaseline /><Page /></ThemeProvider>;
 }`,
   });
   const [shell] = findAppShell(findProject(path.join(root, "src/main.jsx"))).shell!.values();
   expect(shell).toContain(
-    "return isRtl ? <><CacheProvider><ThemeProvider theme={themes.rtl}>{children}</ThemeProvider></CacheProvider></> : <><ThemeProvider theme={themes.ltr}>{children}</ThemeProvider></>;",
+    "return isRtl ? <><CacheProvider><ThemeProvider theme={themes.rtl}><CssBaseline />{children}</ThemeProvider></CacheProvider></> : <><ThemeProvider theme={themes.ltr}><CssBaseline />{children}</ThemeProvider></>;",
   );
 });
 
@@ -699,6 +748,69 @@ export default ({ brand }) => <StoreProvider store={store}><ThemeProvider theme=
   });
   const [shell] = findAppShell(findProject(path.join(root, "src/main.jsx"))).shell!.values();
   expect(shell).toContain("<StoreProvider store={store}>{children}</StoreProvider>");
+});
+
+it("takes along what a Vue app puts on every component", () => {
+  const root = tempDir({
+    "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+    "src/main.js": `import { createApp } from "vue";
+import { money } from "./money";
+const app = createApp({});
+app.config.globalProperties.$money = money;`,
+    "src/money.js": "export const money = String;",
+  });
+  const [shell] = findAppShell(findProject(path.join(root, "src/main.js"))).shell!.values();
+  expect(shell).toContain("app.config.globalProperties.$money = money;");
+});
+
+it("gives html and body what the layout writes on them, without what only the running app knows", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "app/[lang]/layout.jsx": `const theme = "dark";
+const cn = (...names) => names.join(" ");
+export default async function Layout({ children, params, isOpen }) {
+  const { lang } = await params;
+  const font = "inter";
+  const mode = useMode();
+  const props = { "data-font": font, hidden: true };
+  return (
+    <html lang={lang} dir="ltr" {...props}>
+      <body className={cn(theme, isOpen && "open", mode)} data-theme={theme + lang}>{children}</body>
+    </html>
+  );
+}`,
+  });
+  const { source } = findDocumentAttributes(findProject(path.join(root, "src/Card.jsx")), [])!;
+  expect(attributesFrom(source)).toEqual({ html: { dir: "ltr", "data-font": "inter" }, body: { class: "dark" } });
+});
+
+it("stands in for next/font with the family, the classes and the variable an app relies on", () => {
+  const notes: string[] = [];
+  const root = tempDir({ "package.json": JSON.stringify({ dependencies: { next: "*" } }) });
+  const plugin = shimPlugin(findProject(path.join(root, "Card.jsx")), notes);
+  const { load, transform, generateBundle } = plugin as unknown as Record<string, (...args: unknown[]) => any>;
+
+  const layout = `import { Source_Sans_3 as Sans } from "next/font/google";
+import localFont from "next/font/local";
+localFont({ src: [{ path: "fonts/a.woff2" }] });`;
+  const { code } = transform!(layout, "/app/layout.jsx");
+  expect(code.split("\n")).toHaveLength(3);
+  expect(code).toContain(`path: new URL("./fonts/a.woff2", import.meta.url).href`);
+  expect(code).toContain(`const Sans = (options) => __googleFont(options, "Source_Sans_3");`);
+  generateBundle!({}, {});
+  expect(notes).toEqual([expect.stringContaining("show in a fallback font: Source Sans 3.")]);
+
+  const rules: string[] = [];
+  const document = { head: { append: (style: { textContent: string }) => rules.push(style.textContent) } };
+  const source = load!("\0next/font/local").replace("export default", "return");
+  const font = new Function("document", source)({ ...document, createElement: () => ({}) });
+  const family = "__Source_Sans_3, sans-serif";
+  expect(font({ variable: "--font-sans", weight: "700" }, "Source_Sans_3")).toEqual({
+    className: "__font1",
+    variable: "__font1_var",
+    style: { fontFamily: family, fontWeight: 700 },
+  });
+  expect(rules).toEqual([`.__font1{font-family:${family};font-weight:700}.__font1_var{--font-sans:${family}}`]);
 });
 
 it("wraps like the root of a Vue app, without what its state decides", () => {

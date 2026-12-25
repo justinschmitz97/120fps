@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import path from "node:path";
 import ts = require("typescript");
-import { findEntry, firstExisting, localImports, PREVIEWS, type Project } from "./project.js";
+import { captured, findEntry, firstExisting, localImports, posix, PREVIEWS, type Project } from "./project.js";
 import { vueWrapper } from "./vue-sfc.js";
 
 /** The app's theme providers, and whether they need nothing that only the running app knows. */
@@ -8,6 +9,7 @@ export type Themes = Map<ts.JsxOpeningElement, boolean>;
 const PROVIDER = /(Providers?|Router|Theme|Store|Context)$/;
 /** Styles for the whole page that libraries like styled-components and MUI render as an element. */
 const GLOBAL_STYLES = /^(CssBaseline|\w*(Global|Base|Normalize|Reset)(Styles?|Css|CSS))$/;
+const ATTRIBUTE = /^(class|className|lang|dir|data-[\w-]+)$/;
 
 /** Reads the providers around the app's root: for its entry file and what that imports, a module that wraps any component. */
 export function findAppShell(project: Project): { shell?: Map<string, string>; themes: Themes } {
@@ -34,6 +36,73 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
     if (source) sources.set(file, source);
   }
   return { ...(sources.size && { shell: sources }), themes };
+}
+
+/** A module that gives `<html>` and `<body>` what `index.html`, the root layout or `_document` write on them. */
+export function findDocumentAttributes(project: Project, notes: string[]): { id: string; source: string } | undefined {
+  const page = firstExisting(project.appRoot, ["index.html", "public/index.html"]);
+  const layouts = globSync("{,src/}{app/{,*/,*/*/}layout,pages/_document}.{tsx,jsx,js}", { cwd: project.root });
+  const files = [page ?? [], findEntry(project) ?? [], layouts.map((name) => path.join(project.root, name))].flat();
+  const texts = new Map(files.map((file) => [file, readFileSync(file, "utf8").replace(/<!--[\s\S]*?-->/g, "")]));
+  const sheet = /<link\b(?=[^>]*(?:stylesheet|fonts\.googleapis))[^>]*?href=["']((?:https?:)?\/\/[^"'?]+)/g;
+  const remote = [...new Set(captured([...texts.values()].join(), sheet))].join(", ");
+  if (remote)
+    notes.push(
+      `There is no network while measuring, so these stylesheets are missing: ${remote}. To include them, install them as packages and import them.`,
+    );
+  const blocks = [...(texts.get(page!) ?? "").matchAll(/<(html|body)\s([^>]*)>/gi)].map(([, tag, written]) => {
+    // Placeholders are filled by the server or the bundler.
+    const pairs = [...written!.matchAll(/([\w-]+)=(["'])((?:(?!\2|<%|\{\{|%\w+%)[^])*)\2/g)];
+    return `__put("${tag}", ${JSON.stringify(Object.fromEntries(pairs.map(([, name, , value]) => [name, value])))});`;
+  });
+  const top = new Set<ts.Statement>();
+  for (const [file, text] of texts) {
+    if (!/\.[jt]sx?$/.test(file) || !/<(html|Html|body)\b/.test(text)) continue;
+    const program = ts.createProgram([file], { allowJs: true, noResolve: true, noLib: true, types: [] });
+    const [tree, checker] = [program.getSourceFile(file)!, program.getTypeChecker()];
+    const visit = (node: ts.Node) => {
+      node.forEachChild(visit);
+      if (!ts.isJsxOpeningLikeElement(node)) return;
+      const tag = node.tagName.getText().toLowerCase();
+      if (tag !== "html" && tag !== "body") return;
+      const body = ts.findAncestor(node, ts.isFunctionLike)?.getChildren().find(ts.isBlock);
+      // A hook's answer is there only while the app renders.
+      const isOwn = (one: ts.Statement) => ts.isVariableStatement(one) && !/\buse([A-Z]\w*)?\(/.test(one.getText());
+      const scope = [...tree.statements, ...(body?.statements.filter(isOwn) ?? [])];
+      // Of `cn("a", isDark && "dark")` the first part is known.
+      const known = (value: ts.Node): ts.Node[] => {
+        if (declarationsFor([value], scope, checker)) return [value];
+        if (ts.isCallExpression(value)) return value.arguments.flatMap(known);
+        if (!ts.isTemplateExpression(value)) return [];
+        return [value.head, ...value.templateSpans.flatMap((span) => [span.expression, span.literal])].flatMap(known);
+      };
+      for (const attribute of node.attributes.properties) {
+        const name = ts.isJsxSpreadAttribute(attribute) ? "" : attribute.name.getText();
+        const given = ts.isJsxSpreadAttribute(attribute) ? attribute.expression : attribute.initializer;
+        const value = given && ts.isJsxExpression(given) ? given.expression : given;
+        if (!value || (name && !ATTRIBUTE.test(name))) continue;
+        const parts = known(value);
+        const isWhole = parts[0] === value;
+        // Half of a language or of a theme's name would be a wrong one.
+        if (!parts.length || (!isWhole && !name.startsWith("class"))) continue;
+        const needed = declarationsFor(parts, scope, checker)!;
+        for (const statement of needed) if (statement.parent === tree) top.add(statement);
+        const inside = needed.filter((statement) => statement.parent !== tree).map((statement) => statement.getText());
+        const code = parts.map((one) => (ts.isTemplateLiteralToken(one) ? JSON.stringify(one.text) : one.getText()));
+        const joined = isWhole ? code[0] : `[${code.join()}].filter((part) => typeof part === "string").join(" ")`;
+        const object = name ? `{ "${name}": ${joined} }` : joined;
+        blocks.push(`try {\n${inside.join("\n")}\n__put("${tag}", ${object});\n} catch {}`);
+      }
+    };
+    visit(tree);
+    if (blocks.length) break;
+  }
+  if (!blocks.length) return;
+  const statements = [...top].map((statement) => statement.getText());
+  const put = `const __put = (tag, attributes) => { for (const [name, value] of Object.entries(attributes)) if (${ATTRIBUTE}.test(name) && /^(string|number)$/.test(typeof value)) document.querySelector(tag).setAttribute(name.replace("className", "class"), value); };`;
+  // In the folder of the last file read, so that the layout's relative imports resolve.
+  const from = [...top][0]?.getSourceFile().fileName ?? project.appRoot + "/index.html";
+  return { id: posix(path.join(path.dirname(from), "120fps.tsx")), source: [...statements, put, ...blocks].join("\n") };
 }
 
 /** `present` has the providers that files further out already bring. */
@@ -86,7 +155,10 @@ function reactShell(
 
 function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
   // Only the app's own state decides about `isDark && <DarkGlobalStyle />`.
-  if (ts.isBinaryExpression(node) || ts.isConditionalExpression(node)) return [];
+  if (ts.isBinaryExpression(node)) return [];
+  // `isRtl ? <RtlTheme>… : <Theme>…` renders them in either branch, so one of the two has them all.
+  if (ts.isConditionalExpression(node))
+    return nestedProviders(node.whenFalse).length ? globalStyles(node.whenFalse) : [];
   if (ts.isJsxSelfClosingElement(node) && GLOBAL_STYLES.test(node.tagName.getText())) return [node];
   return node.getChildren().flatMap(globalStyles);
 }
@@ -111,6 +183,8 @@ function vueShell(tree: ts.SourceFile, checker: ts.TypeChecker): string | undefi
   };
   const visit = (node: ts.Node) => {
     node.forEachChild(visit);
+    if (ts.isBinaryExpression(node) && /^app\.config\.globalProperties\b/.test(node.left.getText()))
+      add(`${node.getText()};`, [node.right]);
     if (!ts.isCallExpression(node)) return;
     const { expression } = node;
     const given = [...node.arguments];

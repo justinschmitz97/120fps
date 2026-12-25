@@ -1,4 +1,5 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Alias, Plugin, Rollup } from "vite";
@@ -42,7 +43,7 @@ const SHIMS: Record<string, string> = {
   "next/image": `import { createElement as h, forwardRef } from "react";
 const url = (src) => src?.default?.src ?? src?.src ?? src;
 export const getImageProps = ({ src, fill, priority, loader, quality, placeholder, blurDataURL, unoptimized, overrideSrc, style, ...rest }) =>
-  ({ props: { ...rest, src: url(src), style: fill ? { position: "absolute", inset: 0, width: "100%", height: "100%", ...style } : style } });
+  ({ props: { ...(!fill && !rest.width && !rest.height && { width: src?.width, height: src?.height }), ...rest, src: url(src), style: fill ? { position: "absolute", inset: 0, width: "100%", height: "100%", ...style } : style } });
 export default forwardRef((props, ref) => h("img", { ...getImageProps(props).props, ref }));`,
   "next/link": `import { createElement as h, forwardRef } from "react";
 export const useLinkStatus = () => ({ pending: false });
@@ -61,7 +62,18 @@ export default (load, options = {}) => { const { loader = load, loading: Loading
   return (props) => h(Suspense, { fallback: Loading ? h(Loading, {}) : null }, h(C, props)); };`,
   "next/headers": `const store = { get() {}, getAll: () => [], set() {}, delete() {}, has: () => false };
 export const cookies = async () => store; export const headers = async () => new Headers(); export const draftMode = async () => ({ isEnabled: false, enable() {}, disable() {} });`,
-  "next/font/local": `export default () => ({ className: "", variable: "", style: {} });`,
+  // Also what next/font/google calls, with the name of the font and no file: only the network has it.
+  "next/font/local": `let count = 0;
+export default ({ src, variable, weight, style, fallback } = {}, name) => {
+  const id = "__font" + ++count, face = "__" + (name ?? "local" + count);
+  const generic = /Mono|Code/.test(name) ? "monospace" : /(?<!Sans_)Serif|Playfair|Lora|Merriweather|Garamond|Fraunces/.test(name) ? "serif" : "sans-serif";
+  const family = [face, ...(fallback ?? [generic])].join(", ");
+  for (const one of [src ?? []].flat()) { const font = new FontFace(face, 'url("' + (one.path ?? one) + '")', { weight: one.weight ?? weight, style: one.style ?? style }); document.fonts.add(font); font.load(); }
+  const rules = { fontFamily: family, ...(Number(weight) && { fontWeight: Number(weight) }), ...(typeof style === "string" && { fontStyle: style }) };
+  const css = "." + id + "{" + Object.entries(rules).map(([key, value]) => key.replace(/[A-Z]/, "-$&").toLowerCase() + ":" + value).join(";") + "}";
+  document.head.append(Object.assign(document.createElement("style"), { textContent: css + (variable ? "." + id + "_var{" + variable + ":" + family + "}" : "") }));
+  return { className: id, variable: variable ? id + "_var" : "", style: rules };
+};`,
   "next/script": `export default () => null;`,
   "next/head": `export default () => null;`,
   "next/cache": `export const revalidatePath = () => {}; export const revalidateTag = () => {}; export const unstable_cache = (f) => f; export const unstable_noStore = () => {}; export const cacheLife = () => {}; export const cacheTag = () => {};`,
@@ -142,6 +154,7 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
   const globals = hostGlobals(project);
   const route = routeOf(file, project.root);
   const actions = new Set<string>();
+  const googleFonts = new Set<string>();
   return {
     name: "120fps:shims",
     enforce: "pre",
@@ -204,8 +217,11 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         const component = `(props) => h("svg", { ...${JSON.stringify(Object.fromEntries(given))}, ...props, dangerouslySetInnerHTML: { __html: ${JSON.stringify(body)} } })`;
         return `import { createElement as h } from "react";\n${isCreateReactApp ? `${url} export default url; export const ReactComponent = ${component};` : `export default ${component};`}`;
       }
-      if ("next" in project.dependencies && /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/.test(id))
-        return `${url} export default { src: url };`;
+      if ("next" in project.dependencies && /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/.test(id)) {
+        const sizes = path.join(packageDirectory("next", project.root) ?? "", "dist/compiled/image-size/index.js");
+        const { width, height } = existsSync(sizes) ? createRequire(import.meta.url)(sizes)(readFileSync(id)) : {};
+        return `${url} export default { src: url, width: ${width}, height: ${height}, blurDataURL: url };`;
+      }
       return null;
     },
     transform(code, id) {
@@ -217,20 +233,33 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         const added = `import "${GLOBALS}";`;
         return { code: id.endsWith(".vue") ? code.replace(/<script\b[^>]*>/, `$&${added}`) : added + code, map: null };
       }
-      if (id.includes("node_modules") || id.startsWith("\0")) return null;
+      if (id.startsWith("\0")) return null;
+      let fonts = code.replace(/import\s*\{([^}]+)\}\s*from\s*["']next\/font\/google["'];?/g, (_, names: string) =>
+        names.replace(/(\w+)(?:\s+as\s+(\w+))?\s*,?/g, (_, font: string, local = font) => {
+          googleFonts.add(font.replaceAll("_", " "));
+          return `const ${local} = (options) => __googleFont(options, "${font}");`;
+        }),
+      );
+      // On the first line, so that every other line keeps its number.
+      if (fonts !== code) fonts = `import __googleFont from "next/font/local";${fonts}`;
+      const file = /(\b(?:src|path)\s*:\s*)["']([^"'\n]+\.(?:woff2?|[ot]tf|eot))["']/g;
+      if (code.includes("next/font/local")) fonts = fonts.replace(file, '$1new URL("./$2", import.meta.url).href');
+      const changed = fonts === code ? null : { code: fonts, map: null };
+      // Packages like geist call next/font too.
+      if (id.includes("node_modules")) return changed;
       if (/^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*\n|\s)*["']use server["']/.test(code)) {
         actions.add(id);
         return { code: serverActionStubs(code), map: null };
       }
       if (/<style\s+jsx\b/.test(code))
         notes.push("Built without the scoped styles of <style jsx>, so they apply to the whole page here.");
-      if (!code.includes("next/font/google")) return null;
-      const stubbed = code.replace(/import\s*\{([^}]+)\}\s*from\s*["']next\/font\/google["'];?/g, (_, names: string) =>
-        names.replace(/(?:\w+\s+as\s+)?(\w+)\s*,?/g, `const $1 = () => ({ className: "", variable: "", style: {} });`),
-      );
-      return { code: stubbed, map: null };
+      return changed;
     },
     generateBundle(_, output) {
+      if (googleFonts.size)
+        notes.push(
+          `There is no network while measuring, so these fonts of next/font/google show in a fallback font: ${[...googleFonts].join(", ")}. It is the first of their \`fallback\` option, else sans-serif, serif or monospace.`,
+        );
       const used = Object.values(output).flatMap((item) =>
         item.type === "chunk" ? [...actions].flatMap((id) => item.modules[id]?.renderedExports ?? []) : [],
       );

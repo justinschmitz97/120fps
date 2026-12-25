@@ -3,6 +3,7 @@ import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Alias, InlineConfig, Plugin, Rollup, UserConfig } from "vite";
+import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
 import { keepFiles } from "./guard.js";
@@ -178,6 +179,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       tailwindPlugin(project, notes),
       await vuePlugins(input, ownPlugins),
       jsonAsCode,
+      { name: "120fps:unread-files", enforce: "post" as const, transform: refuseUnread },
       "nuxt" in project.dependencies && nuxtPlugin(project),
     ],
     build: {
@@ -247,6 +249,8 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
     );
     const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
     const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
+    // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
+    for (const plugin of flat) if (plugin) plugin.closeBundle = undefined;
     return {
       ...config,
       ...(root && { root: path.resolve(project.root, root) }),
@@ -345,6 +349,8 @@ function harnessPlugin(
 ): Plugin {
   const { file, project, overlay } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, source]) => [shellId(from), source]));
+  const layout = findDocumentAttributes(project, notes);
+  if (layout) shells.set(layout.id, layout.source);
   const showsPages = /router-?view/i.test(overlay?.get(file) ?? readFileSync(file, "utf8"));
   return {
     name: "120fps",
@@ -387,7 +393,7 @@ function harnessPlugin(
       return (overlay && deletedFile(id, importer, overlay)) ?? (isBare ? workspaceSource(id, importer) : undefined);
     },
     load(id) {
-      if (id === ENTRY) return entrySource(input, styles.length);
+      if (id === ENTRY) return (layout ? `import "${layout.id}";\n` : "") + entrySource(input, styles.length);
       if (id === "\0empty:120fps") return "";
       // Usually an optional package, required inside a try.
       if (id.startsWith("\0missing:")) return `throw new Error("Cannot find module '${id.slice(9)}'");`;
@@ -426,6 +432,12 @@ const jsonAsCode: Plugin = {
       ? { code, map: null, moduleType: "js" }
       : null,
 };
+
+/** A file that no plugin turned into code would be read as JavaScript, and import as nothing. */
+function refuseUnread(code: string, id: string): void {
+  if (/\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)$/.test(pathOf(id)) && !/\bexport[\s{*]|\bmodule\.exports\b/.test(code))
+    throw new UserError(`No plugin of this build reads ${pathOf(id)}. Add one to vite.config, or use .json or .ts.`);
+}
 
 /** Build output of the repository itself brings its source map, so that findings name the source. */
 function withSourceMap(id: string, { workspace }: Project) {
