@@ -288,9 +288,10 @@ async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promi
   const name = "@vitejs/plugin-vue-jsx";
   const vueJsx = await importPackage(name, project.root);
   if (!vueJsx)
-    throw new UserError(`${name} is not installed; Vue needs it to compile ${path.basename(file)}.`, {
-      fix: `npm install --save-dev ${name}`,
-    });
+    throw new UserError(
+      `${name} is not installed; Vue needs it to compile ${path.basename(file)}.`,
+      installing(name, project),
+    );
   return [...plugins, vueJsx()];
 }
 

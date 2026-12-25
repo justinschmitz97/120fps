@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts = require("typescript");
-import { argument, COMMAND, filesIn, isFile } from "./env.js";
+import { argument, COMMAND, filesIn, isFile, managerIn } from "./env.js";
 import { NothingToMeasure, UserError } from "./types.js";
 
 export interface Project {
@@ -131,8 +131,7 @@ export function checkInstalled(project: Project): void {
 export function installing(specifier: string, project: Project, importer = project.root): { fix?: string } {
   const { dependencies, workspace, root } = project;
   const name = packageNameOf(specifier);
-  const lock = firstExisting(workspace, ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]);
-  const manager = lock ? path.basename(lock).split(/[-.]/)[0]! : "npm";
+  const manager = managerIn(workspace) ?? "npm";
   // A package of the workspace has to write its own files first.
   const manifest =
     specifier[0] === "."

@@ -423,6 +423,18 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     expect(await scriptOf(root, "src/Card.jsx")).toContain("by the Vue plugin");
   });
 
+  it("says how to install the JSX plugin of Vue with the project's own package manager", async () => {
+    const root = tempDir({
+      ".git/HEAD": "",
+      "package.json": JSON.stringify({ packageManager: "yarn@4.9.1", dependencies: { vue: "*" } }),
+      "src/Card.jsx": `export default () => <p />;`,
+    });
+    await expect(build(root, "src/Card.jsx")).rejects.toMatchObject({
+      message: "@vitejs/plugin-vue-jsx is not installed; Vue needs it to compile Card.jsx.",
+      details: { fix: "Run: yarn add @vitejs/plugin-vue-jsx" },
+    });
+  });
+
   it("finds the source of what a sibling package would build", async () => {
     const root = tempDir({
       "package.json": react({ "@acme/ui": "*" }),

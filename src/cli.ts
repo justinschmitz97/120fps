@@ -24,12 +24,14 @@ browser and points at the code.
 Options: --vs <ref>, --json, --init, --budget <list>, -v, --version, -h, --help
 
 Props: Table.120fps.tsx, else Table.stories.tsx, else the component's types.
-Providers: 120fps.setup.tsx (Vue: .ts) beside package.json,
-  export default ({ children }) => <App>{children}</App>
+Providers: a file beside package.json,
+  120fps.setup.tsx: export default ({ children }) => <App>{children}</App>
+  120fps.setup.ts for Vue: export const install = (app) => app.use(plugin)
 Times are main-thread milliseconds on a mid-range phone.
 Exit code: 0 fine, 1 too slow/slower/hangs/leaks/throws, 2 could not measure
-(throws while rendering, or a file you name has no component). A changed file
-not measured, also one past 4 minutes, is listed and leaves the exit code.`;
+(throws or never ends while rendering, or a file you name has no component).
+A changed file not measured, also one past 4 minutes, is listed and leaves the
+exit code.`;
 
 const OPTIONS = {
   vs: { type: "string" },
