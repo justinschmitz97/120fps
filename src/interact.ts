@@ -1,11 +1,12 @@
 import path from "node:path";
 import { withLimit, type Stage } from "./browser.js";
 import { locateCode } from "./locate.js";
+import type { Report } from "./types.js";
 
 export interface Interaction {
   /** `click "Sort"`; unique within a component. */
   name: string;
-  kind: "click" | "type" | "press" | "scroll";
+  kind: "click" | "type" | "press" | "scroll" | "drag";
   /** Child indexes from <body>, which survive a remount because the tree is rebuilt the same way. */
   path: number[];
   /** What is pressed, or the direction to scroll. */
@@ -31,10 +32,15 @@ const VALUES: Record<string, string> = {
   "datetime-local": "2024-01-15T10:30",
 };
 
-const ORDER = [/^type/, /^press Arrow/, /^click/, /^press/, /^scroll/];
+const ORDER = [/^click submit/, /^type/, /^click/, /^press Arrow/, /^drag/, /^press/, /^scroll/];
+const NEVER: Record<string, string> = {
+  upload: "no file is picked",
+  hover: "hovering is not measured",
+  drop: "only a drop target, so it is not dragged itself",
+};
 
 /** Runs in the page, so it must not close over anything. */
-async function findControls() {
+async function findControls(NEVER: Record<string, string>) {
   const { finishAnimations, handlersOf, labelOf } = window.__fps;
   // Nobody clicks into a dialog that is still fading in.
   await finishAnimations();
@@ -62,13 +68,22 @@ async function findControls() {
   };
   const DRAGGED =
     "[draggable=true],[aria-roledescription*=drag],[aria-roledescription*=sortable],[data-rfd-drag-handle-draggable-id]";
-  /** `click`, `type a`, `press Enter`, `scroll x`; anything else only gets listed. */
+  const scrollsOn = (element: Element): string[] => {
+    const { overflowX, overflowY } = getComputedStyle(element);
+    if (/auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight + 1) return ["scroll y"];
+    const isWide = /auto|scroll/.test(overflowX) && element.scrollWidth > element.clientWidth + 1;
+    return isWide && handlerOf(element, /^scroll/) ? ["scroll x"] : [];
+  };
+  const FIELDS = "input,textarea,select,[contenteditable=true],[contenteditable='']";
+  /** `click`, `type a`, `press Enter`, `scroll x`, `drag`; what is in `NEVER` only gets listed. */
   const actionsOn = (element: Element): string[] => {
     const role = element.getAttribute("role") ?? "";
     const hasKeys = !!handlerOf(element, /^key/);
     const { type = "", form, readOnly } = element as HTMLInputElement;
-    const submits = !!form && !!handlerOf(form, /^submit$/);
-    if (element.matches("input,textarea,select,[contenteditable=true],[contenteditable='']")) {
+    const submits = !!form && !!handlerOf(form, /^(submit|action)$/);
+    const arrow = { combobox: "ArrowDown", tab: "ArrowRight", menuitem: "ArrowDown" }[role];
+    const arrows = arrow && hasKeys ? [`press ${arrow}`] : [];
+    if (element.matches(FIELDS)) {
       if (type === "file") return ["upload"];
       if (/hidden|color/.test(type) || readOnly) return [];
       if (type === "range") return ["press ArrowRight"];
@@ -78,6 +93,8 @@ async function findControls() {
       if (!/checkbox|radio|button|submit|reset|image/.test(type))
         return [
           `type ${/number|tel/.test(type) ? 1 : "a"}`,
+          ...arrows,
+          ...(role === "combobox" && reactsToClick(element) ? ["click"] : []),
           ...(hasKeys || (submits && type !== "textarea") ? ["press Enter"] : []),
           ...(hasKeys ? ["press Escape"] : []),
         ];
@@ -85,81 +102,123 @@ async function findControls() {
     if (role === "slider") return ["press ArrowRight"];
     if (/dialog$/.test(role)) return ["press Escape"];
     if (/^(listbox|menu|tablist)$/.test(role))
-      return hasKeys ? [`press ${role === "tablist" ? "ArrowRight" : "ArrowDown"}`, "press Escape"] : [];
+      return [
+        ...(hasKeys ? [`press ${role === "tablist" ? "ArrowRight" : "ArrowDown"}`, "press Escape"] : []),
+        ...scrollsOn(element),
+      ];
     const isControl =
       element.matches("button,a[href],input") ||
       /^(button|tab|menuitem.*|option|checkbox|switch|radio|combobox|link|treeitem|gridcell)$/.test(role);
-    if (isControl && (reactsToClick(element) || (submits && type === "submit"))) return ["click"];
-    if (element.matches("summary,input[type=checkbox],input[type=radio]")) return ["click"];
+    const isSubmit = submits && type === "submit";
+    const click = [isSubmit ? "click submit" : "click", ...arrows, ...scrollsOn(element)];
+    if (isSubmit || (isControl && reactsToClick(element))) return click;
+    if (element.matches("summary,input[type=checkbox],input[type=radio]")) return click;
     // What lies around a dialog only watches for clicks next to it, and a label passes them on.
-    if (!element.matches("[role=presentation],[tabindex='-1'],form,label") && handlerOf(element, POINTER))
-      return ["click"];
-    const { overflowX, overflowY } = getComputedStyle(element);
-    if (/auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight + 1) return ["scroll y"];
-    const isWide = /auto|scroll/.test(overflowX) && element.scrollWidth > element.clientWidth + 1;
-    if (isWide && handlerOf(element, /^scroll/)) return ["scroll x"];
+    if (!element.matches("[role=presentation],[tabindex='-1'],form,label") && handlerOf(element, POINTER)) return click;
+    const scrolls = scrollsOn(element);
+    if (scrolls.length) return scrolls;
     return handlerOf(element, /^(mouse|pointer)(enter|over|move)/) ? ["hover"] : [];
   };
-  const found: { action: string; label: string; tag: string; code: string; path: number[] }[] = [];
-  const untried: string[] = [];
+  type Found = { action: string; label: string; tag: string; code: string; path: number[] };
+  const found: (Found & { reason?: string; count: number })[] = [];
+  /** Alike ones that are left out are listed once, with their number. */
+  const left = new Map<string, { count: number }>();
   const seen = new Set<string>();
   for (const element of document.body.querySelectorAll("*")) {
     if (found.length > 200) break;
-    if (element.closest(":disabled,[aria-disabled=true],[aria-hidden=true],[inert]")) continue;
+    if (element.closest("[aria-hidden=true],[inert]")) continue;
     // Behind a styled checkbox is often a hidden one, and the label is what gets clicked.
     const control = element instanceof HTMLLabelElement ? element.control : null;
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;
-    const isDragged = element.matches(DRAGGED) || !!handlerOf(element, /^dragover$/);
-    const actions = [...(isDragged ? ["drag"] : []), ...actionsOn(target)];
-    if (!actions.length || !isVisible(element)) continue;
+    const isDisabled = !!target.closest(":disabled,[aria-disabled=true]");
+    const drags = element.matches(DRAGGED) ? ["drag"] : handlerOf(element, /^dragover$/) ? ["drop"] : [];
+    const actions = isDisabled ? [] : [...drags, ...actionsOn(target)];
+    const isNative = target.matches("button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button]");
+    if ((!actions.length && !isNative) || !isVisible(element)) continue;
     const role = element.getAttribute("role");
     const tag = `<${role && !element.matches("input") ? role : element.tagName.toLowerCase()}>`;
     const label = labelOf(element);
-    for (const action of actions) {
-      const id = `${placeOf(element)} ${action}`;
-      const isTried = /^(click|type|press|scroll)/.test(action);
-      if (!isTried || seen.has(id))
-        untried.push(`${isTried ? "" : `${action} `}${label.length > 40 ? tag : label || tag}`);
-      else {
-        const handler = handlerOf(target, action === "click" ? POINTER : /^(input|change|key|scroll)/);
-        found.push({ action, label, tag, code: String(handler ?? ""), path: pathOf(element) });
+    for (const action of actions.length ? actions : [target.matches(FIELDS) ? "type" : "click"]) {
+      // Fields that look alike are still different ones when they are not called the same.
+      const isField = target.matches(FIELDS) && !action.startsWith("click");
+      const id = `${placeOf(element)} ${isField ? label : ""} ${action}`;
+      const repeated = seen.has(id) ? "the same control in another row of a list" : undefined;
+      const reason = actions.length ? (NEVER[action] ?? repeated) : isDisabled ? "disabled" : "nothing listens to it";
+      const key = `${action} ${label || tag} ${reason}`;
+      const alike = left.get(key);
+      if (alike) {
+        alike.count++;
+        continue;
       }
-      seen.add(id);
+      const handler = handlerOf(target, action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/);
+      const entry = { action, label, tag, code: String(handler ?? ""), path: pathOf(element), reason, count: 1 };
+      found.push(entry);
+      if (reason) left.set(key, entry);
+      else seen.add(id);
     }
   }
   const { scrollHeight, clientHeight } = document.documentElement;
   const globals = [window, document].flatMap((target) => handlersOf(target));
   if (scrollHeight > clientHeight && globals.some(([name]) => name === "scroll"))
-    found.push({ action: "scroll y", label: "", tag: "the page", code: "", path: [] });
+    found.push({ action: "scroll y", label: "", tag: "the page", code: "", path: [], count: 1 });
   const shortcuts = globals.flatMap(([name, handler]) => (name.startsWith("key") ? [String(handler)] : []));
-  return { found, untried, shortcuts };
+  return { found, shortcuts };
 }
 
-/** The controls a user can reach right now, and the names of those that are left out: repeated ones, uploads, dragging, hovering. */
-export async function discover(stage: Stage): Promise<{ controls: Interaction[]; untried: string[] }> {
-  const { found, untried, shortcuts } = await stage.run(findControls);
-  // Those of a library are no shortcuts: it notices how the user moves the focus.
-  if (shortcuts.some((code) => locateCode(stage, code))) untried.push("keyboard shortcuts");
+/** The controls a user can reach right now, the main one first, and those that are left out. */
+export async function discover(stage: Stage): Promise<{ controls: Interaction[]; untried: Report["untried"] }> {
+  const { found, shortcuts } = await stage.run(findControls, NEVER);
   // Of many buttons the first ones, so that keys and scrolling get their turn.
-  const lateClicks = found.filter(({ action }) => action === "click").slice(5);
+  const lateClicks = found.filter(({ action, reason }) => action === "click" && !reason).slice(5);
   const rankOf = (control: (typeof found)[number]) =>
     lateClicks.includes(control) ? ORDER.length : ORDER.findIndex((pattern) => pattern.test(control.action));
   const timesUsed = new Map<string, number>();
-  const controls = found
-    .sort((a, b) => rankOf(a) - rankOf(b))
-    .map(({ action, label, tag, code, path: place }) => {
-      const [kind, key] = action.split(" ") as [Interaction["kind"], string?];
-      // The text of whatever scrolls or holds a list says nothing about it.
-      const isContainer = kind === "scroll" || (kind === "press" && !/^<(input|select|textarea|slider)>$/.test(tag));
-      const text = label && !isContainer && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
-      const at = !text && code ? locateCode(stage, code) : undefined;
-      const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
-      const name = `${kind} ${kind === "press" ? `${key} in ` : ""}${which}`;
-      const count = (timesUsed.get(name) ?? 0) + 1;
-      timesUsed.set(name, count);
-      return { kind, key, label, path: place, name: count > 1 ? `${name} (${count})` : name };
-    });
+  const controls: Interaction[] = [];
+  const untried: Report["untried"] = [];
+  for (const { action, label, tag, code, path: place, reason, count } of found.sort((a, b) => rankOf(a) - rankOf(b))) {
+    const [kind, key] = action.split(" ") as [Interaction["kind"], string?];
+    // The text of whatever scrolls says nothing about it.
+    const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
+    const at = !text && code ? locateCode(stage, code) : undefined;
+    const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
+    const name = `${kind} ${kind === "press" ? `${key} in ` : ""}${which}`;
+    if (reason) {
+      untried.push({ control: name, reason: count > 1 ? `${reason} (${count} alike)` : reason });
+      continue;
+    }
+    const used = (timesUsed.get(name) ?? 0) + 1;
+    timesUsed.set(name, used);
+    controls.push({ kind, key, label, path: place, name: used > 1 ? `${name} (${used})` : name });
+  }
+  // Those of a library are no shortcuts: it notices how the user moves the focus.
+  if (shortcuts.some((code) => locateCode(stage, code)))
+    untried.push({ control: "keyboard shortcuts", reason: "which keys they use is not known" });
+  if (found.length > 200) untried.push({ control: "all further controls", reason: "only the first 200 are looked at" });
   return { controls, untried };
+}
+
+/** Runs in the page: all that can be seen of it. A click moves the focus by itself, a key only when somebody reads it. */
+function lookAt(isKey: boolean): string {
+  const states = [...document.querySelectorAll("*")].map((element) => {
+    const { value, checked, scrollTop, scrollLeft } = element as HTMLInputElement;
+    return `${value} ${checked} ${scrollTop} ${scrollLeft} ${isKey && element === document.activeElement}`;
+  });
+  // A handler that only throws has an effect as well.
+  return `${document.documentElement.outerHTML} ${states} ${window.__fps.errors.length}`;
+}
+
+export async function watch(stage: Stage, { kind }: Interaction): Promise<() => Promise<boolean>> {
+  const before = await stage.run(lookAt, kind === "press");
+  return async () => (await stage.run(lookAt, kind === "press")) !== before;
+}
+
+/** Onto the first of its list, the first one onto the last: where it lands, the order is another. */
+function dropPoint(path: number[]) {
+  const element = path.reduce<Element>((parent, index) => parent.children[index]!, document.body);
+  const { firstElementChild: first, lastElementChild: last } = element.parentElement!;
+  const other = element === first ? last! : first!;
+  const { x, y, width, height } = other.getBoundingClientRect();
+  return { x: x + width / 2, y: y + height / 2 + (other === element ? 80 : 0) };
 }
 
 /** Brings the page to where the interaction can happen. Returns false when its control is not there. */
@@ -225,8 +284,11 @@ export async function perform(stage: Stage, interaction: Interaction): Promise<v
   const { kind, key = "" } = interaction;
   const act = async () => {
     if (kind === "scroll") return key === "x" ? mouse.wheel(400, 0) : mouse.wheel(0, 400);
-    if (kind !== "click") return keyboard.press(key);
+    if (kind === "press" || kind === "type") return keyboard.press(key);
+    const drop = kind === "drag" && (await stage.run(dropPoint, interaction.path));
     await mouse.down();
+    // In steps, since a drag only starts once the pointer has moved a little.
+    if (drop) await mouse.move(drop.x, drop.y, { steps: 5 });
     await mouse.up();
   };
   await withLimit(act(), interaction.name);
