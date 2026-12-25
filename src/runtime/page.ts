@@ -1,0 +1,329 @@
+// Runs in the page before any other script, sent there as text by browser.ts: only types can be imported.
+
+export interface RenderRecord {
+  type: number;
+  name: string;
+  /** Why it rendered although nothing it shows can have changed. */
+  wasted?: "parent" | "identity" | "context";
+  keys: string[];
+  isMemo: boolean;
+  /** The components around it, the nearest first, or the one that provides the context it reads. */
+  parents: number[];
+  /** Components and elements rendered by this one and, when it is the topmost wasted one, by all below it. */
+  weight: number;
+}
+
+export interface Commit {
+  renders: RenderRecord[];
+  /** With the code of the component's effects that ran right before. */
+  setState: { type: number; effects: string[] }[];
+  remounted: { type: number; weight: number }[];
+  /** Mounted anew although the same data was on screen: its key changed. */
+  rekeyed: { type: number; parents: number[]; weight: number }[];
+  /** Its effects set state, so another commit follows right away. */
+  causesNext: boolean;
+  /** Components and elements React created or rendered again. */
+  weight: number;
+  /** Those that were there before. */
+  rerendered: number;
+}
+
+export interface Scene {
+  name: string;
+  props?: Record<string, unknown>;
+  /** Draws the scene when it is more than the component with props. */
+  view?: unknown;
+}
+
+/** Render the scene with this list prop (or count) at another size. */
+export interface Size {
+  key: string;
+  count: number;
+}
+
+export interface Adapter {
+  /** Builds scenes from the JS source the props synthesizer emits; the first `fallbacks` are attempts at the same thing. */
+  addScenes(source: string, fallbacks: number): void;
+  scaleKey(scene: number): string | undefined;
+  /** An excerpt of the scene's props. */
+  given(scene: number): Record<string, unknown> | undefined;
+  render(scene: number, size?: Size): void;
+  update(): void;
+  unmount(): void;
+}
+
+/** What the page, the harness and the command line share. */
+interface State {
+  /** `isLate`: nothing was on the page any more. */
+  errors: { message: string; stack: string; isLate: boolean }[];
+  /** A stand-in for a server action has returned nothing since the last look at the errors. */
+  calledAction?: boolean;
+  isLate: boolean;
+  ready: boolean;
+  /** Whether the app gets every frame, or only those that a step waits for. */
+  isLive: boolean;
+  scenes: Scene[];
+  /** Props from a sidecar; what it leaves out is made up. */
+  overrides?: Record<string, unknown>;
+  /** The measured component itself; renders above it belong to the harness. */
+  measured: Function | null;
+  adapter: Adapter;
+  types: Function[];
+  commits: Commit[] | null;
+  /** Reports what an error boundary has caught. */
+  reportCaught(): void;
+  /** The component that renders the most siblings, and how many. */
+  longestList(): { type: number; count: number };
+  /** Intervals and global listeners that were not taken back yet. */
+  handles: Map<unknown, { kind: string; stack: string }> | null;
+}
+
+export type Page = State & typeof api;
+
+declare global {
+  const scheduler: { postTask(task: () => void, options?: { priority: "background" }): Promise<void> };
+  interface Window {
+    __fps: Page;
+  }
+}
+
+const look = { domNodes, isWaiting, unknownTags, handlersOf, labelOf };
+const api = { ...look, report, takeErrors, settle, finishAnimations, step };
+const empty = { errors: [], scenes: [], types: [], commits: null, handles: null, measured: null };
+const fps = (window.__fps = { ...api, ...empty, ready: false, isLive: true, isLate: false } as unknown as Page);
+
+// --- errors ---
+
+function report(error: unknown): void {
+  const { name, message, stack = "" } = error instanceof Error ? error : new Error(String(error));
+  // A cleanup that aborts its request rejects it, since requests stay open here.
+  if (/ResizeObserver loop/.test(message) || name === "AbortError") return;
+  if (fps.calledAction && /undefined/.test(message)) return;
+  if (fps.errors.length < 20) fps.errors.push({ message, stack, isLate: fps.isLate });
+}
+window.addEventListener("error", (event) => report(event.error ?? event.message));
+window.addEventListener("unhandledrejection", (event) => report(event.reason));
+
+/** Everything thrown since the last call, including what an error boundary has caught. */
+function takeErrors(): State["errors"] {
+  fps.reportCaught();
+  fps.calledAction = false;
+  return fps.errors.splice(0);
+}
+
+const quiet = { open: () => null, alert() {}, print() {}, confirm: () => true, prompt: () => "" };
+Object.assign(window, quiet, { process: { env: {}, browser: true } });
+
+// --- timers: those up to half a second that a step sets, such as a debounced search, are part of its cost ---
+
+const timers = new Map<number, { at: number; run: () => void }>();
+/** Instead of waiting for them, the page's clock jumps ahead. A debounce looks at it to see whether its time is up. */
+let skipped = 0;
+const { setTimeout: startTimer, clearTimeout: stopTimer, setInterval: startInterval } = window;
+const now = performance.now.bind(performance);
+const today = Date.now;
+performance.now = () => now() + skipped;
+Date.now = () => today() + Math.round(skipped);
+
+window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
+  const run = () => {
+    timers.delete(id);
+    callback(...rest);
+  };
+  const id = startTimer(run, delay);
+  if (!fps.isLive && delay <= 500) timers.set(id, { at: performance.now() + delay, run });
+  return id;
+}) as typeof setTimeout;
+window.setInterval = ((...args: Parameters<typeof setInterval>) => {
+  const id = startInterval(...args);
+  fps.handles?.set(id, { kind: "setInterval", stack: new Error().stack ?? "" });
+  return id;
+}) as typeof setInterval;
+// The two are interchangeable.
+window.clearInterval = window.clearTimeout = (id) => {
+  fps.handles?.delete(id);
+  timers.delete(id as number);
+  stopTimer(id);
+};
+
+async function runTimers(): Promise<void> {
+  for (const [id, { at, run }] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
+    if (!timers.has(id)) continue;
+    stopTimer(id);
+    skipped += Math.max(0, at - performance.now());
+    await scheduler.postTask(run).catch(report);
+  }
+  // One that starts itself again and again is an animation or a poll.
+  timers.clear();
+}
+
+// --- frames ---
+
+const canvas = document.createElement("canvas");
+canvas.width = canvas.height = 1;
+canvas.style.cssText = "position:fixed;top:0;left:0;will-change:transform";
+const pixel = canvas.getContext("2d")!;
+/** Chrome holds back the frame after one that drew nothing new. Any element but a canvas would repaint the whole page. */
+function draw(): void {
+  if (!canvas.isConnected) document.documentElement.append(canvas);
+  pixel.clearRect(0, 0, 1, 1);
+  pixel.fillStyle = pixel.fillStyle === "#000000" ? "#00000002" : "#000000";
+  pixel.globalAlpha = 0.01;
+  pixel.fillRect(0, 0, 1, 1);
+}
+
+// It waits for frames that only come when a step asks for them. Apps have to do without it in other browsers, too.
+delete (Document.prototype as { startViewTransition?: unknown }).startViewTransition;
+const { requestAnimationFrame: frameOf, cancelAnimationFrame: cancelFrame } = window;
+const requestFrame = (callback: FrameRequestCallback) => frameOf((time) => callback(time + skipped));
+/** The app's callbacks for the next frame. Without a frame limit its animations would run hundreds of times per step. */
+let callbacks = new Map<number, FrameRequestCallback>();
+let lastId = 0;
+window.requestAnimationFrame = (callback) => {
+  if (fps.isLive) return requestFrame(callback);
+  callbacks.set(--lastId, callback);
+  return lastId;
+};
+window.cancelAnimationFrame = (id) => (id < 0 ? void callbacks.delete(id) : cancelFrame(id));
+
+function frame(): Promise<void> {
+  draw();
+  return new Promise((done) =>
+    requestFrame((time) => {
+      const due = callbacks;
+      callbacks = new Map();
+      for (const callback of due.values()) {
+        try {
+          callback(time);
+        } catch (error) {
+          report(error);
+        }
+      }
+      draw();
+      done();
+    }),
+  );
+}
+
+/** An idle callback would never come while an animation keeps drawing frames. */
+const idle = () => scheduler.postTask(() => {}, { priority: "background" });
+
+async function twoFrames(): Promise<void> {
+  await frame();
+  await frame();
+  await idle();
+}
+
+async function settle(): Promise<void> {
+  await twoFrames();
+  if (!timers.size) return;
+  await runTimers();
+  await twoFrames();
+}
+
+/** Jumps to the end of what is still fading or sliding. */
+async function finishAnimations(): Promise<void> {
+  const running = document
+    .getAnimations()
+    .filter(({ playState, effect }) => playState === "running" && effect?.getComputedTiming().endTime !== Infinity);
+  for (const animation of running) animation.finish();
+  if (running.length) await settle();
+}
+
+async function step(action: "render" | "update" | "unmount", scene = 0, size?: Size): Promise<void> {
+  const act = () => {
+    fps.adapter[action](scene, size);
+    fps.isLate = action === "unmount";
+  };
+  // Chrome only counts script time that starts from a task, not what runs inside page.evaluate.
+  await scheduler.postTask(act).catch(report);
+  // React removes the elements first and cleans up a moment later. A frame in between would draw on nothing.
+  if (action === "unmount") await idle();
+  await settle();
+}
+
+// --- what is on the page ---
+
+/** Elements on the page; text without any element counts as one. */
+function domNodes(): number {
+  const elements = document.querySelectorAll("body *:not(script,style,link,template)").length - 1;
+  return elements || Number(!!document.body.innerText.trim());
+}
+
+/** Nothing but a spinner or a skeleton is there. */
+function isWaiting(): boolean {
+  const text = document.body.innerText.trim();
+  const signs =
+    '[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])';
+  return text.length < 30 && (/^(loading|please wait)/i.test(text) || !!document.querySelector(signs));
+}
+
+/** Elements no browser knows: what Vue makes of a component that is not registered. */
+function unknownTags(): string[] {
+  return [...document.querySelectorAll("body *:not(svg, svg *)")]
+    .filter((element) => element instanceof HTMLUnknownElement || element.localName.includes("-"))
+    .flatMap(({ localName }) => (customElements.get(localName) ? [] : [localName]));
+}
+
+/** What a user would call this control. */
+function labelOf(element: Element): string {
+  const field = element as HTMLInputElement;
+  const text =
+    element.getAttribute("aria-label") ||
+    document.getElementById(element.getAttribute("aria-labelledby") ?? "")?.textContent ||
+    field.labels?.[0]?.textContent ||
+    field.placeholder ||
+    element.textContent ||
+    element.querySelector("img")?.alt ||
+    element.getAttribute("title") ||
+    field.name ||
+    (/\d/.test(element.id) ? "" : element.id);
+  return text.replace(/\s+/g, " ").trim();
+}
+
+// --- listeners ---
+
+const { addEventListener: listen, removeEventListener: unlisten } = EventTarget.prototype;
+const listeners = new WeakMap<EventTarget, Map<string, unknown>>();
+const listenerIds = new WeakMap<object, number>();
+let nextListener = 0;
+const isGlobal = (target: EventTarget) => target === window || target === document;
+
+function listenerKey(target: EventTarget, type: string, listener: object, options: unknown): string {
+  if (!listenerIds.has(listener)) listenerIds.set(listener, nextListener++);
+  const capture = typeof options === "object" ? !!(options as AddEventListenerOptions)?.capture : !!options;
+  return `${target === window ? "window" : "document"} ${type} ${listenerIds.get(listener)} ${capture}`;
+}
+
+EventTarget.prototype.addEventListener = function (type, listener, options) {
+  const target = this ?? window;
+  const once = typeof options === "object" && (options?.once || options?.signal);
+  if (fps.handles && listener && !once && isGlobal(target)) {
+    const handle = { kind: `"${type}" listener`, stack: new Error().stack ?? "" };
+    fps.handles.set(listenerKey(target, type, listener, options), handle);
+  }
+  if (!listeners.has(target)) listeners.set(target, new Map());
+  // Vue keeps the handler of its template inside of one of its own.
+  listeners.get(target)!.set(type, (listener as { value?: unknown } | null)?.value ?? listener);
+  listen.call(target, type, listener, options);
+};
+EventTarget.prototype.removeEventListener = function (type, listener, options) {
+  const target = this ?? window;
+  if (listener && isGlobal(target)) fps.handles?.delete(listenerKey(target, type, listener, options));
+  listeners.get(target)?.delete(type);
+  unlisten.call(target, type, listener, options);
+};
+
+/** Everything that listens here, by event name. */
+function handlersOf(target: EventTarget): [name: string, handler: unknown][] {
+  const react = Object.keys(target).find((name) => /^__react(Props|EventHandlers)\$/.test(name));
+  const props = Object.entries((react && Reflect.get(target, react)) || {});
+  const native = [...(listeners.get(target) ?? [])];
+  return [
+    ...props.flatMap(([name, value]): [string, unknown][] =>
+      typeof value === "function" ? [[name.replace(/^on/, "").toLowerCase(), value]] : [],
+    ),
+    // Where React listens to everything on behalf of its elements, that says nothing.
+    ...(native.length < 30 ? native : []),
+  ];
+}

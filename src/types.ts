@@ -1,0 +1,92 @@
+/** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 60 fps, and what users still feel as instant. */
+export const DEFAULT_BUDGETS = { mount: 50, update: 16, interaction: 100 };
+
+export type Budgets = typeof DEFAULT_BUDGETS;
+
+export type MetricKind = keyof Budgets;
+
+export interface Metric {
+  name: string;
+  kind: MetricKind;
+  /** Main-thread milliseconds on the reference device. */
+  total: number;
+  /** The part of it that is style and layout. */
+  layout: number;
+  /** The middle half of all rounds lies within this many milliseconds. */
+  spread: number;
+  budget: number;
+  before?: number;
+  change?: "faster" | "slower" | "same";
+  /** Over budget or slower than before, see `toMetric`. */
+  fails: boolean;
+}
+
+export interface Location {
+  file: string;
+  line: number;
+}
+
+export interface Finding {
+  id:
+    | "hot-function"
+    | "wasted-renders"
+    | "remount"
+    | "cascade"
+    | "large-dom"
+    | "layout-thrash"
+    | "style-injection"
+    | "superlinear"
+    | "leak"
+    | "idle-work"
+    | "heavy-import"
+    | "hang"
+    | "error";
+  metric: string;
+  ms: number;
+  title: string;
+  fix: string;
+  at?: Location;
+}
+
+export interface Scaling {
+  prop: string;
+  points: { count: number; ms: number }[];
+  growth: "flat" | "linear" | "superlinear";
+}
+
+export interface Report {
+  /** Of 120fps. */
+  version: string;
+  /** Of the browser that measured; empty when it never got that far. */
+  browserVersion: string;
+  file: string;
+  component: string;
+  /** `skip`: there is nothing to measure, for example because it renders nothing on its own. */
+  verdict: "pass" | "fail" | "skip" | "error";
+  /** Where the props came from: a story, a sidecar file, or the component's types. */
+  props: string;
+  /** An excerpt of their values, at most a kilobyte; absent when the scene is a component of its own. */
+  given?: Record<string, unknown>;
+  scene: string;
+  domNodes: number;
+  metrics: Metric[];
+  scaling?: Scaling;
+  findings: Finding[];
+  notes: string[];
+  error?: { message: string; at?: Location; fix?: string };
+}
+
+/** Something the reader can fix, so it is shown without a stack trace. */
+export class UserError extends Error {
+  constructor(
+    message: string,
+    readonly details: { at?: Location; fix?: string } = {},
+  ) {
+    super(message);
+  }
+}
+
+/** Not a mistake: this file just has nothing that can be measured. */
+export class NothingToMeasure extends UserError {}
+
+export const ENDLESS_LOOP = "The page is frozen by an endless loop; check its exit condition.";

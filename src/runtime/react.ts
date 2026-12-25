@@ -1,0 +1,110 @@
+import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
+import type { Scene } from "./page.js";
+
+type Any = any;
+type Module = Record<string, Any>;
+
+export interface ReactHarness {
+  React: Any;
+  createRoot(container: Element): { render(node: unknown): void; unmount(): void };
+  flushSync(work: () => void): void;
+  module: Module;
+  exportName: string;
+  stories?: Module;
+  sidecar?: Module;
+  libraries: Record<string, unknown>;
+  setup?: Module;
+  /** Providers added after a first attempt failed without them, outermost first. */
+  providers: ((children: unknown) => unknown)[];
+}
+
+const isComponent = (value: Any) => typeof value === "function" || (typeof value === "object" && !!value?.$$typeof);
+
+export async function start(harness: ReactHarness): Promise<void> {
+  const { React, createRoot, module, stories, setup } = harness;
+  const h = React.createElement;
+  const fps = window.__fps;
+  const exported = module[harness.exportName];
+  // A route of TanStack Router names its component in its options.
+  const component = exported?.options?.component ?? exported;
+  if (!isComponent(component) && !stories && !harness.sidecar) {
+    const found = Object.keys(module).filter((name) => isComponent(module[name]));
+    throw new Error(`"${harness.exportName}" is not a component. This file exports: ${found.join(", ") || "none"}`);
+  }
+  let inner = component;
+  while (inner && typeof inner === "object") inner = inner.type ?? inner.render;
+  fps.measured = inner ?? null;
+
+  function Controlled({ of, props }: { of: Any; props: Record<string, unknown> }) {
+    const [state, setState] = React.useState({});
+    const [handlers] = React.useState(() =>
+      controlledProps(props, (change) => setState((current: object) => ({ ...current, ...change }))),
+    );
+    return h(of, { ...props, ...handlers, ...state });
+  }
+
+  const sidecar = harness.sidecar?.default;
+  if (isComponent(sidecar)) fps.scenes.push({ name: "sidecar", view: sidecar });
+  else fps.overrides = sidecar;
+  if (stories) fps.scenes.push(...storyScenes(h, stories, component, Controlled));
+
+  const { providers } = harness;
+  if (setup?.default) providers.push((node) => h(setup.default, null, node));
+  await setup?.setup?.();
+  let root: ReturnType<typeof createRoot> | undefined;
+  let show: ((node: unknown) => void) | undefined;
+  /** Holds the scene, so that the providers around it stay and are not part of its cost. */
+  function Slot({ first }: { first: unknown }) {
+    const [node, setNode] = React.useState(first);
+    React.useLayoutEffect(() => {
+      show = setNode;
+      return () => void (show = undefined);
+    }, []);
+    return node;
+  }
+  const display = (node: unknown) => {
+    if (show) return show(node);
+    // The first time, or after an error that no boundary caught, which empties the root.
+    root?.unmount();
+    root = createRoot(document.getElementById("root")!);
+    root.render(providers.reduceRight((inner, provide) => provide(inner), h(Slot, { first: node })));
+  };
+  display(null);
+
+  const use = (hook: () => unknown) => {
+    let made: unknown;
+    const root = createRoot(document.createElement("div"));
+    harness.flushSync(() => root.render(h(() => ((made = hook()), null))));
+    root.unmount();
+    return made;
+  };
+  let draw = () => {};
+  fps.adapter = {
+    ...sceneMethods(h, harness.libraries, use),
+    render(index, size) {
+      const scene = fps.scenes[index];
+      const { view, props = {} } = scene ?? {};
+      const sized = size ? resize(props, size.key, size.count) : props;
+      draw = () => display(!scene ? null : view ? h(view) : h(Controlled, { of: component, props: sized }));
+      draw();
+    },
+    update: () => draw(),
+    unmount: () => display(null),
+  };
+  fps.ready = true;
+}
+
+/** Component Story Format: args, render functions and decorators, as Storybook applies them. */
+function storyScenes(h: Any, stories: Module, component: Any, Controlled: Any): Scene[] {
+  return storiesOf(stories).map(({ name, story, meta }) => {
+    const args = { ...meta.args, ...story.args };
+    const render = story.render ?? (typeof story === "function" ? story : meta.render);
+    const context = { args, globals: {}, parameters: {}, viewMode: "story", name, id: name, title: meta.title };
+    const decorators = [story.decorators, meta.decorators].flat().filter(Boolean);
+    const of = story.component ?? meta.component ?? component;
+    if (!render && of === component && !decorators.length) return { name, props: args };
+    const plain = render ? () => render(args, context) : () => h(Controlled, { of, props: args });
+    const view = decorators.reduce((Inner, decorate) => () => decorate(Inner, context), plain);
+    return { name, view, props: args };
+  });
+}

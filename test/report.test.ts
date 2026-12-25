@@ -1,0 +1,228 @@
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { closeCalls, describeError, formatMarkdown, formatReport, formatSummary, tidy, wrap } from "../src/report.js";
+import { UserError, type Finding, type Metric, type Report } from "../src/types.js";
+import { reportsOf, run, tempDir } from "./files.js";
+
+const report = (overrides: Partial<Report>): Report => ({
+  version: "1.0.0",
+  browserVersion: "140.0.0.0",
+  file: "src/Table.tsx",
+  component: path.parse(overrides.file ?? "Table").name,
+  verdict: "pass",
+  props: "made up from its types",
+  scene: "default",
+  domNodes: 12,
+  metrics: [],
+  findings: [],
+  notes: [],
+  ...overrides,
+});
+const metric = (name: string, total: number, overrides: Partial<Metric> = {}): Metric => ({
+  name,
+  kind: "mount",
+  total,
+  layout: 0,
+  spread: 0,
+  budget: 50,
+  fails: false,
+  ...overrides,
+});
+const at = { file: "src/rows.ts", line: 12 };
+const finding: Finding = {
+  id: "hot-function",
+  metric: "mount",
+  ms: 80,
+  title: "formatRow is slow",
+  fix: "Create the formatter once.",
+  at,
+};
+
+const lines = (overrides: Partial<Report>) =>
+  formatReport(report(overrides))
+    .split("\n")
+    .map((line) => line.trim().replace(/ {2,}/g, " "));
+
+describe("the report", () => {
+  it("shows a pass with its numbers and notes, and no complaint", () => {
+    const shown = lines({ metrics: [metric("mount", 8)], notes: ["Wrapped in providers from main.tsx."] });
+    expect(shown[0]).toBe("PASS src/Table.tsx");
+    expect(shown).toEqual(expect.arrayContaining(["mount 8.0 ms", "note: Wrapped in providers from main.tsx."]));
+  });
+
+  it("shows a failure with the budget, the cause, its place and the fix", () => {
+    const shown = lines({
+      verdict: "fail",
+      component: "Row",
+      metrics: [metric("mount", 120, { fails: true })],
+      findings: [finding],
+    });
+    expect(shown[0]).toBe("FAIL src/Table.tsx #Row");
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        "mount 120 ms over budget (50 ms)",
+        "1. formatRow is slow",
+        "src/rows.ts:12 ~80 ms of mount",
+        "→ Create the formatter once.",
+      ]),
+    );
+  });
+
+  it("shows what changed next to the old number", () => {
+    const shown = lines({
+      metrics: [
+        metric("mount", 60, { before: 20, change: "slower", fails: true }),
+        metric("update", 70, { before: 71, change: "same" }),
+      ],
+    });
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        "mount 60 ms 3× slower than before (20 ms)",
+        "update 70 ms still over budget (50 ms) same as before (71 ms)",
+      ]),
+    );
+  });
+
+  it("keeps every slow interaction and says how many findings it left out", () => {
+    const clicks = Array.from({ length: 8 }, (_, index) =>
+      metric(`click ${index}`, 60 + index, { kind: "interaction", fails: true }),
+    );
+    const shown = lines({
+      metrics: [...clicks, metric("click fast", 1, { kind: "interaction" })],
+      findings: Array.from({ length: 8 }, () => finding),
+    });
+    expect(shown.filter((line) => line.startsWith("click "))).toHaveLength(8);
+    expect(shown).toContain("… 2 smaller findings in --json");
+  });
+
+  it.each([
+    ["skip", "SKIP src/Table.tsx", { message: "Table.tsx exports no component." }, ["Table.tsx exports no component."]],
+    [
+      "error",
+      "ERROR src/Table.tsx",
+      { message: "rows is undefined", at, fix: "Give it real props." },
+      ["rows is undefined", "at src/rows.ts:12", "→ Give it real props."],
+    ],
+  ] as const)("shows why it could not measure: %s", (verdict, first, error, rest) => {
+    expect(lines({ verdict, error })).toEqual([first, ...rest]);
+  });
+
+  it("shortens the name of a control so that similar ones stay apart", () => {
+    const names = ['click "Open the menu of row 1"', 'click "Open the menu of row 1" → click "Save"'];
+    const shown = lines({ metrics: names.map((name) => metric(name, 1, { kind: "interaction" })) });
+    expect(shown).toEqual(expect.arrayContaining(['click "Open the men…row 1" 1.0 ms', '→ click "Save" 1.0 ms']));
+  });
+
+  it("puts a component's own text on one line, without control characters", () => {
+    const [mount] = tidy(report({ metrics: [metric(`click "\x1b[31mBuy\r\x07${"y".repeat(5000)}"`, 8.123)] })).metrics;
+    expect(mount!.total).toBe(8.1);
+    expect(mount!.name).toMatch(/^click "Buy  y{388}…$/);
+    expect(formatReport(report({ verdict: "error", error: { message: "a\nPASS src/Fake.tsx" } }))).toBe(
+      "ERROR src/Table.tsx\n  a\n    PASS src/Fake.tsx",
+    );
+  });
+
+  it("asks for a report when 120fps itself breaks, and shows the stack only then", () => {
+    expect(describeError(new UserError("No component.", { fix: "Name one." }))).toEqual({
+      message: "No component.",
+      fix: "Name one.",
+    });
+    const { message, fix } = describeError(new TypeError("x is undefined"));
+    expect(message.split("\n")).toHaveLength(4);
+    expect(message).toMatch(/^120fps itself failed: TypeError: x is undefined\n/);
+    expect(fix).toMatch(/issues \(120fps [\d.]+, Node v/);
+  });
+
+  it("wraps between words, below the start of the text, and keeps places in one piece", () => {
+    const text = "  1. A callback is slow\n     src/components/Table.tsx:120  mount\n  mount  9 ms";
+    expect(wrap(text, 20).split("\n")).toEqual([
+      "  1. A callback is",
+      "     slow",
+      "     src/components/Table.tsx:120",
+      "     mount",
+      "  mount  9 ms",
+    ]);
+  });
+
+  it("ends with the counts and what did not pass, the worst problem of the worst first", () => {
+    const failing = (file: string, ...metrics: Metric[]) => report({ file, verdict: "fail", metrics });
+    const reports = [
+      report({ file: "src/format.ts", verdict: "skip", error: { message: "format.ts exports no component." } }),
+      report({}),
+      failing("src/Slow.tsx", metric("update", 60, { fails: true }), metric("mount", 100, { fails: true })),
+      report({ file: "src/Broken.tsx", verdict: "error", error: { message: "rows is undefined\n    at x" } }),
+      failing("src/Slower.tsx", metric("mount", 60, { before: 20, change: "slower", fails: true })),
+      report({ file: "src/Leak.tsx", verdict: "fail", findings: [finding] }),
+    ];
+    expect(formatSummary(reports, "main").split("\n")).toEqual([
+      "6 components compared with main: 3 fail, 1 error, 1 skip, 1 pass",
+      "FAIL  src/Slower.tsx  mount 60 ms 3× slower than before (20 ms)",
+      "FAIL  src/Slow.tsx  mount 100 ms over budget (50 ms)",
+      "FAIL  src/Leak.tsx  formatRow is slow",
+      "ERROR src/Broken.tsx  rows is undefined",
+      "SKIP  src/format.ts  format.ts exports no component.",
+    ]);
+  });
+
+  it.each([
+    [
+      "below and above it",
+      [metric("mount", 47.4, { spread: 3 }), metric("update", 52, { spread: 2 })],
+      "mount is within 3 ms of its budget, update is within 2 ms of its budget, so another run may decide otherwise.",
+    ],
+    ["clearly away from it", [metric("mount", 46, { spread: 3 }), metric("update", 54, { spread: 3 })], false],
+    ["decided by the comparison", [metric("mount", 49, { spread: 3, before: 30, change: "slower" })], false],
+  ])("says that a verdict is close: %s", (_, metrics, note) => {
+    expect(closeCalls(metrics)).toBe(note);
+  });
+
+  it("writes one markdown row per component with the verdict, slow metric and cause", () => {
+    const rows = formatMarkdown([
+      report({
+        verdict: "fail",
+        metrics: [metric("mount", 120, { fails: true }), metric("update", 4)],
+        findings: [finding],
+      }),
+      report({
+        file: "src/List.tsx",
+        verdict: "fail",
+        metrics: [metric("mount", 60, { before: 20, change: "slower", fails: true })],
+        findings: [finding],
+      }),
+      report({ file: "src/Broken.tsx", verdict: "error", error: { message: "a | b\nis not a function" } }),
+    ]).split("\n");
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        "| ❌ FAIL | `src/Table.tsx` | mount 120 ms over budget (50 ms) | formatRow is slow (`src/rows.ts:12`) |",
+        "| ❌ FAIL | `src/List.tsx` | mount 60 ms 3× slower than before (20 ms) | formatRow is slow (`src/rows.ts:12`) |",
+        "| ⚠️ ERROR | `src/Broken.tsx` | a \\| b is not a function |  |",
+      ]),
+    );
+  });
+});
+
+describe("what affects the numbers", () => {
+  it("is named: another browser, fallback fonts, and a component that keeps rendering itself", async () => {
+    const root = tempDir({
+      "package.json": '{ "private": true, "dependencies": { "react": "*", "react-dom": "*" } }',
+      "Ticker.tsx": `import { useEffect, useState } from "react";
+Object.defineProperty(document.fonts, "ready", { get: () => new Promise(() => {}) });
+export default function Ticker() {
+  const [ticks, setTicks] = useState(0);
+  useEffect(() => void setTimeout(setTicks, 10, ticks + 1), [ticks]);
+  return <p>{ticks}</p>;
+}
+`,
+    });
+    const env = { CHROME_PATH: path.join(root, "no-chrome") };
+    const [report] = reportsOf(await run(root, ["Ticker.tsx", "--json"], { env })).reports;
+    expect(report!.browserVersion).toMatch(/^\d+\./);
+    expect(report!.notes).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^CHROME_PATH .*no-chrome did not start \(.+\), so [\w ]+ [\d.]+ measured\.$/),
+        "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
+      ]),
+    );
+    expect(report!.findings.map(({ id }) => id)).toContain("idle-work");
+  });
+});

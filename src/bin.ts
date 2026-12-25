@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+import * as module from "node:module";
+
+const [major, minor] = process.versions.node.split(".").map(Number) as [number, number];
+if (major < 22 || (major === 22 && minor < 12)) {
+  console.error(`120fps needs Node 22.12 or newer. This is ${process.versions.node}.`);
+  process.exit(2);
+}
+// Has to run before anything large is imported.
+module.enableCompileCache();
+// On a busy machine, one bundler thread per core keeps the cores spinning: up to 30 s of CPU time for nothing.
+process.env.RAYON_NUM_THREADS ??= "4";
+await import("./cli.js");

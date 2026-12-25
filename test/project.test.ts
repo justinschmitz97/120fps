@@ -1,0 +1,490 @@
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import * as vite from "vite";
+import { describe, expect, it } from "vitest";
+import { environment, madeUpEnv } from "../src/env.js";
+import { findAppShell } from "../src/app-shell.js";
+import { checkInstalled, findGlobalImports, findProject, findSidecar, measureInstead } from "../src/project.js";
+import { explainError, ownProvider } from "../src/providers.js";
+import { pathToFileURL } from "node:url";
+import { routeOf, serverActionStubs, shimPlugin } from "../src/shims.js";
+import { nuxtPlugin } from "../src/nuxt.js";
+import { vueWrapper } from "../src/vue-sfc.js";
+import { tempDir } from "./files.js";
+
+describe("finding the project of a file", () => {
+  const manifest = (dependencies: Record<string, string>) => JSON.stringify({ dependencies });
+  const repository = tempDir({
+    ".git/HEAD": "ref: refs/heads/main\n",
+    "package.json": manifest({}),
+    "packages/web/package.json": manifest({ react: "*" }),
+    "packages/admin/package.json": manifest({ vue: "*" }),
+    "apps/shop/vite.config.ts": "export default {};\n",
+  });
+
+  it.each([
+    ["a React package of a workspace", "packages/web/src/Table.tsx", "packages/web", "react"],
+    ["a Vue package of a workspace", "packages/admin/src/Table.tsx", "packages/admin", "vue"],
+    ["an app with a config but no package.json", "apps/shop/src/Table.tsx", "apps/shop", "react"],
+    ["a .vue file in a package that does not list vue", "packages/web/src/Table.vue", "packages/web", "vue"],
+  ])("handles %s", (_, file, root, framework) => {
+    const project = findProject(path.join(repository, file));
+    expect(project).toMatchObject({ root: path.join(repository, root), workspace: repository, framework });
+  });
+});
+
+it.each([
+  ["renders one, further down", "list.tsx", "Measure the client components it renders."],
+  ["renders none", "chart.tsx", "no client component of your own, so there is nothing to measure"],
+])("says what to measure for a server component that %s", (_, file, advice) => {
+  const root = tempDir({
+    "package.json": `{ "dependencies": { "next": "*", "react": "*" } }`,
+    "list.tsx": 'import { Row } from "./row";\n',
+    "row.tsx": 'import { Pick } from "@/pick";\n',
+    "pick.tsx": '"use client";\n',
+    "chart.tsx": 'import { format } from "./format";\n',
+    "format.ts": "",
+  });
+  expect(measureInstead(path.join(root, file), findProject(path.join(root, file)))).toContain(advice);
+});
+
+it("refuses Vue 2 at once", () => {
+  const root = tempDir({ "package.json": "{}", "node_modules/vue/package.json": `{ "version": "2.7.16" }` });
+  expect(() => findProject(path.join(root, "Card.vue"))).toThrow("has Vue 2.7.16");
+});
+
+it.each([
+  ["nothing installed", "pnpm-lock.yaml", "vue is not installed"],
+  ["Yarn's archives", ".pnp.cjs", "uses Yarn Plug'n'Play"],
+])("says what to do about %s", (_, file, message) => {
+  const project = findProject(path.join(tempDir({ "package.json": "{}", [file]: "" }), "Card.vue"));
+  // The scratch folder would find the packages of this repository.
+  expect(() => checkInstalled({ ...project, root: tmpdir(), workspace: project.root })).toThrow(message);
+});
+
+describe("telling which library a file is written for", () => {
+  const app = tempDir({
+    "package.json": JSON.stringify({ dependencies: { react: "*", preact: "*", "solid-js": "*" } }),
+    "Default.tsx": "// moved over from vue\nexport default () => <p />;",
+    "Preact.tsx": `import { useState } from "preact/hooks";`,
+    "Pragma.tsx": "/** @jsxImportSource preact */",
+    "Solid.tsx": `import { createSignal } from "solid-js";`,
+    "Counter.svelte": "",
+    "old/package.json": JSON.stringify({ dependencies: { preact: "*" } }),
+    "old/Card.jsx": "",
+  });
+
+  it.each([
+    ["Default.tsx", false],
+    ["Preact.tsx", true],
+    ["Pragma.tsx", true],
+    ["old/Card.jsx", true],
+  ])("takes %s for Preact: %s", (file, isPreact) => {
+    expect(findProject(path.join(app, file))).toMatchObject({ framework: "react", isPreact });
+  });
+
+  it.each([
+    ["Solid.tsx", "Solid"],
+    ["Counter.svelte", "Svelte"],
+  ])("refuses %s", (file, library) => {
+    expect(() => findProject(path.join(app, file))).toThrow(`${file} is a ${library} component.`);
+  });
+});
+
+it("finds the stylesheets that Umi loads by itself", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "src/global.tsx": `import "../tailwind.css";`,
+    "src/global.less": "",
+  });
+  const found = findGlobalImports(findProject(path.join(root, "src/Card.tsx")));
+  expect(found.map(({ specifier }) => path.basename(specifier))).toEqual(["tailwind.css", "global.less"]);
+});
+
+it("stands in for what React 16 does not have yet", async () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "node_modules/react/package.json": "{}",
+    "node_modules/react/jsx-runtime.js": "",
+    "node_modules/react-dom/package.json": "{}",
+  });
+  const { resolveId } = shimPlugin(findProject(path.join(root, "Card.jsx")), []);
+  const resolved = ["react-dom/client", "react/jsx-runtime"].map((id) => (resolveId as Function)(id));
+  expect(await Promise.all(resolved)).toEqual(["\0react-dom/client", null]);
+});
+
+it(
+  "builds without a plugin that cannot start, an optional package and the tsconfig of an alias",
+  { timeout: 60_000 },
+  async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { react: "*" } }),
+      "vite.config.js": `export default { plugins: [{ name: "routes", buildStart() { this.error("needs PHP"); } }] };`,
+      "node_modules/watcher/package.json": "{}",
+      "node_modules/watcher/index.js": `try { require("not-installed"); } catch {}`,
+      "src/server.js": `import fs from "node:fs"; import "watcher"; export const read = () => fs.readFileSync("a");`,
+      "src/Card.jsx": `import { read } from "@/server"; export default () => <p onClick={read} />;`,
+    });
+    // The page's own scripts only exist once they are compiled.
+    const compiled = path.join(import.meta.dirname, "../dist/bundle.js");
+    const { bundle } = (await import(pathToFileURL(compiled).href)) as typeof import("../src/bundle.js");
+    const file = path.join(root, "src/Card.jsx");
+    const built = await bundle({
+      file,
+      exportName: "default",
+      project: findProject(file),
+      libraries: [],
+      providers: [],
+    });
+    expect(built.notes).toEqual(["Built without routes, which failed: needs PHP"]);
+    expect(path.normalize(built.serverFile!)).toBe(path.join(root, "src/server.js"));
+  },
+);
+
+describe("finding the props a user wrote", () => {
+  const directory = tempDir({ "data-table.stories.tsx": "", "Row.120fps.tsx": "" });
+
+  it.each([
+    ["the component itself", undefined, "stories", "data-table.stories.tsx"],
+    ["the component by name", "DataTable", "stories", "data-table.stories.tsx"],
+    ["another export", "Row", "120fps", "Row.120fps.tsx"],
+    ["another export without any", "Row", "stories", undefined],
+  ] as const)("for %s", (_, exportName, kind, expected) => {
+    const found = findSidecar(path.join(directory, "data-table.tsx"), kind, exportName);
+    expect(found && path.basename(found)).toBe(expected);
+  });
+});
+
+it.each([
+  ["app/blog/[slug]/Post.tsx", "/blog/1"],
+  ["app/(shop)/Cart.tsx", "/"],
+  ["pages/users/[id].tsx", "/users/1"],
+  ["components/Card.tsx", "/"],
+])("knows the route of %s", (file, address) => {
+  const root = tempDir({
+    "app/blog/[slug]/page.tsx": "",
+    "pages/users/[id].tsx": "",
+    "app/docs/[[...path]]/page.tsx": "",
+  });
+  expect(routeOf(path.join(root, file), root)).toEqual({ path: address, params: { slug: "1", id: "1", path: ["1"] } });
+});
+
+it("stubs every form of export of a server action module", () => {
+  const source = `"use server";
+import { db } from "./db";
+export type Item = { id: number };
+async function a() { db(); }
+const b = async () => {};
+export { a, b as renamed };
+export const c = async () => {};
+export { d } from "./more";
+export * from "./rest";
+export default async function save() {}`;
+  const stubs = serverActionStubs(source);
+  expect([...stubs.matchAll(/ as (\w+) \}/g)].map(([, name]) => name).sort()).toEqual([
+    "a",
+    "c",
+    "d",
+    "default",
+    "renamed",
+  ]);
+  expect(stubs).toContain(`export * from "./rest";`);
+  expect(stubs).not.toContain("./db");
+});
+
+it("stands in for the globals that a preload script sets", () => {
+  const root = tempDir({
+    "package.json": `{ "devDependencies": { "electron": "*" } }`,
+    "src/preload/index.ts": `contextBridge.exposeInMainWorld("api", {});`,
+  });
+  const notes: string[] = [];
+  const { transform } = shimPlugin(findProject(path.join(root, "src/App.vue")), notes);
+  const run = (code: string) => (transform as Function)(code, "/src/App.vue")?.code;
+  expect(run("<script setup>\nwindow.api.ping();")).toMatch(/^<script setup>import "virtual:120fps-globals";\nwindow/);
+  expect(run("<script setup>\nconst api = load();")).toBeUndefined();
+  expect(notes).toEqual([expect.stringContaining("Only the real app has api")]);
+});
+
+describe("the variables of a checkout", () => {
+  const root = tempDir({
+    ".env": "NEXT_PUBLIC_SET=real\nSERVER_SECRET=hidden\n",
+    ".env.example": "NEXT_PUBLIC_SET=example\nSERVER_SECRET=example\nVITE_GAP=example\nEMPTY=\n",
+    "src/env.ts": [
+      "process.env.NEXT_PUBLIC_DB_URL; import.meta.env.VITE_API_KEY; process.env.SERVER_SECRET;",
+      "process.env.NEXT_PUBLIC_ENABLE_MOCKS; runtimeEnv.SKIP_ENV_VALIDATION;",
+    ].join("\n"),
+  });
+  const project = {
+    root,
+    appRoot: root,
+    workspace: root,
+    dependencies: {},
+    framework: "react" as const,
+    isPreact: false,
+  };
+
+  it("makes up only what has a harmless form", () => {
+    expect(madeUpEnv(project)).toEqual({
+      NEXT_PUBLIC_DB_URL: "https://example.invalid",
+      VITE_API_KEY: "made-up",
+      SERVER_SECRET: "made-up",
+      SKIP_ENV_VALIDATION: "1",
+    });
+  });
+
+  it("fills gaps from the example and never lets a real server value in", () => {
+    const { processEnv, importMeta } = environment(vite, project, {});
+    // Not `toEqual`: the machine may have public variables of its own.
+    expect(processEnv).toMatchObject({ NEXT_PUBLIC_SET: "real", VITE_GAP: "example" });
+    expect(Object.keys(processEnv)).not.toContain("SERVER_SECRET");
+    expect(Object.keys(processEnv)).not.toContain("EMPTY");
+    expect(importMeta).toEqual({ "import.meta.env.VITE_GAP": '"example"' });
+    const retried = environment(vite, project, {}, { SERVER_SECRET: "made-up" });
+    expect(retried.processEnv.SERVER_SECRET).toBe("made-up");
+  });
+});
+describe("finding what an error says is missing around a component", () => {
+  const root = tempDir({
+    "package.json": `{ "dependencies": { "react": "*" } }`,
+    "tsconfig.json": "{}",
+    "node_modules/auth/package.json": `{ "name": "auth", "types": "index.d.ts" }`,
+    "node_modules/auth/index.d.ts":
+      "export declare function useSession(): object;\nexport declare function SessionProvider(props: { realm: string }): null;",
+    "node_modules/icons/package.json": `{ "name": "icons", "types": "index.d.ts" }`,
+    "node_modules/icons/index.d.ts": "export declare function Menu(): null;",
+    "ui/menu.tsx": "export function DropdownMenu() {}\nexport function DropdownMenuItem() {}",
+    "cart/provider.tsx": "export function CartProvider({ limit }: { limit: number }) {}",
+    "org.jsx": `import { createContext, useContext } from "react";
+const Org = createContext(null);
+export function OrgProvider({ children }) { return <Org.Provider value={{}}>{children}</Org.Provider>; }
+export function useOrg() {
+  const org = useContext(Org);
+  if (!org) throw new Error("no organisation");
+  const items = org.items;
+  return items.map((item) => {
+    if (!item.id) throw new Error("no organisation"); });
+}`,
+    "Subject.tsx": `import { Menu } from "icons";\nimport { useSession } from "auth";\nimport { DropdownMenuItem } from "./ui/menu";`,
+  });
+  const file = path.join(root, "Subject.tsx");
+  const input = { file, exportName: "Subject", project: findProject(file), libraries: [], providers: [] };
+
+  it.each([
+    ["DropdownMenu", "`MenuItem` must be used within `Menu`", /ui\/menu\.tsx"/, `{ "open": true }`],
+    [
+      "SessionProvider",
+      "Cannot destructure property 'data' of 'useSession$1(...)' as it is null.",
+      /from "auth"/,
+      "realm",
+    ],
+    ["CartProvider", "useCart must be used inside a CartProvider.", /cart\/provider\.tsx"/, `{ "limit": 20 }`],
+  ])("finds %s as the parent an error asks for", (from, message, imports, props) => {
+    const provider = ownProvider(message, input)!;
+    expect(provider).toMatchObject({
+      from,
+      imports: expect.stringMatching(imports),
+      wrap: expect.stringContaining(props),
+    });
+    expect(ownProvider(message, { ...input, providers: [provider] })).toBeUndefined();
+  });
+
+  it("is found through the hook that throws, whatever its message says", () => {
+    const at = { file: path.join(root, "org.jsx"), line: 6 };
+    expect(ownProvider("no organisation", input, at)).toMatchObject({ from: "OrgProvider" });
+    expect(ownProvider("no organisation", input, { ...at, line: 9 })).toBeUndefined();
+  });
+
+  it("is left alone when the project has no such parent", () => {
+    expect(ownProvider("`TabsTrigger` must be used within `Tabs`", input)).toBeUndefined();
+  });
+});
+
+describe("what to do about a missing provider", () => {
+  const root = tempDir({
+    "package.json": `{ "dependencies": { "react-router": "*" } }`,
+    "tsconfig.json": "{}",
+    "node_modules/react-redux/package.json": `{ "name": "react-redux", "types": "index.d.ts" }`,
+    "node_modules/react-redux/index.d.ts":
+      "export declare function useSelector(): any;\nexport declare function Provider(props: { store: object }): null;",
+    "src/theme.ts": "export const ThemeContext = createContext(null);\nexport const themeKey = Symbol();",
+    "src/Card.tsx": `import { useContext } from "react";
+import { useSelector } from "react-redux";
+import { ThemeContext, themeKey } from "./theme";
+const { color } = useContext(ThemeContext);
+const user = useSelector();
+const { rows } = useLoaderData();
+const theme = inject(themeKey);
+const width = theme.width;`,
+  });
+  const file = path.join(root, "src/Card.tsx");
+  const input = { file, exportName: "Card", project: findProject(file), libraries: [], providers: [] };
+  const inVue = { ...input, project: { ...input.project, framework: "vue" as const } };
+
+  it.each([
+    [
+      "a context",
+      input,
+      "Cannot destructure property 'color' of 'import_react.useContext(...)' as it is null.",
+      4,
+      [
+        "ThemeContext of src/theme.ts",
+        `import { ThemeContext } from "./src/theme";`,
+        "<ThemeContext.Provider value={{ color: FILL_IN }}>{children}</ThemeContext.Provider>",
+      ],
+    ],
+    [
+      "a library",
+      input,
+      "Cannot destructure property 'store' of 'useReduxContext$1(...)' as it is null.",
+      5,
+      [`import { Provider } from "react-redux";`, "<Provider {...FILL_IN}>{children}</Provider>"],
+    ],
+    [
+      "a route's loader",
+      input,
+      "Cannot destructure property 'rows' of 'useLoaderData(...)' as it is undefined.",
+      6,
+      ["createMemoryRouter", "loaderData: { page: FILL_IN }"],
+    ],
+    [
+      "an injection key",
+      inVue,
+      "Cannot read properties of undefined (reading 'width')",
+      8,
+      [`import { themeKey } from "./src/theme";`, "(app) => app.provide(themeKey, { width: FILL_IN });"],
+    ],
+  ])("prints the setup for %s", (_, given, message, line, parts) => {
+    const text = explainError(message, given, { file, line });
+    for (const part of parts) expect(text).toContain(part);
+  });
+});
+
+it("knows which theme it cannot take along", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "src/main.jsx": `import { StoreProvider, ThemeProvider, store } from "ui";
+export default function App({ brand }) {
+  return <StoreProvider store={store}><ThemeProvider theme={brand}><Page /></ThemeProvider></StoreProvider>;
+}`,
+  });
+  const { shell, themes } = findAppShell(findProject(path.join(root, "src/main.jsx")));
+  expect([...shell!.values()].join()).toContain("<StoreProvider store={store}>{children}</StoreProvider>");
+  expect([...themes].map(([theme, isInShell]) => [theme.tagName.getText(), isInShell])).toEqual([
+    ["ThemeProvider", false],
+  ]);
+});
+
+it("lets the app's state choose between the providers of two branches", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "src/main.jsx": `import { ThemeProvider, CacheProvider, themes, useDirection } from "ui";
+export default function App() {
+  const isRtl = useDirection() === "rtl";
+  return isRtl ? <CacheProvider><ThemeProvider theme={themes.rtl}><Page /></ThemeProvider></CacheProvider> : <ThemeProvider theme={themes.ltr}><Page /></ThemeProvider>;
+}`,
+  });
+  const [shell] = findAppShell(findProject(path.join(root, "src/main.jsx"))).shell!.values();
+  expect(shell).toContain(
+    "return isRtl ? <><CacheProvider><ThemeProvider theme={themes.rtl}>{children}</ThemeProvider></CacheProvider></> : <><ThemeProvider theme={themes.ltr}>{children}</ThemeProvider></>;",
+  );
+});
+
+it("takes along the styles an app renders as an element", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "src/main.jsx": `import { ThemeProvider, CssBaseline, theme } from "ui";
+export default () => <ThemeProvider theme={theme}><CssBaseline /><Page /></ThemeProvider>;`,
+  });
+  const [shell] = findAppShell(findProject(path.join(root, "src/main.jsx"))).shell!.values();
+  expect(shell).toContain("<ThemeProvider theme={theme}><CssBaseline />{children}</ThemeProvider>");
+});
+
+it("leaves out global styles that may read a theme it cannot take along", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "src/main.jsx": `import { StoreProvider, ThemeProvider, GlobalStyle, store } from "ui";
+export default ({ brand }) => <StoreProvider store={store}><ThemeProvider theme={brand}><GlobalStyle /><Page /></ThemeProvider></StoreProvider>;`,
+  });
+  const [shell] = findAppShell(findProject(path.join(root, "src/main.jsx"))).shell!.values();
+  expect(shell).toContain("<StoreProvider store={store}>{children}</StoreProvider>");
+});
+
+it("wraps like the root of a Vue app, without what its state decides", () => {
+  const app = `<script setup>
+import { computed } from "vue";
+import zh from "ui/zh";
+import Page from "./Page.vue";
+import ThemeProvider from "./ThemeProvider.vue";
+const size = computed(() => 1);
+</script>
+<template><div><ui-provider name="ep" :locale="zh" :size="size" :theme="{ token: { size: 1 } }"><ThemeProvider><Page /></ThemeProvider></ui-provider></div></template>`;
+  expect(vueWrapper(app, process.cwd())).toBe(`<script setup lang="ts">
+import zh from "ui/zh"
+import ThemeProvider from "./ThemeProvider.vue"
+</script>
+<template><ui-provider name="ep" :locale="zh" :theme="{ token: { size: 1 } }"><ThemeProvider><slot /></ThemeProvider></ui-provider></template>`);
+});
+
+describe("what Nuxt generates", () => {
+  const root = tempDir({
+    "package.json": JSON.stringify({ dependencies: { nuxt: "*" } }),
+    "app/.nuxt/ui/button.ts": "",
+    "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
+    "app/.nuxt/app.config.mjs": "",
+    "app/.nuxt/imports.d.ts":
+      "export { defineAppConfig, useThing } from '#app/nuxt';\nexport { cn } from '../utils/cn';\n",
+    "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\n`,
+  });
+  const [modules, autoImports] = nuxtPlugin(findProject(path.join(root, "app/pages/index.vue")));
+  const { resolveId, load } = modules as unknown as Record<"resolveId" | "load", (id: string) => unknown>;
+  const context = { resolve: async (target: string) => (existsSync(`${target}.ts`) ? `${target}.ts` : null) };
+
+  it.each([
+    ["a template on disk", "#build/ui/button", path.join(root, "app/.nuxt/ui/button.ts")],
+    ["a template kept in memory", "#build/fetch", "\0#app"],
+    ["a part of Nuxt itself", "#app/composables/router", "\0#app"],
+    ["a package", "vue", null],
+  ])("resolves %s", async (_, id, expected) => {
+    expect(await resolveId.call(context, id)).toBe(expected);
+  });
+
+  it("hands on the app's config", () => {
+    const source = String(load("\0#app"));
+    expect(source).toContain('import appConfig from "#build/app.config"');
+    expect(source.match(/ defineAppConfig\b/g)).toHaveLength(1);
+    expect(source).toContain("export const useThing = () => {};");
+  });
+
+  it.each([
+    ["a function in a template", "_ctx.cn(a)", "__nuxt_cn(a)", "app/utils/cn"],
+    ["a component", '_resolveComponent("carousel")', "__nuxt_Carousel", "app/Carousel.vue"],
+    ["one with the name of the file", '_resolveComponent("Carousel", true)', "__nuxt_Carousel", "app/Carousel.vue"],
+  ])("imports %s", (_, code, expected, from) => {
+    const transform = autoImports!.transform as unknown as (code: string, id: string) => { code: string };
+    const result = transform(code, "/app/carousel.vue").code;
+    expect(result).toContain(` ${expected}`);
+    expect(result).toContain(`${from}";`);
+  });
+});
+
+describe("the parent a Vue part asks for", () => {
+  const root = tempDir({
+    "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+    "src/Part.vue": "",
+    "src/layout/ThemeProvider.vue": "",
+    "node_modules/reka-ui/package.json": `{ "exports": "./dist/index.js" }`,
+  });
+  const file = path.join(root, "src/Part.vue");
+  const input = { file, project: findProject(file), exportName: "default", libraries: [], providers: [] };
+
+  it.each([
+    ["useTheme must be used within a ThemeProvider", "{ default as __ThemeProvider }", "src/layout/ThemeProvider.vue"],
+    ["Component must be used within `TabsRoot`", "{ TabsRoot as __TabsRoot }", "reka-ui/dist/index.js"],
+  ])("finds the parent for: %s", (message, names, from) => {
+    const provider = ownProvider(message, input)!;
+    expect(provider.imports).toContain(names);
+    expect(provider.imports).toContain(`${from}"`);
+    expect(ownProvider(message, { ...input, providers: [provider] })).toBeUndefined();
+  });
+});

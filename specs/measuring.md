@@ -1,0 +1,97 @@
+# measuring
+
+## page
+
+- Windows: Chrome sandbox on, so a killed run leaves no process
+- `CHROME_PATH`, else Playwright Chromium, Chrome, Edge, `/usr/bin/chromium`
+  - none: Chromium downloaded once
+  - `CHROME_PATH` does not start: note with path, reason, browser used
+- fonts not loaded within 2 s: note that fallback fonts were measured
+- production build, one page per version
+- frames drawn as fast as possible, not at 60 Hz
+- animations, except during idle check:
+  - CSS animations + transitions paused
+  - finite ones finished before next sample
+  - `requestAnimationFrame` callbacks: only in the 2 frames after each step
+- idle check counts busy time, and page changes: > 30 per second reported
+- no network beyond build and `public/`:
+  - other images answered with pixel, fetch and WebSocket never answered, rest 404
+  - unanswered fetches, and files not loaded: named in note
+- offline by browser flag as well: no name resolves, no WebRTC, no preconnect
+- heap ≤ 2 GB; crash of page ends run at once with message
+- shows nothing but spinner, skeleton or "Loading": note
+- navigation, new tabs and iframes blocked; no `document.startViewTransition`
+- exception from package alone, after component was removed: ignored
+- `120fps.setup.tsx`: exported `setup()` runs before first render
+  - Vue: exported `install(app)` gets app
+
+## report
+
+- JSON `browserVersion`: of the browser that measured, next to `version`
+- total within its spread of the budget: one note, verdict unchanged
+  - not for metrics compared with an old version
+
+## cost
+
+- main-thread CPU ms of script, style, layout and paint until page idle
+  - no waiting for compositor, GPU or other programs
+  - with timers ≤ 500 ms that step sets, such as debounce:
+    run right after step, `Date.now()` + `performance.now()` jump ahead
+  - without: longer timers, timers set by timers, idle callbacks
+- multiplied by device factor: fixed workload against mid-range phone
+  - workload runs before every sample; median of last 5 counts
+- empty step subtracted
+
+## metrics
+
+- mount: into empty page, median of 12 rounds after 2 warm-ups
+- update: parent renders again with equal props, 12 rounds
+  - Next.js file in `app` without `"use client"`, hook or handler: left out, note
+- interaction: click, key press or scroll, 5 rounds, fresh mount each time
+- spread: width of middle half of rounds
+  - > 4 ms and > 40 % of number: note
+- over budget, but < 2 times: measured again, lower number counts
+- > 100,000 nodes: `large-dom` fails at once, nothing else measured
+- mount and update stop early after 4 s each, with ≥ 3 rounds (`--vs`: ≥ 5)
+- all interactions together stop after 12 s, with note
+
+## interactions
+
+- up to 8 visible, enabled controls: typing, arrow keys, 5 clicks, Enter and
+  Escape, scrolling, other clicks
+- same control in every row of list counts once; so do > 8 equal siblings
+  - rows: > 8 siblings, or ≥ 3 with same class and number of children
+- clicks: only where control or something around it listens; at point where
+  nothing covers it, else not tried
+- hidden checkbox or radio: its visible label
+- text fields: first letter, or third if that costs more; then, with key
+  handler or form's submit handler: Enter, Escape
+- date and time fields: hold valid value, then ArrowUp
+- submit and Enter: empty text fields of form filled first
+- `listbox`, `menu`, `tablist` with key handler: arrow key, Escape; dialog: Escape
+- scrolling: vertical containers; page and horizontal ones with scroll listener
+- before clicking into what opened: its transitions finished
+- one note names what was not tried: beyond limits, repeated, covered, dragging,
+  hovering, uploads, keyboard shortcuts of project
+- name: accessible name ≤ 40 chars, else tag or role and `file:line` of handler
+- control with other text than at start: tried again on new page
+- up to 3 new controls revealed by interaction: tried too
+
+## when a component does not mount
+
+In this order, until one works:
+
+1. with providers around app root, see build; then without
+2. empty or minified error: development build, then production again
+3. provider named by error message (router, query, …)
+4. React: provider or parent component named by error message
+5. made up props instead of stories
+
+- else `error` with message, `file:line` and next step
+  - renders nothing, throws nothing, no sidecar: `skip`
+  - same with providers around app root, throws without them: `skip`
+- no answer within 15 s: hang
+  - located with debugger
+  - in one scene of several: scene left out, with note
+- Vue component nobody registered (tag browser does not know): note names it;
+  nothing else rendered: `error`

@@ -1,0 +1,230 @@
+import { existsSync, globSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Alias, Plugin, Rollup } from "vite";
+import ts = require("typescript");
+import { mappedPaths, packageDirectory, posix, type Project } from "./project.js";
+import { NothingToMeasure } from "./types.js";
+
+const VALUES = JSON.stringify(posix(fileURLToPath(new URL("runtime/values.js", import.meta.url))));
+const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}, reload() {}, prefetch: async () => {}, pathname: PATH, route: PATH, asPath: PATH, basePath: "", query: PARAMS, isReady: true, events: { on() {}, off() {}, emit() {} } }`;
+
+const UMI = `import { createElement as h } from "react"; const history = ${ROUTER}; const place = { pathname: "/", search: "", hash: "" }; const params = {}; const search = [new URLSearchParams(), () => {}];
+const intl = { locale: "en-US", formatMessage: ({ id, defaultMessage }) => defaultMessage ?? id };
+export { history }; export const request = (url) => fetch(url); export const getIntl = () => intl; export const useIntl = getIntl; export const FormattedMessage = intl.formatMessage;
+export const getLocale = () => intl.locale; export const getAllLocales = () => [intl.locale]; export const setLocale = () => {};
+export const useLocation = () => place; export const useParams = () => params; export const useSearchParams = () => search; export const useNavigate = () => history.push; export const useMatch = () => null;
+export const useModel = () => params; export const useAccess = () => params; export const Access = ({ children }) => children; export const Outlet = () => null;
+export const Link = ({ to, prefetch, replace, state, ...rest }) => h("a", { ...rest, href: to?.pathname ?? to }); export const NavLink = Link;`;
+
+/** Browser stand-ins for framework modules that need a running server or router. */
+const SHIMS: Record<string, string> = {
+  "client-only": "",
+  // The build sets the variables; dotenv would look for files and `process.argv`.
+  "dotenv/config": "",
+  "next/image": `import { createElement as h, forwardRef } from "react";
+const url = (src) => src?.default?.src ?? src?.src ?? src;
+export const getImageProps = ({ src, fill, priority, loader, quality, placeholder, blurDataURL, unoptimized, overrideSrc, style, ...rest }) =>
+  ({ props: { ...rest, src: url(src), style: fill ? { position: "absolute", inset: 0, width: "100%", height: "100%", ...style } : style } });
+export default forwardRef((props, ref) => h("img", { ...getImageProps(props).props, ref }));`,
+  "next/link": `import { createElement as h, forwardRef } from "react";
+export const useLinkStatus = () => ({ pending: false });
+export default forwardRef(({ href, prefetch, replace, scroll, shallow, locale, passHref, legacyBehavior, onNavigate, ...rest }, ref) =>
+  legacyBehavior ? rest.children : h("a", { ...rest, href: href?.pathname ?? href, ref }));`,
+  "next/navigation": `const router = ${ROUTER}; const search = new URLSearchParams(); const segments = [];
+export const useRouter = () => router; export const usePathname = () => PATH; export const useSearchParams = () => search; export const useParams = () => PARAMS;
+export const useSelectedLayoutSegment = () => null; export const useSelectedLayoutSegments = () => segments; export const useServerInsertedHTML = () => {};
+export const redirect = () => {}; export const permanentRedirect = redirect; export const notFound = redirect; export const forbidden = redirect; export const unauthorized = redirect; export const unstable_rethrow = () => {};
+export const ReadonlyURLSearchParams = URLSearchParams; export const RedirectType = { push: "push", replace: "replace" };`,
+  "next/router": `import { createElement as h } from "react"; const router = ${ROUTER};
+export const useRouter = () => router; export const withRouter = (C) => (props) => h(C, { ...props, router }); export default router;`,
+  "next/dynamic": `import { createElement as h, lazy, Suspense } from "react";
+export default (load, options = {}) => { const { loader = load, loading: Loading } = typeof load === "function" ? options : load;
+  const C = lazy(async () => { const m = await loader(); return { default: m.default ?? m }; });
+  return (props) => h(Suspense, { fallback: Loading ? h(Loading, {}) : null }, h(C, props)); };`,
+  "next/headers": `const store = { get() {}, getAll: () => [], set() {}, delete() {}, has: () => false };
+export const cookies = async () => store; export const headers = async () => new Headers(); export const draftMode = async () => ({ isEnabled: false, enable() {}, disable() {} });`,
+  "next/font/local": `export default () => ({ className: "", variable: "", style: {} });`,
+  "next/script": `export default () => null;`,
+  "next/head": `export default () => null;`,
+  "next/cache": `export const revalidatePath = () => {}; export const revalidateTag = () => {}; export const unstable_cache = (f) => f; export const unstable_noStore = () => {}; export const cacheLife = () => {}; export const cacheTag = () => {};`,
+  umi: UMI,
+  "@umijs/max": UMI,
+  gatsby: `import { createElement as h } from "react"; import { anyValue } from ${VALUES}; const data = anyValue("query");
+export const Link = ({ to, activeClassName, activeStyle, partiallyActive, replace, state, ...rest }) => h("a", { ...rest, href: to }); export const navigate = () => {}; export const withPrefix = (path) => path;
+export const graphql = () => {}; export const useStaticQuery = () => data; export const StaticQuery = ({ render, children }) => (render ?? children)(data); export const Script = () => null; export const Slice = Script;`,
+  "@tanstack/react-start": `const same = () => fn; const fn = Object.assign(() => fetch("/server-function"), { url: "", middleware: same, validator: same, inputValidator: same, handler: same, client: same, server: same });
+export const createServerFn = same; export const createMiddleware = same; export const useServerFn = (f) => f; export const createServerOnlyFn = same; export const createClientOnlyFn = (f) => f;
+export const createIsomorphicFn = () => ({ client: (f) => f, server() { return this; } });`,
+};
+
+/** What older versions of React do not have yet. */
+const LEGACY: Record<string, string> = {
+  "react-dom/client": `import ReactDOM from "react-dom";
+export const createRoot = (container) => ({ render: (node) => ReactDOM.render(node, container), unmount: () => ReactDOM.unmountComponentAtNode(container) });`,
+  "react/jsx-runtime": `import { createElement, Fragment } from "react"; export { Fragment };
+export const jsx = (type, props, key) => createElement(type, key === undefined ? props : { ...props, key }); export const jsxs = jsx;`,
+};
+
+/** In stylesheets webpack accepts `~package/file` and the paths of the tsconfig; Vite only asks aliases there. */
+export const webpackStyleImports: Alias = {
+  // The type rules out a promise, the plugin container awaits it.
+  find: /^~(?=[@\w])|^(?=[@\w#~])/,
+  replacement: "",
+  customResolver: async function (this: Rollup.PluginContext, id: string, importer?: string) {
+    if (!importer || !/\.(css|s[ac]ss|less|vue)(\?|$)/.test(importer)) return null;
+    const found = await Promise.all(
+      [id, ...mappedPaths(id, importer)].map((target) => this.resolve(target, importer, { skipSelf: true })),
+    );
+    return found.find(Boolean);
+  } as never,
+};
+
+/** The address of a file in Next's `app` or `pages`, and every parameter the project's routes have. */
+export function routeOf(file: string, root: string) {
+  const [, router, inside = ""] = posix(path.relative(root, file)).match(/^(?:src\/)?(app|pages)\/(.*)/) ?? [];
+  const folder = inside.replace(router === "app" ? /[^/]*$/ : /(index)?\.\w+$/, "");
+  const segments = folder.split("/").filter((segment) => segment && !/^[(@_]/.test(segment));
+  const params = globSync("{,src/}{app,pages}/**/[[]*", { cwd: root }).flatMap((route) => {
+    const [, rest, name] = path.basename(route).match(/^\[+(\.{3})?([\w-]+)/) ?? [];
+    return name ? [[name, rest ? ["1"] : "1"]] : [];
+  });
+  return { path: `/${segments.join("/").replace(/\[[^/]+/g, "1")}`, params: Object.fromEntries(params) };
+}
+
+/** Globals that a browser extension, Electron's preload script or Tauri sets, as far as this project has them. */
+function hostGlobals({ dependencies, root }: Project): string[] {
+  const packages = Object.keys(dependencies).join(" ");
+  const preloads =
+    "electron" in dependencies ? globSync("{src,app,electron}/**/*preload*{,/*}.{ts,js}", { cwd: root }) : [];
+  const exposed = preloads.map((name) => readFileSync(path.join(root, name), "utf8")).join("\n");
+  return [
+    ...(/\b(wxt|plasmo|crxjs|types\/chrome|webextension-polyfill)\b/.test(packages) ? ["chrome", "browser"] : []),
+    ...(packages.includes("@tauri-apps/") ? ["__TAURI_INTERNALS__"] : []),
+    ...[...exposed.matchAll(/exposeInMainWorld\(\s*["'](\w+)/g)].map(([, name]) => name!),
+  ];
+}
+const GLOBALS = "virtual:120fps-globals";
+/** Every field and every answer is itself again, it shows as nothing, and nobody who waits for it goes on. */
+const SILENT_GLOBAL = `const silent = new Proxy(() => {}, { apply: () => silent, get: (_, key) => (key === Symbol.toPrimitive ? () => "" : silent) });`;
+
+/** What Docusaurus writes into .docusaurus before it builds. */
+const generatedByDocusaurus = (name: string, root: string) =>
+  name === "docusaurus.config"
+    ? `import config from ${JSON.stringify(posix(path.join(root, "docusaurus.config")))};
+const { navbar, ...rest } = config.themeConfig ?? {};
+export default { ...config, themeConfig: { colorMode: {}, docs: { sidebar: {} }, metadata: [], ...rest, navbar: { items: [], ...navbar } } };`
+    : `export default { currentLocale: "en", localeConfigs: { en: { direction: "ltr", htmlLang: "en" } } };`;
+
+/** What frameworks and webpack setups do that a plain Vite build does not. */
+export function shimPlugin(project: Project, notes: string[], file = ""): Plugin {
+  const isCreateReactApp = "react-scripts" in project.dependencies;
+  const docusaurus = "@docusaurus/core" in project.dependencies && packageDirectory("@docusaurus/core", project.root);
+  const hasSvgComponents = isCreateReactApp || !!docusaurus || "@svgr/webpack" in project.dependencies;
+  const isNativeWeb = !project.viteConfig && "react-native-web" in project.dependencies;
+  const globals = hostGlobals(project);
+  const route = routeOf(file, project.root);
+  const actions = new Set<string>();
+  return {
+    name: "120fps:shims",
+    enforce: "pre",
+    config: () => ({
+      // Their packages ship JSX in .js files.
+      ...((docusaurus || isNativeWeb) && { build: { rollupOptions: { moduleTypes: { ".js": "jsx" } } } }),
+      // What Expo's bundler does for the web.
+      ...(isNativeWeb && {
+        define: { __DEV__: "false" },
+        resolve: {
+          alias: [{ find: /^react-native$/, replacement: "react-native-web" }],
+          extensions: ["tsx", "ts", "jsx", "js"].flatMap((ext) => [`.web.${ext}`, `.${ext}`]),
+        },
+      }),
+    }),
+    async resolveId(id, importer) {
+      if (id === GLOBALS) return id;
+      const [, area, name] =
+        (docusaurus && id.match(/^@(site|theme|docusaurus|generated)(?:-original|-init)?\/(.+)/)) || [];
+      if (id === "@generated/router")
+        return this.resolve("react-router-dom", path.join(docusaurus as string, "package.json"), { skipSelf: true });
+      if (area === "generated") return `\0${id}`;
+      const classic = area === "theme" && packageDirectory("@docusaurus/theme-classic", project.root);
+      const folders = classic
+        ? [`${project.root}/src/theme`, `${classic}/lib/theme`, `${docusaurus}/lib/client/theme-fallback`]
+        : [project.root, `${docusaurus}/lib/client/exports`];
+      for (const folder of area ? folders : []) {
+        const found = await this.resolve(path.join(folder, name!), importer, { skipSelf: true });
+        if (found) return found;
+      }
+      const owner = id.startsWith("next/") ? "next" : id;
+      if (id in SHIMS && (/^(client-only|dotenv\/config)$/.test(id) || owner in project.dependencies)) return `\0${id}`;
+      const legacy = id in LEGACY && packageDirectory(path.dirname(id), project.root);
+      if (legacy && !existsSync(path.join(legacy, `${path.basename(id)}.js`))) return `\0${id}`;
+      if (id === "server-only")
+        throw new NothingToMeasure(
+          `${posix(path.relative(project.root, importer!))} is server-only code, so this component cannot run in a browser. Measure the client components it renders.`,
+        );
+      return null;
+    },
+    load(id) {
+      if (id === GLOBALS)
+        return `${SILENT_GLOBAL} for (const key of ${JSON.stringify(globals)}) globalThis[key] = silent;`;
+      if (id.startsWith("\0@generated/")) return generatedByDocusaurus(id.slice(12), project.root);
+      const shim = id.startsWith("\0") && { ...SHIMS, ...LEGACY }[id.slice(1)];
+      if (typeof shim === "string")
+        return `const PATH = ${JSON.stringify(route.path)}, PARAMS = ${JSON.stringify(route.params)};\n${shim}`;
+      const url = `import url from ${JSON.stringify(`${id}?url`)};`;
+      if (hasSvgComponents && id.endsWith(".svg")) {
+        const [, attributes = "", body = ""] = readFileSync(id, "utf8").match(/<svg([^>]*)>([\s\S]*)<\/svg>/) ?? [];
+        // React takes attributes by their HTML names too, but no style that is a string.
+        const given = [...attributes.matchAll(/([\w:-]+)="([^"]*)"/g)]
+          .filter(([, name]) => name !== "style")
+          .map(([, name, value]) => [name, value]);
+        const component = `(props) => h("svg", { ...${JSON.stringify(Object.fromEntries(given))}, ...props, dangerouslySetInnerHTML: { __html: ${JSON.stringify(body)} } })`;
+        return `import { createElement as h } from "react";\n${isCreateReactApp ? `${url} export default url; export const ReactComponent = ${component};` : `export default ${component};`}`;
+      }
+      if ("next" in project.dependencies && /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/.test(id))
+        return `${url} export default { src: url };`;
+      return null;
+    },
+    transform(code, id) {
+      // A store that a module takes when it loads needs one before the app gets its own.
+      if (/\/pinia\/dist\/pinia\.m?js$/.test(id)) return { code: `${code}\nsetActivePinia(createPinia());`, map: null };
+      const isUsed = globals.some((name) => new RegExp(`(?<![\\w"'-])${name}(\\?)?\\.`).test(code));
+      if (isUsed && !id.startsWith("\0") && /^\s*(import|export|<)/m.test(code)) {
+        notes.push(`Only the real app has ${globals.join(" and ")}. Here a stand-in that answers nothing replaces it.`);
+        const added = `import "${GLOBALS}";`;
+        return { code: id.endsWith(".vue") ? code.replace(/<script\b[^>]*>/, `$&${added}`) : added + code, map: null };
+      }
+      if (id.includes("node_modules") || id.startsWith("\0")) return null;
+      if (/^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*\n|\s)*["']use server["']/.test(code)) {
+        actions.add(id);
+        return { code: serverActionStubs(code), map: null };
+      }
+      if (/<style\s+jsx\b/.test(code))
+        notes.push("Built without the scoped styles of <style jsx>, so they apply to the whole page here.");
+      if (!code.includes("next/font/google")) return null;
+      const stubbed = code.replace(/import\s*\{([^}]+)\}\s*from\s*["']next\/font\/google["'];?/g, (_, names: string) =>
+        names.replace(/(?:\w+\s+as\s+)?(\w+)\s*,?/g, `const $1 = () => ({ className: "", variable: "", style: {} });`),
+      );
+      return { code: stubbed, map: null };
+    },
+    generateBundle(_, output) {
+      const used = Object.values(output).flatMap((item) =>
+        item.type === "chunk" ? [...actions].flatMap((id) => item.modules[id]?.renderedExports ?? []) : [],
+      );
+      if (used.length)
+        notes.push(
+          `Server actions are stubbed: ${used.join("(), ")}(). What your code does with a result is not measured.`,
+        );
+    },
+  };
+}
+
+/** Every export of a "use server" module, as a function that reaches no server. */
+export function serverActionStubs(code: string): string {
+  const { outputText } = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const names = [...outputText.matchAll(/\bexports(?:\.|, ")(?!__)(\w+)/g)].map(([, name]) => name!);
+  const stub = (name: string, index: number) =>
+    `const action${index} = async () => void (window.__fps.calledAction = true); export { action${index} as ${name} };`;
+  return [...(code.match(/^export \* from .*/gm) ?? []), ...[...new Set(names)].map(stub)].join("\n");
+}

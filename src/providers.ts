@@ -1,0 +1,310 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import ts = require("typescript");
+import type { BundleInput, Provider } from "./bundle.js";
+import { sourceFiles } from "./env.js";
+import type { Location } from "./types.js";
+import { nearest, packageDirectory, packageEntry, posix, type Project } from "./project.js";
+import { compilerOptions, librariesOf, synthesizeProps } from "./props.js";
+
+/** Providers that need nothing from the app, so they can be added without asking. */
+const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
+  ...["react-router-dom", "react-router"].map((name) => ({
+    when: /may be used only in the context of a <Router>|within a data router|Cannot destructure property 'basename'/,
+    imports: `import { createMemoryRouter as __router, RouterProvider as __Router } from "${name}";`,
+    wrap: `(node) => React.createElement(__Router, { router: __router([{ path: "*", element: node }]) })`,
+  })),
+  {
+    when: /No QueryClient set/,
+    imports: `import { QueryClient as __Client, QueryClientProvider as __Query } from "@tanstack/react-query"; const __client = new __Client({ defaultOptions: { queries: { retry: false } } });`,
+    wrap: `(node) => React.createElement(__Query, { client: __client }, node)`,
+  },
+  {
+    when: /useSession\b.*as it is undefined|wrapped in a <SessionProvider/,
+    imports: `import { SessionProvider as __Session } from "next-auth/react";`,
+    wrap: `(node) => React.createElement(__Session, { session: { user: { name: "Jane Doe", email: "jane@example.com" }, expires: "2099-01-01" } }, node)`,
+    without: "a real user",
+  },
+  {
+    when: /nuqs requires an adapter/,
+    imports: `import { NuqsAdapter as __Nuqs } from "nuqs/adapters/react";`,
+    wrap: `(node) => React.createElement(__Nuqs, null, node)`,
+  },
+  {
+    when: /No intl context found|NextIntlClientProvider/,
+    imports: `import { NextIntlClientProvider as __NextIntl } from "next-intl";`,
+    wrap: `(node) => React.createElement(__NextIntl, { locale: "en", timeZone: "UTC", messages: {}, onError() {}, getMessageFallback: ({ key }) => key }, node)`,
+    without: "your texts",
+  },
+  {
+    when: /Could not find required `intl` object/,
+    imports: `import { IntlProvider as __Intl } from "react-intl";`,
+    wrap: `(node) => React.createElement(__Intl, { locale: "en", onError() {} }, node)`,
+    without: "your texts",
+  },
+  {
+    when: /useFormContext\S*' as it is null/,
+    imports: `import { useForm as __useForm, FormProvider as __FormProvider } from "react-hook-form"; const __Form = ({ children }) => React.createElement(__FormProvider, { ...__useForm(), children });`,
+    wrap: `(node) => React.createElement(__Form, null, node)`,
+  },
+  {
+    when: /requires a non-empty resource prop or context|within a ResourceContextProvider/,
+    imports: `import { ResourceContextProvider as __Resource } from "ra-core";`,
+    wrap: `(node) => React.createElement(__Resource, { value: "items" }, node)`,
+    without: "records",
+  },
+  {
+    when: /inside a Room context/,
+    imports: `import { RoomContext as __RoomContext } from "@livekit/components-react"; import { Room as __Room } from "livekit-client"; const __room = new __Room();`,
+    wrap: `(node) => React.createElement(__RoomContext.Provider, { value: __room }, node)`,
+    without: "a connection",
+  },
+];
+
+const VUE_KNOWN: typeof KNOWN = [
+  {
+    when: /Need to install with `app\.use`/,
+    imports: `import { createI18n as __i18n } from "vue-i18n";`,
+    wrap: `(app) => app.use(__i18n({ legacy: false, missingWarn: false, fallbackWarn: false }))`,
+    without: "your texts",
+  },
+  {
+    when: /useHead\(\) was called without provide context/,
+    imports: `import { createHead as __head } from "@unhead/vue/client";`,
+    wrap: `(app) => app.use(__head())`,
+  },
+];
+
+const silent = (imports: string, wrap: string): Provider => ({ from: "", imports, wrap });
+const TANSTACK_ROUTER = silent(
+  `import { createRootRoute as __root, createRouter as __createRouter, createMemoryHistory as __history, RouterContextProvider as __RouterContext } from "@tanstack/react-router"; const __tanstack = Object.assign(__createRouter({ routeTree: __root(), history: __history() }), { navigate: async () => {} });`,
+  `(node) => React.createElement(__RouterContext, { router: __tanstack }, node)`,
+);
+const NUXT = silent(
+  `import * as __nuxt from "#app";`,
+  `(app) => Object.assign(app.config.globalProperties, { $route: __nuxt.useRoute(), $router: __nuxt.useRouter(), $config: __nuxt.useRuntimeConfig(), $colorMode: __nuxt.useState("color-mode").value })`,
+);
+/** A guard or an unknown route name must not fail a click that works in the app, so nobody goes anywhere. */
+const VUE_ROUTER = silent(
+  `import { createRouter as __router, createMemoryHistory as __history } from "vue-router";`,
+  `(app) => { const own = app.config.globalProperties.$router; const router = own ?? __router({ history: __history(), routes: [{ path: "/:all(.*)*", component: { render: () => null } }] }); own ?? app.use(router);
+const { resolve } = router; const stay = async () => {}; Object.assign(router, { push: stay, replace: stay, resolve(...to) { try { return resolve(...to); } catch { return resolve("/"); } } }); }`,
+);
+/** Quasar's CLI writes the entry file that does this, and a build step that finds the components. */
+const QUASAR = silent(
+  `import * as __quasar from "quasar"; import "quasar/dist/quasar.css"; const { Quasar: __Quasar, ...__parts } = __quasar;`,
+  `(app) => app.use(__Quasar, { components: __parts, directives: __parts, plugins: __parts })`,
+);
+
+const DOCUSAURUS = silent(
+  `import { MemoryRouter as __MemoryRouter } from "@generated/router";`,
+  `(node) => React.createElement(__MemoryRouter, null, node)`,
+);
+
+/** What goes around the providers an error asked for. */
+export const outerProviders = ({ project }: BundleInput): Provider[] => [
+  ...(nearest(project.root, ["node_modules/@tanstack/react-router"], project) ? [TANSTACK_ROUTER] : []),
+  ...("@docusaurus/core" in project.dependencies ? [DOCUSAURUS] : []),
+];
+
+/** Keeps the entry's path in front, so that its relative imports resolve. */
+const SHELL = "?120fps-shell";
+
+/** Plugins for components only look at names that end in `.vue`. */
+export const shellId = (file: string) =>
+  posix(file.endsWith(".vue") ? path.join(path.dirname(file), "120fps-shell.vue") : file + SHELL);
+
+/** With the app's own ones, the entry's outermost, and those Vue does without when missing, so that no error asks for them. */
+export function allProviders({ project, setup, shell, providers }: BundleInput): Provider[] {
+  const shells = [...(shell?.keys() ?? [])].map((file, index) =>
+    file.endsWith(".vue")
+      ? silent(`import shell${index} from ${JSON.stringify(shellId(file))};`, `(app, around) => around(shell${index})`)
+      : silent(`import { __wrap as shell${index} } from ${JSON.stringify(shellId(file))};`, `shell${index}`),
+  );
+  if (project.framework !== "vue") return [...providers, ...shells];
+  // The setup file wins, so what it installs comes once more after the app's.
+  if (setup && shell) shells.push(silent("", "(app) => setup.install?.(app)"));
+  const { dependencies, root } = project;
+  if ("nuxt" in dependencies) return [...shells, ...providers, NUXT];
+  return [
+    ...shells,
+    ...providers,
+    ...(nearest(root, ["node_modules/vue-router"], project) ? [VUE_ROUTER] : []),
+    ...("@quasar/app-vite" in dependencies ? [QUASAR] : []),
+  ];
+}
+
+export function addKnownProvider(message: string, { project, file, providers }: BundleInput): Provider[] | undefined {
+  const table = project.framework === "vue" ? VUE_KNOWN : KNOWN;
+  for (const { when, ...known } of table) {
+    const [, from = ""] = known.imports.match(/ from "((?:@[^/]+\/)?[^/"]+)/) ?? [];
+    const others = providers.filter((present) => present.from !== from);
+    // One of the app's that was added after it may need it, too.
+    const isMissing =
+      others.length === providers.length || !table.some(({ imports }) => imports === providers[0]!.imports);
+    if (when.test(message) && isMissing && packageDirectory(from, path.dirname(file)))
+      return [{ from, ...known }, ...others];
+  }
+}
+
+/** The provider or parent component that an error asks for, and the hook or part that needs it. */
+export function missingParent(message: string): { name?: string; asking?: string } {
+  // "useCart must be used inside CartProvider", "`MenuItem` must be used within `Menu`"
+  const [, part, parent] =
+    message.match(
+      /(\w+)\W+(?:component )?(?:must|should|can only) be \w+ (?:with)?in(?:side)? (?:an? |the )?\W*([A-Z]\w+)(?!\w|\.\w)/,
+    ) ?? [];
+  // "Cannot destructure property 'data' of 'useSession(...)' as it is undefined"
+  const [, hook, subject] = message.match(/\b(use([A-Z]\w*?)(?:Context)?)(?:\$\d+)?\(\.\.\.\)' as it is/) ?? [];
+  const name = message.match(/\b[A-Z]\w+Provider\b/)?.[0] ?? parent ?? (subject && `${subject}Provider`);
+  return { name, asking: part ?? hook };
+}
+
+/** The app has that parent at hand, and its props can be made up like any others. */
+export function ownProvider(message: string, input: BundleInput, at?: Location): Provider | undefined {
+  const { file, project, providers } = input;
+  if (project.framework === "vue") return vueParent(message, input);
+  // The hook that finds its context empty usually shares a module with the component that fills it.
+  const from = at && contextAt(message, at, project) ? at : undefined;
+  const { name = from && "Provider", asking = from && hookAt(from) } = missingParent(message);
+  if (!name) return;
+  const own =
+    (asking && parentInReach(name, asking, from?.file ?? file, project)) ||
+    (name !== "Provider" && exportedParent(name, project));
+  if (!own || providers.some((present) => present.from === own.name)) return;
+  const props = synthesizeProps(own.file, own.name, project)
+    .props.filter(([key, value]) => key !== "children" && !librariesOf(value).length)
+    .map(([key, value]) => `${JSON.stringify(key)}: ${value}`);
+  // A closed menu or dialog would leave its parts out.
+  if (!isProvider(own.name)) props.unshift('"open": true');
+  return {
+    from: own.name,
+    imports: `import { ${own.name} as __${own.name} } from ${JSON.stringify(own.from)};`,
+    wrap: `(node) => React.createElement(__${own.name}, { ${props.join(", ")} }, node)`,
+  };
+}
+
+export const isProvider = (name: string) => /Provider$/.test(name);
+
+/** The parent in the module that the part comes from; a project's DropdownMenuItem says MenuItem and belongs to its DropdownMenu. */
+function parentInReach(parent: string, part: string, file: string, project: Project) {
+  const program = ts.createProgram([file], compilerOptions(file, project));
+  const checker = program.getTypeChecker();
+  const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
+  for (const source of sources.reverse())
+    for (const node of [source, ...source.statements.filter(ts.isImportDeclaration).map((it) => it.moduleSpecifier)]) {
+      const module = checker.getSymbolAtLocation(node);
+      const names = module ? checker.getExportsOfModule(module).map((symbol) => symbol.name) : [];
+      // react-redux has `Provider` beside `useSelector`, a menu has `DropdownMenu` beside `DropdownMenuItem`.
+      const beside = (name: string) => (/^use/.test(part) ? "" : name.slice(0, -parent.length)) + part;
+      const name = names.find((name) => name.endsWith(parent) && names.includes(beside(name)));
+      const [{ fileName } = source] = module?.declarations?.map((declaration) => declaration.getSourceFile()) ?? [];
+      const from = fileName.includes("/node_modules/") ? (node as ts.StringLiteral).text : fileName;
+      if (name) return { name, file: fileName, from };
+    }
+}
+
+function exportedParent(name: string, project: Project) {
+  const isExport = new RegExp(`export\\s+(?:function|const|class)\\s+${name}\\b|export\\s*\\{[^}]*\\b${name}\\b`);
+  const file = sourceFiles("**/*.{tsx,jsx,js}", project.root).find((candidate) =>
+    isExport.test(readFileSync(candidate, "utf8")),
+  );
+  return file && { name, file, from: posix(file) };
+}
+
+/** "Component must be used within `TabsRoot`": a component of the project, else one of the library that says so. */
+function vueParent(message: string, { file, project, providers }: BundleInput): Provider | undefined {
+  const [, name] = message.match(/within (?:an? |one of the following components: )?`?([A-Z]\w+)/) ?? [];
+  if (!name || providers.some((present) => present.from === name)) return;
+  // shadcn-vue: a part asks for `Sidebar`, and SidebarProvider.vue is what provides it.
+  const [own] = [`${name}Provider`, name].flatMap((parent) => sourceFiles(`**/${parent}.vue`, project.root));
+  const [library] = ["reka-ui", "radix-vue"].flatMap((id) => packageDirectory(id, path.dirname(file)) ?? []);
+  const from = own ?? (library && packageEntry(library));
+  if (!from) return;
+  return {
+    from: name,
+    imports: `import { ${own ? "default" : name} as __${name} } from ${JSON.stringify(posix(from))};`,
+    // Open, or a dialog's content would have nothing to show.
+    wrap: `(app, surround) => surround(__${name}, { defaultOpen: true })`,
+  };
+}
+
+/** The hook that runs at this place, or the one it belongs to. */
+function hookAt({ file, line }: Location): string | undefined {
+  const above = readFileSync(file, "utf8").split("\n", line).join("\n");
+  return above.match(/\buse(?!Context\b)[A-Z]\w*(?=[(<])/g)?.at(-1);
+}
+
+const CONTEXT_READ =
+  /(?:\b(\w+)(?::[^=]+)?\s*=\s*)?(?<![\w$.])(?:React\.)?(?:useContext|use|inject)(?:<[^()]*>)?\(\s*([\w$]+|"[^"]+"|'[^']+')/;
+
+/** The context or injection key without a value that this error comes from; `field` is what the code reads from it. */
+function contextAt(message: string, { file, line }: Location, project: Project) {
+  const source = readFileSync(file, "utf8");
+  const lines = source.split("\n");
+  const failing = lines[line - 1] ?? "";
+  const [, field, subject = ""] =
+    message.match(/(?:reading|destructure property) '(\w+)'(?: of '([^']+?)(?:\$\d+)?')?/) ?? [];
+  const isMissing = (variable: string) => {
+    if (field) return subject === variable || failing.includes(`${variable}.${field}`);
+    return /\bthrow\b/.test(failing) && new RegExp(`\\b${variable}\\b`).test(`${lines[line - 2]} ${failing}`);
+  };
+  const reads = lines.map((text) => text.match(CONTEXT_READ));
+  const [, , key] =
+    (/\b(useContext|use|inject)\(/.test(subject)
+      ? reads.slice(line - 1).find(Boolean)
+      : reads.slice(0, line).findLast((read) => read?.[1] && isMissing(read[1]))) ?? [];
+  if (!key || /^["']/.test(key)) return key ? { key, field } : undefined;
+  const [, from] = source.match(new RegExp(`import\\b[^;"']*\\b${key}\\b[^;"']*from\\s*["']([^"']+)`)) ?? [];
+  const module = from && ts.resolveModuleName(from, file, compilerOptions(file, project), ts.sys).resolvedModule;
+  return { key, field, file: module ? module.resolvedFileName : file };
+}
+
+const REACT_LOADER = `
+    import { createMemoryRouter, RouterProvider } from "react-router";
+    const options = { hydrationData: { loaderData: { page: FILL_IN } } };
+    export default ({ children }) => <RouterProvider router={createMemoryRouter([{ id: "page", path: "*", element: children }], options)} />;`;
+const TANSTACK_LOADER = `
+    import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+    const path = "/FILL_IN", root = createRootRoute(), history = createMemoryHistory({ initialEntries: [path] });
+    const page = (children) => createRoute({ getParentRoute: () => root, path, loader: () => FILL_IN, component: () => children });
+    export default ({ children }) => <RouterProvider router={createRouter({ routeTree: root.addChildren([page(children)]), history })} />;`;
+const MISSING_PROVIDER =
+  /must be used (with)?in|Provider|context|No QueryClient|No intl|reading 'theme'|injection|use[A-Z]\w*\(\.\.\.\)' as it is (null|undefined)|\$\w+ is not a function/i;
+
+/** What to do about an error that keeps the component from rendering. */
+export function explainError(message: string, { project, setup }: BundleInput, at?: Location): string | undefined {
+  if (/Too many re-renders/.test(message))
+    return "It sets state while rendering, which starts the next render. Set it in an event handler, or compute the value.";
+  const isVue = project.framework === "vue";
+  const where = setup
+    ? `In ${path.basename(setup)}`
+    : `Create 120fps.setup.${isVue ? "ts" : "tsx"} next to your package.json`;
+  if (/data is undefined$/.test(message))
+    return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
+  if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
+    return `It reads the data of its route's loader. ${where} and replace FILL_IN:${"@tanstack/react-router" in project.dependencies ? TANSTACK_LOADER : REACT_LOADER}`;
+  const context = at && contextAt(message, at, project);
+  if (!context && !MISSING_PROVIDER.test(message)) return;
+  const snippet = (needs: string, name: string, from: string, code: string) =>
+    `${needs} ${where} and replace FILL_IN:${from && `\n    import { ${name} } from ${JSON.stringify(from)};`}
+    export ${isVue ? "const install = (app) =>" : "default ({ children }) =>"} ${code};`;
+  if (context) {
+    const { key, field, file } = context;
+    const value = field ? `{ ${field}: FILL_IN }` : "FILL_IN";
+    const place = file && posix(path.relative(project.root, file));
+    const jsx = `<${key}.Provider value={${value}}>{children}</${key}.Provider>`;
+    const from = place ? `./${place.replace(/\.[jt]sx?$/, "")}` : "";
+    const isExported = !file || new RegExp(`export\\b[^;=]*\\b${key}\\b`).test(readFileSync(file, "utf8"));
+    const needs = `Nothing here provides ${key}${place ? ` of ${place}` : ""}.${isExported ? "" : " Export it there."}`;
+    return snippet(needs, key, from, isVue ? `app.provide(${key}, ${value})` : jsx);
+  }
+  if (isVue)
+    return `It needs a plugin or a value from your app. ${where} that adds it: export const install = (app) => { … }`;
+  const hook = at && hookAt(at);
+  const library = hook ? parentInReach("Provider", hook, at.file, project) : undefined;
+  const name = library?.name ?? missingParent(message).name;
+  return name
+    ? snippet(`It needs ${name}.`, name, library?.from ?? "FILL_IN", `<${name} {...FILL_IN}>{children}</${name}>`)
+    : `It needs a provider that your app has around it. ${where} whose default export puts it around its children.`;
+}

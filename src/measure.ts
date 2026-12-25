@@ -1,0 +1,507 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { HangError, median, Stage, type Device, type Sample } from "./browser.js";
+import { bundle, type BundleInput } from "./bundle.js";
+import { compareSamples, looksSlower, type Overlay } from "./compare.js";
+import { runChecks } from "./checks.js";
+import { diagnose, type Work } from "./diagnose.js";
+import { discover, perform, prepare, withMoreText, type Interaction } from "./interact.js";
+import { Loader, SERVER_ONLY } from "./load.js";
+import { locateStack } from "./locate.js";
+import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
+import { librariesOf, synthesizeProps } from "./props.js";
+import { missingParent, outerProviders } from "./providers.js";
+import { closeCalls, describeError, emptyReport } from "./report.js";
+import {
+  DEFAULT_BUDGETS,
+  ENDLESS_LOOP,
+  NothingToMeasure,
+  UserError,
+  type Budgets,
+  type Finding,
+  type Metric,
+  type MetricKind,
+  type Report,
+} from "./types.js";
+
+const listed = (what: string, names: string[]) =>
+  names.length > 0 &&
+  `${what}: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}.`;
+
+interface MeasureOptions {
+  /** Still starting while the types are read. */
+  device: Promise<Device>;
+  /** Those the user set; the others have defaults. */
+  budgets: Partial<Budgets>;
+  exportName?: string;
+  /** What the project looked like at the ref to compare with; null for files that did not exist. */
+  before?: Overlay;
+  progress?(step: string): void;
+}
+
+const ROUNDS = 12;
+const WARMUP_ROUNDS = 2;
+const PHASE_LIMIT_MS = 4000;
+const MAX_CONTROLS = 8;
+const MAX_REVEALED = 3;
+const INTERACTION_ROUNDS = 5;
+const DIAGNOSED_INTERACTIONS = 2;
+/** Beyond, every mount takes seconds and gigabytes. */
+const MAX_NODES = 100_000;
+/** Certain bugs, whatever the numbers say. */
+const ALWAYS_FAILS: Finding["id"][] = ["error", "hang", "leak"];
+/** What a fix has to save to be worth it, in a metric that passes. */
+const relevantMs = (budget: number) => Math.min(10, budget / 4);
+
+export async function measure(target: string, options: MeasureOptions): Promise<Report> {
+  const file = path.resolve(target);
+  const report = emptyReport(posix(path.relative(process.cwd(), file)));
+  const cwd = process.cwd();
+  try {
+    if (!existsSync(file)) throw new UserError(`${target} does not exist.`);
+    await new Run(file, options, report).execute();
+  } catch (error) {
+    // One component that breaks the tool must not cost the results of the others.
+    if (error instanceof NothingToMeasure) report.verdict = "skip";
+    report.error = error instanceof HangError ? { message: error.message } : describeError(error);
+  } finally {
+    process.chdir(cwd);
+    // After an early error the browser may still be starting, and nobody should wait for that.
+    const device = await Promise.race([options.device, undefined]);
+    if (device) report.browserVersion = device.browser.version();
+    if (device?.note) report.notes.unshift(device.note);
+    await device?.closePages();
+  }
+  for (const entry of [report.error, ...report.findings])
+    if (entry?.at) entry.at = { ...entry.at, file: posix(path.relative(cwd, entry.at.file)) };
+  return report;
+}
+
+interface Measured extends Work {
+  kind: MetricKind;
+  after: Sample[];
+  before: Sample[];
+}
+
+function unmeasured(kind: MetricKind, name: string, prepare: Work["prepare"], work: Work["work"]): Measured {
+  return { kind, name, prepare, work, after: [], before: [] };
+}
+
+class Run {
+  private current!: Stage;
+  private before?: Stage;
+  private nodesBefore = 0;
+  private readonly oldControls = new Map<string, Interaction>();
+  private readonly untried: string[] = [];
+
+  constructor(
+    private readonly file: string,
+    private readonly options: MeasureOptions,
+    private readonly report: Report,
+  ) {}
+
+  async execute(): Promise<void> {
+    const { file, options, report } = this;
+    const { device, exportName, budgets, progress = () => {} } = options;
+    const project = findProject(file);
+    checkInstalled(project);
+    // Tailwind 3, browserslist and friends look for their config in the working directory.
+    process.chdir(project.root);
+    progress("reading props");
+    const sidecar = findSidecar(file, "120fps", exportName);
+    const stories = sidecar ? undefined : findSidecar(file, "stories", exportName);
+    const made = synthesizeProps(file, exportName, project, { hasScenes: !!(sidecar ?? stories) });
+    report.component = made.exportName === "default" ? path.basename(file).replace(/\..*$/, "") : made.exportName;
+
+    progress("building");
+    const open = async (input: BundleInput) => {
+      const built = await bundle({ ...input, providers: [...outerProviders(input), ...input.providers] });
+      return Stage.open(await device, built);
+    };
+    const loader = new Loader(open, made, report);
+    const setup = findSetup(file, project);
+    const libraries = librariesOf(made.source);
+    const input = { file, project, exportName: made.exportName, setup, sidecar, stories, libraries, providers: [] };
+    const mounted = await loader.load(input);
+    if (report.domNodes > MAX_NODES) {
+      const title = `Renders ${report.domNodes.toLocaleString("en-US")} DOM nodes, too many to measure`;
+      const fix = "Render only the rows in view (virtualize) or a page of them.";
+      report.findings.push({ id: "large-dom", metric: "mount", ms: 0, title, fix, at: { file, line: 1 } });
+      report.verdict = "fail";
+      return;
+    }
+    const before = options.before && (await loader.loadBefore(mounted, options.before));
+    this.current = mounted.stage;
+    this.before = before?.stage;
+    this.nodesBefore = before?.nodes ?? 0;
+
+    progress("measuring");
+    const measured = await this.sampleRenders();
+    progress("interacting");
+    measured.push(...(await this.sampleInteractions()));
+
+    progress("finding causes");
+    if (this.before) await this.confirm(measured.filter(({ after, before }) => looksSlower(after, before)));
+    else await this.recheck(measured);
+    report.metrics = measured.map((one) => toMetric(one, budgets));
+    await this.explain(measured).catch(({ message }: Error) => {
+      report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
+    });
+    this.finish();
+  }
+
+  /** Both versions in turns, so that a busy moment of the machine hits both. */
+  private sides(round: number): Stage[] {
+    if (!this.before) return [this.current];
+    return round % 2 ? [this.before, this.current] : [this.current, this.before];
+  }
+
+  /** A new page in place of one that is stuck or worn out. */
+  private async replace(stage: Stage): Promise<Stage> {
+    const fresh = await stage.reopen();
+    if (stage === this.before) this.before = fresh;
+    else this.current = fresh;
+    return fresh;
+  }
+
+  private async sample(one: Measured): Promise<void> {
+    const deadline = Date.now() + PHASE_LIMIT_MS;
+    const needed = this.before ? 5 : 3;
+    for (let round = -WARMUP_ROUNDS; round < ROUNDS && (round < needed || Date.now() < deadline); round++)
+      for (const stage of this.sides(round)) {
+        if ((await one.prepare(stage)) === false) continue;
+        const cost = await stage.cost(() => one.work(stage));
+        if (round >= 0) one[stage === this.current ? "after" : "before"].push(cost);
+      }
+  }
+
+  /** The samples of another try, none when the page hangs. */
+  private async resample(one: Measured): Promise<Pick<Measured, "after" | "before">> {
+    const again: Measured = { ...one, after: [], before: [] };
+    try {
+      await this.sample(again);
+      return again;
+    } catch (error) {
+      if (!(error instanceof HangError)) throw error;
+      for (const stage of this.sides(0)) await this.replace(stage);
+      return { after: [], before: [] };
+    }
+  }
+
+  /** A busy moment of the machine only ever adds time, so the lower one of two numbers over the limit is the better one. */
+  private async recheck(measured: Measured[]): Promise<void> {
+    for (const one of measured) {
+      const { total, budget, fails } = toMetric(one, this.options.budgets);
+      if (!fails || total > budget * 2) continue;
+      const { after } = await this.resample(one);
+      if (after.length && summarize(after).total < total) one.after = after;
+    }
+  }
+
+  /** Two pages with the same code can differ, so a slowdown has to show up again on new ones, whose samples replace the first. */
+  private async confirm(suspects: Measured[]): Promise<void> {
+    if (suspects.length) for (const stage of this.sides(0)) await this.replace(stage);
+    for (const suspect of suspects) {
+      const { after, before } = await this.resample(suspect);
+      if (after.length && before.length) Object.assign(suspect, { after, before });
+      else
+        this.report.notes.push(`${suspect.name} could not be measured a second time, so its change is not confirmed.`);
+    }
+  }
+
+  private async sampleRenders(): Promise<Measured[]> {
+    const mount = unmeasured("mount", "mount", unmount, render);
+    const update = unmeasured("update", "update", remount, (stage) => stage.step("update"));
+    const measured: Measured[] = [];
+    for (const one of this.report.notes.includes(SERVER_ONLY) ? [mount] : [mount, update])
+      try {
+        await this.sample(one);
+        await this.reportErrors(one.name);
+        measured.push(one);
+      } catch (error) {
+        if (!(error instanceof HangError)) throw error;
+        await this.reportHang(one, !!this.before);
+        break;
+      }
+    return measured;
+  }
+
+  private async sampleInteractions(): Promise<Measured[]> {
+    await remount(this.current);
+    const { controls, untried } = await discover(this.current);
+    const queue = controls.slice(0, MAX_CONTROLS);
+    this.untried.push(...controls.slice(MAX_CONTROLS).map(({ name }) => name), ...untried);
+    const known = new Set(controls.map(({ path }) => path.join()));
+    if (this.before) {
+      await remount(this.before);
+      for (const control of (await discover(this.before)).controls) this.oldControls.set(control.name, control);
+    }
+    const measured: Measured[] = [];
+    const deadline = Date.now() + PHASE_LIMIT_MS * 3;
+    for (const interaction of queue) {
+      if (Date.now() > deadline) {
+        this.untried.push(interaction.name);
+        continue;
+      }
+      const result = unmeasured(
+        "interaction",
+        interaction.name,
+        (stage) => remount(stage).then(() => prepare(stage, this.controlOn(stage, interaction)!)),
+        (stage) => perform(stage, this.controlOn(stage, interaction)!),
+      );
+      const revealed = await this.interact(result, interaction);
+      const fresh = revealed.filter(({ path }) => !known.has(path.join()));
+      const added = fresh.splice(0, MAX_REVEALED);
+      for (const { path } of added) known.add(path.join());
+      queue.push(...added);
+      this.untried.push(...fresh.map(({ name }) => name));
+      if (result.after.length) measured.push(result);
+    }
+    const names = [...new Set(this.untried)];
+    if (names.length)
+      this.report.notes.push(
+        `Not tried: ${this.untried.length} more control${names.length > 1 ? "s" : ""} (${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}).`,
+      );
+    await this.current.takeErrors();
+    return measured;
+  }
+
+  /** Matched by name, since the change may have moved or added controls. */
+  private controlOn(stage: Stage, interaction: Interaction): Interaction | undefined {
+    const old = this.oldControls.get(interaction.name);
+    return stage === this.before ? old && { ...old, key: interaction.key, text: interaction.text } : interaction;
+  }
+
+  /** Samples one control on both versions and returns the controls that only show up after it. */
+  private async interact(result: Measured, interaction: Interaction): Promise<Interaction[]> {
+    const { name } = interaction;
+    const revealed: Interaction[] = [];
+    for (let round = 0; round < INTERACTION_ROUNDS; round++)
+      for (let stage of this.sides(round)) {
+        if (!this.controlOn(stage, interaction)) continue;
+        try {
+          const state = await result.prepare(stage);
+          if (state === "covered") {
+            this.untried.push(`${name} (covered)`);
+            return revealed;
+          }
+          if (!state) {
+            // An earlier control left something behind that outlives the component, like a dismissed banner.
+            stage = await this.replace(stage);
+            if (round || !(await result.prepare(stage))) continue;
+          }
+          const cost = await stage.cost(() => result.work(stage));
+          result[stage === this.current ? "after" : "before"].push(cost);
+          if (round) continue;
+          if (stage === this.current && interaction.kind === "type") await this.tryMoreText(result, interaction);
+          if (!interaction.after) revealed.push(...(await this.findRevealed(stage, interaction)));
+        } catch (error) {
+          if (!(error instanceof HangError)) throw error;
+          if (stage === this.current) {
+            await this.reportHang(result, this.oldControls.has(name));
+            result.after = [];
+            return revealed;
+          }
+          this.report.notes.push(`${name} froze the old version.`);
+          await this.replace(stage);
+          this.oldControls.delete(name);
+          result.before = [];
+        }
+      }
+    await this.reportErrors(name);
+    return revealed;
+  }
+
+  /** Controls to try after this one; the old version only remembers its own. */
+  private async findRevealed(stage: Stage, interaction: Interaction): Promise<Interaction[]> {
+    const after = this.controlOn(stage, interaction);
+    const { controls } = await discover(stage);
+    const revealed = controls.map((next) => ({ ...next, name: `${interaction.name} → ${next.name}`, after }));
+    if (stage === this.current) return revealed;
+    for (const control of revealed) this.oldControls.set(control.name, control);
+    return [];
+  }
+
+  /** Goes on with the third letter when it costs more than the first. */
+  private async tryMoreText(result: Measured, interaction: Interaction): Promise<void> {
+    const first = { ...interaction };
+    Object.assign(interaction, withMoreText(interaction));
+    if ((await result.prepare(this.current)) === true) {
+      const cost = await this.current.cost(() => result.work(this.current));
+      if (cost.total > result.after[0]!.total * 1.25 + 4) return void (result.after = [cost]);
+    }
+    Object.assign(interaction, first, { text: undefined });
+  }
+
+  /** Errors the old version throws as well are not the change's fault. */
+  private async reportErrors(metric: string): Promise<void> {
+    const { notes, findings } = this.report;
+    const [error] = await this.current.takeErrors();
+    const known = (await this.before?.takeErrors()) ?? [];
+    if (!error || known.some(({ message }) => message === error.message)) return;
+    const { stack } = error;
+    // Validators throw their findings as formatted JSON.
+    const message = error.message.slice(0, 200);
+    if (missingParent(message).name)
+      return void notes.push(`${metric} needs what the app has around it, so its number is not usable: ${message}`);
+    // Forms and clients check what they get, and that was made up.
+    if (/\binvalid|\bmust be\b|\bis required\b/i.test(message))
+      return void notes.push(
+        `${metric} does not accept the made-up values, so its number is not usable. Give it real ones with --init: ${message}`,
+      );
+    const at = locateStack(this.current, stack);
+    if (!at)
+      return void notes.push(
+        `${metric} throws inside a library, maybe since the app around it is missing, so its number is not usable: ${message}`,
+      );
+    const fix = "Fix the exception; the numbers for this step are not usable.";
+    const title = `${metric} throws: ${message || "an error without a message"}`;
+    findings.push({ id: "error", metric, ms: 0, title, fix, at });
+  }
+
+  /** The page is stuck, so it is replaced; a second try under the debugger shows where it loops. */
+  private async reportHang({ name, prepare, work }: Measured, hasOldVersion: boolean): Promise<void> {
+    const attempt = async (stage: Stage) => {
+      if ((await prepare(stage)) !== false) await work(stage);
+    };
+    await this.replace(this.current);
+    const thrown = hasOldVersion && (await attempt(this.before!).catch((error: unknown) => error));
+    if (thrown instanceof HangError) {
+      await this.replace(this.before!);
+      return void this.report.notes.push(`${name} never finishes, in the old version neither.`);
+    }
+    const at = await this.current.stuckAt(() => attempt(this.current));
+    const title = `${name} never finishes`;
+    this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix: ENDLESS_LOOP, at });
+    await this.replace(this.current);
+  }
+
+  private async explain(measured: Measured[]): Promise<void> {
+    const { metrics, findings } = this.report;
+    const slowest = metrics
+      .filter(({ kind }) => kind === "interaction")
+      .sort((a, b) => b.total - a.total)
+      .slice(0, DIAGNOSED_INTERACTIONS);
+    for (const [index, metric] of metrics.entries()) {
+      const { kind, total, budget, fails } = metric;
+      const isSlow = total > relevantMs(budget) && (kind !== "interaction" || slowest.includes(metric));
+      if (fails || (!this.before && isSlow)) findings.push(...(await this.findCauses(measured[index]!, metric)));
+    }
+    const checks = await runChecks(this.current);
+    const known = this.before && (await runChecks(this.before, 0.6));
+    this.report.scaling = checks.scaling;
+    findings.push(...withoutKnown(checks.findings, known?.findings));
+  }
+
+  /** Next to an older version only what that version did not have yet, unless that leaves nothing. */
+  private async findCauses(measured: Measured, { budget, fails }: Metric): Promise<Finding[]> {
+    const { after, before } = measured;
+    const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };
+    const found = await diagnose(this.current, { ...subject, cost: summarize(after) });
+    const known = before.length ? await diagnose(this.before!, { ...subject, cost: summarize(before) }) : undefined;
+    const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
+    const added = withoutKnown(found.causes, known?.causes).filter(({ id }) => id !== "large-dom" || hasGrown);
+    if (found.rest) this.report.notes.push(found.rest);
+    return added.length ? added : found.causes;
+  }
+
+  private finish(): void {
+    const { report, current } = this;
+    const { metrics } = report;
+    const requests = [...current.requests];
+    const missing = [...current.missing];
+    const notes = [
+      ...report.notes,
+      (current.hasFallbackFonts || this.before?.hasFallbackFonts) &&
+        "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
+      closeCalls(metrics),
+      ...metrics.map(
+        ({ name, total, spread }) =>
+          spread > Math.max(4, total * 0.4) &&
+          `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
+      ),
+      requests.length > 0 &&
+        `Measured while loading: there is no network here to answer ${requests.slice(0, 3).join(", ")}. To measure with data, stub fetch in 120fps.setup.tsx.`,
+      listed(
+        "Not loaded, since there is no network here",
+        missing.filter((name) => name[0] !== "/"),
+      ),
+      listed(
+        "Not found in the project",
+        missing.filter((name) => name[0] === "/"),
+      ),
+    ];
+    report.notes = [...new Set(notes.filter((note) => typeof note === "string"))];
+    const failing = metrics.filter(({ fails }) => fails).map(({ name }) => name);
+    report.findings = mergeFindings(report.findings, failing);
+    // Next to an older version every finding left is something the change added.
+    const fails = failing.length || report.findings.some(({ id }) => this.before || ALWAYS_FAILS.includes(id));
+    report.verdict = fails ? "fail" : "pass";
+  }
+}
+
+const unmount = (stage: Stage) => stage.step("unmount");
+const render = (stage: Stage) => stage.step("render", stage.scene);
+const remount = (stage: Stage) => unmount(stage).then(() => render(stage));
+
+function spreadOf(samples: Sample[]): number {
+  const sorted = samples.map(({ total }) => total).sort((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * 0.75) - 1]! - sorted[Math.floor(sorted.length * 0.25)]!;
+}
+
+function toMetric({ name, kind, after, before }: Measured, budgets: Partial<Budgets>): Metric {
+  const { total, layout } = summarize(after);
+  const comparison = before.length > 2 ? compareSamples(after, before) : undefined;
+  const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
+  // Next to an older version the default budgets do not count, so a slow legacy component does not block every change.
+  const hasBudget = !comparison || budgets[kind] !== undefined;
+  return {
+    name,
+    kind,
+    total,
+    layout,
+    spread: spreadOf(after),
+    budget,
+    ...comparison,
+    fails: comparison?.change === "slower" || (hasBudget && total > budget),
+  };
+}
+
+function summarize(samples: Sample[]): Sample {
+  const of = (key: keyof Sample) => median(samples.map((sample) => sample[key]));
+  return { total: of("total"), script: of("script"), layout: of("layout"), layouts: of("layouts") };
+}
+
+/** There can only be one of these per component, wherever it is located this time. */
+const SINGLE: Finding["id"][] = ["superlinear", "idle-work", "large-dom"];
+
+function withoutKnown(findings: Finding[], known: Finding[] = []): Finding[] {
+  const isSame = (a: Finding, b: Finding) => a.id === b.id && (SINGLE.includes(a.id) || a.at?.file === b.at?.file);
+  const left = [...known];
+  const wasThere = (finding: Finding) => known.some(({ title }) => title === finding.title);
+  return findings
+    .toSorted((a, b) => Number(wasThere(b)) - Number(wasThere(a)))
+    .filter((finding) => {
+      const index = left.findIndex((old) => isSame(finding, old) && finding.ms <= old.ms * 1.5 + 2);
+      // Without a cost it is the number that tells: one leak more in the same file is a new one.
+      if (index >= 0 && !finding.ms) left.splice(index, 1);
+      return index < 0;
+    });
+}
+
+/** The same cause shows up in several metrics; it is one thing to fix. What makes the component fail comes first. */
+function mergeFindings(findings: Finding[], failing: string[]): Finding[] {
+  const rank = ({ id, metric }: Finding) => {
+    if (id === "error" || id === "hang") return 2;
+    return Number(ALWAYS_FAILS.includes(id) || failing.includes(metric));
+  };
+  const groups = Map.groupBy(findings, ({ id, at, title }) => `${id} ${at ? `${at.file}:${at.line}` : title}`);
+  return [...groups.values()]
+    .map((group) => {
+      const worst = group.reduce((a, b) => (b.ms > a.ms ? b : a));
+      const metric = [...new Set(group.map(({ metric }) => metric))].join(", ");
+      return { finding: { ...worst, metric }, rank: Math.max(...group.map(rank)) };
+    })
+    .sort((a, b) => b.rank - a.rank || b.finding.ms - a.finding.ms)
+    .map(({ finding }) => finding);
+}

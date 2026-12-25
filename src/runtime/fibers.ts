@@ -1,0 +1,230 @@
+// What React does, read from its fibers through the hook it offers to its devtools. Runs right after page.ts, sent the same way.
+import type { Commit, RenderRecord } from "./page.js";
+
+type Fiber = Record<string, any>;
+type Rebuilt = Commit["rekeyed"][number];
+
+const fps = window.__fps;
+let lastRoot: Fiber | undefined;
+/** What React has removed since the last commit. */
+let deleted: { type: Function; key: string | null; props: object }[] = [];
+
+const flagsOf = (fiber: Fiber): number => fiber.flags ?? fiber.effectTag;
+
+/** Function, class, forwardRef and simple memo components. */
+function componentOf({ tag, type }: Fiber): Function | undefined {
+  const component = [0, 1, 11, 15].includes(tag) && (type?.render ?? type);
+  return typeof component === "function" ? component : undefined;
+}
+
+const typeIds = new Map<Function, number>();
+function typeId(type: Function): number {
+  if (!typeIds.has(type)) typeIds.set(type, fps.types.push(type) - 1);
+  return typeIds.get(type)!;
+}
+
+/** Every fiber after those below it, with the component that renders it. */
+function walk(look: (fiber: Fiber, owner?: Function) => void, first = lastRoot?.current, owner?: Function): void {
+  for (let fiber = first; fiber; fiber = fiber.sibling) {
+    walk(look, fiber.child, componentOf(fiber) ?? owner);
+    look(fiber, owner);
+  }
+}
+
+fps.longestList = () => {
+  let longest: { owner?: Function; count: number } = { count: 0 };
+  walk((fiber, owner) => {
+    let count = 0;
+    for (let child = fiber.child; child; child = child.sibling) count++;
+    if (count > longest.count) longest = { owner: componentOf(fiber) ?? owner, count };
+  });
+  return { type: longest.owner ? typeId(longest.owner) : -1, count: longest.count };
+};
+
+/** An error boundary keeps errors to itself; React only tells the console. */
+let logged: unknown;
+const { error: logError } = console;
+console.error = (...args) => {
+  logged = args.find((arg) => arg instanceof Error) ?? logged;
+  logError(...args);
+};
+fps.reportCaught = () =>
+  walk((fiber) => {
+    // React 18 moved it, and has these flags since then.
+    const didCapture = "subtreeFlags" in fiber ? fiber.flags & 128 : flagsOf(fiber) & 64;
+    if (fiber.tag !== 1 || !didCapture) return;
+    const kept = Object.values(fiber.memoizedState ?? {}).find((value) => value instanceof Error);
+    fps.report(kept ?? logged ?? "an error boundary caught an error");
+  });
+
+/** Handlers with the same source do the same; a function that renders something may close over new values. */
+function looksSame(a: any, b: any, depth = 0, key = ""): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || !a || !b) return false;
+  if (typeof a === "function") return /^on[A-Z]/.test(key) && a.toString() === b.toString();
+  if (typeof a !== "object" || depth > 4 || a.constructor !== b.constructor) return false;
+  if (a instanceof Node) return false;
+  if (a.$$typeof) return a.type === b.type && a.key === b.key && looksSame(a.props, b.props, depth + 1);
+  if (a instanceof Date) return +a === +b;
+  if (a instanceof Map || a instanceof Set) return a.size === b.size && looksSame([...a], [...b], depth);
+  const keys = Object.keys(a);
+  if (keys.length > 200 || keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => looksSame(a[key], b[key], depth + 1, key));
+}
+
+function hookStateChanged(prev: Fiber, next: Fiber): boolean {
+  if (next.tag === 1) return prev.memoizedState !== next.memoizedState;
+  let a = prev.memoizedState;
+  let b = next.memoizedState;
+  for (; a && b; a = a.next, b = b.next) if (b.queue && !Object.is(a.memoizedState, b.memoizedState)) return true;
+  return false;
+}
+
+/** The component that renders the provider whose value changed. */
+function providerOwner(fiber: Fiber, context: unknown): number {
+  let provider = fiber.return;
+  while (provider && !(provider.tag === 10 && (provider.type === context || provider.type._context === context)))
+    provider = provider.return;
+  let owner = provider?.return;
+  while (owner && !componentOf(owner)) owner = owner.return;
+  return owner ? typeId(componentOf(owner)!) : -1;
+}
+
+function contextChange(prev: Fiber, next: Fiber): { change: "none" | "identity" | "value"; provider: number } {
+  let a = prev.dependencies?.firstContext;
+  let b = next.dependencies?.firstContext;
+  let provider: number | undefined;
+  for (; a && b; a = a.next, b = b.next) {
+    if (Object.is(a.memoizedValue, b.memoizedValue)) continue;
+    if (!looksSame(a.memoizedValue, b.memoizedValue)) return { change: "value", provider: -1 };
+    provider = providerOwner(next, a.context);
+  }
+  return provider === undefined ? { change: "none", provider: -1 } : { change: "identity", provider };
+}
+
+/** The source of the effects that ran after the last render. */
+function effectsOf(prev: Fiber): string[] {
+  const HAS_RUN = 1;
+  const effects: string[] = [];
+  const last = prev.updateQueue?.lastEffect;
+  for (let effect = last?.next; effect; effect = effect === last ? undefined : effect.next)
+    if (effect.tag & HAS_RUN) effects.push(effect.create.toString());
+  return effects;
+}
+
+/** Adds a render to the commit, with why it is wasted when only its own component is looked at. */
+function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number[], isInside: boolean): RenderRecord {
+  const prev = fiber.alternate;
+  const before = prev.memoizedProps ?? {};
+  const after = fiber.memoizedProps ?? {};
+  const keys = Object.keys({ ...before, ...after }).filter((key) => !Object.is(before[key], after[key]));
+  const { change, provider } = contextChange(prev, fiber);
+  const render: RenderRecord = {
+    type: typeId(type),
+    name: String(fiber.type.displayName ?? Reflect.get(type, "displayName") ?? type.name).replace(/\$\d+$/, ""),
+    keys,
+    parents,
+    weight: 1,
+    isMemo: fiber.tag === 15 || fiber.return?.tag === 14,
+  };
+  commit.renders.push(render);
+  // useDeferredValue and forceUpdate change no state, but leave a lane on the fiber.
+  if (hookStateChanged(prev, fiber) || (prev.lanes && change === "none"))
+    commit.setState.push({ type: render.type, effects: effectsOf(prev) });
+  // New children say nothing about the wrapper itself: the parts inside report for themselves.
+  else if (
+    isInside &&
+    String(keys) !== "children" &&
+    change !== "value" &&
+    keys.every((key) => looksSame(before[key], after[key], 0, key))
+  )
+    render.wasted = change === "identity" ? "context" : keys.length ? "identity" : "parent";
+  if (render.wasted === "context") render.parents = [provider];
+  return render;
+}
+
+const objectsIn = (props: object) =>
+  Object.values(props).filter((value) => value && typeof value === "object" && !value.$$typeof);
+const textsIn = (props: object) => JSON.stringify(Object.values(props).filter((value) => typeof value === "string"));
+
+/** Adds components to the commit that were mounted anew although they were there: defined while rendering, or under a new key. */
+function rebuildFinder(commit: Commit) {
+  const removed = new Map(deleted.map(({ type }) => [type.name, type]));
+  const keys = new Set(deleted.map(({ key }) => key));
+  const objects = new Set(deleted.flatMap(({ props }) => objectsIn(props)));
+  const texts = new Set(deleted.map(({ props }) => textsIn(props)));
+  const showedSameData = (props: object) => {
+    const own = objectsIn(props);
+    if (own.length) return own.every((value) => objects.has(value));
+    return texts.size > 1 && textsIn(props) !== "[]" && texts.has(textsIn(props));
+  };
+  return ({ key, memoizedProps }: Fiber, type: Function, parents: number[]): Rebuilt | undefined => {
+    const old = removed.get(type.name);
+    const rebuilt = { type: typeId(type), parents, weight: 1 };
+    if (type.name && old && old !== type && old.toString() === type.toString()) commit.remounted.push(rebuilt);
+    else if (old === type && key && !keys.has(key) && showedSameData(memoizedProps)) commit.rekeyed.push(rebuilt);
+    else return;
+    return rebuilt;
+  };
+}
+
+function record(root: Fiber): Commit {
+  const lists = { renders: [], setState: [], remounted: [], rekeyed: [] };
+  const commit: Commit = { ...lists, weight: 0, rerendered: 0, causesNext: false };
+  const addRebuilt = rebuildFinder(commit);
+  /** `isInside`: below the measured component; `wasted`: the topmost thing around it that was rendered for nothing. */
+  const visit = (first: Fiber | null, parents: number[], isInside: boolean, wasted?: { weight: number }) => {
+    for (let fiber = first; fiber; fiber = fiber.sibling) {
+      const prev = fiber.alternate;
+      const hasRendered = prev && flagsOf(fiber) & 1;
+      // Fibers next to the changed ones are only cloned, which costs next to nothing.
+      if (!prev || hasRendered || prev.memoizedProps !== fiber.memoizedProps) {
+        commit.weight++;
+        if (prev) commit.rerendered++;
+        if (wasted) wasted.weight++;
+      }
+      const type = componentOf(fiber);
+      let topmost = wasted;
+      if (type && !prev) topmost ??= addRebuilt(fiber, type, parents);
+      if (type && hasRendered) {
+        const render = addRender(commit, fiber, type, parents, isInside);
+        // Below a wasted render everything is wasted, but a memo() that does not hold has a cause of its own.
+        if (wasted && !(render.wasted === "identity" && render.isMemo)) render.wasted = undefined;
+        else if (render.wasted) topmost = render;
+      }
+      if (prev && prev.child === fiber.child) continue;
+      const owners = type ? [typeId(type), ...parents.slice(0, 9)] : parents;
+      const isBelow = isInside || (!!type && (!fps.measured || type === fps.measured));
+      visit(fiber.child, owners, isBelow, topmost);
+    }
+  };
+  visit(root.current, [], false);
+  return commit;
+}
+
+/** State set in an effect is due at once, unlike a transition or an answer from the server. */
+function markCause(root: Fiber): void {
+  const URGENT_LANES = 63;
+  const commit = fps.commits?.at(-1);
+  if (commit && root.pendingLanes & URGENT_LANES) commit.causesNext = true;
+}
+
+const hook = {
+  supportsFiber: true,
+  renderers: new Map(),
+  checkDCE() {},
+  inject: () => 1,
+  onCommitFiberUnmount(_id: number, fiber: Fiber) {
+    const type = fps.commits && componentOf(fiber);
+    if (type) deleted.push({ type, key: fiber.key, props: fiber.memoizedProps ?? {} });
+  },
+  onCommitFiberRoot(_id: number, root: Fiber) {
+    lastRoot = root;
+    if (!fps.commits) return;
+    fps.commits.push(record(root));
+    deleted = [];
+    markCause(root);
+  },
+  onPostCommitFiberRoot: (_id: number, root: Fiber) => markCause(root),
+};
+Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook });

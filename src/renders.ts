@@ -1,0 +1,144 @@
+import type { Sample, Stage } from "./browser.js";
+import type { Candidate } from "./diagnose.js";
+import type { Commit, RenderRecord } from "./runtime/page.js";
+import { locateCode } from "./locate.js";
+import { captured } from "./project.js";
+import type { Location } from "./types.js";
+
+export interface Component {
+  name: string;
+  at?: Location;
+}
+
+const ENDLESS_RENDERS = 50;
+export const READS_LAYOUT =
+  /[\w.]*\.(?:(?:offset|client|scroll)(?:Width|Height|Top|Left)\b|getBoundingClientRect\(\)|innerText)|getComputedStyle/g;
+// None of this is there yet while the component renders for the first time.
+const READS_PAGE = new RegExp(`\\.current\\b|querySelector|getElementById|${READS_LAYOUT.source}`);
+
+/** What React did that it did not have to. */
+export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Sample) {
+  const weigh = (records: { weight: number }[]) => records.reduce((sum, { weight }) => sum + weight, 0);
+  const msPerWeight = cost.script / Math.max(1, weigh(commits));
+  const component = (type: number) => ({ ...components[type], name: components[type]?.name || "The component" });
+  const byName = <T extends { type: number }>(records: T[]) => Map.groupBy(records, ({ type }) => component(type).name);
+  const found: Candidate[] = [];
+
+  const wasted = commits.flatMap((commit) => commit.renders).filter((render) => render.wasted);
+  const alike = Map.groupBy(wasted, ({ type, wasted, parents, keys }) => `${type} ${wasted} ${parents[0]} ${keys}`);
+  for (const renders of alike.values()) {
+    const cause = describeWaste(stage, renders, component);
+    if (cause) found.push({ id: "wasted-renders", ms: weigh(renders) * msPerWeight, ...cause });
+  }
+
+  for (const [name, remounts] of byName(commits.flatMap((commit) => commit.remounted))) {
+    const rebuilds = remounts.length > 1 ? `all ${remounts.length} of them` : "it";
+    const title = `${name} is defined while rendering, so every render rebuilds ${rebuilds} and loses their state`;
+    const fix = `Move ${name} to the top level of the file and pass it what it needs as props.`;
+    const { at } = component(remounts[0]!.type);
+    found.push({ id: "remount", ms: weigh(remounts) * msPerWeight, title, fix, at });
+  }
+
+  for (const [name, rekeyed] of byName(commits.flatMap((commit) => commit.rekeyed))) {
+    const { parents } = rekeyed[0]!;
+    const title = `${rekeyed.length}× ${name} is thrown away and rebuilt for data it already showed, because its key changes`;
+    const fix = "Use a key that belongs to the item, like its id, without the index in it.";
+    const { at } = lineOfProp(stage, parents.map(component), name, "key") ?? component(parents[0]!);
+    found.push({ id: "remount", ms: weigh(rekeyed) * msPerWeight, title, fix, at });
+  }
+
+  return [...found, ...findCascade(stage, commits, component, cost, msPerWeight)];
+}
+
+/** An effect that sets state, so that everything renders once more. */
+function findCascade(
+  stage: Stage,
+  commits: Commit[],
+  component: (type: number) => Component,
+  cost: Sample,
+  msPerWeight: number,
+): Candidate[] {
+  const causeOf = ({ setState }: Commit) =>
+    setState.flatMap(({ type, effects }) =>
+      effects.flatMap((code) => {
+        const [, call] = code.match(/(?<![.\w])(set(?!Timeout|Interval)[A-Z]\w*|dispatch)\(/) ?? [];
+        const at = call && locateCode(stage, code);
+        return at ? [{ call, at, code, setter: component(type).name }] : [];
+      }),
+    )[0];
+  // Without an effect of the project it is a library that sets state, and nothing to fix here.
+  const later = commits.filter((commit, index) => commits[index - 1]?.causesNext && causeOf(commit));
+  const cause = later[0] && causeOf(later[0]);
+  if (!cause) return [];
+  const extraLayouts = Math.min(later.length, Math.max(0, cost.layouts - 1));
+  const times = later.length > ENDLESS_RENDERS ? "over and over without end" : `${later.length + 1}× instead of once`;
+  // What only shows up in the second render has to be built once in any case.
+  const rerendered = later.reduce((sum, { rerendered }) => sum + rerendered, 0);
+  const ms = rerendered * msPerWeight + (cost.layout * extraLayouts) / Math.max(1, cost.layouts);
+  const title = `${cause.setter} renders ${times}, because an effect calls ${cause.call}`;
+  const isFromOutside = /matchMedia|addEventListener|subscribe|localStorage|sessionStorage|window\.|document\./.test(
+    cause.code,
+  );
+  const isSetElsewhere =
+    captured(stage.bundle.sourceOf(cause.at.file), new RegExp(`\\b(${cause.call})\\(`, "g")).length > 1;
+  const isFlag =
+    new RegExp(`\\b${cause.call}\\((true|!0)\\)`).test(cause.code) && !/addEventListener|subscribe/.test(cause.code);
+  let fix = isFromOutside
+    ? "Read the first value where the state starts, useState(() => …), or the whole of it with useSyncExternalStore."
+    : isSetElsewhere
+      ? "Set the state where the value it follows changes, not in an effect afterwards."
+      : "Compute the value while rendering (in a useMemo if it is expensive) and drop this effect with its state.";
+  if (isFlag)
+    fix = "Keep it, as server rendering and portals need that flag, and wrap what both renders show alike in memo().";
+  if (READS_PAGE.test(cause.code))
+    fix = "It reads the page, so keep it, in useLayoutEffect to run before anything is painted, or do this in CSS.";
+  return [{ id: "cascade", ms, title, fix, at: cause.at }];
+}
+
+function describeWaste(stage: Stage, renders: RenderRecord[], component: (type: number) => Component) {
+  const render = renders[0]!;
+  const { at, name: ownName } = component(render.type);
+  const name = render.name || ownName;
+  const title = `${name} re-renders ${renders.length}× with nothing new to show`;
+  const parents = render.parents.map(component);
+  if (render.wasted === "context") {
+    const [provider] = parents;
+    const passed = lineOfProp(stage, parents, "[\\w.]+", "value");
+    const context = passed?.tag.replace(/\.Provider$/, "") ?? "its context";
+    return {
+      title: `${title}: ${context} gets a new value on every render`,
+      fix: `Wrap the value that ${provider!.name} gives to ${context} in useMemo.`,
+      at: passed?.at ?? provider!.at,
+    };
+  }
+  // memo() cannot be put around a component of a package.
+  if (!at && !render.isMemo) return;
+  if (render.wasted === "parent")
+    return { title, fix: `Wrap ${name} in memo(), which skips it as long as its props stay the same.`, at };
+  const [prop] = render.keys.filter((key) => key !== "children");
+  const passed = lineOfProp(stage, parents, name, prop!);
+  const list = render.keys.map((key) => `\`${key}\``).join(", ");
+  const keep = `Keep ${list} the same between renders (useCallback, useMemo or a module constant)`;
+  return {
+    title: `${title}: ${(passed?.by ?? parents[0])?.name ?? "its parent"} passes a new ${list} each time`,
+    fix: render.isMemo ? `${keep}, so that the memo() around ${name} works.` : `${keep} and wrap ${name} in memo().`,
+    at: passed?.at ?? at,
+  };
+}
+
+/** Where one of the components around it writes `prop` on `tag`, a pattern. */
+function lineOfProp({ bundle }: Stage, parents: Component[], tag: string, prop: string) {
+  for (const by of parents) {
+    if (!by.at) continue;
+    const { file, line } = by.at;
+    const lines = bundle.sourceOf(file).split("\n");
+    const nextLine = (start: number, pattern: RegExp) =>
+      lines.findIndex((text, index) => index >= start && pattern.test(text));
+    const opening = new RegExp(`<(${tag})(?=\\s|$)`);
+    for (let start = nextLine(line - 1, opening); start >= 0; start = nextLine(start + 1, opening)) {
+      const found = nextLine(start, new RegExp(`\\b${prop}=`));
+      if (found >= 0 && found <= nextLine(start, /[^=]>\s*$|\/>/))
+        return { by, tag: opening.exec(lines[start]!)![1]!, at: { file, line: found + 1 } };
+    }
+  }
+}

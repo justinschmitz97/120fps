@@ -1,0 +1,280 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { findAppShell, type Themes } from "./app-shell.js";
+import { HangError, type Stage } from "./browser.js";
+import type { BundleInput } from "./bundle.js";
+import type { Overlay } from "./compare.js";
+import { madeUpEnv } from "./env.js";
+import { locateStack } from "./locate.js";
+import { measureInstead, posix } from "./project.js";
+import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
+import { explainError, isProvider, ownProvider, addKnownProvider } from "./providers.js";
+import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report } from "./types.js";
+
+/** What the harness draws for it is nothing but the providers. */
+const EMPTY_SCENE = -1;
+
+/** A component on a page, and what it took to get it there. */
+export interface Mounted {
+  stage: Stage;
+  nodes: number;
+  input: BundleInput;
+}
+
+type Scenes = Awaited<ReturnType<Stage["addScenes"]>>;
+type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
+
+/** A scene that rendered; `cost` is the lowest of its mounts. */
+type Tried = { index: number; cost: number; nodes: number; unknown: string[]; isWaiting: boolean };
+
+export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
+/** Hooks and handlers only work in client components. */
+const isServerOnly = ({ file, project }: BundleInput) =>
+  "next" in project.dependencies &&
+  /^(src\/)?app\//.test(posix(path.relative(project.root, file))) &&
+  !/^\s*["']use client["']|\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=/m.test(readFileSync(file, "utf8"));
+
+export class Loader {
+  private triedShell = false;
+  private themes: Themes = new Map();
+  /** With the app's providers it renders nothing, for example because nobody is logged in. */
+  private emptyInApp?: NothingToMeasure;
+
+  constructor(
+    private readonly open: (input: BundleInput) => Promise<Stage>,
+    private readonly made: Synthesized,
+    private readonly report: Report,
+  ) {}
+
+  /** Builds and mounts; adds a missing provider or falls back to simpler props when that is all it takes. */
+  async load(input: BundleInput): Promise<Mounted> {
+    // Not only when an error asks for it: without the app's theme it renders too, just not as it does in the app.
+    const inApp = await this.loadInApp(input);
+    if (inApp) return inApp;
+    const opened = await this.open(input);
+    const scenes = (await opened.ready()) && (await opened.addScenes(this.made.source, this.made.fallbacks));
+    const { stage, healthy, error } = scenes
+      ? await this.tryScenes(opened, scenes)
+      : { stage: opened, healthy: [], error: (await opened.takeErrors())[0] };
+    const [typical] = healthy;
+    if (scenes && typical) {
+      if (input.development) return this.load({ ...input, development: false });
+      // The first scene is the typical one; a clearly slower one is where the problem is.
+      const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
+      const chosen = slowest.cost > typical.cost * 1.25 + 4 ? slowest : typical;
+      stage.scene = chosen.index;
+      await this.describe(input, stage, scenes, chosen);
+      return { stage, nodes: chosen.nodes, input };
+    }
+    await stage.close();
+    const { serverFile } = stage.bundle;
+    // What an empty stand-in for `fs` leads to; a complaint of the app's own reads differently.
+    const isForServer = /is not (defined|a function|a constructor)|undefined|Cannot find module/;
+    if (serverFile && !scenes && error && isForServer.test(error.message))
+      throw new NothingToMeasure(
+        `${posix(path.relative(input.project.root, serverFile))} needs Node.js (${error.message}), so this component cannot run in a browser. ${measureInstead(input.file, input.project)}`,
+      );
+    const found = error && locateStack(stage, error.stack);
+    // The lines of the app's shell are not those of a file.
+    const at = found && existsSync(found.file) ? found : undefined;
+    const changes = this.nextAttempt(input, !!scenes, error, at);
+    if (changes) return this.load({ ...input, ...changes });
+    throw this.explain(input, error, at);
+  }
+
+  /** What to change about an attempt that failed; undefined when nothing is left to try. */
+  private nextAttempt(input: BundleInput, hasLoaded: boolean, error?: Thrown, at?: Location) {
+    if (error) {
+      const { message } = error;
+      if (input.development === undefined && /^\d*$|minified|errors\.md#\d/i.test(message))
+        return { development: true };
+      const providers = addKnownProvider(message, input);
+      if (providers) return { providers };
+      const needsEnv = !input.madeUp && (!hasLoaded || /env|url|key|secret|token/i.test(message));
+      const madeUp = needsEnv ? madeUpEnv(input.project) : {};
+      if (Object.keys(madeUp).length) return { madeUp };
+      const own = ownProvider(message, input, at);
+      // The part asks for its parent first and then for what lies between them.
+      if (own) return { providers: isProvider(own.from) ? [own, ...input.providers] : [...input.providers, own] };
+    }
+    if (!input.stories) return;
+    const reason = `${path.basename(input.stories)} did not render (${error?.message ?? "empty"})`;
+    this.report.notes.push(`${reason}; used made-up props instead.`);
+    return { stories: undefined };
+  }
+
+  private explain(input: BundleInput, error?: Thrown, at?: Location): UserError {
+    const sidecar = input.sidecar && path.basename(input.sidecar);
+    const madeUp = this.made.props.slice(0, 6).map(([name]) => name);
+    const values = madeUp.length ? `made-up values for ${madeUp.join(", ")}` : "";
+    const init = `npx 120fps ${this.report.file} --init`;
+    if (!error && sidecar) return new UserError(`It renders nothing with the props in ${sidecar}.`);
+    if (!error)
+      return new NothingToMeasure(
+        `It renders nothing ${values ? `with ${values}` : "on its own"}. Measure a component that uses it, or give it props that show something: ${init}`,
+      );
+    if (this.emptyInApp) return this.emptyInApp;
+    const props = sidecar
+      ? `Check the props in ${sidecar}.`
+      : !this.made.props.length
+        ? "It takes no props, so this comes from what it reads elsewhere: a context, a store or data. Set that up in 120fps.setup.tsx next to your package.json."
+        : `Give it real props${values && ` instead of ${values}`}: ${init}`;
+    return new UserError(error.message, { at, fix: explainError(error.message, input, at) ?? props });
+  }
+
+  /** What was measured, with which props, and what is around it. */
+  private async describe(input: BundleInput, stage: Stage, { names, given }: Scenes, scene: Tried): Promise<void> {
+    const { report, made } = this;
+    const { parts = [] } = made;
+    const relative = (file: string) => posix(path.relative(input.project.root, file));
+    report.domNodes = scene.nodes;
+    this.reportUnregistered(scene, input);
+    report.scene = names[scene.index]!;
+    report.given = await stage.run((index) => window.__fps.adapter.given(index), scene.index);
+    const source = /\.[mc]?jsx?$/.test(input.file) ? "how its code uses them" : "its types";
+    report.props = made.props.length ? `made up from ${source}` : "none";
+    if (given) report.props = path.basename((input.sidecar ?? input.stories)!);
+
+    if (!given && scene.nodes < 3 && parts.length > 1)
+      report.notes.push(
+        `Measured without its parts ${parts.slice(0, 4).join(", ")}${parts.length > 4 ? ", …" : ""}. Better: measure a component that uses them.`,
+      );
+    if (scene.isWaiting && !/load|progress|skeleton|spinner/i.test(input.file))
+      report.notes.push(
+        "Only a loading state was measured. To measure it with data, stub what it waits for in 120fps.setup.tsx.",
+      );
+    for (const [theme, isInShell] of input.setup ? [] : this.themes)
+      if (!input.shell || !isInShell)
+        report.notes.push(
+          `Measured without the ${theme.tagName.getText()} of ${relative(theme.getSourceFile().fileName)}, so the app's theme is missing.`,
+        );
+    const [shell] = input.shell?.keys() ?? [];
+    const wrappers = [
+      ...[shell, input.setup].filter((file) => file !== undefined).map(relative),
+      ...input.providers.map(({ from, without }) => (without ? `${from}, without ${without}` : from)),
+    ];
+    report.notes.push(...stage.bundle.notes, ...wrappers.map((from) => `Wrapped in providers from ${from}.`));
+    if (isServerOnly(input)) report.notes.push(SERVER_ONLY);
+  }
+
+  /** Vue draws an empty tag for a component it does not know, which costs nothing and shows nothing. */
+  private reportUnregistered({ nodes, unknown }: Tried, input: BundleInput): void {
+    if (input.project.framework !== "vue" || !unknown.length) return;
+    const source = readFileSync(input.file, "utf8");
+    const names = [...new Set(unknown)].map((tag) => source.match(new RegExp(`<(${tag})\\b`, "i"))?.[1] ?? tag);
+    const message = `Not registered, so only empty tags: ${names.join(", ")}.`;
+    const fix = `Register them in 120fps.setup.ts next to your package.json: export const install = (app) => app.component("${names[0]}", …);`;
+    // At most an element around them is left.
+    if (nodes - unknown.length < 2) throw new UserError(message, { fix });
+    this.report.notes.push(`${message} ${fix}`);
+  }
+
+  /** Tries it once with what the app sets up around its root. */
+  private async loadInApp(input: BundleInput): Promise<Mounted | undefined> {
+    if (this.triedShell) return;
+    this.triedShell = true;
+    const { shell, themes } = findAppShell(input.project);
+    this.themes = themes;
+    const plugins = new Map([...(shell ?? [])].filter(([file]) => !file.endsWith(".vue")));
+    // A wrapper around the root may need more of the app than the plugins do.
+    for (const attempt of [shell, plugins.size !== shell?.size ? plugins : undefined])
+      try {
+        if (attempt?.size) return await this.load({ ...input, shell: attempt, providers: [] });
+      } catch (error) {
+        // Without the app's providers the error is about the component itself, so that is the one to show.
+        if (!(error instanceof UserError)) throw error;
+        if (error instanceof NothingToMeasure) this.emptyInApp = error;
+      }
+  }
+
+  /** Mounts every scene a few times. The first `fallbacks` scenes are attempts at one and the same thing. */
+  private async tryScenes(stage: Stage, { names, fallbacks }: Scenes) {
+    const healthy: Tried[] = [];
+    const empty = await emptyNodes(stage);
+    // Only the reason if nothing renders, since these may have nothing to do with the component.
+    const early = await stage.takeErrors();
+    let error: Thrown | undefined;
+    const mount = async (index: number) => {
+      let cost = Infinity;
+      for (let round = 1; round <= 3; round++) {
+        cost = Math.min(cost, (await stage.cost(() => stage.step("render", index))).total);
+        const seen = await stage.run(() => {
+          const { domNodes, unknownTags, isWaiting } = window.__fps;
+          return { nodes: domNodes(), unknown: unknownTags(), isWaiting: isWaiting() };
+        });
+        const thrown = await stage.takeErrors();
+        await stage.step("unmount");
+        thrown.push(...(await stage.takeErrors()));
+        error ??= thrown[0];
+        // The first mount may still wait for a lazy component.
+        if (thrown.length || (seen.nodes <= empty && round > 1)) return;
+        if (round === 3) healthy.push({ index, cost, ...seen });
+      }
+    };
+    for (const index of names.keys()) {
+      if (index < fallbacks && healthy.length) continue;
+      if (fallbacks && index >= fallbacks && healthy[0]?.index !== 0) break;
+      try {
+        await mount(index);
+      } catch (hang) {
+        if (!(hang instanceof HangError)) throw hang;
+        stage = await stage.reopen();
+        const at = await stage.stuckAt(() => stage.step("render", index));
+        if (!healthy.length) throw new UserError("It never finishes rendering.", { at, fix: ENDLESS_LOOP });
+        this.report.notes.push(`Scene "${names[index]}" never finishes rendering${at ? `, see line ${at.line}` : ""}.`);
+        stage = await stage.reopen();
+        break;
+      }
+    }
+    return { stage, healthy, error: error ?? early[0] };
+  }
+
+  /** The old version gets the same scenes; only when they do not suit it, props made up from its own types. */
+  async loadBefore({ input, nodes }: Mounted, changes: Overlay): Promise<Mounted | undefined> {
+    if (changes.get(input.file) === null) return void this.report.notes.push("New component: nothing to compare with.");
+    const overlay: Overlay = {
+      ...changes,
+      get: (file) => (file === input.stories || file === input.sidecar ? undefined : changes.get(file)),
+    };
+    const attempt = async ({ source, fallbacks }: Synthesized) => {
+      const stage = await this.open({ ...input, overlay, libraries: librariesOf(source) });
+      try {
+        if (!(await stage.ready())) throw new UserError((await stage.takeErrors())[0]!.message);
+        const { names } = await stage.addScenes(source, fallbacks);
+        const empty = await emptyNodes(stage);
+        await stage.takeErrors();
+        stage.scene = names.indexOf(this.report.scene);
+        await stage.step("render", stage.scene);
+        const nodes = await stage.run(() => window.__fps.domNodes());
+        const [error] = await stage.takeErrors();
+        return { stage, nodes, input, problem: error?.message ?? (nodes <= empty ? "it renders nothing." : "") };
+      } catch (error) {
+        await stage.close();
+        throw error;
+      }
+    };
+    try {
+      let old = await attempt(this.made);
+      const own = synthesizeProps(input.file, input.exportName, input.project, { overlay });
+      if (own.source !== this.made.source && (old.problem || old.nodes < nodes / 2)) {
+        const second = await attempt(own);
+        const isBetter = !second.problem && second.nodes > old.nodes;
+        await (isBetter ? old : second).stage.close();
+        if (isBetter) old = second;
+      }
+      if (old.problem) throw new UserError(old.problem);
+      return old;
+    } catch (error) {
+      if (!(error instanceof UserError || error instanceof HangError)) throw error;
+      this.report.notes.push(`The old version could not be measured, so the budgets count: ${error.message}`);
+    }
+  }
+}
+
+/** The providers' own markup is not the component's. */
+async function emptyNodes(stage: Stage): Promise<number> {
+  await stage.step("render", EMPTY_SCENE);
+  const nodes = await stage.run(() => window.__fps.domNodes());
+  await stage.step("unmount");
+  return nodes;
+}

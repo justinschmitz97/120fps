@@ -1,12 +1,4 @@
 node_modules/
 dist/
-*.node
-.pnpm-store/
-.120fps-harness-*/
-.perrr/
-*.tsbuildinfo
 *.tgz
-120fps-report*.json
-120fps-verify.json
-120fps-baseline.json
-test-results/
+.tmp/
