@@ -265,7 +265,28 @@ export default {};
       expect(reports[0]!.verdict).toBe("fail");
       expect(reports[0]!.metrics[0]).toMatchObject({ name: "mount", change: "slower" });
       expect(causes(reports[0]!)).toContain("hot-function Card.tsx:3");
+      expect(reports[0]!.findings[0]!.status).toBe("new");
       expect(code).toBe(1);
+    });
+
+    it("says which cause remains and which is fixed, and passes", async () => {
+      const busy = (name: string) =>
+        `function ${name}(text: string) {\n  const end = performance.now() + 80;\n  while (performance.now() < end);\n  return text;\n}\n`;
+      const both = busy("shout") + busy("pad") + card.replace("{title}</h2>", "{pad(shout(title))}</h2>");
+      const root = tempDir({
+        "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+        "Card.tsx": both,
+      });
+      commitAll(root);
+      write(root, { "Card.tsx": both.replace("pad(shout(title))", "pad(title)") });
+
+      const { code, reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
+      const mount = reports[0]!.findings.filter(({ metric }) => metric.startsWith("mount"));
+      expect(mount.map(({ status, title }) => `${status} ${title.split(" ")[0]}`)).toEqual([
+        "remaining pad",
+        "fixed shout",
+      ]);
+      expect(code).toBe(0);
     });
   });
 });

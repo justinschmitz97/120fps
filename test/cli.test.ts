@@ -38,6 +38,14 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(code).toBe(2);
   });
 
+  it("names every file a path could mean", async () => {
+    const root = tempDir({ "apps/admin/src/Card.tsx": "", "apps/shop/src/Card.tsx": "" });
+    const { code, stderr } = await run(root, ["src/Card.tsx"]);
+    const card = String.raw`apps/\w+/src/Card\.tsx`;
+    expect(stderr.replaceAll("\\", "/")).toMatch(new RegExp(`Did you mean ${card} or ${card}\\?`));
+    expect(code).toBe(2);
+  });
+
   it("measures a folder against --budget, writes the job summary and ends with what did not pass", async () => {
     const summary = path.join(tempDir({}), "summary.md");
     const { code, stdout, stderr } = await run(path.join(FIXTURES, "shop"), ["ui", "--budget", "mount=20"], {
@@ -289,7 +297,9 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       ["Slow.tsx", "fail", ["update"]],
       ["Start.tsx", "pass", []],
     ]);
-    expect(reports[1]!.notes).toContain("Not slower, but still over budget. To see why: npx 120fps Start.tsx");
+    // Its cause is named, so nobody is sent to measure again.
+    expect(reports[1]!.notes).toContain("Not slower, but still over budget.");
+    expect(reports[1]!.findings.map(({ status }) => status)).toContain("remaining");
     expect(code).toBe(1);
   });
 });

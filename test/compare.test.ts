@@ -118,6 +118,7 @@ describe("what changed since a ref", () => {
       "templates/{{name}}.ts": "export {};\n",
       "apps/shop/Cart.tsx": `import { price } from "@acme/utils";\n${view("cart")}`,
       "apps/shop/App.tsx": `import "@acme/ui/src/theme.css";\n${view("app")}`,
+      "apps/nuxt/package.json": `{ "dependencies": { "nuxt": "*" } }`,
       "apps/nuxt/composables/useTotal.ts": "export const useTotal = () => 1;\n",
       "apps/nuxt/Total.vue": "<template>{{ useTotal() }}</template>\n",
       "apps/nuxt/Other.vue": "<template>{{ useTotals() }}</template>\n",
@@ -132,14 +133,54 @@ describe("what changed since a ref", () => {
       write(root, { [name]: `${files[name as keyof typeof files]}\n` });
     const { users, unused } = changesSince("HEAD");
     const names = (list: string[]) => list.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort();
-    expect(names(users)).toEqual(["apps/nuxt/Total.vue", "apps/shop/Cart.tsx"]);
-    expect(names(unused)).toEqual(["packages/ui/src/theme.css", "templates/{{name}}.ts"]);
+    expect(names(users)).toEqual(["apps/nuxt/Total.vue", "apps/shop/App.tsx", "apps/shop/Cart.tsx"]);
+    expect(names(unused)).toEqual(["templates/{{name}}.ts"]);
+  });
+
+  it("lists every component a change reaches, through components, composables and the app's entry", () => {
+    const files = {
+      "shop/Price.tsx": view("price"),
+      "shop/Card.tsx": `import Price from "./Price";\n${view("card")}`,
+      "shop/Grid.tsx": `const Card = lazy(() => import("./Card"));\n${view("grid")}`,
+      // Its own Price, not the changed one.
+      "other/Tile.tsx": `import Price from "./Price";\n${view("tile")}`,
+      "other/Price.tsx": view("other"),
+      "vue/Badge.vue": "<template>a</template>\n",
+      "vue/Row.vue": `<script setup>import Badge from "./Badge.vue";</script>\n`,
+      "web/package.json": "{}",
+      "web/index.html": `<script type="module" src="/src/main.tsx"></script>\n`,
+      "web/src/main.tsx": `import App from "./App";\nimport "./main.css";\ncreateRoot(root).render(<App />);\n`,
+      "web/src/App.tsx": view("app"),
+      "web/src/main.css": "a { color: red }\n",
+      "nuxt/package.json": `{ "dependencies": { "nuxt": "*" } }`,
+      "nuxt/composables/use-money.ts": "export default () => 1;\n",
+      "nuxt/composables/price.ts": "const usePrice = () => useMoney();\nexport { usePrice };\n",
+      "nuxt/pages/Shop.vue": "<template>{{ usePrice() }}</template>\n",
+      "nuxt/components/base/Tag.vue": "<template>a</template>\n",
+      "nuxt/pages/About.vue": "<template><LazyBaseTag /></template>\n",
+    };
+    const root = repository(files);
+    const changed = ["shop/Price.tsx", "vue/Badge.vue", "web/src/main.css"];
+    for (const name of [...changed, "nuxt/composables/use-money.ts", "nuxt/components/base/Tag.vue"])
+      write(root, { [name]: `${files[name as keyof typeof files]}\n` });
+
+    const { users } = changesSince("HEAD");
+    expect(users.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort()).toEqual([
+      "nuxt/pages/About.vue",
+      "nuxt/pages/Shop.vue",
+      "shop/Card.tsx",
+      "shop/Grid.tsx",
+      "vue/Row.vue",
+      "web/src/App.tsx",
+    ]);
   });
 
   it("sets apart what it cannot compare, lists Svelte files and passes over tests", () => {
     const names = ["pnpm-lock.yaml", "vite.config.ts", "Old.svelte", "e2e/shop.spec.ts"];
     const root = repository(Object.fromEntries(names.map((name) => [name, "old"])));
     write(root, Object.fromEntries(names.map((name) => [name, "new"])));
+    // Nothing in .gitignore names it.
+    write(root, { "node_modules/dep/package.json": "{}", "node_modules/dep/index.js": "old" });
 
     const { components, unused, uncomparable } = changesSince("HEAD");
     const short = (files: string[]) => files.map((file) => path.relative(root, file)).sort();

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { median, type Sample } from "./browser.js";
 import { COMMAND } from "./env.js";
-import { captured, posix, readPackage } from "./project.js";
+import { captured, findEntry, findProject, localImports, posix, readPackage } from "./project.js";
 import { UserError, type Metric } from "./types.js";
 
 /** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
@@ -97,7 +97,8 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     oldNames.set(name, letter === "A" ? null : name);
     if (newName) oldNames.set(newName, name);
   }
-  for (const name of lines("ls-files", "--others", "--exclude-standard")) oldNames.set(name, null);
+  const untracked = lines("ls-files", "--others", "--exclude-standard", "--exclude=node_modules/");
+  for (const name of untracked) oldNames.set(name, null);
 
   const nameOf = (file: string) => posix(path.relative(top, file));
   const contents = new Map<string, string>();
@@ -122,13 +123,13 @@ export function changesSince(ref: string, example: () => string | undefined = ()
       !components.includes(file) &&
       !FOR_EVERYTHING.test(file),
   );
-  const { users, unused } = usersOf(others, top);
+  const { users, unused } = usersOf([...others, ...components], top);
   const leftOut = present.filter((file) => /\.(tsx|jsx|vue)$/.test(file) && !isBeside(file) && isInOutput(file, top));
   return {
     overlay,
     components,
     users: users.filter((file) => !components.includes(file)),
-    unused,
+    unused: unused.filter((file) => !components.includes(file)),
     leftOut,
     uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
   };
@@ -137,32 +138,55 @@ export function changesSince(ref: string, example: () => string | undefined = ()
 /** Changes to these may slow down any component. */
 const FOR_EVERYTHING =
   /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
-const ENTRY = /(^|[\\/])(_?app|main|index|root|client|_?layout|default|entry[-.\w]*)\.([jt]sx?|vue)$/i;
 const STYLES = /\.(css|s[ac]ss|less)$/;
+/** An app's entry, which cannot be measured by itself. */
+const MOUNTS = /\b(createRoot|hydrateRoot|createApp|createSSRApp)\s*\(|ReactDOM\.(render|hydrate)\(|\brender\(\s*</;
+
+const isMeasurable = (file: string, top: string) => isComponent(file, top) && !MOUNTS.test(readFileSync(file, "utf8"));
+
+/** A stylesheet that an app loads outside of any component shows on what its entry renders. */
+function rootsOf(loader: string, top: string): string[] {
+  const project = findProject(loader);
+  const entry = findEntry(project);
+  return entry ? [entry, ...localImports(entry, project)].filter((file) => isMeasurable(file, top)) : [];
+}
+
+/** A relative specifier says which file it means, so that one of the same name elsewhere does not count. */
+function isMeant(file: string, importer: string, specifier: string): boolean {
+  if (!specifier.startsWith(".")) return true;
+  const stem = (name: string) => name.replace(/\.[cm]?[jt]sx?$/, "");
+  const target = stem(path.resolve(path.dirname(importer), specifier));
+  return [file, stem(file), stem(file).replace(/[\\/]index$/, "")].includes(target);
+}
 
 /** Follows imports by name, which is quick and good enough to pick what to measure. Nearest first. */
 function usersOf(files: string[], top: string): Pick<Changes, "users" | "unused"> {
   const importers = new Map<string, string[]>();
+  const autoImporters = `"(nuxt|unplugin-auto-import|unplugin-vue-components)"`;
+  const isAutoImporting = search(top, "-E", autoImporters, ["*package.json"]).length > 0;
   for (let level = files; level.length;) {
     const names = new Map(level.map((file) => [file, namesOf(file)]));
     const imports = importsOf([...new Set([...names.values()].flat())], top);
     for (const [file, own] of names) {
-      // What a whole app loads says nothing about the one component that loads it.
-      const counts = (importer: string) => !(STYLES.test(file) && ENTRY.test(importer));
-      const found = imports.filter(([importer, name]) => own.includes(name) && counts(importer));
-      importers.set(file, found.length ? found.map(([importer]) => importer) : autoImportsOf(file, top));
+      const found = imports.filter(
+        ([importer, name, specifier]) => own.includes(name) && isMeant(file, importer, specifier),
+      );
+      const auto = isAutoImporting ? autoImportsOf(file, top) : [];
+      const loaders = [...new Set([...found.map(([importer]) => importer), ...auto])].filter((one) => one !== file);
+      const isGlobal = STYLES.test(file) && !file.includes(".module.");
+      const roots = (one: string) =>
+        !isGlobal || STYLES.test(one) || isMeasurable(one, top) ? [one] : [one, ...rootsOf(one, top)];
+      importers.set(file, loaders.flatMap(roots));
     }
-    level = [...new Set([...names.keys()].flatMap((file) => importers.get(file)!))].filter(
-      (file) => !importers.has(file) && !isComponent(file, top),
-    );
+    level = [...new Set(level.flatMap((file) => importers.get(file)!))].filter((file) => !importers.has(file));
   }
   const isUsed = (file: string) => {
     const behind = new Set([file]);
     for (const one of behind) for (const importer of importers.get(one) ?? []) behind.add(importer);
-    return [...behind].some((one) => !importers.has(one));
+    return [...behind].some((one) => isMeasurable(one, top));
   };
   return {
-    users: [...new Set([...importers.values()].flat())].filter((file) => !importers.has(file)),
+    users: [...new Set([...importers.values()].flat())].filter((file) => isMeasurable(file, top)),
     unused: files.filter((file) => !isUsed(file)),
   };
 }
@@ -170,16 +194,19 @@ function usersOf(files: string[], top: string): Pick<Changes, "users" | "unused"
 /** How imports may end that mean this file. */
 function namesOf(file: string): string[] {
   const { dir, name, base } = path.parse(file);
-  if (STYLES.test(file)) return [`/${base}`];
   const directory = [dir, path.dirname(dir)].find((parent) => existsSync(path.join(parent, "package.json")));
   const manifest = directory ? readPackage(directory) : undefined;
   const isEntry = manifest?.name && (name === "index" || JSON.stringify(manifest).includes(`/${name}.`));
-  return [`/${name === "index" ? path.basename(dir) : name}`, ...(isEntry ? [manifest.name] : [])];
+  // Stylesheets are imported with their extension, Vue files mostly are.
+  const own = STYLES.test(file) ? [] : [`/${name === "index" ? path.basename(dir) : name}`];
+  const withExtension = STYLES.test(file) || base.endsWith(".vue") ? [`/${base}`] : [];
+  return [...own, ...withExtension, ...(isEntry ? [manifest.name] : [])];
 }
 
-const SOURCES = ["*.[cm][jt]s", "*.[jt]s", "*.[jt]sx", "*.vue", "*.css", "*.s[ac]ss", "*.less"];
+const SCRIPTS = ["*.[cm][jt]s", "*.[jt]s", "*.[jt]sx", "*.vue"];
+const SOURCES = [...SCRIPTS, "*.css", "*.s[ac]ss", "*.less", "*.html"];
 
-function importsOf(names: string[], top: string): [importer: string, name: string][] {
+function importsOf(names: string[], top: string): [importer: string, name: string, specifier: string][] {
   const choices = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   const pattern = `(['"]|['"][^'"]*)(${choices})(\\.[cm]?[jt]sx?)?['"]`;
   return search(top, "-oE", pattern, SOURCES).flatMap(([importer, quoted]) => {
@@ -187,19 +214,49 @@ function importsOf(names: string[], top: string): [importer: string, name: strin
     const module = specifier.replace(/\.[cm]?[jt]sx?$/, "");
     const isPackage = /^@[\w-]+\/[^/]+$/.test(specifier);
     const name = names.find((name) => specifier === name || (!isPackage && name[0] === "/" && module.endsWith(name)));
-    return name ? [[importer, name]] : [];
+    return name ? [[importer, name, specifier]] : [];
   });
 }
 
-/** Nuxt and unplugin-auto-import make the exports of some folders known everywhere. */
+/** What a file exports: the name an auto-import gives it and the one it has there. */
+export function exportsOf(file: string): [local: string, exported: string][] {
+  const source = readFileSync(file, "utf8");
+  const listed = captured(source, /^export \{([^}]*)\}/gm);
+  const names = [
+    ...captured(source, /^export (?:async )?(?:const|let|function|class) (\w+)/gm),
+    ...captured(`${listed},`, /(\w+)\s*,/g),
+    ...captured(source, /^export (default)\b/gm),
+  ];
+  // Nuxt names a default export after its file.
+  const { dir, name } = path.parse(file);
+  const own = (name === "index" ? path.basename(dir) : name).replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+  return names.map((exported) => [exported === "default" ? own : exported, exported]);
+}
+
+/** A tag of an auto-registered component: PascalCase or kebab-case, `Lazy` or its folders in front. */
+function tagPattern(file: string): string {
+  const { dir, name } = path.parse(file);
+  const dashed = (text: string) => text.replace(/(?<=[a-z\d])(?=[A-Z])|-/g, "-?");
+  const below = file.split(/[\\/]components[\\/]/).at(-1)!;
+  const folders = below.split(/[\\/]/).slice(0, -1);
+  const prefix = folders.map((folder) => `(${dashed(folder)}-?)?`).join("");
+  return `<(lazy-?)?${prefix}${dashed(name === "index" ? path.basename(dir) : name)}([[:space:]/>]|$)`;
+}
+
+/** Nuxt and the unplugin pair make components and the exports of some folders known without an import. */
 function autoImportsOf(file: string, top: string): string[] {
+  const usersBy = (flags: string, pattern: string, files: string[]) =>
+    search(top, flags, pattern, files).map(([user]) => user);
+  if (/[\\/]components[\\/].*\.(vue|[jt]sx)$/.test(file)) return usersBy("-oiE", tagPattern(file), ["*.vue"]);
   if (!/[\\/](composables|hooks|shared|stores|utils)[\\/]/.test(file)) return [];
-  const names = captured(readFileSync(file, "utf8"), /^export (?:async )?(?:const|function) (\w+)/gm);
-  return names.length ? search(top, "-owE", names.join("|"), ["*.vue"]).map(([user]) => user) : [];
+  const names = exportsOf(file).map(([local]) => local);
+  return names.length ? usersBy("-owE", names.join("|"), SCRIPTS) : [];
 }
 
 function search(top: string, flags: string, pattern: string, files: string[]): [file: string, match: string][] {
-  const command = ["-c", "core.quotepath=off", "-C", top, "grep", "--untracked", flags, "-f", "-", "--", ...files];
+  // An untracked node_modules that .gitignore does not name is larger than any buffer.
+  const sources = [...files, ":(exclude,glob)**/node_modules/**"];
+  const command = ["-c", "core.quotepath=off", "-C", top, "grep", "--untracked", flags, "-f", "-", "--", ...sources];
   // The names of a large change are too long for a command line.
   const { status, stdout, stderr } = spawnSync("git", command, {
     input: pattern,
