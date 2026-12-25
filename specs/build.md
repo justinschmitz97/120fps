@@ -33,7 +33,7 @@
 - no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
   - tsconfig `paths` + `baseUrl`
   - `resolve.alias` + `source.alias` of `webpack.config`, `rspack.config`,
-    `rsbuild.config`, object | function; config unreadable: import error names alias
+    `rsbuild.config`, object | function
   - `alias` of `package.json` (Parcel)
   - import with nothing but types: dropped, also under `verbatimModuleSyntax`
   - `react-native-web` in dependencies: used for `react-native`; `.web.*` files first
@@ -86,7 +86,6 @@
   deleted at exit; `node_modules` exempt
 - import that does not resolve: message names importer, line and next step
   - `install`, `add` of the lockfile's package manager, `build` | `build:*` script
-  - workspace package whose folder is gone: says so
   - tsconfig `paths` to a missing file: names the target
 
 ## stand-ins

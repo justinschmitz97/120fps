@@ -107,9 +107,7 @@ export const webpackStyleImports: Alias = {
   replacement: "",
   customResolver: async function (this: Rollup.PluginContext, id: string, importer?: string) {
     if (!importer || !/\.(css|s[ac]ss|less|vue)(\?|$)/.test(importer)) return null;
-    const found = await Promise.all(
-      [id, ...mappedPaths(id, importer)].map((target) => this.resolve(target, importer, { skipSelf: true })),
-    );
+    const found = await Promise.all([id, ...mappedPaths(id, importer)].map((target) => this.resolve(target, importer)));
     return found.find(Boolean);
   } as never,
 };
@@ -165,8 +163,6 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
     name: "120fps:shims",
     enforce: "pre",
     config: () => ({
-      // Their packages ship JSX in .js files.
-      ...((docusaurus || isNativeWeb) && { build: { rollupOptions: { moduleTypes: { ".js": "jsx" } } } }),
       // What Expo's bundler does for the web.
       ...(isNativeWeb && {
         define: { __DEV__: "false" },
@@ -181,14 +177,14 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
       const [, area, name] =
         (docusaurus && id.match(/^@(site|theme|docusaurus|generated)(?:-original|-init)?\/(.+)/)) || [];
       if (id === "@generated/router")
-        return this.resolve("react-router-dom", path.join(docusaurus as string, "package.json"), { skipSelf: true });
+        return this.resolve("react-router-dom", path.join(docusaurus as string, "package.json"));
       if (area === "generated") return `\0${id}`;
       const classic = area === "theme" && packageDirectory("@docusaurus/theme-classic", project.root);
       const folders = classic
         ? [`${project.root}/src/theme`, `${classic}/lib/theme`, `${docusaurus}/lib/client/theme-fallback`]
         : [project.root, `${docusaurus}/lib/client/exports`];
       for (const folder of area ? folders : []) {
-        const found = await this.resolve(path.join(folder, name!), importer, { skipSelf: true });
+        const found = await this.resolve(path.join(folder, name!), importer);
         if (found) return found;
       }
       const owner = id.startsWith("next/") ? "next" : id;

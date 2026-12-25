@@ -342,8 +342,8 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
   });
 
   it.each([
-    ["next.config.js", "throws", `throw new Error("needs a database");`, /^next\.config .*needs a database$/],
-    ["next.config.js", "ends the process", "process.exit(1);", /^next\.config .*It calls process\.exit\(1\)\.$/],
+    ["next.config.js", "throws", `throw new Error("needs a database");`, /^next\.config\.js .*needs a database$/],
+    ["next.config.js", "ends the process", "process.exit(1);", /^next\.config\.js .*It calls process\.exit\(1\)\.$/],
     ["vite.config.js", "ends the process", "process.exit(1);", /^vite\.config\.js .*It calls process\.exit\(1\)\.$/],
   ])("builds without a %s that %s, and says so", async (name, _, code, note) => {
     const root = tempDir({ "package.json": react(), [name]: code, "src/Card.jsx": `export default () => <p />;` });
@@ -491,29 +491,22 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
 describe("what to run for a package that is missing", () => {
   const root = tempDir({
     ".git/HEAD": "",
-    "package.json": JSON.stringify({ dependencies: { "@acme/gone": "*", "@acme/stored": "*" } }),
+    "package.json": JSON.stringify({ dependencies: { "@acme/listed": "*" } }),
     "pnpm-lock.yaml": "",
     "packages/lib/package.json": JSON.stringify({ scripts: { "build:lib": "tsc" } }),
   });
   mkdirSync(path.join(root, "node_modules/@acme"), { recursive: true });
   symlinkSync(path.join(root, "packages/lib"), path.join(root, "node_modules/@acme/lib"), "junction");
-  symlinkSync("../../packages/gone", path.join(root, "node_modules/@acme/gone"), "junction");
-  symlinkSync("../.pnpm/stored/node_modules/stored", path.join(root, "node_modules/@acme/stored"), "junction");
 
   it.each([
     ["one that package.json does not list", "date-fns/format", "Run: pnpm add date-fns"],
+    ["one that package.json lists", "@acme/listed/x", "Run: pnpm install"],
     ["an alias", "@/date", undefined],
     [
       "a sibling with its own build script",
       "@acme/lib",
       "Build that package first, in packages/lib: pnpm run build:lib",
     ],
-    [
-      "a sibling whose folder is gone",
-      "@acme/gone",
-      "@acme/gone is a package of this workspace, but packages/gone is gone. Restore it.",
-    ],
-    ["one that pnpm no longer has", "@acme/stored", "Run: pnpm install"],
   ])("handles %s", (_, specifier, fix) => {
     expect(installing(specifier, findProject(path.join(root, "Card.tsx"))).fix).toBe(fix);
   });

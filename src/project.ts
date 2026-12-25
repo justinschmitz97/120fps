@@ -1,4 +1,4 @@
-import { existsSync, globSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -42,6 +42,15 @@ const VITE_CONFIGS = ["js", "mjs", "ts", "cjs", "mts", "cts"].map((ext) => `vite
 export const NEXT_CONFIGS = ["js", "mjs", "ts", "mts"].map((ext) => `next.config.${ext}`);
 
 export const posix = (file: string) => file.replaceAll("\\", "/");
+
+/** `@scope/name` or `name` of what an import asks for. */
+export const packageNameOf = (specifier: string) => /^(@[^/]+\/)?[^/]*/.exec(specifier)![0];
+
+/** The files that an import of this path may mean. */
+export const modulesAt = (stem: string) => [
+  ...MODULE.flatMap((ext) => [`${stem}.${ext}`, `${stem}/index.${ext}`]),
+  stem,
+];
 
 /** What the first group of `pattern` finds in `text`, each time. */
 export const captured = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((match) => match[1]!);
@@ -121,13 +130,13 @@ export function checkInstalled(project: Project): void {
 /** How to get a missing package. What package.json does not list may just as well be an alias. */
 export function installing(specifier: string, project: Project, importer = project.root): { fix?: string } {
   const { dependencies, workspace, root } = project;
-  const [name] = /^(@[^/]+\/)?[^/]+/.exec(specifier) ?? [];
+  const name = packageNameOf(specifier);
   const manager = managerOf(workspace) ?? "npm";
   // A package of the workspace has to write its own files first.
   const manifest =
     specifier[0] === "."
       ? nearest(importer, ["package.json"], project)
-      : name && path.join(packageDirectory(name, root) ?? root, "package.json");
+      : path.join(packageDirectory(name, root) ?? root, "package.json");
   const directory = manifest && path.dirname(manifest);
   if (directory && path.relative(directory, root).startsWith("..") && !directory.includes("node_modules")) {
     const { scripts = {} } = readPackage(directory);
@@ -137,16 +146,9 @@ export function installing(specifier: string, project: Project, importer = proje
     const folder = posix(path.relative(workspace, directory));
     if (script) return { fix: `Build that package first, in ${folder}: ${manager} run ${script}` };
   }
-  const links = name ? [root, workspace].map((folder) => path.join(folder, "node_modules", name)) : [];
-  const [gone] = links
-    .filter((link) => lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(link))
-    .map((link) => posix(path.relative(workspace, path.resolve(path.dirname(link), readlinkSync(link)))))
-    // Below node_modules it is one of pnpm's own links.
-    .filter((target) => !target.includes("node_modules"));
-  if (gone) return { fix: `${name} is a package of this workspace, but ${gone} is gone. Restore it.` };
-  if (name && name in dependencies) return { fix: `Run: ${manager} install` };
+  if (name in dependencies) return { fix: `Run: ${manager} install` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
-  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name ?? "") ? { fix: `Run: ${manager} add ${name}` } : {};
+  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run: ${manager} add ${name}` } : {};
 }
 
 function libraryOf(file: string, dependencies: Project["dependencies"]): string {
@@ -241,7 +243,8 @@ const ENTRIES = [
   "{,src/}pages/_app",
   "{app,src}/root",
   "src/routes/__root",
-  "{resources/js,app,entrypoints/popup}/{app,main}",
+  "{resources/js,app}/app",
+  "entrypoints/popup/main",
   "src/App",
   // Often a server or a library, so only when there is nothing else.
   "{main,index}",
@@ -352,10 +355,7 @@ export function measureInstead(file: string, project = findProject(file)): strin
 export function localImports(entry: string, { appRoot }: Project): string[] {
   return captured(readFileSync(entry, "utf8"), /from\s+["']([^"']+)["']/g).flatMap((specifier) => {
     const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
-    const relative = specifier.replace(/^[@~]\//, "");
-    const names = ["", ...SCRIPT.flatMap((ext) => [`.${ext}`, `/index.${ext}`])]
-      .map((ext) => relative + ext)
-      .filter((name) => /\.\w+$/.test(name));
+    const names = modulesAt(specifier.replace(/^[@~]\//, "")).filter((name) => /\.\w+$/.test(name));
     return [path.dirname(entry), ...roots].map((base) => firstExisting(base, names)).find(Boolean) ?? [];
   });
 }

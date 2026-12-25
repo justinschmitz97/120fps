@@ -1,7 +1,7 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type { Alias, InlineConfig, Plugin, Rollup, UserConfig } from "vite";
 import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
@@ -17,7 +17,9 @@ import {
   importFile,
   importPackage,
   mappedPaths,
+  modulesAt,
   packageDirectory,
+  packageNameOf,
   posix,
   readPackage,
   type Import,
@@ -87,7 +89,6 @@ const RUNTIME = path.join(path.dirname(fileURLToPath(import.meta.url)), "runtime
 /** Plugins that take over the whole build, write into the project or only matter for deployment. */
 const FOREIGN_PLUGINS =
   /react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject/i;
-const EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".jsx", ".vue"];
 
 /** `notes` are filled even when the build fails: what it left out may be the reason. */
 export const bundle = (input: BundleInput, notes: string[] = []) =>
@@ -137,7 +138,11 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const { project } = input;
   const { vite, isOlder } = await loadVite(project, notes);
-  const own = await userConfig(vite, project, notes);
+  const own = await userConfig(vite, project, notes).catch((error): OwnConfig => {
+    const name = path.basename(project.viteConfig ?? bundlerConfig(project) ?? "package.json");
+    notes.push(`${name} could not be loaded, built without it: ${reasonOf(error, project)}`);
+    return {};
+  });
   project.appRoot = own.root ?? project.root;
   const styles = findGlobalImports(project, input.file);
   const usesTailwind = Object.keys(project.dependencies).some((name) => /^@?tailwindcss\b/.test(name));
@@ -166,7 +171,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
     ...(!own.css?.postcss && { css: { ...own.css, postcss: await loadPostcss(project) } }),
     plugins: [
-      harnessPlugin({ ...input, frame }, styles, vite, reachable, notes),
+      harnessPlugin({ ...input, frame }, styles, reachable, notes),
       shimPlugin(project, notes, input.file),
       await reactCompiler(project, notes, compiling),
       ownPlugins,
@@ -188,6 +193,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       cssCodeSplit: false,
       rollupOptions: {
         input: ENTRY,
+        moduleTypes: { ".js": "jsx" },
         // One icon from a package of thousands loads that icon only.
         experimental: { lazyBarrel: true },
         shimMissingExports: true,
@@ -219,15 +225,14 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   }
 }
 
-async function loadVite(project: Project, notes: string[]): Promise<{ vite: typeof import("vite"); isOlder: boolean }> {
+async function loadVite(project: Project, notes: string[]) {
   const directory = project.viteConfig && packageDirectory("vite", project.root);
-  const entry = directory && path.join(directory, "dist/node/index.js");
+  const major = directory ? Number.parseInt(readPackage(directory).version) : 8;
   // Older ones bundle with Rollup, which takes three times as long. Their plugins run in ours, too.
-  if (!entry || !existsSync(entry)) return { vite: await import("vite"), isOlder: false };
-  const major = Number.parseInt(readPackage(directory).version);
-  if (major >= 8) return { vite: await import(pathToFileURL(entry).href), isOlder: false };
-  notes.push(`Built with Vite 8, not with your project's Vite ${major}.`);
-  return { vite: await import("vite"), isOlder: true };
+  const isOlder = major < 8;
+  if (isOlder) notes.push(`Built with Vite 8, not with your project's Vite ${major}.`);
+  const own = directory && !isOlder && (await importPackage("vite", project.root));
+  return { vite: (own || (await import("vite"))) as typeof import("vite"), isOlder };
 }
 
 type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reactCompiler?: boolean | object };
@@ -239,41 +244,31 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
       notes.push(`Built without plugins of ${babel}.`);
     if (firstExisting(project.root, ["package.json"]) && readPackage(project.root).babel?.plugins)
       notes.push("Built without babel.plugins of package.json.");
-    const next = await nextConfig(vite, project).catch(
-      (error) => void notes.push(`next.config could not be loaded, built without it: ${reasonOf(error, project)}`),
-    );
+    const next = await nextConfig(vite, project);
     if (next) notes.push(...next.notes);
-    // An alias that cannot be read is named once an import needs it.
-    return next?.config ?? { resolve: { alias: await bundlerAliases(project, notes).catch(() => []) } };
+    return next?.config ?? { resolve: { alias: await bundlerAliases(project, notes) } };
   }
   keepFiles(project.workspace);
-  try {
-    const env = { command: "build", mode: "production" } as const;
-    const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
-    const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
-    const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
-    // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
-    for (const plugin of flat) if (plugin) plugin.closeBundle = undefined;
-    return {
-      ...config,
-      ...(root && { root: path.resolve(project.root, root) }),
-      plugins: flat.filter((plugin): plugin is Plugin => !!plugin && !FOREIGN_PLUGINS.test(plugin.name)),
-    };
-  } catch (error) {
-    notes.push(
-      `${path.basename(project.viteConfig)} could not be loaded, built without it: ${reasonOf(error, project)}`,
-    );
-    return {};
-  }
+  const env = { command: "build", mode: "production" } as const;
+  const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
+  const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
+  const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
+  // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
+  for (const plugin of flat) if (plugin) plugin.closeBundle = undefined;
+  return {
+    ...config,
+    ...(root && { root: path.resolve(project.root, root) }),
+    plugins: flat.filter((plugin): plugin is Plugin => !!plugin && !FOREIGN_PLUGINS.test(plugin.name)),
+  };
 }
 
 const bundlerConfig = ({ root }: Pick<Project, "root">) =>
-  globSync("{webpack,rspack,rsbuild,next}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
+  globSync("{next,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
 
 async function bundlerAliases({ root }: Project, notes: string[]): Promise<Alias[]> {
   const file = bundlerConfig({ root });
   let config: any = {};
-  if (file && !file.startsWith("next.")) {
+  if (file) {
     const given = await importFile(path.join(root, file));
     config = typeof given === "function" ? await given({ env: "production" }, { mode: "production" }) : given;
     const loaders = otherLoaders(config.module?.rules);
@@ -328,13 +323,7 @@ async function reactCompiler(project: Project, notes: string[], on?: boolean | o
   };
 }
 
-function harnessPlugin(
-  input: BundleInput,
-  styles: Import[],
-  vite: typeof import("vite"),
-  reachable: Reachable,
-  notes: string[],
-): Plugin {
+function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachable, notes: string[]): Plugin {
   const { file, project, overlay, frame } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, source]) => [shellId(from), source]));
   if (frame) shells.set(frame.id, frame.source);
@@ -344,20 +333,20 @@ function harnessPlugin(
     enforce: "pre",
     async resolveId(id, importer, options) {
       const find = (target: string, kind?: string) =>
-        this.resolve(target, importer, { skipSelf: true, kind } as object).catch(() => null);
+        this.resolve(target, importer, { kind } as object).catch(() => null);
       if (id === ENTRY || shells.has(id)) return id;
       if (id.startsWith(STYLE)) {
         const style = styles[Number(id.slice(STYLE.length))]!;
-        const found = await this.resolve(style.specifier, style.importer, { skipSelf: true });
+        const found = await this.resolve(style.specifier, style.importer);
         if (!found) notes.push(`Measured without ${style.specifier}, which does not resolve. Is it built?`);
         return found ?? "\0empty:120fps";
       }
       if (importer === ENTRY) {
         if (path.isAbsolute(id)) return id;
-        const found = await this.resolve(id, file, { skipSelf: true });
+        const found = await this.resolve(id, file);
         // The project's alias for a package has been applied once already and may match its own result.
         const isFile = found && path.isAbsolute(found.id);
-        return (isFile ? found : await this.resolve(id, importer, { skipSelf: true })) ?? fromWorkspace(id, project);
+        return (isFile ? found : await this.resolve(id, importer)) ?? fromWorkspace(id, project);
       }
       if (id.startsWith(".prisma/") && !(await find(id)))
         throw new UserError("Prisma's client is not generated. Run npx prisma generate, then measure again.");
@@ -384,7 +373,8 @@ function harnessPlugin(
       if (id === "\0empty:120fps") return "";
       // Usually an optional package, required inside a try.
       if (id.startsWith("\0missing:")) return `throw new Error("Cannot find module '${id.slice(9)}'");`;
-      if (shells.has(id)) return shells.get(id);
+      const shell = shells.get(id);
+      if (shell) return { code: shell, ...(/\.js\?/.test(id) && { moduleType: "jsx" }) };
       const changed = /\.(vue|[mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id) ? overlay?.get(path.normalize(id)) : null;
       return changed ?? withSourceMap(id, project);
     },
@@ -399,14 +389,10 @@ function harnessPlugin(
           queue.push({ id: next, ...(packageOf(id) ? origin : { importer: id, through: packageOf(next) ?? next }) });
       }
     },
-    async transform(source, id) {
-      const name = pathOf(id);
-      const hasRoutes = !showsPages && ROUTE_TABLE.test(source);
-      const code = hasRoutes ? source.replace(ROUTE_PAGE, "async () => ({ render: () => null })") : source;
-      if (name.endsWith(".js") && !name.includes("node_modules") && /<[A-Za-z>]/.test(code))
-        return vite.transformWithOxc(code, name, { lang: "jsx", jsx: { runtime: "automatic" } });
-      return hasRoutes ? { code, map: null } : null;
-    },
+    transform: (code) =>
+      !showsPages && ROUTE_TABLE.test(code)
+        ? { code: code.replace(ROUTE_PAGE, "async () => ({ render: () => null })"), map: null }
+        : null,
   };
 }
 
@@ -429,13 +415,12 @@ function refuseUnread(code: string, id: string): void {
 /** Build output of the repository itself brings its source map, so that findings name the source. */
 function withSourceMap(id: string, { workspace }: Project) {
   if (!/\.[mc]?jsx?$/.test(id) || id.includes("node_modules") || !posix(id).startsWith(posix(workspace))) return;
-  const code = contentOf(id);
-  const [, url = ""] = code?.match(/\/\/# sourceMappingURL=(\S+)\s*$/) ?? [];
-  const map = url && !url.startsWith("data:") && contentOf(path.resolve(path.dirname(id), url));
+  const code = contentOf(id) ?? "";
+  const [, map] = code.match(/\/\/# sourceMappingURL=(?!data:)(\S+)\s*$/) ?? [];
   try {
-    return map ? { code: code!, map: JSON.parse(map) } : undefined;
+    return map && { code, map: JSON.parse(readFileSync(path.resolve(path.dirname(id), map), "utf8")) };
   } catch {
-    // Half written, or a pointer to where Git keeps the real one.
+    // Not there, half written, or a pointer to where Git keeps the real one.
   }
 }
 
@@ -443,10 +428,7 @@ function withSourceMap(id: string, { workspace }: Project) {
 function deletedFile(id: string, importer: string, overlay: Overlay): string | undefined {
   const targets =
     id.startsWith(".") || path.isAbsolute(id) ? [path.resolve(path.dirname(importer), id)] : mappedPaths(id, importer);
-  const names = targets.flatMap((target) =>
-    ["", ...EXTENSIONS, ...EXTENSIONS.map((ext) => `/index${ext}`)].map((ending) => target + ending),
-  );
-  const file = names.find((name) => !existsSync(name) && typeof overlay.get(name) === "string");
+  const file = targets.flatMap(modulesAt).find((name) => !existsSync(name) && typeof overlay.get(name) === "string");
   return file && posix(file);
 }
 
@@ -460,8 +442,7 @@ function fromWorkspace(id: string, { workspace }: Project): string | null {
 
 /** A workspace sibling whose declared entry is not built yet: use its sources. */
 function workspaceSource(id: string, importer: string): string | undefined {
-  const [scope, name] = id.split("/");
-  const packageName = id.startsWith("@") ? `${scope}/${name}` : scope!;
+  const packageName = packageNameOf(id);
   const subpath = id.slice(packageName.length + 1);
   const directory = packageDirectory(packageName, path.dirname(importer));
   if (!directory) return;
@@ -469,16 +450,12 @@ function workspaceSource(id: string, importer: string): string | undefined {
   // What a build would write, like dist/index.mjs, has its source under src.
   const built = subpath.replace(/^(dist|build|lib)\//, "").replace(/\.[mc]?js$/, "");
   const stems = subpath
-    ? [`src/${built}`, subpath, `src/${built}/index`]
+    ? [`src/${built}`, subpath]
     : [source, module, main, types, "src/index"].filter(Boolean).flatMap((entry: string) => {
         const stem = entry.replace(/^\.\//, "").replace(/(\.d)?\.\w+$/, "");
         return [stem, stem.replace(/^[^/]+/, "src")];
       });
-  const endings = /\.(css|s[ac]ss|less)$/.test(subpath) ? [""] : EXTENSIONS;
-  return firstExisting(
-    directory,
-    stems.flatMap((stem) => endings.map((ending) => stem + ending)),
-  );
+  return firstExisting(directory, stems.flatMap(modulesAt));
 }
 
 function entrySource(input: BundleInput, styleCount: number): string {
@@ -588,9 +565,6 @@ function unresolvedImport(specifier: string, importers: string[], project: Proje
   const isNamed = (text = "") => text.includes(`"${specifier}"`) || text.includes(`'${specifier}'`);
   const file = importers.map(pathOf).find((id) => path.isAbsolute(id) && isNamed(contentOf(id)));
   const at = file && { file, line: contentOf(file)!.split("\n").findIndex(isNamed) + 1 };
-  const config = bundlerConfig(project);
-  const keys = config ? readFileSync(path.join(project.root, config), "utf8").matchAll(/([\w@~#./-]+)["']?\s*:/g) : [];
-  const alias = [...keys].find(([, key]) => `${specifier}/`.startsWith(`${key}/`))?.[1];
   const question = at ? ". Is it installed, generated or built?" : " from this package. Is it installed?";
   const [mapped] = file && specifier[0] !== "." ? mappedPaths(specifier, file) : [];
   // With nothing but a baseUrl, every package counts as mapped onto its own name.
@@ -598,7 +572,6 @@ function unresolvedImport(specifier: string, importers: string[], project: Proje
   return new UserError(`"${specifier}" does not resolve${question}`, {
     ...(at && { at }),
     ...installing(specifier, project, file && path.dirname(file)),
-    ...(alias && { fix: `The alias ${alias} in ${config} could not be read. Add it to paths in tsconfig.json.` }),
     ...(isMapped && {
       fix: `tsconfig.json maps it to ${posix(path.relative(project.root, mapped))}, which does not exist.`,
     }),

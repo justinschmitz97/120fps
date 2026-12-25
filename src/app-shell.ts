@@ -236,7 +236,9 @@ function declarationsFor(
       const [declaration] = symbol?.declarations ?? [];
       if (!declaration) return text in globalThis || BROWSER_GLOBALS.test(text);
       if (ts.findAncestor(declaration, (outer) => outer === root)) return true;
-      const statement = scope.find((one) => one === ts.findAncestor(declaration, isStatementOrParameter));
+      const statement = scope.find(
+        (one) => one === ts.findAncestor(declaration, (outer) => ts.isStatement(outer) || ts.isParameter(outer)),
+      );
       if (!statement || included.has(statement)) return !!statement;
       if (!ts.isSourceFile(statement.parent) && /\bawait\b/.test(statement.getText())) return false;
       included.add(statement);
@@ -246,5 +248,3 @@ function declarationsFor(
   };
   return nodes.every(follow) ? scope.filter((statement) => included.has(statement)) : undefined;
 }
-
-const isStatementOrParameter = (node: ts.Node) => ts.isStatement(node) || ts.isParameter(node);

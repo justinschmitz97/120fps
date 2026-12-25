@@ -112,11 +112,11 @@ export function nuxtPlugin(project: Project): [Plugin, Plugin, false | Promise<P
       if (id === "#imports" || id === "#components") return `\0${id}`;
       if (/^#app(\/|$)/.test(id)) return "\0#app";
       // One copy for the app and the module, which pnpm hides from the project.
-      if (id === "vue-i18n" && i18n) return this.resolve(id, path.join(i18n, "package.json"), { skipSelf: true });
+      if (id === "vue-i18n" && i18n) return this.resolve(id, path.join(i18n, "package.json"));
       if (!id.startsWith("#") && !importer?.startsWith("\0#") && !importer?.startsWith(posix(generated))) return null;
       // Only the tsconfig in .nuxt knows where these are.
       const [mapped] = mappedPaths(id, imported);
-      const found = mapped && (await this.resolve(mapped, imported, { skipSelf: true }));
+      const found = mapped && (await this.resolve(mapped, imported));
       return found || (/^#(build|internal)\//.test(id) ? "\0#app" : null);
     },
     load(id) {
