@@ -2,7 +2,7 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { posix } from "./project.js";
-import { functionNode, rolesOf } from "./syntax.js";
+import { deepWatcher, functionNode, rolesOf } from "./syntax.js";
 import type { Location } from "./types.js";
 
 export interface HotFunction {
@@ -18,6 +18,7 @@ export interface HotFunction {
   via?: string;
   /** The hook it runs in, or `callback` when the browser called and not the framework. */
   hook?: string;
+  hookAt?: Location;
 }
 
 type Culprit = Omit<HotFunction, "share" | "lines" | "calls">;
@@ -38,8 +39,8 @@ export interface Profiled {
   packages: Map<string, number>;
   /** Share of all script time by the line of the output where a function starts, with everything it calls. */
   shares: Map<string, number>;
-  /** Share of functions of the project and of packages, so not of the framework itself. */
-  explained: number;
+  /** Share of the framework itself, so not of the project, packages or the browser. */
+  rendering: number;
 }
 
 export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
@@ -69,7 +70,7 @@ export async function profile(
   const locate = (url: string, line: number, column?: number) =>
     URL.canParse(url) ? bundle.locate(new URL(url).pathname, line, column) : undefined;
   let total = 0;
-  let explained = 0;
+  let rendering = 0;
   let rounds = 0;
   /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time. */
   const patience = () =>
@@ -108,14 +109,14 @@ export async function profile(
         const name = functionName.replace(/\$\d+$/, "");
         const head = locate(url, lineNumber, columnNumber);
         // Vue starts what it makes of <script setup> with one or two lines of its own.
-        const lines = name === "setup" && head?.external ? [1, 2] : [];
-        const body = lines.map((line) => locate(url, lineNumber + line)).find((at) => at && !at.external);
+        const isOwnVue = (at: Frame["at"]) => !!at && !at.external && at.file.endsWith(".vue");
+        const lines = name === "setup" && !isOwnVue(head) ? [1, 2] : [];
+        const body = lines.map((line) => locate(url, lineNumber + line)).find(isOwnVue);
         stack.push({ name, place, at: body ?? head });
       }
       const ours = stack.filter((frame) => frame.at && !isFramework(frame));
       for (const place of new Set(ours.map(({ place }) => place))) add(inclusive, place, time);
-      const first = stack.find((frame) => frame.at);
-      if (first && !isFramework(first)) explained += time;
+      if (isFramework(stack.find((frame) => frame.at) ?? stack[0]!)) rendering += time;
       const culprit = findCulprit(stack, bundle);
       if (!culprit) continue;
       const { name, at, via } = culprit;
@@ -138,7 +139,7 @@ export async function profile(
   const toMs = (time: number) => (time / rounds / 1000) * factor;
   const byImport = new Map([...packages].map(([name, time]) => [name, toMs(time)]));
   const shares = new Map(ranked(inclusive, total));
-  return { functions, ms: toMs(total), packages: byImport, shares, explained: explained / total };
+  return { functions, ms: toMs(total), packages: byImport, shares, rendering: rendering / total };
 }
 
 export const placeOf = (asset: string, offset: number) => `${asset}:${offset}`;
@@ -155,7 +156,11 @@ const isFramework = ({ at }: Frame) => at?.external !== REACTIVITY && FRAMEWORK.
 /** The innermost function of the project before the framework, for a stack that starts with the innermost call. */
 function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefined {
   const own = stack.findIndex((frame) => isFramework(frame) || (frame.at && !frame.at.external));
-  if (own < 0 || isFramework(stack[own]!)) return;
+  if (own < 0 || isFramework(stack[own]!)) {
+    const isDeep = stack.some(({ name, at }) => name === "traverse" && at?.external === REACTIVITY);
+    const at = isDeep && deepWatcher(bundle);
+    return at ? { name: `The deep watcher in ${path.parse(at.file).base}`, at, hook: "deep watcher" } : undefined;
+  }
   const end = stack.findIndex((frame, index) => index > own && isFramework(frame));
   const callers = stack
     .slice(own, end < 0 ? undefined : end)
@@ -163,11 +168,13 @@ function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefin
   // A callback, like the one for map(), is part of the function around it.
   const { name, at } = callers.find(({ kind }) => kind !== CALLBACK) ?? callers[0]!;
   const library = stack.slice(0, own).findLast(({ at }) => at?.external)?.at?.external;
+  const hook = callers.find(({ kind }) => HOOKS.includes(kind ?? ""));
   return {
     name,
     at,
+    hookAt: hook?.at,
     via: own ? (library ?? stack[0]!.name) : undefined,
-    hook: callers.find(({ kind }) => HOOKS.includes(kind ?? ""))?.kind ?? (end < 0 ? CALLBACK : undefined),
+    hook: hook?.kind ?? (end < 0 ? CALLBACK : undefined),
   };
 }
 
@@ -176,7 +183,7 @@ function describe(bundle: Stage["bundle"], name: string, at: Location): { name: 
   const { base, ext } = path.parse(at.file);
   const lines = bundle.sourceOf(at.file).split("\n");
   const text = lines[at.line - 1] ?? "";
-  if (ext === ".vue" && name === "setup" && !/\bsetup\b/.test(text))
+  if (ext === ".vue" && name === "setup" && !/\bsetup\b\s*[(:]/.test(text))
     return { name: `The setup of ${base}`, at, kind: "setup" };
   if (ext === ".vue" && !name && /^\s*</.test(text)) {
     const line = lines.findIndex((text) => text.startsWith("<template")) + 1;

@@ -1,11 +1,11 @@
 import path from "node:path";
 import ts = require("typescript");
 import type { Sample, Stage } from "./browser.js";
-import { findCode, findImport, findTags, functionAt, lineIn } from "./locate.js";
+import { attributesOf, findCode, findImport, findTags, functionAt, lineIn } from "./locate.js";
 import { CLEAR_SHARE, FRAMEWORK, placeOf, profile, REACTIVITY, type HotFunction, type Profiled } from "./profile.js";
-import { findRenderProblems, IN_PLACE, READS_LAYOUT, type Component } from "./renders.js";
+import { findNewKeys, findRenderProblems, IN_PLACE, READS_LAYOUT, RUNS_ALWAYS, type Component } from "./renders.js";
 import type { Overview } from "./runtime/fibers.js";
-import { declares, functionNode, lineOf, loopsAround, nodesIn, parse } from "./syntax.js";
+import { declares, functionNode, lineOf, loopsAround, nodesIn, parse, runsAlways } from "./syntax.js";
 import type { Finding } from "./types.js";
 
 const MIN_SHARE = 0.05;
@@ -46,12 +46,17 @@ export async function diagnose(
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
   const cost = { ...measured, script };
   await prepare(stage);
-  await stage.run(() => void (window.__fps.commits = []));
+  await stage.run(() => {
+    window.__fps.commits = [];
+    for (const element of document.querySelectorAll("#root *")) Reflect.set(element, "__fpsOld", true);
+  });
   await work(stage);
-  const { commits, types, self, page } = await stage.run((scene) => {
+  const { commits, types, self, page, rebuilt } = await stage.run((scene) => {
     const { commits, types, scenes, measured } = window.__fps;
     window.__fps.commits = null;
+    const elements = [...document.querySelectorAll("#root *")];
     return {
+      rebuilt: elements.filter((element) => !Reflect.has(element, "__fpsOld")).length / Math.max(1, elements.length),
       commits: commits!,
       types: types.map((type) => ({ name: type.name, code: type.toString() })),
       // The scene of a story or sidecar may hand it new props each time.
@@ -70,9 +75,11 @@ export async function diagnose(
     return { name: name.replace(/\$\d+$/, "") || variable || "", at, scriptShare };
   });
 
+  const reactMs = measured.script * profiled.rendering;
   const candidates = [
     ...findSlowFunctions(stage, profiled.functions, cost, name),
-    ...findRenderProblems(stage, commits, components, cost, profiled.explained).filter(({ at }) => at),
+    ...findNewKeys(stage, name === "mount" ? 0 : cost.total * rebuilt),
+    ...findRenderProblems(stage, commits, components, cost, reactMs).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
   if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection"))
@@ -107,7 +114,10 @@ function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owner
   // Painting, and one layout: that much is the price of the nodes themselves.
   const ms = cost.total - cost.script - cost.layout + cost.layout / Math.max(1, cost.layouts);
   // The code does not tell which of several is the long one.
-  const [item, another] = isList ? findTags(bundle, tag, owner?.at).filter(({ isItem }) => isItem) : [];
+  const found = isList ? findTags(bundle, tag, owner?.at).filter(({ isItem }) => isItem) : [];
+  const props = page.props.split(",");
+  const isLongOne = ({ text }: { text: string }) => attributesOf(text).every((name) => props.includes(name));
+  const [item, another] = found.length > 1 ? found.filter(isLongOne) : found;
   const at = [another ? undefined : item, owner, findMainPart(bundle, page), measured].find((part) => part?.at)?.at;
   return { id: "large-dom", ms, title, fix, at };
 }
@@ -176,7 +186,9 @@ function findLargestParts({ bundle }: Stage, page: Overview, profiled: Profiled,
 
 /** What makes this function slow, judging by its code, and the line where to change it. */
 export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
-  const { at, name, lines, calls, via = "" } = hot;
+  const { at, name, lines, calls, via = "", hook, hookAt } = hot;
+  if (hook === "effect" && hookAt && runsAlways(stage.bundle, hookAt))
+    return { isKnown: true, fix: RUNS_ALWAYS, at: hookAt };
   const source = functionAt(stage, at, name);
   const isLibrary = stage.bundle.packages.has(via);
   const patterns = PATTERNS.flatMap(([pattern, advise]) =>
@@ -186,7 +198,7 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   );
   // The time in a package says nothing about the code around the call, unless that asks for something costly.
   const known = isLibrary
-    ? patterns.filter(({ text }) => ASKS_PACKAGE.test(text))
+    ? patterns.filter(({ text }) => text === "cloneDeep")
     : [...patterns, ...findListWork(stage, hot)];
   const timeOf = ({ line: first, text }: { line: number; text: string }) => {
     const inLines = lines.filter(([line]) => first <= line && line < first + text.split("\n").length);
@@ -214,6 +226,10 @@ function fallbackAdvice(stage: Stage, { name, at, hook, via }: HotFunction, metr
   const it = /^An? /.test(name) ? "it" : name;
   if (functionAt(stage, at, name).includes(`requestAnimationFrame(${name})`))
     return "It runs for every frame: draw less each time, and only when something has changed.";
+  if (/^\w+$/.test(name) && new RegExp(`\\.(sort|toSorted)\\(.*\\b${name}\\b`).test(stage.bundle.sourceOf(at.file)))
+    return `It compares two items for a sort, so sort once: in a ${MEMO}, or where the data is loaded.`;
+  if (hook === "deep watcher")
+    return "Each change has it read everything below what it watches: watch only the part that changes, like () => state.open.length, or hold the large data in a shallowRef() and replace it as a whole.";
   if (via === REACTIVITY)
     return "Vue watches every field it reads here: hold large data in a shallowRef() and replace it as a whole to change it.";
   if (name.startsWith("The template"))
@@ -245,8 +261,6 @@ const MEMO = "useMemo that depends on all it reads";
 const IS_COMPONENT = /^(use)?[A-Z]\w*$/;
 const STYLE_ADVICE =
   "Reuse one class per distinct style (cache it by its declarations), or use static CSS with variables for what changes.";
-/** Asks a package for something costly; the others are code of the function itself. */
-const ASKS_PACKAGE = /cloneDeep|styled|css|Styles/;
 
 /** What slow functions usually contain, and the fix that goes with it. */
 const PATTERNS: [RegExp, advise: (match: RegExpMatchArray) => string][] = [
@@ -256,12 +270,8 @@ const PATTERNS: [RegExp, advise: (match: RegExpMatchArray) => string][] = [
       "Copy only what is edited afterwards, like { ...row, price } at every level down to it, instead of a deep clone.",
   ],
   [
-    /(?<!function )\b(styled|css|withStyles|makeStyles)\b\s*[.(`<]/g,
-    ([, call]) =>
-      `Move the ${call} call to the top level of the module, with props or CSS variables for what changes: in here every render makes new styles.`,
-  ],
-  [
-    /new (Intl\.\w+)\(|\.(toLocale\w*String)\(|\.(localeCompare)\([^()]+,/g,
+    // Without options localeCompare() is as fast as a Collator, with them it makes a new one each time.
+    /new (Intl\.\w+)\(|\.(toLocale\w*String)\(|\.localeCompare\([^(),]+,[^(),]+,/g,
     ([, type, method]) =>
       `Create ${method ? `one Intl formatter that gives the same text as ${method}()` : type ? `the ${type}` : "one Intl.Collator to compare with"} at the top level of the module, one per locale and options, and reuse it.`,
   ],
@@ -281,7 +291,7 @@ function findListWork({ bundle }: Stage, { at, name, hook }: HotFunction) {
     const isShared = !!list && !(isAlone ? hook || declares(scope, root) : loops.some((loop) => declares(loop, root)));
     const found = { line: lineOf(call), text: call.getText() };
     if (/^(sort|toSorted)$/.test(method)) {
-      const kept = /useMemo|computed/.test(hook ?? "") ? "" : `in a ${MEMO}, or `;
+      const kept = /useMemo|computed/.test(hook ?? "") ? "outside of the component, " : `in a ${MEMO}, or `;
       const fix = `Sort ${list || "it"} once: ${isShared && !isAlone ? "before the loop, " : ""}${kept}where the data is loaded.`;
       return [{ ...found, fix }];
     }

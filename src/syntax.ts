@@ -48,6 +48,26 @@ export function rolesOf(node: ts.Node): string[] {
   return [name ?? "", ...(isFunction(node.parent) ? [] : rolesOf(node.parent))];
 }
 
+/** Whether it is an effect without a list of what it depends on. */
+export function runsAlways(bundle: Bundle, at: Location): boolean {
+  const call = functionNode(bundle, at)?.parent;
+  return !!call && ts.isCallExpression(call) && /^use\w*Effect$/.test(callee(call)) && call.arguments.length === 1;
+}
+
+/** The watcher that reads everything below what it watches; of several nobody knows which one took the time. */
+export function deepWatcher(bundle: Bundle): Location | undefined {
+  const found = bundle.files.flatMap((file) => {
+    const code = bundle.sourceOf(file);
+    const isDeep = (call: ts.CallExpression) => {
+      const [source = "", , options = ""] = call.arguments.map((one) => one.getText());
+      return callee(call) === "watch" && (/\bdeep: *true/.test(options) || code.includes(` ${source} = reactive`));
+    };
+    const calls = nodesIn(parse(bundle, file), ts.isCallExpression).filter(isDeep);
+    return calls.map((call) => ({ file, line: lineOf(call) }));
+  });
+  return found.length === 1 ? found[0] : undefined;
+}
+
 const LOOPS = /^(map|filter|forEach|reduce|some|every|find|findIndex|flatMap|from)$/;
 
 /** What runs a node again for every item, the innermost first; nobody knows who calls a function with a name. */

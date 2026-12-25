@@ -4,9 +4,11 @@ const Unit = createContext({ unit: "" });
 
 const Item = memo(function Item({ label }: { label: number }) {
   const { unit } = useContext(Unit);
+  let sum = label;
+  for (let step = 0; step < 300; step++) sum += Math.sqrt(sum * step);
   return (
     <li>
-      {label} {unit}
+      {Math.round(sum)} {unit}
     </li>
   );
 });
