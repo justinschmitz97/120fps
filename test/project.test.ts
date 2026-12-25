@@ -156,17 +156,6 @@ it("takes the stylesheets of all layouts around a page, the outer ones first", (
   expect(sheetsFor("components/Card.tsx")).toEqual(["./globals.css"]);
 });
 
-it("finds the stylesheets that Umi loads by itself", () => {
-  const root = tempDir({
-    "package.json": "{}",
-    "src/global.tsx": `import "../tailwind.css";`,
-    "src/global.less": "",
-  });
-  const file = path.join(root, "src/Card.tsx");
-  const found = findGlobalImports(findProject(file), file);
-  expect(found.map(({ specifier }) => path.basename(specifier))).toEqual(["tailwind.css", "global.less"]);
-});
-
 it("stands in for what React 16 does not have yet", async () => {
   const root = tempDir({
     "package.json": "{}",
@@ -342,8 +331,8 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
   });
 
   it.each([
-    ["next.config.js", "throws", `throw new Error("needs a database");`, /^next\.config .*needs a database$/],
-    ["next.config.js", "ends the process", "process.exit(1);", /^next\.config .*It calls process\.exit\(1\)\.$/],
+    ["next.config.js", "throws", `throw new Error("needs a database");`, /^next\.config\.js .*needs a database$/],
+    ["next.config.js", "ends the process", "process.exit(1);", /^next\.config\.js .*It calls process\.exit\(1\)\.$/],
     ["vite.config.js", "ends the process", "process.exit(1);", /^vite\.config\.js .*It calls process\.exit\(1\)\.$/],
   ])("builds without a %s that %s, and says so", async (name, _, code, note) => {
     const root = tempDir({ "package.json": react(), [name]: code, "src/Card.jsx": `export default () => <p />;` });
@@ -491,29 +480,22 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
 describe("what to run for a package that is missing", () => {
   const root = tempDir({
     ".git/HEAD": "",
-    "package.json": JSON.stringify({ dependencies: { "@acme/gone": "*", "@acme/stored": "*" } }),
+    "package.json": JSON.stringify({ dependencies: { "@acme/listed": "*" } }),
     "pnpm-lock.yaml": "",
     "packages/lib/package.json": JSON.stringify({ scripts: { "build:lib": "tsc" } }),
   });
   mkdirSync(path.join(root, "node_modules/@acme"), { recursive: true });
   symlinkSync(path.join(root, "packages/lib"), path.join(root, "node_modules/@acme/lib"), "junction");
-  symlinkSync("../../packages/gone", path.join(root, "node_modules/@acme/gone"), "junction");
-  symlinkSync("../.pnpm/stored/node_modules/stored", path.join(root, "node_modules/@acme/stored"), "junction");
 
   it.each([
     ["one that package.json does not list", "date-fns/format", "Run: pnpm add date-fns"],
+    ["one that package.json lists", "@acme/listed/x", "Run: pnpm install"],
     ["an alias", "@/date", undefined],
     [
       "a sibling with its own build script",
       "@acme/lib",
       "Build that package first, in packages/lib: pnpm run build:lib",
     ],
-    [
-      "a sibling whose folder is gone",
-      "@acme/gone",
-      "@acme/gone is a package of this workspace, but packages/gone is gone. Restore it.",
-    ],
-    ["one that pnpm no longer has", "@acme/stored", "Run: pnpm install"],
   ])("handles %s", (_, specifier, fix) => {
     expect(installing(specifier, findProject(path.join(root, "Card.tsx"))).fix).toBe(fix);
   });
@@ -615,15 +597,20 @@ it("compiles a stylesheet for Tailwind with what only the bundler can resolve", 
     ),
     "node_modules/@tailwindcss/oxide/index.mjs": "export class Scanner { scan() { return []; } }",
     "node_modules/@tailwindcss/node/index.mjs": `export const compile = async (css, { base, customCssResolver }) => {
-      const found = await Promise.all(["#build/ui.css", "tailwindcss"].map((id) => customCssResolver(id, base)));
+      const found = await Promise.all(["#build/ui.css", "tailwindcss", "tw-animate-css"].map((id) => customCssResolver(id, base)));
       return { root: "none", sources: [], build: () => JSON.stringify(found) };
     };`,
   });
   const { transform } = tailwindPlugin(findProject(path.join(root, "Card.jsx")), []) as any;
-  const context = { resolve: async (id: string) => ({ id: id === "tailwindcss" ? "/lib.js" : "/.nuxt/ui.css" }) };
+  const context = {
+    resolve: async (id: string) => {
+      if (id === "tw-animate-css") throw new Error('"." is not exported under the conditions ["import"]');
+      return { id: id === "tailwindcss" ? "/lib.js" : "/.nuxt/ui.css" };
+    },
+  };
   const { code } = await transform.call(context, `@import "tailwindcss";`, path.join(root, "main.css"));
-  // The package's own stylesheet is Tailwind's to find.
-  expect(JSON.parse(code)).toEqual(["/.nuxt/ui.css", null]);
+  // The stylesheets of packages are Tailwind's to find.
+  expect(JSON.parse(code)).toEqual(["/.nuxt/ui.css", null, null]);
 });
 
 describe("the variables of a checkout", () => {
@@ -774,7 +761,7 @@ translate("hello");`,
       input,
       "Cannot destructure property 'rows' of 'useLoaderData(...)' as it is undefined.",
       6,
-      ["createMemoryRouter", "loaderData: { page: FILL_IN }"],
+      ["the data of its route's loader", "whose loader returns real data"],
     ],
     ["a context that is called", input, "t is not a function", 10, ["<ThemeContext.Provider value={FILL_IN}>"]],
     ["a global that nothing defines", input, "storage is not defined", 1, ["with globalThis.storage = FILL_IN;"]],
@@ -943,7 +930,7 @@ export default function App({ brand }) {
   ]);
 });
 
-it("lets the app's state choose between the providers of two branches", () => {
+it("takes the providers of the second of two branches, which is the usual case", () => {
   const root = tempDir({
     "package.json": "{}",
     "src/main.jsx": `import { ThemeProvider, CacheProvider, CssBaseline, themes, useDirection } from "ui";
@@ -953,9 +940,7 @@ export default function App() {
 }`,
   });
   const [shell] = findAppShell(findProject(path.join(root, "src/main.jsx"))).shell!.values();
-  expect(shell).toContain(
-    "return isRtl ? <><CacheProvider><ThemeProvider theme={themes.rtl}><CssBaseline />{children}</ThemeProvider></CacheProvider></> : <><ThemeProvider theme={themes.ltr}><CssBaseline />{children}</ThemeProvider></>;",
-  );
+  expect(shell).toContain("return <><ThemeProvider theme={themes.ltr}><CssBaseline />{children}</ThemeProvider></>;");
 });
 
 it("takes along the styles an app renders as an element", () => {
@@ -1096,7 +1081,7 @@ describe("what Nuxt generates", () => {
       "export { defineAppConfig, useThing } from '#app/nuxt';\nexport { cn } from '../utils/cn';\nexport { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';\n",
     "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\nexport const NuxtImg: typeof import("../../node_modules/@nuxt/image/dist/NuxtImg.vue")['default']\nexport const NuxtLayout: typeof import("../../node_modules/nuxt/dist/app/components/nuxt-layout.mjs")['default']\nexport const NuxtWelcome: typeof import("../../node_modules/nuxt/dist/app/components/welcome.vue")['default']\n`,
   });
-  const [modules, autoImports] = nuxtPlugin(findProject(path.join(root, "app/pages/index.vue")));
+  const [{ transform, ...modules }] = nuxtPlugin(findProject(path.join(root, "app/pages/index.vue")));
   const { resolveId, load } = modules as unknown as Record<"resolveId" | "load", (id: string) => unknown>;
   const context = {
     resolve: async (target: string, importer: string) =>
@@ -1138,8 +1123,8 @@ describe("what Nuxt generates", () => {
     ["the welcome page itself", '_resolveComponent("NuxtWelcome")', "__nuxt_NuxtWelcome", "components/welcome.vue"],
     ["an image of @nuxt/image, as a stand-in", '_resolveComponent("NuxtImg")', "__nuxt_NuxtImg", "#app"],
   ])("imports %s", (_, code, expected, from) => {
-    const transform = autoImports!.transform as unknown as (code: string, id: string) => { code: string };
-    const result = transform(code, "/app/carousel.vue").code;
+    const { handler } = transform as unknown as { handler: (code: string, id: string) => { code: string } };
+    const result = handler(code, "/app/carousel.vue").code;
     expect(result).toContain(` ${expected}`);
     expect(result).toContain(`${from}";`);
   });

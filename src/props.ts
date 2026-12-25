@@ -20,7 +20,6 @@ export interface Synthesized {
 /** The packages and files whose exports a scene list takes with `lib(from)`. */
 export const librariesOf = (source: string): string[] => [...new Set(captured(source, /\blib\("([^"]+)"\)/g))];
 
-/** Where a TanStack table has its parts. */
 const TABLE_PARTS: Record<string, (index: string) => string> = {
   Table: () => "",
   ReactTable: () => "",
@@ -30,8 +29,7 @@ const TABLE_PARTS: Record<string, (index: string) => string> = {
   Cell: (index) => `.getRowModel().rows.at(${index}).getAllCells()[0]`,
 };
 
-const COMPONENT_TYPE =
-  /^(ComponentType|FunctionComponent|FC|ElementType|ComponentClass|Component|FunctionalComponent|DefineComponent)$/;
+const COMPONENT_TYPE = /^((Function|Functional|Define)?Component|Component(Type|Class)|FC|ElementType)$/;
 const MAX_DEPTH = 5;
 const MAX_VARIANTS = 12;
 const MAX_MEMBERS = 6;
@@ -47,18 +45,12 @@ const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]in
 const BROWSER = `interface File { name: string } interface Blob { size: number } interface URL { href: string }
 interface Element { id: string } interface HTMLElement extends Element {} interface Event { type: string }`;
 
-interface Context {
-  /** Stories or a sidecar say what to render, so the file may export anything. */
-  hasScenes?: boolean;
-  /** The files as they were in the version to make up props for. */
-  overlay?: Overlay;
-}
-
+/** With `overlay`, from the files as they were in an old version; with scenes of its own the file may export anything. */
 export function synthesizeProps(
   file: string,
   requested: string | undefined,
   project: Project,
-  { hasScenes, overlay }: Context = {},
+  { hasScenes, overlay }: { hasScenes?: boolean; overlay?: Overlay } = {},
 ): Synthesized {
   const isVue = file.endsWith(".vue");
   const entry = posix(isVue ? `${file}.ts` : file);
@@ -185,29 +177,24 @@ function returnsData(type: ts.Type): boolean {
   return result.getCallSignatures().length > 0 || (result.symbol?.name === "__object" && !result.getProperty("props"));
 }
 
+const targetOf = (symbol: ts.Symbol, checker: ts.TypeChecker) =>
+  symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+
 /** `memo(forwardRef(Card))` → the function of `Card`, whose code says what it does with its props. */
-function wrappedFunction(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): ts.SignatureDeclaration | undefined {
-  const written = (symbol?: ts.Symbol): ts.Node | undefined => {
-    const target = symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-    const [node] = target?.declarations ?? [];
-    if (node && ts.isExportAssignment(node)) return node.expression;
-    return node && ts.isVariableDeclaration(node) ? node.initializer : node;
-  };
-  let node = written(symbol);
-  let isWrapped = false;
-  while (node && (ts.isIdentifier(node) || ts.isCallExpression(node))) {
-    if (ts.isIdentifier(node)) node = written(checker.getSymbolAtLocation(node));
-    else if (/^(React\.)?(memo|forwardRef)$/.test(node.expression.getText())) {
-      node = node.arguments[0];
-      isWrapped = true;
-    } else return;
+function wrappedFunction(symbol: ts.Symbol | undefined, checker: ts.TypeChecker, isWrapped = false) {
+  let node: ts.Node | undefined = symbol && targetOf(symbol, checker).declarations?.[0];
+  if (node && ts.isExportAssignment(node)) node = node.expression;
+  else if (node && ts.isVariableDeclaration(node)) node = node.initializer;
+  while (node && ts.isCallExpression(node) && /^(React\.)?(memo|forwardRef)$/.test(node.expression.getText())) {
+    node = node.arguments[0];
+    isWrapped = true;
   }
+  if (node && ts.isIdentifier(node)) return wrappedFunction(checker.getSymbolAtLocation(node), checker, isWrapped);
   return isWrapped && node && ts.isFunctionLike(node) ? node : undefined;
 }
 
-/** The type of the component that a file exports as `symbol`, if it is one. */
 function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.TypeChecker): ts.Type | undefined {
-  const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  const target = targetOf(symbol, checker);
   if (!(target.flags & ts.SymbolFlags.Value)) return;
   const route = routeOptions(target);
   if (route) {
@@ -261,12 +248,9 @@ function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, requested
     throw new NothingToMeasure(
       `${requested ?? base} is an async server component, which cannot run in a browser. ${measureInstead(source.fileName)}`,
     );
-  const code = wrappedFunction(
-    exports.find((symbol) => symbol.name === name),
-    checker,
-  );
-  if (requested) return { name, type, code, parts: undefined };
-  return { name, type, code, parts: names.filter((other) => other !== name && other.startsWith(name)) };
+  const chosen = exports.find((symbol) => symbol.name === name);
+  const parts = requested ? [] : names.filter((other) => other !== name && other.startsWith(name));
+  return { name, type, code: wrappedFunction(chosen, checker), parts };
 }
 
 const TEXT_LIKE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.Index;
@@ -291,7 +275,7 @@ class ValueWriter {
   /** The component's code, and what it calls its props. */
   private readonly body: string;
   private readonly receiver: string;
-  private readonly compared?: string;
+  private readonly compared: string;
   /** Each prop that the component destructures, with its default and the name it gets. */
   private readonly bound: Map<string, ts.BindingElement>;
   /** Inside a list the generated code can count with `i`. */
@@ -425,10 +409,8 @@ class ValueWriter {
     return uses(`\\b${local}\\??\\.\\w`) ? this.any(name, false) : this.any(name);
   }
 
-  private any(name: string, ...shape: (boolean | number)[]): string {
-    const [list, depth = 0] = shape;
-    const given = this.compared ? [String(list), depth, this.compared] : shape;
-    return `any(${[JSON.stringify(name), this.isInList ? "i" : "0", ...given].join(", ")})`;
+  private any(name: string, isList?: boolean, depth = 0): string {
+    return `any(${JSON.stringify(name)}, ${this.isInList ? "i" : "0"}, ${isList}, ${depth}, ${this.compared})`;
   }
 
   /** JS source for a value of this type, or undefined when none can be made up. `within` are the types around it. */
@@ -464,14 +446,10 @@ class ValueWriter {
     if ([type, ...members].some((one) => COMPONENT_TYPE.test((one.aliasSymbol ?? one.symbol)?.name ?? ""))) return ICON;
     if (type.isUnion()) return this.unionValue(type, next);
     if (flags & ts.TypeFlags.TypeParameter) {
-      const constraint = checker.getBaseConstraintOfType(type);
+      const known = checker.getBaseConstraintOfType(type);
+      if (known?.isUnion() || known?.getCallSignatures().length) return next(known);
       // `T extends object` does not say what is in it.
-      const isKnown =
-        constraint &&
-        (constraint.isUnion() ||
-          constraint.getCallSignatures().length ||
-          checker.getPropertiesOfType(constraint).length);
-      return isKnown ? next(constraint) : this.untyped(name, depth);
+      return known && checker.getPropertiesOfType(known).length ? next(known) : this.untyped(name, depth);
     }
     if (type.isIntersection()) {
       const primitive = type.types.find((member) => member.flags & (TEXT_LIKE | ts.TypeFlags.BooleanLike));
@@ -607,7 +585,6 @@ function rangeName(name: string, type: ts.Type, siblings: ts.Symbol[]): string {
   return isEnd && ["from", "to"].every((end) => siblings.some((one) => one.name === end)) ? `${name}Date` : name;
 }
 
-/** `typeof features` → the exported constant that has this type. */
 function exportedValue({ symbol }: ts.Type): string | undefined {
   const declaration = symbol?.valueDeclaration && ts.findAncestor(symbol.valueDeclaration, ts.isVariableDeclaration);
   if (declaration && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
@@ -618,7 +595,7 @@ function exportedValue({ symbol }: ts.Type): string | undefined {
 const isRecursive = (type: ts.Type, seen: ts.Type[]) => seen.filter((outer) => outer === type).length > 1;
 
 /** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */
-function comparedLiterals(body: string): string | undefined {
+function comparedLiterals(body: string): string {
   const found = [...body.matchAll(/(?<!typeof )(?<![\w.])(?:\w+\??\.)*(\w+)\s*===?\s*["']([^"'\n]*)["']/g)].map(
     ([, name, value]) => [name!, value!],
   );
@@ -628,11 +605,8 @@ function comparedLiterals(body: string): string | undefined {
   }
   // What shows nothing stays out, and ids have to differ.
   const usable = found.filter(([name, value]) => !/^(id|key|length)$/.test(name!) && !BLANK.test(value!));
-  if (!usable.length) return;
-  const byName = Map.groupBy(usable, ([name]) => name!);
-  return JSON.stringify(
-    Object.fromEntries([...byName].map(([name, pairs]) => [name, pairs.map(([, value]) => value)])),
-  );
+  const byName = [...Map.groupBy(usable, ([name]) => name!)];
+  return JSON.stringify(Object.fromEntries(byName.map(([name, pairs]) => [name, pairs.map(([, value]) => value)])));
 }
 
 function namedString(name: string, inList: boolean): string {

@@ -3,17 +3,11 @@ import ts = require("typescript");
 import { captured, packageDirectory } from "./project.js";
 import { UserError } from "./types.js";
 
+type Text = { content: string };
 interface TemplateNode {
   tag?: string;
-  loc: { source: string };
   /** Without a value: `<slot v-if="…">` or `<slot :name="…">`, which say `arg` and `exp` instead. */
-  props?: {
-    name: string;
-    value?: { content: string };
-    arg?: { content: string };
-    exp?: { content: string };
-    loc: { source: string };
-  }[];
+  props?: { name: string; value?: Text; arg?: Text; exp?: Text; loc: { source: string } }[];
   children?: TemplateNode[];
 }
 

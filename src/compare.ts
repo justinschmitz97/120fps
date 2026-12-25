@@ -47,10 +47,12 @@ function git(...args: string[]): string {
   });
 }
 
-export interface Changes {
+const linesOf = (top: string, ...args: string[]) => git("-C", top, ...args).match(/.+/g) ?? [];
+
+interface Changes {
   overlay: Overlay;
   components: string[];
-  /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed files without one, `framing` those of them that only the app's entry or a layout uses. */
+  /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed scripts and sheets without one, `framing` those of them that only the app's entry or a layout uses. */
   affected(): Record<"users" | "unused" | "framing", string[]>;
   /** Changed components that git does not ignore, in a folder for build output. */
   leftOut: string[];
@@ -64,13 +66,6 @@ function attempt(...args: string[]): string | undefined {
   } catch {
     return;
   }
-}
-
-/** One that a hint can name. */
-export function anyComponent(): string | undefined {
-  const names = attempt("ls-files", "*.[jt]sx", "*.vue") ?? "";
-  const files = names.split("\n").filter((file) => isComponent(file, ""));
-  return files.find((file) => file.includes("components/")) ?? files[0];
 }
 
 /** Everything that differs from the point where this branch left `ref`, uncommitted and new files included. */
@@ -87,16 +82,16 @@ export function changesSince(ref: string, example: () => string | undefined = ()
       `Git finds no common commit with "${ref}". Is it spelled right? In CI, check out the full history (actions/checkout with fetch-depth: 0).`,
       { fix: `Compare with the last commit: ${COMMAND} --vs HEAD` },
     );
-  const lines = (...args: string[]) => git("-C", top, ...args).match(/.+/g) ?? [];
+
   /** What each changed file was called; null when it is new. */
   const oldNames = new Map<string, string | null>();
-  for (const line of lines("diff", "--name-status", "--find-renames", base)) {
+  for (const line of linesOf(top, "diff", "--name-status", "--find-renames", base)) {
     const [letter, name, newName] = line.split("\t") as [string, string, string?];
     oldNames.set(name, letter === "A" ? null : name);
     if (newName) oldNames.set(newName, name);
   }
-  const untracked = lines("ls-files", "--others", "--exclude-standard", "--exclude=node_modules/");
-  for (const name of untracked) oldNames.set(name, null);
+  for (const name of linesOf(top, "ls-files", "--others", "--exclude-standard", "--exclude=node_modules/"))
+    oldNames.set(name, null);
 
   const nameOf = (file: string) => posix(path.relative(top, file));
   const contents = new Map<string, string>();
@@ -123,13 +118,7 @@ export function changesSince(ref: string, example: () => string | undefined = ()
   return {
     overlay,
     components,
-    affected() {
-      const { unused, ...found } = usersOf([...others, ...components], top);
-      return {
-        ...found,
-        unused: unused.filter((file) => others.includes(file) && /\.([cm]?[jt]s|css|s[ac]ss|less)$/.test(file)),
-      };
-    },
+    affected: () => usersOf([...others, ...components], top),
     leftOut,
     uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
   };
@@ -149,7 +138,6 @@ const SHELLS: [shell: RegExp, pages: RegExp][] = [
   [/[\\/](root\.[jt]sx|app\.vue)$/, /^(routes|pages)[\\/]/],
 ];
 
-/** All that `next` leads to, nearest first. */
 function reach(start: string[], next: (file: string) => string[]): string[] {
   const found = new Set(start);
   for (const one of found) for (const other of next(one)) found.add(other);
@@ -189,7 +177,8 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
       ? importersOf(file).flatMap((one) => (isShown(one) ? [one] : [one, ...rootsOf(one)]))
       : importersOf(file);
   const users = new Set(reach(files, showing).filter(isMeasurable));
-  const unused = files.filter((file) => !reach([file], showing).some((one) => users.has(one)));
+  const canBeUnused = (file: string) => !isComponent(file, top) && (STYLES.test(file) || /\.[cm]?[jt]s$/.test(file));
+  const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => users.has(one)));
   const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
   return { users: [...users].filter((file) => !files.includes(file)), unused, framing };
 }
@@ -213,7 +202,7 @@ function keysOf(file: string): string[] {
 
 /** Reads every source file once, whatever the number of changes. */
 function readImports(top: string) {
-  const names = git("-C", top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/").match(/.+/g) ?? [];
+  const names = linesOf(top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/");
   const read = (pattern: RegExp) =>
     names
       .filter((name) => pattern.test(name) && !/(^|\/)node_modules\//.test(name))
@@ -272,14 +261,10 @@ export function exportsOf(file: string, source = readFileSync(file, "utf8")): [l
 
 /** Nuxt and the unplugin pair make components and the exports of some folders known without an import. */
 function addAutoImports(sources: Map<string, string>, add: (key: string, importer: string) => void) {
-  const exported = new Map<string, string[]>();
-  for (const [file, source] of sources)
-    if (SCRIPT.test(file) && /[\\/](composables|hooks|shared|stores|utils)[\\/]/.test(file))
-      exported.set(
-        file,
-        exportsOf(file, source).map(([local]) => local),
-      );
-  const names = new Set([...exported.values()].flat());
+  const isShared = (file: string) =>
+    SCRIPT.test(file) && /[\\/](composables|hooks|shared|stores|utils)[\\/]/.test(file);
+  const namesIn = (file: string) => exportsOf(file, sources.get(file)).map(([local]) => local);
+  const names = new Set([...sources.keys()].filter(isShared).flatMap(namesIn));
   const plain = (tag: string) => `<${tag.replaceAll("-", "").toLowerCase()}`;
   for (const [file, source] of sources) {
     if (file.endsWith(".vue")) for (const tag of captured(source, /<([a-z][\w-]*)(?=[\s/>])/gi)) add(plain(tag), file);
@@ -288,7 +273,7 @@ function addAutoImports(sources: Map<string, string>, add: (key: string, importe
   return (file: string): string[] => {
     const [, below] =
       /.*[\\/]components[\\/](.*?)([\\/]index)?(\.(client|server|global))?\.(vue|[jt]sx)$/.exec(file) ?? [];
-    if (!below) return (exported.get(file) ?? []).map((name) => `${name}()`);
+    if (!below) return isShared(file) ? namesIn(file).map((name) => `${name}()`) : [];
     // Its folders may stand in front of the name, and `Lazy` before them.
     const parts = ["Lazy", ...below.split(/[\\/]/)];
     const name = parts.pop()!;
@@ -329,11 +314,9 @@ function separation(a: number[], b: number[]): number {
 
 /** Slow components only get a few rounds, too few for the test. There, half as much again counts, apart from one stray round. */
 function jumped(a: number[], b: number[]): boolean {
-  const [[lowA, highA], [lowB, highB]] = [a, b].map((samples) => {
-    const usual = samples.toSorted((x, y) => x - y).slice(...(samples.length > 4 ? [1, -1] : []));
-    return [usual[0]!, usual.at(-1)!];
-  }) as [[number, number], [number, number]];
-  return highA * 1.5 < lowB || highB * 1.5 < lowA;
+  const usual = (samples: number[]) => (samples.length > 4 ? samples.toSorted((x, y) => x - y).slice(1, -1) : samples);
+  const isBelow = (low: number[], high: number[]) => Math.max(...usual(low)) * 1.5 < Math.min(...usual(high));
+  return isBelow(a, b) || isBelow(b, a);
 }
 
 type Origin = Overlay["origin"];
@@ -352,7 +335,6 @@ export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
   return isSamePlace(a, b, origin) && (a.id === "idle-work" || subjectOf(a) === subjectOf(b));
 }
 
-/** Each finding as new or remaining, then those of the old version that are gone, as fixed. */
 export function withStatus(findings: Finding[], known: Finding[] = [], origin: Origin): Finding[] {
   const left = [...known];
   const wasThere = (finding: Finding) => known.some(({ title }) => title === finding.title);
