@@ -126,6 +126,8 @@ export class Device {
   private pacer!: Page;
   private cdp!: CDPSession;
   note?: string;
+  /** Why the last page is gone; what was cut off by it only says that it is. */
+  failure?: UserError;
   private pages = 0;
 
   private constructor(private readonly frames: string[]) {}
@@ -148,6 +150,7 @@ export class Device {
   async newContext(options: BrowserContextOptions): Promise<BrowserContext> {
     if (++this.pages > MAX_PAGES && this.browser.contexts().length === 1) await this.browser.close();
     if (!this.browser.isConnected()) await this.renew();
+    this.failure = undefined;
     return this.browser.newContext(options);
   }
 
@@ -235,8 +238,6 @@ export class Stage {
   hasFallbackFonts = false;
   private readonly crash: Promise<never>;
   private fail!: (reason: UserError) => void;
-  /** Why the page is gone; an action that was cut off by it only says that it is. */
-  failure?: UserError;
 
   private constructor(
     readonly page: Page,
@@ -244,8 +245,12 @@ export class Stage {
     readonly bundle: Bundle,
     readonly device: Device,
   ) {
-    this.crash = new Promise((_, reject) => (this.fail = (reason) => reject((this.failure ??= reason))));
-    page.once("crash", () => this.fail(new UserError(CRASHED, { kind: "render", fix: GROWS })));
+    this.crash = new Promise((_, reject) => (this.fail = (reason) => reject((this.device.failure = reason))));
+    page.once("crash", () => {
+      this.fail(new UserError(CRASHED, { kind: "render", fix: GROWS }));
+      // Else what the browser was asked meanwhile stays without an answer.
+      void this.close();
+    });
     // `run` reports a crash; before its first call nobody listens yet.
     this.crash.catch(() => {});
   }

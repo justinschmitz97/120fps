@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Report } from "../src/types.js";
-import { causes, lineOf, measure, tempDir, write } from "./files.js";
+import { causes, lineOf, measure, reasons, tempDir, write } from "./files.js";
 import { commitAll } from "./git.js";
 
 const REACT = path.join(import.meta.dirname, "fixtures/react");
@@ -53,13 +53,11 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     ["a slow computed in Vue", VUE, "Total.vue", "hot-function", "while ("],
     ["a slow <script setup> in Vue", VUE, "Setup.vue", "hot-function", "while ("],
     ["a slow click on a plain element in Vue", VUE, "Picker.vue", "hot-function", "while ("],
-    ["a slow drop after dragging", REACT, "Board.tsx", "hot-function", "while ("],
+    ["a slow drop after dragging", REACT, "Board.tsx", "hot-function", "Math.sqrt"],
   ])("fails %s and points at its line", async (_, cwd, file, id, text) => {
     const { code, reports } = await measure(cwd, file);
-    expect(reports[0]!.verdict).toBe("fail");
-    expect(causes(reports[0]!), JSON.stringify(reports)).toContain(
-      `${id} ${file}:${lineOf(path.join(cwd, file), text)}`,
-    );
+    expect(reports[0]!.verdict, reasons(reports[0]!)).toBe("fail");
+    expect(causes(reports[0]!), reasons(reports[0]!)).toContain(`${id} ${file}:${lineOf(path.join(cwd, file), text)}`);
     expect(code).toBe(1);
   });
 
@@ -168,6 +166,15 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
 export const FrameTitle = () => <b>Title</b>;
 export const FrameBody = () => <p>Body</p>;
 `,
+      "Meter.tsx": `import { useEffect, useLayoutEffect, useRef } from "react";
+export default function Meter() {
+  const isOver = useRef(false);
+  const check = () => { if (!isOver.current) throw new Error("goes on without its elements"); };
+  useLayoutEffect(() => () => void scheduler.postTask(check, { priority: "user-blocking" }), []);
+  useEffect(() => () => void (isOver.current = true), []);
+  return <p>Meter</p>;
+}
+`,
       "Late.tsx": `import { lazy } from "react";
 const Rows = lazy(async () => {
   await new Promise((done) => setTimeout(done, 600));
@@ -211,6 +218,7 @@ export default function Sdk() {
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Late.tsx pass 3"],
+      ["Meter.tsx pass 1"],
       [
         "Order.tsx pass 1",
         "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: Cannot read properties of undefined (reading 'id')",
