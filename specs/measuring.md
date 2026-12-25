@@ -22,7 +22,7 @@
   - unanswered fetches, and files, beacons, iframes not loaded: named in note,
     also on `skip` and `error`; long parts of path with digits: `…`
 - offline by browser flag as well: no name resolves, no WebRTC, no preconnect
-- page > 1.5 GB, ArrayBuffers included, or crashed: `error`, page closed
+- page > 1.5 GB, ArrayBuffers included, or crashed twice: `error`, page closed
   - page busy > 0.7 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless a request is open

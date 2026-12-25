@@ -306,6 +306,40 @@ describe("the browser", () => {
     }
   });
 
+  it.each([
+    { crashes: 1, verdict: "pass", message: undefined },
+    { crashes: 2, verdict: "error", message: expect.stringMatching(/^The page crashed twice/) },
+  ])("blames the component only when its page crashes twice: $crashes", async ({ crashes, verdict, message }) => {
+    const { Device } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
+    const { measure } = (await import("../dist/measure.js" as string)) as typeof import("../src/measure.js");
+    const device = await Device.start();
+    const newContext = device.newContext.bind(device);
+    let left = crashes;
+    device.newContext = async (options) => {
+      const context = await newContext(options);
+      if (left-- > 0)
+        context.once("page", (page) => {
+          const crash = async () => (await context.newCDPSession(page)).send("Page.crash");
+          page.once("domcontentloaded", () => void crash().catch(() => {}));
+        });
+      return context;
+    };
+    const file = path.join(import.meta.dirname, "fixtures/react/Greeting.tsx");
+    try {
+      const report = await measure(file, { device: Promise.resolve(device), budgets: {} });
+      expect({ verdict: report.verdict, message: report.error?.message }).toEqual({ verdict, message });
+    } finally {
+      await device.browser.close();
+    }
+  });
+
+  it("says what a build that fails did without", async () => {
+    const manifest = JSON.stringify({ babel: { plugins: ["macros"] } });
+    const root = tempDir({ "package.json": manifest, "Card.jsx": "export default () => <p>{</p>;\n" });
+    const [card] = reportsOf(await run(root, ["Card.jsx", "--json"])).reports;
+    expect(card).toMatchObject({ verdict: "error", notes: ["Built without babel.plugins of package.json."] });
+  });
+
   // Elsewhere it is found at a fixed path.
   it.runIf(process.platform === "win32")("that cannot be had is one short error with a way out", async () => {
     const root = tempDir({ "package.json": "{}", "Card.jsx": "export default () => <p>Card</p>;\n" });

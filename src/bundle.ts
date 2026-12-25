@@ -86,7 +86,9 @@ const FOREIGN_PLUGINS =
   /react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject/i;
 const EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".jsx", ".vue"];
 
-export const bundle = (input: BundleInput) => build(input).catch((error) => Promise.reject(explain(error, input)));
+/** `notes` are filled even when the build fails: what it left out may be the reason. */
+export const bundle = (input: BundleInput, notes: string[] = []) =>
+  build(input, notes).catch((error) => Promise.reject(explain(error, input)));
 
 const contentOf = (file: string) =>
   statSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, "utf8") : undefined;
@@ -142,9 +144,8 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
   };
 }
 
-async function build(input: BundleInput): Promise<Bundle> {
+async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const { project } = input;
-  const notes: string[] = [];
   const vite = await loadVite(project, notes);
   const own = await userConfig(vite, project, notes);
   project.appRoot = own.root ?? project.root;

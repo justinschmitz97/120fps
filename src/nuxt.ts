@@ -49,11 +49,11 @@ export function nuxtPlugin(project: Project): Plugin[] {
   const components = new Map<string, Source>();
   for (const [, local, from, name] of read("components.d.ts").matchAll(
     /^export const (\w+): (?:LazyComponent<)?typeof import\("([^"]+)"\)\['([^']+)'\]/gm,
-  ))
-    components.set(
-      local!,
-      /node_modules\/.*nuxt\/dist/.test(from!) ? { from: "#app", name: local! } : { from: locate(from!), name: name! },
-    );
+  )) {
+    // The images of @nuxt/image need its plugin and its server.
+    const isStandIn = /node_modules\/.*nuxt\/dist/.test(from!) || /^Nuxt(Img|Picture)$/.test(local!);
+    components.set(local!, isStandIn ? { from: "#app", name: local! } : { from: locate(from!), name: name! });
+  }
 
   const missing = [...imports.values(), ...components.values()].filter(
     ({ from, name }) => from === "#app" && !new RegExp(`(const|function|,) ${name}( = |\\()`).test(APP),

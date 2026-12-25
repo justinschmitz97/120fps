@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { findProject } from "../src/project.js";
 import { synthesizeProps } from "../src/props.js";
 import { NothingToMeasure } from "../src/types.js";
+import { storyScenes } from "../src/runtime/react.js";
 import { excerpt, storiesOf } from "../src/runtime/scenes.js";
 import { anyValue } from "../src/runtime/values.js";
 import { tempDir, VUE_SCRATCH } from "./files.js";
@@ -273,6 +274,50 @@ describe("props made up from types", () => {
     expect(props.checkout.lines).toBeDefined();
   });
 
+  it.each([
+    [
+      "Vue's withDefaults",
+      vue('withDefaults(defineProps<{ tags?: string[] }>(), { tags: () => ["a", "b"] });'),
+      "S.vue",
+    ],
+    ["destructuring", component("{ tags?: string[] }", `{ tags = ["a", "b"] }`), "S.tsx"],
+  ])("leaves a list that %s fills at its default", (_, source, name) => {
+    expect(Object.keys(scenesOf(source, name).props)).not.toContain("tags");
+  });
+
+  it.each([
+    ["React's types", {}],
+    ["no types", { "node_modules/react/index.js": "exports.memo = (component) => component;" }],
+  ])("reads the code of a component behind memo() with %s", (_, files: Record<string, string>) => {
+    const { props } = scenesOf<{ links: unknown[] }>(
+      `import { memo } from "react";\nfunction Links({ links, tone = "calm", ...rest }) { return links.map(String); }\nexport default memo(Links);`,
+      "Subject.jsx",
+      files,
+    );
+    expect(props.links).toHaveLength(20);
+    // What has a default keeps it, and the rest is no value to make up.
+    expect(Object.keys(props)).toEqual(["links"]);
+  });
+
+  it("gives untyped code the values it looks for", () => {
+    const { props } = scenesOf<{ tasks: { status: string }[]; view: string; config: object }>(
+      `export default function Subject({ tasks, view, config }) {
+        if (view === "loading" || typeof view === "string") {}
+        switch (view) { case "list": break; }
+        return tasks.filter((task) => task.status === "open" || task.status === "done") + Object.keys(config);
+      }`,
+      "Subject.jsx",
+    );
+    expect(props.view).toBe("list");
+    expect(props.tasks.map(({ status }) => status).slice(0, 3)).toEqual(["open", "done", "open"]);
+    expect(Object.keys(props.config)).toHaveLength(20);
+  });
+
+  it("writes a Sanity reference that the image builder can read", () => {
+    const { props } = scenesOf<{ asset: { _ref: string } }>(component("{ asset: { _ref: string } }"));
+    expect(props.asset._ref).toMatch(/^image-\w+-\d+x\d+-\w+$/);
+  });
+
   it("lets a library make its own objects", () => {
     const source = `import type { Row, Table } from "@tanstack/react-table";
       import type { Dayjs } from "dayjs";
@@ -310,6 +355,16 @@ describe("the excerpt of the props for the report", () => {
       title: `${"a".repeat(59)}…`,
       onSave: "function",
       any: "message 1",
+    });
+  });
+
+  it("shows the fields that were read from a made-up object, and the text of a rendered one", () => {
+    type Order = { customer: { name: string }; lines: { map(read: (line: { sku: unknown }) => string): string[] } };
+    const order = anyValue("order") as Order;
+    expect(order.customer.name).toBe("name 1");
+    order.lines.map(({ sku }) => `${sku}`);
+    expect(excerpt({ order })).toEqual({
+      order: { customer: { name: "name 1" }, lines: [{ sku: "sku 1" }, "… 19 more"] },
     });
   });
 
@@ -358,4 +413,17 @@ it.each([
   ],
 ])("reads stories written as %s", (_, module) => {
   expect(storiesOf(module)).toEqual([{ name: "Large", story: { args: { size: 9 } }, meta: { args: { size: 1 } } }]);
+});
+
+it("gives a story its parameters and what its loaders load", async () => {
+  const story = {
+    parameters: { layout: "full" },
+    loaders: [async () => ({ user: "Jane" })],
+    render: (_: object, { loaded, parameters }: { loaded: object; parameters: object }) => ({
+      ...loaded,
+      ...parameters,
+    }),
+  };
+  const [scene] = await storyScenes(h, { default: { parameters: { theme: "dark" } }, Signed: story }, null, null);
+  expect((scene!.view as () => object)()).toEqual({ user: "Jane", theme: "dark", layout: "full" });
 });

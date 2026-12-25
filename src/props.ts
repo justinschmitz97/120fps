@@ -72,8 +72,8 @@ export function synthesizeProps(
 
   const picked = pickComponent(source, checker, isVue ? VUE_PROPS : requested, hasScenes);
   if (!picked) return { exportName: path.basename(file).replace(/\..*$/, ""), source: "[]", props: [], fallbacks: 0 };
-  const { name, type, parts } = picked;
-  const made = new ValueWriter(checker, type, path.dirname(file)).scenes();
+  const { name, type, code, parts } = picked;
+  const made = new ValueWriter(checker, type, path.dirname(file), code).scenes();
   return { exportName: isVue ? "default" : name, parts, ...made };
 }
 
@@ -184,6 +184,26 @@ function returnsData(type: ts.Type): boolean {
   return result.getCallSignatures().length > 0 || (result.symbol?.name === "__object" && !result.getProperty("props"));
 }
 
+/** `memo(forwardRef(Card))` → the function of `Card`, whose code says what it does with its props. */
+function wrappedFunction(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): ts.SignatureDeclaration | undefined {
+  const written = (symbol?: ts.Symbol): ts.Node | undefined => {
+    const target = symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    const [node] = target?.declarations ?? [];
+    if (node && ts.isExportAssignment(node)) return node.expression;
+    return node && ts.isVariableDeclaration(node) ? node.initializer : node;
+  };
+  let node = written(symbol);
+  let isWrapped = false;
+  while (node && (ts.isIdentifier(node) || ts.isCallExpression(node))) {
+    if (ts.isIdentifier(node)) node = written(checker.getSymbolAtLocation(node));
+    else if (/^(React\.)?(memo|forwardRef)$/.test(node.expression.getText())) {
+      node = node.arguments[0];
+      isWrapped = true;
+    } else return;
+  }
+  return isWrapped && node && ts.isFunctionLike(node) ? node : undefined;
+}
+
 /** The type of the component that a file exports as `symbol`, if it is one. */
 function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.TypeChecker): ts.Type | undefined {
   const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
@@ -240,8 +260,12 @@ function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, requested
     throw new NothingToMeasure(
       `${requested ?? base} is an async server component, which cannot run in a browser. ${measureInstead(source.fileName)}`,
     );
-  if (requested) return { name, type, parts: undefined };
-  return { name, type, parts: names.filter((other) => other !== name && other.startsWith(name)) };
+  const code = wrappedFunction(
+    exports.find((symbol) => symbol.name === name),
+    checker,
+  );
+  if (requested) return { name, type, code, parts: undefined };
+  return { name, type, code, parts: names.filter((other) => other !== name && other.startsWith(name)) };
 }
 
 const TEXT_LIKE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.Index;
@@ -266,6 +290,7 @@ class ValueWriter {
   /** The component's code, and what it calls its props. */
   private readonly body: string;
   private readonly receiver: string;
+  private readonly compared?: string;
   /** Each prop that the component destructures, with its default and the name it gets. */
   private readonly bound: Map<string, ts.BindingElement>;
   /** Inside a list the generated code can count with `i`. */
@@ -275,15 +300,17 @@ class ValueWriter {
     private readonly checker: ts.TypeChecker,
     component: ts.Type,
     private readonly directory: string,
+    code?: ts.SignatureDeclaration,
   ) {
     const [parameter] = component.getCallSignatures()[0]?.getParameters() ?? [];
     const instance = component.getConstructSignatures()[0]?.getReturnType();
     const props = parameter ?? instance?.getProperty("$props") ?? instance?.getProperty("props");
     this.props = props && checker.getTypeOfSymbol(props);
-    const declared = parameter?.valueDeclaration;
+    const declared = code?.parameters[0] ?? parameter?.valueDeclaration;
     const name = declared && ts.isParameter(declared) ? declared.name : undefined;
     this.body = (name ? declared!.parent : component.symbol?.valueDeclaration)?.getText() ?? "";
     this.receiver = name?.getText() ?? "props";
+    this.compared = comparedLiterals(this.body);
     const binding = name && ts.isObjectBindingPattern(name) ? name.elements : [];
     this.bound = new Map(binding.map((element) => [(element.propertyName ?? element.name).getText(), element]));
   }
@@ -331,8 +358,10 @@ class ValueWriter {
       const isChoice = options.length > 0 && options.every((option) => option.isLiteral());
       // `= []` stands for missing data; any other default is a value the component is known to work with.
       const fallback = this.bound.get(name)?.initializer?.getText() ?? "null";
+      // A list that code names elsewhere, like `= rows`, may well be empty.
       const hasDefault =
-        !/^(\(\) => )?\(?(\[\]|\{\}|""|''|null|undefined)\)?$/.test(fallback) && !checker.isArrayType(type);
+        !/^(\(\) => )?\(?(\[\]|\{\}|""|''|null|undefined)( as [^)]+)?\)?$/.test(fallback) &&
+        (!checker.isArrayType(type) || /^(\(\) => )?\(?\[\s*[^\]\s]/.test(fallback));
       const isSet = !canMiss || OPEN.test(name) || !(isBoolean || isChoice || hasDefault);
       if (!canMiss) required.push([name, value]);
       if (isSet) full.push([name, value]);
@@ -373,7 +402,11 @@ class ValueWriter {
     const read = captured(body, new RegExp(`\\b${receiver}\\??\\.(\\w+)`, "g"));
     const patterns = captured(body, new RegExp(`\\{([^{}]*)\\}\\s*=\\s*(?:this\\.)?${receiver}\\b`, "g"));
     const taken = patterns.flatMap((names) => names.split(",")).map((entry) => entry.split(/[:=]/)[0]!.trim());
-    return [...new Set([...read, ...taken])].filter((name) => /^\w+$/.test(name));
+    // Behind memo() without its types, only the destructuring names them; what has a default keeps it.
+    const plain = [...this.bound].flatMap(([name, { dotDotDotToken, initializer }]) =>
+      dotDotDotToken || initializer || SKIPPED.test(name) ? [] : [name],
+    );
+    return [...new Set([...plain, ...read, ...taken])].filter((name) => /^\w+$/.test(name));
   }
 
   /** Without a type, the name and what the component's code does with it are all there is. */
@@ -382,12 +415,17 @@ class ValueWriter {
     const uses = (pattern: string) => !depth && new RegExp(pattern).test(this.body);
     if (uses(`(?<![.\\w])${local}\\(|\\bon\\w+=\\{${local}\\}`)) return "() => {}";
     if (uses(`<${local}\\b`) && /^[A-Z]/.test(local)) return ICON;
+    // A proxy has no keys to list.
+    if (uses(`\\bObject\\.(keys|values|entries)\\((?:\\w+\\??\\.)?${local}\\b`))
+      return `Object.fromEntries(Array.from({ length: 20 }, (_, i) => ["id-" + i, any("entry", i)]))`;
     if (uses(`\\b${local}\\??\\.(map|filter|reduce|forEach|some|every|find|length)\\b`)) return this.any(name, true);
     return uses(`\\b${local}\\??\\.\\w`) ? this.any(name, false) : this.any(name);
   }
 
   private any(name: string, ...shape: (boolean | number)[]): string {
-    return `any(${[JSON.stringify(name), this.isInList ? "i" : "0", ...shape].join(", ")})`;
+    const [list, depth = 0] = shape;
+    const given = this.compared ? [String(list), depth, this.compared] : shape;
+    return `any(${[JSON.stringify(name), this.isInList ? "i" : "0", ...given].join(", ")})`;
   }
 
   /** JS source for a value of this type, or undefined when none can be made up. `within` are the types around it. */
@@ -576,7 +614,27 @@ function exportedValue({ symbol }: ts.Type): string | undefined {
 /** A tree one level deep is enough to render the recursive part. */
 const isRecursive = (type: ts.Type, seen: ts.Type[]) => seen.filter((outer) => outer === type).length > 1;
 
+/** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */
+function comparedLiterals(body: string): string | undefined {
+  const found = [...body.matchAll(/(?<!typeof )(?<![\w.])(?:\w+\??\.)*(\w+)\s*===?\s*["']([^"'\n]*)["']/g)].map(
+    ([, name, value]) => [name!, value!],
+  );
+  for (const block of body.split(/\bswitch\s*\(/).slice(1)) {
+    const [, name] = block.match(/^(?:\w+\??\.)*(\w+)\)/) ?? [];
+    if (name) found.push(...captured(block, /\bcase\s+["']([^"'\n]*)["']/g).map((value) => [name, value]));
+  }
+  // What shows nothing stays out, and ids have to differ.
+  const usable = found.filter(([name, value]) => !/^(id|key|length)$/.test(name!) && !BLANK.test(value!));
+  if (!usable.length) return;
+  const byName = Map.groupBy(usable, ([name]) => name!);
+  return JSON.stringify(
+    Object.fromEntries([...byName].map(([name, pairs]) => [name, pairs.map(([, value]) => value)])),
+  );
+}
+
 function namedString(name: string, inList: boolean): string {
+  // Sanity's image builder refuses any other form of a reference.
+  if (name === "_ref") return `"image-0000-16x16-png"`;
   if (IMAGE.test(name)) return JSON.stringify(PIXEL);
   if (/currency(Code)?$/i.test(name)) return `"USD"`;
   if (/(locale|language|lang)$/i.test(name)) return `"en-US"`;

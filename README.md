@@ -121,8 +121,13 @@ jobs:
     export const setup = () => { globalThis.fetch = async () => Response.json([]); };
     ```
   - one is missing: error names it and prints the setup file to start from
-- Vue plugins: `export const install = (app) => app.use(plugin)`
-  in `120fps.setup.ts`
+- Vue plugins, in `120fps.setup.ts`:
+
+  ```ts
+  import { createPinia } from "pinia";
+
+  export const install = (app) => app.use(createPinia());
+  ```
 - global styles: taken from entry file or layout
 
 ## numbers

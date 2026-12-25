@@ -7,7 +7,7 @@ First match wins:
 1. sidecar `X.120fps.tsx` beside `X.tsx`, default export:
    - component, or props object laid over made up props
 2. `X.stories.tsx`: every story
-   - React: `args`, `render` and decorators; Vue: `args` only
+   - React: `args`, `render`, decorators, `parameters`, `loaders`; Vue: `args`
 3. made up from prop types by TypeScript checker
 
 - `Table.tsx#Row`: looks for `Row.120fps.tsx` and `Row.stories.tsx`
@@ -45,22 +45,29 @@ First match wins:
     per field of row type, else `id`, `name`, `status`; version 9 with project's
     exported `features`
 - component types: small svg icon; `ReactNode`: text
+- Sanity `_ref`: an image reference
 - `open`, `visible`, `show`, `expanded`: `true`
 - optional booleans and literal unions: not set, see variants
 - never set if optional: `ref`, `key`, `as`, `className`, `style`, `error`,
   `aria-*`, `data-*`
 - optional props declared by package: left out, except `children`
 - optional prop with default in code: default stays
-  - except lists, `[]`, `{}`, `""`, `null`, `open` and its kind
+  - except `[]`, `{}`, `""`, `null`, `open` and its kind
+  - list: only a literal with entries stays
 
 ## without types
 
 - names come from destructuring, `props.x` and `const { x } = props`
+- code of `memo()` and `forwardRef()` components is read through the wrapper
 - use decides shape: call, list method, component tag, field access
+- `Object.keys|values|entries(x)`: object with 20 entries
+- compared literals are given: `x === "a"`, `switch (x) { case "a": }`
+  - list items take them in turn; blank ones and `id`, `key`, `length` not
 - rest: guessed from name, else value that answers any property
   - list items do both: `message 1` as text, and any field that is read
   - field `entries` of such a value: a list, not the method of arrays
   - lists in it: 20 entries, 3 inside another list, none from fourth level on
+  - `given`: fields that were read, else its text when it was rendered
 
 ## which export
 

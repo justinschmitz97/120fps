@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { HangError, median, Stage, type Device, type Sample } from "./browser.js";
+import { CRASHED, HangError, median, Stage, type Device, type Sample } from "./browser.js";
 import { bundle, type BundleInput } from "./bundle.js";
 import { compareSamples, looksSlower, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
@@ -50,15 +50,23 @@ const ALWAYS_FAILS: Finding["id"][] = ["error", "hang", "leak"];
 const relevantMs = (budget: number) => Math.min(10, budget / 4);
 
 export async function measure(target: string, options: MeasureOptions): Promise<Report> {
+  const report = await attempt(target, options);
+  // The system also ends pages when memory is short, so once says nothing about the component.
+  return report.error?.message === CRASHED ? attempt(target, options) : report;
+}
+
+async function attempt(target: string, options: MeasureOptions): Promise<Report> {
   const file = path.resolve(target);
   const report = emptyReport(posix(path.relative(process.cwd(), file)));
   const cwd = process.cwd();
+  const run = new Run(file, options, report);
   try {
     if (!existsSync(file)) throw new UserError(`${target} does not exist.`);
-    await new Run(file, options, report).execute();
+    await run.execute();
   } catch (error) {
     // One component that breaks the tool must not cost the results of the others.
     if (error instanceof NothingToMeasure) report.verdict = "skip";
+    else report.notes = [...new Set([...report.notes, ...run.buildNotes])];
     report.error = error instanceof HangError ? { message: error.message } : describeError(error);
   } finally {
     process.chdir(cwd);
@@ -93,6 +101,7 @@ class Run {
   private nodesBefore = 0;
   private readonly oldControls = new Map<string, Interaction>();
   private readonly untried: string[] = [];
+  buildNotes: string[] = [];
 
   constructor(
     private readonly file: string,
@@ -115,7 +124,9 @@ class Run {
 
     progress("building");
     const open = async (input: BundleInput) => {
-      const built = await bundle({ ...input, providers: [...outerProviders(input), ...input.providers] });
+      this.buildNotes = [];
+      const providers = [...outerProviders(input), ...input.providers];
+      const built = await bundle({ ...input, providers }, this.buildNotes);
       return Stage.open(await device, built);
     };
     const loader = new Loader(open, made, report);

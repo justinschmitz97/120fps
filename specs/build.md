@@ -93,11 +93,14 @@
 - `chrome` + `browser` (extension packages), names of `exposeInMainWorld`
   (Electron), Tauri's internals: one object that answers nothing, with note
 - `dotenv/config`: empty
+- Clerk (React), Inertia `usePage` + `Head`: made-up user and page, with note
+  - the rest of the package stays
 - Nuxt's `#app` + auto-imports, also in `.vue` files of its modules
   - `.nuxt` in project root | one folder below
   - `#build/…`: file in `.nuxt`; not on disk → `#app` stand-in
   - `useAppConfig`: app's own config
   - color mode: light
+  - `NuxtImg`, `NuxtPicture` of `@nuxt/image`: plain `<img>`
 - images, links and routers render, but navigate nowhere
 - `"use server"` files: every export does nothing, note names those in use
   - error about `undefined` after such a call: not reported
@@ -129,10 +132,14 @@
   - theme provider left out: note names it, unless setup file exists
 - added only when mount fails:
   - library named in error:
-    - React Router, TanStack Query, next-intl + react-intl (texts are keys),
-      next-auth (made-up user), React Hook Form, react-admin (no records),
-      LiveKit (not connected), nuqs
-    - Vue: vue-i18n (texts are keys), Unhead
+    - React Router (made-up loader data), TanStack Query, next-auth (made-up
+      user), React Hook Form, react-admin (no records), LiveKit (not
+      connected), nuqs
+    - TanStack Router hook without a match: route the component names, loader
+      data made up
+    - next-intl, react-intl, vue-i18n (also `$t` missing): texts of
+      `{locales,messages,lang,translations}/en…json`, else keys
+    - Vue: Unhead
   - React: parent component named by error, props made up from its types
     - hook that is `null`: `useSession` → `SessionProvider`
     - hook whose context is empty: `…Provider` exported beside it
@@ -142,7 +149,7 @@
     - not a `…Provider`: `open`, and inside parents added before
   - Vue: component named by "must be used within X", open: project's
     `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
-- React, always, without note: TanStack Router, Docusaurus' router
+- React, always, without note: TanStack Router, Docusaurus' router, next-i18next with the English texts
 - Vue, always, without note:
   - Vue Router installed and app's own not applied: empty router
   - `push` + `replace` stay on page, unknown route name resolves to `/`
@@ -163,5 +170,9 @@
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
   - `useLoaderData`: setup with a router that has loader data
+- error thrown by the setup file: says so
+- `X is not defined`: set `globalThis.X` in the setup file
+- invalid element type: names the import that does not exist
+- no prop near the failing line: advises the setup file, not props
 - missing package, missing React or Vue 3, missing `extends` of tsconfig:
   named as such

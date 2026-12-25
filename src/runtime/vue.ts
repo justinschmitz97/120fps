@@ -43,7 +43,6 @@ export async function start(harness: VueHarness): Promise<void> {
     ),
   });
   app.config.errorHandler = (error: unknown) => window.dispatchEvent(new ErrorEvent("error", { error }));
-  harness.setup?.install?.(app);
   for (const install of harness.install) install(app, (...surrounding) => around.push(surrounding));
   // Only for the component itself: around its children it would hide everything while one of them waits for the network.
   if (component.setup?.constructor.name === "AsyncFunction") around.push([harness.vue.Suspense]);

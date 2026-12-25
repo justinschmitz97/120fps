@@ -209,6 +209,7 @@ export async function withLimit<Result>(work: Promise<Result>, what: string, lim
   return Promise.race([work, expired]).finally(() => clearTimeout(timer));
 }
 
+export const CRASHED = "The page crashed twice. Most likely the component needs more memory than a browser gives it.";
 const GROWS = "Look for a list, buffer or cache that grows with every render or timer.";
 /** A part of a path that no person would write. */
 const SECRET = /(?<=\/)(?=[^/]*\d)(?=[^/]*[a-z])[^/.]{20,}(?=\/|$)/gi;
@@ -239,9 +240,8 @@ export class Stage {
     readonly bundle: Bundle,
     readonly device: Device,
   ) {
-    const message = "The page crashed. Most likely the component needs more memory than a browser gives it.";
     this.crash = new Promise((_, reject) => (this.fail = reject));
-    page.once("crash", () => this.fail(new UserError(message, { kind: "render", fix: GROWS })));
+    page.once("crash", () => this.fail(new UserError(CRASHED, { kind: "render", fix: GROWS })));
     // `run` reports a crash; before its first call nobody listens yet.
     this.crash.catch(() => {});
   }
