@@ -43,16 +43,10 @@ export function describeError(error: unknown): NonNullable<Report["error"]> {
     const message = `120fps itself failed: ${stack.slice(0, 4).join("\n")}`;
     return { kind: "internal", message, fix: `Report it: ${reportAt()}` };
   }
-  let known: NonNullable<Report["error"]> =
+  const known: NonNullable<Report["error"]> =
     error instanceof UserError
       ? { message: error.message, ...error.details }
       : { kind: "setup", message: `${system} (${refused})` };
-  // A plugin that calls a program of its own, such as a code generator in another language.
-  const command = known.kind === "build" && /Command failed: (.+)/.exec(known.message)?.[1];
-  if (command) {
-    const fix = `Run it in your project folder to see why it fails: ${command}`;
-    known = { kind: "setup", message: `A command that your build runs failed: ${command}`, fix };
-  }
   if (known.kind !== "setup") return known;
   const whose = `This is about this machine or installation, not your component. If 120fps is wrong, report it: ${reportAt()}`;
   return { ...known, fix: known.fix ? `${known.fix}\n${whose}` : whose };

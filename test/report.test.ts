@@ -156,12 +156,6 @@ describe("the report", () => {
 
   it.each([
     ["what the system refuses", { code: "ENOSPC" }, "setup", "The disk is full"],
-    [
-      "a command that the build cannot run",
-      new UserError("Build failed: Error: Command failed: php artisan wayfinder:generate", { kind: "build" }),
-      "setup",
-      "A command that your build runs failed: php artisan wayfinder:generate",
-    ],
     ["a browser that does not start", new UserError("No browser.", { kind: "setup" }), "setup", "No browser."],
   ])("calls %s a fault of the machine and says where to report it", (_, thrown, kind, message) => {
     const error = describeError(thrown);

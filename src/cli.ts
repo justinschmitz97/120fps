@@ -24,7 +24,7 @@ browser and points at the code.
 Options: --vs <ref>, --json, --init, --budget <list>, -v, --version, -h, --help
 
 Props: Table.120fps.tsx, else Table.stories.tsx, else the component's types.
-Providers: 120fps.setup.tsx beside package.json,
+Providers: 120fps.setup.tsx (Vue: .ts) beside package.json,
   export default ({ children }) => <App>{children}</App>
 Times are main-thread milliseconds on a mid-range phone.
 Exit code: 0 fine, 1 too slow/slower/hangs/leaks/throws, 2 could not measure
