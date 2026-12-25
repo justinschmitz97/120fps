@@ -45,11 +45,11 @@
 
 ## report
 
-- `fail`: metric over budget by more than its spread, `error`, `hang`, `leak`, or
+- `fail`: metric clearly over budget, `error`, `hang`, `leak`, or
   `idle-work` with a line of the project
   - with `--vs`: metric slower, or new finding that no metric stands for
 - JSON `environment.browserVersion`: of the browser that measured
-- total within its spread of the budget: `pass`, one note
+- over budget by ≤ 10 % of it or ≤ its spread: `pass`, one note
   - not for metrics compared with an old version
 
 ## cost
@@ -75,7 +75,7 @@
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number: note
 - over budget, but < 2 times: measured again, lower number counts
-- no more rounds after 5 (interaction: 3), not with `--vs`:
+- no more rounds after 3, not with `--vs`:
   - below 5 ms and 1/8 of budget
   - over 2 times the budget, spread < 10 %
 - > 100,000 nodes: `large-dom` fails at once, nothing else measured

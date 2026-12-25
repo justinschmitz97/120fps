@@ -198,8 +198,8 @@ class Run {
   private async sample(one: Measured): Promise<void> {
     const deadline = Date.now() + PHASE_LIMIT_MS;
     const needed = this.before ? 5 : 3;
-    const isDone = (round: number) => Date.now() > deadline || (round > 4 && this.isClear(one));
-    for (let round = -WARMUP_ROUNDS; round < ROUNDS && (round < needed || !isDone(round)); round++)
+    const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS);
+    for (let round = -WARMUP_ROUNDS; isGoing(round) && !this.isClear(one); round++)
       for (const stage of this.sides(round)) {
         if ((await one.prepare(stage)) === false) continue;
         const cost = await stage.cost(() => one.work(stage));
@@ -209,9 +209,10 @@ class Run {
 
   /** So far from its budget that another round would change nothing. */
   private isClear({ kind, after }: Measured): boolean {
+    if (this.before || after.length < 3) return false;
     const budget = this.budgetOf(kind);
     const { total } = summarize(after);
-    return !this.before && (total < relevantMs(budget) / 2 || (total > budget * 2 && spreadOf(after) < total / 10));
+    return total < relevantMs(budget) / 2 || (total > budget * 2 && spreadOf(after) < total / 10);
   }
 
   /** The samples of another try, none when the page hangs. */
@@ -324,7 +325,7 @@ class Run {
     const { name, kind, other } = interaction;
     const revealed: Interaction[] = [];
     let isUnchanged = false;
-    for (let round = 0, rounds = INTERACTION_ROUNDS; round < rounds && !(round > 2 && this.isClear(result)); round++)
+    for (let round = 0, rounds = INTERACTION_ROUNDS; round < rounds && !this.isClear(result); round++)
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
         try {
@@ -579,15 +580,18 @@ function spreadOf(samples: Sample[]): number {
   return sorted[Math.ceil(sorted.length * 0.75) - 1]! - sorted[Math.floor(sorted.length * 0.25)]!;
 }
 
-function toMetric({ name, kind, after, before }: Measured, budgets: Partial<Budgets>): Metric {
+export function toMetric(
+  { name, kind, after, before }: Omit<Measured, "prepare" | "work">,
+  budgets: Partial<Budgets>,
+): Metric {
   const { total, layout } = summarize(after);
   const comparison = before.length > 2 ? compareSamples(after, before) : undefined;
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
   // Next to an older version the default budgets do not count, so a slow legacy component does not block every change.
   const hasBudget = !comparison || budgets[kind] !== undefined;
   const spread = spreadOf(after);
-  // Within the spread another run may decide otherwise, and nobody should have to look into that.
-  const isOver = total - budget > (comparison ? 0 : spread);
+  // Two runs on a quiet machine can differ by a tenth, and nobody should have to look into that.
+  const isOver = total - budget > (comparison ? 0 : Math.max(spread, budget / 10));
   return {
     name,
     kind,

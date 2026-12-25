@@ -277,12 +277,12 @@ describe("the report", () => {
 
   it.each([
     [
-      "below and above it",
-      [metric("mount", 47.4, { spread: 3 }), metric("update", 52, { spread: 2 })],
-      "mount is within 3 ms of its budget, update is within 2 ms of its budget, so another run may decide otherwise.",
+      "barely over it",
+      [metric("mount", 52.4), metric("update", 53)],
+      "mount is 3 ms over its budget, update is 3 ms over its budget. Two runs can differ by that much, so it does not fail.",
     ],
-    ["clearly away from it", [metric("mount", 46, { spread: 3 }), metric("update", 54, { spread: 3 })], false],
-    ["decided by the comparison", [metric("mount", 49, { spread: 3, before: 30, change: "slower" })], false],
+    ["not over it, or by too much", [metric("mount", 49), metric("update", 60, { fails: true })], false],
+    ["decided by the comparison", [metric("mount", 51, { before: 50, change: "same" })], false],
   ])("says that a verdict is close: %s", (_, metrics, note) => {
     expect(closeCalls(metrics)).toBe(note);
   });
@@ -326,6 +326,25 @@ describe("the browser", () => {
     ],
   ])("reads the memory of one process from %s", (_, rows) => {
     expect(bytesOf(123, rows)).toBe(1368 * 1024);
+  });
+
+  it("does not count the measuring itself as work", async () => {
+    const { Device, Stage } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
+    const api = "{ ready: true, errors: [], settle: async () => {}, finishAnimations() {}, animate() {} }";
+    const html = `<body><script>window.__fps = ${api};</script></body>`;
+    const device = await Device.start();
+    try {
+      const stage = await Stage.open(device, { html, assets: new Map(), publicDir: "" } as unknown as Bundle);
+      await stage.ready();
+      const empty = [];
+      for (let round = 0; round < 9; round++)
+        empty.push((await stage.cost(() => stage.run(() => window.__fps.settle()))).total);
+      const work = await stage.cost(() => stage.run(() => void Array.from({ length: 3e5 }, String).sort()));
+      expect(empty.sort((a, b) => a - b)[4]).toBeLessThan(0.3);
+      expect(work.total).toBeGreaterThan(5);
+    } finally {
+      await device.browser.close();
+    }
   });
 
   /** At most 300 MB, against a limit of 150 MB. */

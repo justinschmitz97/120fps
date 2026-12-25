@@ -205,12 +205,8 @@ export class Device {
   }
 
   async closePages(): Promise<void> {
-    await Promise.all(
-      this.browser
-        .contexts()
-        .filter((context) => context !== this.pacer)
-        .map(close),
-    );
+    const pages = this.browser.contexts().filter((context) => context !== this.pacer);
+    await Promise.all(pages.map(close));
   }
 }
 
@@ -391,10 +387,11 @@ export class Stage {
     // Playwright's own evaluate would count as a click for the next seconds.
     const fonts = this.run(() => document.fonts.ready.then(() => {}));
     await withLimit(fonts, "loading fonts", 2000).catch(() => void (this.hasFallbackFonts = true));
-    const idle = [];
-    for (let round = 0; round < 7; round++)
+    const idle: number[] = [];
+    // On Windows the clock of a new process stands still at first, which would count the measuring as work.
+    for (let round = 0; round < 60 && idle.filter(Boolean).length < 7; round++)
       idle.push((await this.busy(() => this.run(() => window.__fps.settle()))).task);
-    this.idle = median(idle);
+    this.idle = median(idle.slice(-7));
     await this.animate(false);
     return true;
   }

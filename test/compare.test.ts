@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Sample } from "../src/browser.js";
 import { changesSince, compareSamples, isComponent, looksSlower, withStatus } from "../src/compare.js";
+import { toMetric } from "../src/measure.js";
 import type { Finding } from "../src/types.js";
 import { tempDir, write } from "./files.js";
 import { commitAll, git } from "./git.js";
@@ -54,6 +55,15 @@ describe("comparing timings", () => {
     ["a jump seen in only three rounds", "slower", samples(200, 201, 202), samples(100, 101, 102)],
   ])("reports %s as %s", (_, change, after, before) => {
     expect(compareSamples(after, before).change).toBe(change);
+  });
+
+  it.each([
+    ["a little over the budget", false, around(54), []],
+    ["clearly over it", true, around(57), []],
+    ["over it by less than its rounds differ", false, samples(40, 50, 70, 80, 90), []],
+    ["a little over it and no slower than before", true, around(54), around(54)],
+  ])("judges a metric %s", (_, fails, after, before) => {
+    expect(toMetric({ name: "mount", kind: "mount", after, before }, { mount: 50 }).fails).toBe(fails);
   });
 
   it("reports the median of the old version", () => {
