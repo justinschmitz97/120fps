@@ -15,13 +15,20 @@
 ## which components
 
 - changed or new component files
-- up to 5 using changed helper, hook or stylesheet, nearest first; others: `skip`
-  - found by import name, also through package name of workspace package
-  - Nuxt auto-imports: by exported name, in `.vue` files
-  - components rendering a changed component: not measured
+- up to 5 that load changed code, nearest first; others: `skip`
+  - components that render a changed one count, through any number of files
+  - found by import name: static, dynamic, `export … from`,
+    package name of workspace package
+  - relative import: only the file it points at
+- repo with Nuxt, `unplugin-auto-import` or `unplugin-vue-components`:
+  - exports of `composables`, `hooks`, `shared`, `stores`, `utils`: by name,
+    default export by file name
+  - files under `components`: by tag in `.vue` files
+- global stylesheet loaded by a file that can't be measured (mounts the app,
+  config, `index.html`): components the app's entry renders
 - changed `.tsx`, `.jsx`, `.vue` left out as build output, not ignored: `skip`
-- changed file no component uses, stylesheet only entry | layout loads,
-  lockfile, `.env*`: `skip`
+- changed file no component uses, lockfile, `.env*`: `skip`
+- untracked `node_modules`: never read
 
 ## slower or faster
 
@@ -34,9 +41,16 @@
 
 ## findings
 
-- only new ones, or > 1.5 times + 2 ms as expensive as on old side
-  - failing metric without new cause: all causes listed
-- `large-dom` new only when nodes grew by > 10 %
-- `leak`, `heavy-import`: counted per file, one more than before: new
+- each: `new`, `remaining` or `fixed`; listed in this order
+- causes explained for a metric: slower, faster or over budget
+  - faster interaction: only if mount and update didn't get faster
+  - old side explained only if the metric changed; unchanged: all `remaining`
+- `new`: no counterpart on old side, or > 1.5 times + 2 ms as expensive
+  - `large-dom` only when nodes grew by > 10 %
+  - `leak`, `heavy-import`: counted per file, one more than before: `new`
+- `fixed`: gone; location is in the old version
+  - cause: only if metric got faster, or slower with a new cause
+- run fails on: failing metric; `new` leak, idle work, heavy import,
+  superlinear cost, exception or hang
 - exception on both sides: not reported
 - hang on both sides, or on old side only: note

@@ -723,6 +723,7 @@ describe("what Nuxt generates", () => {
     "app/.nuxt/ui/button.ts": "",
     "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
     "app/.nuxt/app.config.mjs": "",
+    "app/composables/useMoney.ts": "export const useMoney = () => 1;\n",
     "app/.nuxt/imports.d.ts":
       "export { defineAppConfig, useThing } from '#app/nuxt';\nexport { cn } from '../utils/cn';\n",
     "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\nexport const NuxtImg: typeof import("../../node_modules/@nuxt/image/dist/NuxtImg.vue")['default']\n`,
@@ -749,6 +750,7 @@ describe("what Nuxt generates", () => {
 
   it.each([
     ["a function in a template", "_ctx.cn(a)", "__nuxt_cn(a)", "app/utils/cn"],
+    ["a composable written since `nuxi prepare`", "useMoney()", "useMoney", "app/composables/useMoney.ts"],
     ["a component", '_resolveComponent("carousel")', "__nuxt_Carousel", "app/Carousel.vue"],
     ["one with the name of the file", '_resolveComponent("Carousel", true)', "__nuxt_Carousel", "app/Carousel.vue"],
     ["an image of @nuxt/image, as a stand-in", '_resolveComponent("NuxtImg")', "__nuxt_NuxtImg", "#app"],

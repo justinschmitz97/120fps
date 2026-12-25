@@ -127,7 +127,9 @@ async function main(): Promise<number> {
     if (!index && tests.length) report.notes.push(`Not measured: ${tests.length} tests, stories and 120fps files.`);
     if (users.includes(target.file)) report.notes.unshift("Measured because it uses code that changed.");
     if (report.metrics.some(({ fails, total, budget }) => !fails && total > budget))
-      report.notes.push(`Not slower, but still over budget. To see why: ${COMMAND} ${name}`);
+      report.notes.push(
+        `Not slower, but still over budget.${report.findings.some(({ status }) => status !== "fixed") ? "" : ` To see why: ${COMMAND} ${name}`}`,
+      );
     const isHelper = report.verdict === "skip" && target.isNamed && /\.[jt]s$/.test(target.file);
     const imports = new RegExp(`from\\s+["'][^"']*/${path.parse(target.file).name}["']`);
     const user =
@@ -249,8 +251,12 @@ function expand(
   }
   // A name without an extension was meant to be a folder.
   const candidates = sourcesIn(".").map((file) => (path.extname(name) ? file : path.dirname(file)));
-  const similar = closest(name, candidates);
-  const fix = similar ? `Did you mean ${argument(similar, exportName)}?` : "Give the path from this folder.";
+  // The same path in several packages: each of them may be the one.
+  const tail = path.normalize(`/${name}`);
+  const same = candidates.filter((file) => path.normalize(`/${file}`).endsWith(tail));
+  const similar = same.length ? [...new Set(same)].slice(0, 5) : [closest(name, candidates) ?? []].flat();
+  const names = similar.map((file) => argument(file, exportName)).join(" or ");
+  const fix = names ? `Did you mean ${names}?` : "Give the path from this folder.";
   throw Object.assign(new UserError(`${name} does not exist in ${process.cwd()}.`, { fix }), { file: name });
 }
 

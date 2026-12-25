@@ -14,6 +14,7 @@
   - such a folder beside `package.json`: always output
 - `.js` counts as component only when it contains JSX
 - missing file or folder: error names the closest existing one
+  - same path in several folders: names up to 5
 - folder or glob without component: error names a component that exists
 - named `.ts`/`.js` without component: names a component that imports it
 - targets run one after another in one browser
@@ -50,7 +51,8 @@
 - `pass`
 - `fail`:
   - no old version: metric over budget, exception, interaction hang or leak
-  - with old version: metric slower, over explicit `--budget`, or new finding
+  - with old version: metric slower, over explicit `--budget`, or `new` finding
+    outside the metrics' causes, see comparing
 - `skip`: no component, set of parts, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
   - changed lockfile, `package.json`, `.env*`, tsconfig, tool config:
@@ -78,7 +80,7 @@
     each group by ms
   - interaction names cut to 26 characters; `→ click "B"`: control revealed
     by another one
-  - over budget, but not slower than old version: passes, says so
+  - over budget, but not slower than old version: passes, says so, lists causes
 - finding: `new`/`remaining`/`fixed` before title, other metrics after cost
 - controls not tried: count and 3 names; reasons in JSON
 - one named component, `pass`, made-up props: last lines name `--init`

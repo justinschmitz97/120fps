@@ -389,31 +389,60 @@ class Run {
 
   private async explain(measured: Measured[]): Promise<void> {
     const { metrics, findings } = this.report;
+    const worst = ({ total, before = 0 }: Metric) => Math.max(total, before);
     const slowest = metrics
       .filter(({ kind }) => kind === "interaction")
-      .sort((a, b) => b.total - a.total)
+      .sort((a, b) => worst(b) - worst(a))
       .slice(0, DIAGNOSED_INTERACTIONS);
+    const rendersFaster = metrics.some(({ kind, change }) => kind !== "interaction" && change === "faster");
     for (const [index, metric] of metrics.entries()) {
-      const { kind, total, budget, fails } = metric;
-      const isSlow = total > relevantMs(budget) && (kind !== "interaction" || slowest.includes(metric));
-      if (fails || (!this.before && isSlow)) findings.push(...(await this.findCauses(measured[index]!, metric)));
+      const { kind, total, budget, fails, change } = metric;
+      // Explaining the old version takes time. A faster render already shows what interactions gained.
+      const isFaster = change === "faster" && !(kind === "interaction" && rendersFaster);
+      const isAsked = this.before ? isFaster || total > budget : total > relevantMs(budget);
+      if (fails || (isAsked && (kind !== "interaction" || slowest.includes(metric))))
+        findings.push(...(await this.findCauses(measured[index]!, metric)));
     }
     const checks = await runChecks(this.current);
-    const known = this.before && (await runChecks(this.before, 0.6));
     this.report.scaling = checks.scaling;
-    findings.push(...withoutKnown(checks.findings, known?.findings));
+    if (!this.before) return void findings.push(...checks.findings);
+    const known = (await runChecks(this.before, 0.6)).findings;
+    let compared = withStatus(checks.findings, known);
+    // The old side was also asked what is only close to a limit, so "fixed" needs the new one asked alike.
+    if (compared.some(isFixed)) {
+      const near = withStatus((await runChecks(this.current, 0.6)).findings, known);
+      compared = [...compared.filter((one) => !isFixed(one)), ...near.filter(isFixed)];
+    }
+    findings.push(...compared);
+    // What one metric lost and another still has is not fixed.
+    this.report.findings = findings.filter(
+      (gone) => !isFixed(gone) || !findings.some((one) => !isFixed(one) && isSame(one, gone)),
+    );
   }
 
-  /** Next to an older version only what that version did not have yet, unless that leaves nothing. */
-  private async findCauses(measured: Measured, { budget, fails }: Metric): Promise<Finding[]> {
+  /** Next to an older version each cause is new, remaining or fixed. */
+  private async findCauses(measured: Measured, { total, budget, fails, change }: Metric): Promise<Finding[]> {
     const { after, before } = measured;
     const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };
-    const found = await diagnose(this.current, { ...subject, cost: summarize(after) });
-    const known = before.length ? await diagnose(this.before!, { ...subject, cost: summarize(before) }) : undefined;
-    const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
-    const added = withoutKnown(found.causes, known?.causes).filter(({ id }) => id !== "large-dom" || hasGrown);
+    // A metric this fast has no cause that would be listed.
+    const found =
+      total > subject.relevantMs
+        ? await diagnose(this.current, { ...subject, cost: summarize(after) })
+        : { causes: [], rest: undefined };
     if (found.rest) this.report.notes.push(found.rest);
-    return added.length ? added : found.causes;
+    if (!this.before) return found.causes;
+    // Explaining the old version takes time, and behind a number that did not move there is nothing new or fixed.
+    const isCompared = before.length && change !== "same";
+    const known = isCompared ? await diagnose(this.before, { ...subject, cost: summarize(before) }) : undefined;
+    const causes = withStatus(found.causes, known?.causes);
+    const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
+    const hasNew = causes.some(({ status }) => status === "new");
+    // Only a number that moved tells a change from what the profiler happened to see this time.
+    return causes.flatMap((cause): Finding[] => {
+      if (isFixed(cause)) return change === "faster" || (change !== "same" && hasNew) ? [cause] : [];
+      const wasThere = change === "same" || (cause.id === "large-dom" && !hasGrown);
+      return [wasThere ? { ...cause, status: "remaining" } : cause];
+    });
   }
 
   private finish(): void {
@@ -433,10 +462,15 @@ class Run {
     ];
     report.notes = [...new Set(notes.filter((note) => typeof note === "string"))];
     const failing = metrics.filter(({ fails }) => fails).map(({ name }) => name);
-    report.findings = mergeFindings(report.findings, failing);
-    // Next to an older version every finding left is something the change added.
+    const found = report.findings;
+    if (this.before) for (const finding of found) finding.status ??= "new";
+    report.findings = mergeFindings(found, failing);
     const isBug = ({ id, at }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at);
-    const fails = failing.length || report.findings.some((finding) => this.before || isBug(finding));
+    // Next to an older version the causes of a metric fail through its number, the rest when it is new.
+    const isAdded = ({ id, metric, status }: Finding) =>
+      status === "new" && (ALWAYS_FAILS.includes(id) || !metrics.some(({ name }) => name === metric));
+    const fails = failing.length || found.some(this.before ? isAdded : isBug);
+    report.findings.sort((a, b) => STATUS.indexOf(a.status) - STATUS.indexOf(b.status));
     report.verdict = fails ? "fail" : "pass";
   }
 }
@@ -476,18 +510,30 @@ function summarize(samples: Sample[]): Sample {
 /** There can only be one of these per component, wherever it is located this time. */
 const SINGLE: Finding["id"][] = ["superlinear", "idle-work", "large-dom"];
 
-function withoutKnown(findings: Finding[], known: Finding[] = []): Finding[] {
-  const isSame = (a: Finding, b: Finding) => a.id === b.id && (SINGLE.includes(a.id) || a.at?.file === b.at?.file);
+/** Their titles start with the function, and another one in the same file is another cause. */
+const NAMED: Finding["id"][] = ["hot-function", "layout-thrash", "style-injection"];
+const STATUS: Finding["status"][] = ["new", "remaining", "fixed"];
+const isFixed = ({ status }: Finding) => status === "fixed";
+
+function isSame(a: Finding, b: Finding): boolean {
+  if (a.id !== b.id || SINGLE.includes(a.id)) return a.id === b.id;
+  return a.at?.file === b.at?.file && (!NAMED.includes(a.id) || a.title.split(" ")[0] === b.title.split(" ")[0]);
+}
+
+/** Each finding as new or remaining, then those of the old version that are gone, as fixed. */
+function withStatus(findings: Finding[], known: Finding[] = []): Finding[] {
   const left = [...known];
   const wasThere = (finding: Finding) => known.some(({ title }) => title === finding.title);
-  return findings
+  const current = findings
     .toSorted((a, b) => Number(wasThere(b)) - Number(wasThere(a)))
-    .filter((finding) => {
+    .map((finding): Finding => {
       const index = left.findIndex((old) => isSame(finding, old) && finding.ms <= old.ms * 1.5 + 2);
       // Without a cost it is the number that tells: one leak more in the same file is a new one.
       if (index >= 0 && !finding.ms) left.splice(index, 1);
-      return index < 0;
+      return { ...finding, status: index < 0 ? "new" : "remaining" };
     });
+  const gone = left.filter((old) => !old.ms || !findings.some((finding) => isSame(finding, old)));
+  return [...current, ...gone.map((old): Finding => ({ ...old, status: "fixed" }))];
 }
 
 /** The same cause shows up in several metrics; it is one thing to fix. What makes the component fail comes first. */
