@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts = require("typescript");
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import type { BundleInput } from "./bundle.js";
@@ -40,18 +41,42 @@ const isServerOnly = ({ file, project }: BundleInput) =>
 const linesUpTo = ({ file, line }: Location, count: number) =>
   readFileSync(file, "utf8").split("\n", line).slice(-count).join("\n");
 
+const LEADS_AWAY = /^(<Navigate\b|([\w$]+\??\.)*\$?(redirect|navigate(To)?|router\??\.(push|replace))\()/;
+const RUNS_AT_ONCE = /(Effect|[Mm]emo|Mount(ed)?|forwardRef|then)$/;
+
+/** Not so what only a handler does: that takes someone who uses the component. */
+function runsAtMount(node: ts.Node, calls: ts.CallExpression[]): boolean {
+  const scope = ts.findAncestor(node.parent, ts.isFunctionLike);
+  if (!scope || ts.isExportAssignment(scope.parent)) return true;
+  const { parent } = scope;
+  if (ts.isCallExpression(parent)) return RUNS_AT_ONCE.test(parent.expression.getText()) && runsAtMount(parent, calls);
+  const name = (ts.isVariableDeclaration(parent) ? parent : (scope as ts.FunctionDeclaration)).name?.getText() ?? "";
+  const own = calls.filter((call) => call.expression.getText() === name);
+  const others = calls.filter((call) => !own.includes(call));
+  return /^([A-Z]|(setup|created|mounted)$)/.test(name) || own.some((call) => runsAtMount(call, others));
+}
+
 /** Why a component shows nothing that only picks or changes the page. */
 function emptyBecause(file: string, project: Project): string | undefined {
-  const lines = readFileSync(file, "utf8").split("\n");
+  const text = readFileSync(file, "utf8");
+  const lines = text.split("\n");
   if (/<(nuxt-?page|router-?view|outlet)\b/i.test(lines.join())) {
     const pages = sourceFiles("**/{pages,views,routes}/**/*.{vue,tsx,jsx}", project.root);
     const page = pages.find((name) => name !== file && /\b(index|home)\w*\.\w+$/i.test(name)) ?? pages[0];
     return `It only shows the page of a route, and none is open here. Measure a page${page ? `: ${COMMAND} ${argument(page)}` : "."}`;
   }
-  const index = lines.findIndex((text) => /<Navigate\b|\b(redirect|navigate(To)?|router\.(push|replace))\(/.test(text));
-  if (index < 0) return;
-  const [, condition] = linesUpTo({ file, line: index + 1 }, 4).match(/\bif \((.+)\)/) ?? [];
-  return `It renders nothing, and line ${index + 1} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in ${setupName(project)} next to your package.json.`;
+  const scripts = /(^|<\/script>)[^]*?(<script\b[^>]*>|$)/g;
+  const code = file.endsWith(".vue") ? text.replace(scripts, (part) => part.replace(/.+/g, "")) : text;
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const nodes: ts.Node[] = [source];
+  for (const node of nodes) node.forEachChild((child) => void nodes.push(child));
+  const calls = nodes.filter(ts.isCallExpression);
+  const used = [...calls, ...nodes.filter(ts.isJsxOpeningLikeElement)];
+  const away = used.find((node) => LEADS_AWAY.test(node.getText()) && runsAtMount(node, calls));
+  if (!away) return;
+  const line = source.getLineAndCharacterOfPosition(away.getStart()).line + 1;
+  const [, condition] = linesUpTo({ file, line }, 4).match(/\bif \((.+)\)/) ?? [];
+  return `It renders nothing, and line ${line} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in ${setupName(project)} next to your package.json.`;
 }
 
 export class Loader {

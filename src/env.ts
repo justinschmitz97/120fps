@@ -79,7 +79,7 @@ export const sourceFiles = (pattern: string, directory: string): string[] =>
   globSync(pattern, {
     cwd: directory,
     exclude: (inner) => /^(node_modules|dist|build|\..+)$/.test(path.basename(inner)),
-  }).map((file) => path.join(directory, file));
+  }).flatMap((file) => [path.join(directory, file)].filter(isFile));
 
 /** A value for each variable the sources read, for when the component does not load without. */
 export function madeUpEnv({ workspace }: Project): Record<string, string> {

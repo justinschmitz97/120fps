@@ -24,6 +24,9 @@
   - older one: bundled Vite, note names both versions; default import of a
     CommonJS package as before Vite 8: its `default`
   - output stays in memory, never written into project
+- JSX in `.js`: compiled whatever `jsx` of tsconfig says, not in Vue
+- `postcss.config` plugin: package, file inside one, like
+  `tailwindcss/nesting`, or path
 - own `vite.config`: loaded, without:
   - `build`, `server`, `base`, `test`
   - deploy, check, report and whole-build framework plugins
@@ -78,6 +81,7 @@
   - `SKIP_ENV_VALIDATION`: `1`
 - value without public prefix in a real `.env` never enters the bundle
 - unbuilt workspace package: sources used, `dist/x.css` | `.mjs` → `src/x`
+  - folder without `index` is no source
 - `@/` + `~/` without config: `src/`, `app/`, root
 - package that `node_modules` code requires but nobody installed: throws when required
 - each line of project code gets lines of its own in the bundle, since the
@@ -140,6 +144,7 @@
 - package of a workspace without global stylesheet, component with classes and
   without a stylesheet of its own: note
 - stylesheet that is not there, behind an alias too: left out, with note
+  - one a plugin makes up under another name, like `uno.css`: kept
 - stylesheet that does not compile: error, exit 2, `file:line` + cause
   - missing font file, remote `@import`: no error
 - `@import` of CSS that does not resolve: names it and stylesheet that has it
@@ -213,6 +218,7 @@
   - `<NuxtPage>`, `<RouterView>`, `<Outlet>`: `skip`, names a page to measure
   - `<Navigate>`, `redirect()`, `navigate()`, `router.push()`: `skip`, names
     line + condition, says to set that state in the setup file
+    - only if called while mounting, not by a handler
 - component Nuxt does not know: `npx nuxi prepare`
 - `X is not defined`: set `globalThis.X` in the setup file
 - invalid element type: names the import that does not exist
