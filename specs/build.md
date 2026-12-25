@@ -21,6 +21,7 @@
 ## bundler
 
 - Vite in production mode; project's own if ≥ 8 and `vite.config` exists
+  - older one: bundled Vite, note names both versions
   - output stays in memory, never written into project
 - own `vite.config`: loaded, without:
   - `build`, `server`, `base`, `test`
@@ -32,9 +33,22 @@
   - tsconfig `paths` + `baseUrl`
   - `resolve.alias` + `source.alias` of `webpack.config`, `rspack.config`,
     `rsbuild.config`, object | function; config unreadable: import error names alias
+  - `alias` of `package.json` (Parcel)
   - import with nothing but types: dropped, also under `verbatimModuleSyntax`
   - `react-native-web` in dependencies: used for `react-native`; `.web.*` files first
   - React Compiler when `babel-plugin-react-compiler` in dependencies
+  - loaders of webpack config, `plugins` of Babel config: named in note
+- `next.config`: run like a Vite config, 10 s limit, output to stderr
+  - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
+  - applied: `env`, `sassOptions` (`additionalData`, include + load paths),
+    `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
+  - `reactCompiler`: off unless set, options passed on
+  - named in note: `basePath`, `images`, `compiler.styledComponents` | `emotion`
+    | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
+  - cannot load: built without it, with note; text searched for what it sets
+- JSON turned into code by a project plugin: read as code
+- `.jsx` + `.tsx` in Vue projects: Vue's JSX plugin, never React's runtime
+- built `.js` of the repository with source map: findings name the source
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
 - Prisma client not generated: message says to run `npx prisma generate`
@@ -43,10 +57,9 @@
 
 - from `.env` files: `NEXT_PUBLIC_*`, `REACT_APP_*`, `PUBLIC_*`, `GATSBY_*`,
   `EXPO_PUBLIC_*`, `BUN_PUBLIC_*` in `process.env`
-  - `import.meta.env`: Vite's prefix; no `vite.config`: `PUBLIC_*` too
+  - `import.meta.env`: Vite's prefix; no `vite.config`: `PUBLIC_*` +
+    `BUN_PUBLIC_*` too
   - `PUBLIC_URL`: empty unless set
-- not applied, named in note: `env`, `sassOptions`, `swcPlugins`, `webpack` of
-  `next.config`; `plugins` of Babel config
 - example value of `*_URL` that is no address: `https://example.invalid`
 - names no `.env` file sets: values of `.env.example` | `.sample` | `.template`
   (app and workspace root), in both; note
@@ -56,14 +69,17 @@
   - `*_KEY`, `*_SECRET`, `*_TOKEN`, `*_ID`: text
   - `SKIP_ENV_VALIDATION`: `1`
 - value without public prefix in a real `.env` never enters the bundle
-- unbuilt workspace package: sources used
+- unbuilt workspace package: sources used, `dist/x.css` | `.mjs` → `src/x`
 - `@/` + `~/` without config: `src/`, `app/`, root
 - package that `node_modules` code requires but nobody installed: throws when required
 - each line of project code gets lines of its own in the bundle, since the
   profiler counts by line
 - project's plugins write below root: existing files stay unchanged, new ones
   deleted at exit; `node_modules` exempt
-- import that does not resolve: message names importer, line and install command
+- import that does not resolve: message names importer, line and next step
+  - `install`, `add` of the lockfile's package manager, `build` | `build:*` script
+  - workspace package whose folder is gone: says so
+  - tsconfig `paths` to a missing file: names the target
 
 ## stand-ins
 
@@ -97,7 +113,8 @@
 - Umi: `src/global.tsx` imports + `src/global.css`
 - Tailwind 4: compiled before Vite's import step, which drops late `@import`s
 - Tailwind project, no global stylesheet loads Tailwind: note
-- global styles fail to compile: measured without them, with note
+- stylesheet that does not compile: error, exit 2, `file:line` + cause
+  - missing font file, remote `@import`: no error
 - `@import` of CSS that does not resolve: names it and stylesheet that has it
 
 ## providers

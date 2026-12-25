@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, globSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import ts = require("typescript");
@@ -125,11 +125,21 @@ export function installing(specifier: string, project: Project, importer = proje
   const directory = manifest && path.dirname(manifest);
   if (directory && path.relative(directory, root).startsWith("..") && !directory.includes("node_modules")) {
     const { scripts = {} } = readPackage(directory);
-    const script = ["build", "generate", "ready", "prepare"].find((one) => one in scripts);
+    const script =
+      ["build", "generate", "ready", "prepare"].find((one) => one in scripts) ??
+      Object.keys(scripts).find((one) => one.startsWith("build:"));
     const folder = posix(path.relative(workspace, directory));
     if (script) return { fix: `Build that package first, in ${folder}: ${manager} run ${script}` };
   }
-  return name && name in dependencies ? { fix: `Run: ${manager} install` } : {};
+  const links = name ? [root, workspace].map((folder) => path.join(folder, "node_modules", name)) : [];
+  const gone = links.find((link) => lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(link));
+  if (gone)
+    return {
+      fix: `${name} is a package of this workspace, but ${posix(path.relative(workspace, readlinkSync(gone)))} is gone. Restore it.`,
+    };
+  if (name && name in dependencies) return { fix: `Run: ${manager} install` };
+  // Anything else, like `@/x` or `virtual:x`, is no package's name.
+  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name ?? "") ? { fix: `Run: ${manager} add ${name}` } : {};
 }
 
 function libraryOf(file: string, dependencies: Project["dependencies"]): string {
