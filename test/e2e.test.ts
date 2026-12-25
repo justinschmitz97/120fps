@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { Report } from "../src/types.js";
 import { causes, lineOf, measure, tempDir, write } from "./files.js";
 import { commitAll } from "./git.js";
 
@@ -51,6 +52,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     ["an exception in one of several controls", REACT, "Toolbar.tsx", "error", "throw new"],
     ["a slow computed in Vue", VUE, "Total.vue", "hot-function", "while ("],
     ["a slow click on a plain element in Vue", VUE, "Picker.vue", "hot-function", "while ("],
+    ["a slow drop after dragging", REACT, "Board.tsx", "hot-function", "while ("],
   ])("fails %s and points at its line", async (_, cwd, file, id, text) => {
     const { code, reports } = await measure(cwd, file);
     expect(reports[0]!.verdict).toBe("fail");
@@ -58,33 +60,73 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     expect(code).toBe(1);
   });
 
+  const NO_CHANGE = "nothing on the page changed, so there is nothing to time";
+  const listed = ({ untried }: Report) => untried.map(({ control, reason }) => `${control}: ${reason}`);
+
   it("uses fields and keys like a person and names what it leaves out", async () => {
     const { reports } = await measure(REACT, "Controls.tsx");
-    const { metrics, notes, given } = reports[0]!;
+    const { metrics, given } = reports[0]!;
     expect(metrics.slice(2).map(({ name }) => name)).toEqual([
       'type "Filter"',
-      'press ArrowUp in "Day"',
       'click "Open"',
       'click "Row"',
+      'press ArrowUp in "Day"',
       'press Enter in "Filter"',
       'press Escape in "Filter"',
     ]);
-    // A busy machine adds that a number varies.
-    expect(notes.filter((note) => !note.includes("varies by"))).toEqual([
-      'Not tried: 10 more controls (drag Card, Row, click "Covered" (covered)).',
+    expect(listed(reports[0]!)).toEqual([
+      'click "Dead": nothing listens to it',
+      'click "Row": the same control in another row of a list (8 alike)',
+      'click "Covered": something else covers it',
+      `drag "Card": ${NO_CHANGE}`,
     ]);
     expect(given).toEqual({ title: "Title" });
   });
 
+  it("tries the main button first and every field, and times nothing that has no effect", async () => {
+    const { reports } = await measure(REACT, "Form.tsx");
+    expect(reports[0]!.metrics.slice(2).map(({ name }) => name)).toEqual([
+      'click "Create account"',
+      'type "Mail"',
+      'type "Name"',
+      'type "City"',
+      'click "Close"',
+      'drag "Card"',
+      'press Enter in "Mail"',
+    ]);
+    expect(listed(reports[0]!)).toEqual([
+      'press Enter in "Name": only the first 8 controls are measured',
+      'press Enter in "City": only the first 8 controls are measured',
+      'click "Delete": disabled',
+      'click "Help": nothing listens to it',
+      `click "Noop": ${NO_CHANGE}`,
+    ]);
+  });
+
+  it("presses arrows on a combobox, scrolls what is clicked too, and names a list by its code", async () => {
+    const { reports } = await measure(REACT, "Picker.tsx");
+    const line = lineOf(path.join(REACT, "Picker.tsx"), 'role="listbox"');
+    expect(reports[0]!.metrics.slice(2).map(({ name }) => name)).toEqual([
+      'type "Country"',
+      'click "History"',
+      'press ArrowDown in "Country"',
+      `press ArrowDown in <listbox> (Picker.tsx:${line})`,
+      'press Enter in "Country"',
+      'press Escape in "Country"',
+      `press Escape in <listbox> (Picker.tsx:${line})`,
+      "scroll <div>",
+    ]);
+  });
+
   it("measures 8 controls and what a click reveals, and names the rest", async () => {
     const { reports } = await measure(REACT, "Menu.tsx");
-    const { metrics, notes } = reports[0]!;
+    const { metrics } = reports[0]!;
     const first = ["File", "Edit", "View", "Insert", "Format", "Tools", "Window", "Help"];
     expect(metrics.slice(2).map(({ name }) => name)).toEqual([
       ...first.map((name) => `click "${name}"`),
       'click "File" → click "Delete"',
     ]);
-    expect(notes).toContain('Not tried: 1 more control (click "Close").');
+    expect(listed(reports[0]!)).toEqual(['click "Close": only the first 8 controls are measured']);
   });
 
   it("reports a component that throws and still measures the next one", async () => {
@@ -133,7 +175,8 @@ export default function Sdk() {
       "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
     });
     const { reports } = await measure(root, ".");
-    const remarks = reports.map(({ file, verdict, domNodes, error, notes }) => [
+    const byFile = reports.toSorted((a, b) => a.file.localeCompare(b.file));
+    const remarks = byFile.map(({ file, verdict, domNodes, error, notes }) => [
       `${file} ${verdict} ${domNodes}`,
       ...(error ? [`${error.message.split(". ")[0]} ${error.at?.line ?? ""}`.trim()] : []),
       ...notes.filter((note) => !/varies by|Server actions are stubbed/.test(note)),

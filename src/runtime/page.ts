@@ -292,17 +292,24 @@ function unknownTags(): string[] {
 /** What a user would call this control. */
 function labelOf(element: Element): string {
   const field = element as HTMLInputElement;
+  const ids = element.getAttribute("aria-labelledby")?.split(" ") ?? [];
+  const labelledBy = ids.map((id) => document.getElementById(id)?.textContent).join(" ");
+  // A list or a dialog is not called by everything in it.
+  const isContainer = element.matches("dialog,[role$=dialog],[role=listbox],[role=menu],[role=tablist],ul,ol,table");
+  const icon = element.querySelector("img[alt],svg[aria-label],svg title");
   const text =
     element.getAttribute("aria-label") ||
-    document.getElementById(element.getAttribute("aria-labelledby") ?? "")?.textContent ||
+    labelledBy.trim() ||
     field.labels?.[0]?.textContent ||
     field.placeholder ||
-    element.textContent ||
-    element.querySelector("img")?.alt ||
+    // What is read, with its blocks apart; SVG elements have no innerText.
+    (!isContainer && ((element as Partial<HTMLElement>).innerText ?? element.textContent)) ||
+    (!isContainer && (icon?.getAttribute("alt") || icon?.getAttribute("aria-label") || icon?.textContent)) ||
     element.getAttribute("title") ||
     field.name ||
     (/\d/.test(element.id) ? "" : element.id);
-  return text.replace(/\s+/g, " ").trim();
+  // Made-up props leave these behind, and nobody calls a control that.
+  return text.replace(/(\bundefined\b|\[object Object\]|\s)+/g, " ").trim();
 }
 
 // --- listeners ---

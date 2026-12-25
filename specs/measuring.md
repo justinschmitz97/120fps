@@ -61,35 +61,44 @@
 - mount: into empty page, median of 12 rounds after 2 warm-ups
 - update: parent renders again with equal props, 12 rounds
   - Next.js file in `app` without `"use client"`, hook or handler: left out, note
-- interaction: click, key press or scroll, 5 rounds, fresh mount each time
+- interaction: click, key press, drag or scroll, 5 rounds, fresh mount each time
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number: note
 - over budget, but < 2 times: measured again, lower number counts
 - > 100,000 nodes: `large-dom` fails at once, nothing else measured
 - mount and update stop early after 4 s each, with ≥ 3 rounds (`--vs`: ≥ 5)
-- all interactions together stop after 12 s, with note
 
 ## interactions
 
-- up to 8 visible, enabled controls: typing, arrow keys, 5 clicks, Enter and
-  Escape, scrolling, other clicks
+- choice depends on page only: same page → same controls, every run
+- order: submit, typing, 5 clicks, arrow keys, drag, Enter and Escape,
+  scrolling, other clicks
+  - arrow keys: `listbox`, `menu`, `tablist`, `combobox`, `tab`, `menuitem` with
+    key handler
+  - dialog: Escape; `listbox`, `menu`, `tablist`: Escape too
+- first 8 measured; + ≤ 3 new ones per action that reveals them, ≤ 12 in all
+- after 60 s: rest not tried
 - same control in every row of list counts once; so do > 8 equal siblings
   - rows: > 8 siblings, or ≥ 3 with same class and number of children
+  - fields: only with same name
+- one control may get several actions: click and scroll
 - clicks: only where control or something around it listens; at point where
-  nothing covers it, else not tried
+  nothing covers it
 - hidden checkbox or radio: its visible label
 - text fields: first letter, or third if that costs more; then, with key
   handler or form's submit handler: Enter, Escape
 - date and time fields: hold valid value, then ArrowUp
 - submit and Enter: empty text fields of form filled first
-- `listbox`, `menu`, `tablist` with key handler: arrow key, Escape; dialog: Escape
+- drag: draggable element, by pointer to first of its list; first one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
-- one note names what was not tried: beyond limits, repeated, covered, dragging,
-  hovering, uploads, keyboard shortcuts of project
+- click, key or drag: no change on page, no error, median < 16 ms → not timed
+- every control left out: in `untried` with name and reason
+  - no listener, disabled, repeated row, covered, beyond limits, no effect,
+    drop target, hover, upload, keyboard shortcuts of project
 - name: accessible name ≤ 40 chars, else tag or role and `file:line` of handler
+  - dialog and list: never named by their content
 - control with other text than at start: tried again on new page
-- up to 3 new controls revealed by interaction: tried too
 
 ## when a component does not mount
 

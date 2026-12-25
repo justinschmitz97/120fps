@@ -5,7 +5,7 @@ import { bundle, type BundleInput } from "./bundle.js";
 import { compareSamples, looksSlower, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, type Work } from "./diagnose.js";
-import { discover, perform, prepare, withMoreText, type Interaction } from "./interact.js";
+import { discover, perform, prepare, watch, withMoreText, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
@@ -40,6 +40,9 @@ const WARMUP_ROUNDS = 2;
 const PHASE_LIMIT_MS = 4000;
 const MAX_CONTROLS = 8;
 const MAX_REVEALED = 3;
+/** Counts, not the clock, decide what is tried, so that every run measures the same. */
+const MAX_TRIED = 12;
+const INTERACTIONS_LIMIT_MS = 60_000;
 const INTERACTION_ROUNDS = 5;
 const DIAGNOSED_INTERACTIONS = 2;
 /** Beyond, every mount takes seconds and gigabytes. */
@@ -92,7 +95,9 @@ class Run {
   private before?: Stage;
   private nodesBefore = 0;
   private readonly oldControls = new Map<string, Interaction>();
-  private readonly untried: string[] = [];
+  private readonly untried: Report["untried"] = [];
+  /** A click does not add to the list what was there before it. */
+  private atStart: string[] = [];
 
   constructor(
     private readonly file: string,
@@ -230,17 +235,19 @@ class Run {
     await remount(this.current);
     const { controls, untried } = await discover(this.current);
     const queue = controls.slice(0, MAX_CONTROLS);
-    this.untried.push(...controls.slice(MAX_CONTROLS).map(({ name }) => name), ...untried);
+    this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} controls are measured`);
+    this.untried.push(...untried);
+    this.atStart = [...controls.map(({ name }) => name), ...untried.map(({ control }) => control)];
     const known = new Set(controls.map(({ path }) => path.join()));
     if (this.before) {
       await remount(this.before);
       for (const control of (await discover(this.before)).controls) this.oldControls.set(control.name, control);
     }
     const measured: Measured[] = [];
-    const deadline = Date.now() + PHASE_LIMIT_MS * 3;
+    const deadline = Date.now() + INTERACTIONS_LIMIT_MS;
     for (const interaction of queue) {
       if (Date.now() > deadline) {
-        this.untried.push(interaction.name);
+        this.leaveOut([interaction], "the interactions took over a minute; run this file on its own");
         continue;
       }
       const result = unmeasured(
@@ -251,19 +258,22 @@ class Run {
       );
       const revealed = await this.interact(result, interaction);
       const fresh = revealed.filter(({ path }) => !known.has(path.join()));
-      const added = fresh.splice(0, MAX_REVEALED);
+      const added = fresh.splice(0, Math.min(MAX_REVEALED, MAX_TRIED - queue.length));
       for (const { path } of added) known.add(path.join());
       queue.push(...added);
-      this.untried.push(...fresh.map(({ name }) => name));
+      this.leaveOut(
+        fresh,
+        `only ${MAX_REVEALED} of what one action reveals are measured, ${MAX_TRIED} controls in all`,
+      );
       if (result.after.length) measured.push(result);
     }
-    const names = [...new Set(this.untried)];
-    if (names.length)
-      this.report.notes.push(
-        `Not tried: ${this.untried.length} more control${names.length > 1 ? "s" : ""} (${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}).`,
-      );
+    this.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
     await this.current.takeErrors();
     return measured;
+  }
+
+  private leaveOut(controls: Interaction[], reason: string): void {
+    this.untried.push(...controls.map(({ name }) => ({ control: name, reason })));
   }
 
   /** Matched by name, since the change may have moved or added controls. */
@@ -276,13 +286,14 @@ class Run {
   private async interact(result: Measured, interaction: Interaction): Promise<Interaction[]> {
     const { name } = interaction;
     const revealed: Interaction[] = [];
+    let isUnchanged = false;
     for (let round = 0; round < INTERACTION_ROUNDS; round++)
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
         try {
           const state = await result.prepare(stage);
           if (state === "covered") {
-            this.untried.push(`${name} (covered)`);
+            this.leaveOut([interaction], "something else covers it");
             return revealed;
           }
           if (!state) {
@@ -290,7 +301,11 @@ class Run {
             stage = await this.replace(stage);
             if (round || !(await result.prepare(stage))) continue;
           }
+          // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
+          const isDoubtful = !round && stage === this.current && /click|press|drag/.test(interaction.kind);
+          const hasChanged = isDoubtful ? await watch(stage, interaction) : undefined;
           const cost = await stage.cost(() => result.work(stage));
+          if (hasChanged) isUnchanged = !(await hasChanged());
           result[stage === this.current ? "after" : "before"].push(cost);
           if (round) continue;
           if (stage === this.current && interaction.kind === "type") await this.tryMoreText(result, interaction);
@@ -309,15 +324,23 @@ class Run {
         }
       }
     await this.reportErrors(name);
+    // One round alone is too noisy to decide this, and work that shows nothing still counts.
+    if (isUnchanged && summarize(result.after).total < DEFAULT_BUDGETS.update) {
+      result.after = [];
+      this.leaveOut([interaction], "nothing on the page changed, so there is nothing to time");
+    }
     return revealed;
   }
 
   /** Controls to try after this one; the old version only remembers its own. */
   private async findRevealed(stage: Stage, interaction: Interaction): Promise<Interaction[]> {
     const after = this.controlOn(stage, interaction);
-    const { controls } = await discover(stage);
+    const { controls, untried } = await discover(stage);
     const revealed = controls.map((next) => ({ ...next, name: `${interaction.name} → ${next.name}`, after }));
-    if (stage === this.current) return revealed;
+    if (stage === this.current) {
+      this.untried.push(...untried.filter(({ control }) => !this.atStart.includes(control)));
+      return revealed;
+    }
     for (const control of revealed) this.oldControls.set(control.name, control);
     return [];
   }
