@@ -47,6 +47,9 @@
     | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
   - cannot load: built without it, with note; text searched for what it sets
 - JSON turned into code by a project plugin: read as code
+- own plugins' `closeBundle`: not called, since nothing is written
+- `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
+  code: error, names file
 - `.jsx` + `.tsx` in Vue projects: Vue's JSX plugin, never React's runtime
 - built `.js` of the repository with source map: findings name the source
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
@@ -102,6 +105,10 @@
   - color mode: light
   - `NuxtImg`, `NuxtPicture` of `@nuxt/image`: plain `<img>`
 - images, links and routers render, but navigate nowhere
+- Next static image import: `src`, `width`, `height`, `blurDataURL`
+- `next/font`, also from packages like `geist`: `className`, `variable`, `style`
+  - local: project's files loaded
+  - Google: family `__Name` then `fallback` | generic family; note names fonts
 - `"use server"` files: every export does nothing, note names those in use
   - error about `undefined` after such a call: not reported
 - Pinia: one store set active as soon as `pinia` loads
@@ -119,6 +126,12 @@
 - stylesheet that does not compile: error, exit 2, `file:line` + cause
   - missing font file, remote `@import`: no error
 - `@import` of CSS that does not resolve: names it and stylesheet that has it
+- `<html>` + `<body>`: `class`, `lang`, `dir`, `data-*`
+  - from `index.html` | `public/index.html`, without placeholders
+  - from root layout | `_document` | entry file: values and spreads
+    - needs parameter, `await` or a hook: left out
+    - `cn(…)` or template with such a part: the other parts of the class
+- stylesheet links to other hosts in these files: note names them
 
 ## providers
 
@@ -126,7 +139,9 @@
 - providers around root in app's entry file, with values
   - outside those of setup file, which win
   - styles rendered as element, like `<CssBaseline />`, `<GlobalStyle />`
-  - Vue: plugins of entry file; `…Provider`, `v-app`, `UApp` in template of
+    - in `a ? b : c`: those of the first branch with providers
+  - Vue: plugins + `app.config.globalProperties` of entry file
+  - Vue: `…Provider`, `v-app`, `UApp` in template of
     `App.vue`, with fixed values and imports as props
   - mount fails with them: tried with Vue's plugins only, then without
   - theme provider left out: note names it, unless setup file exists

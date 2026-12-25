@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import path from "node:path";
 import ts = require("typescript");
 import { findEntry, firstExisting, localImports, PREVIEWS, type Project } from "./project.js";
 import { vueWrapper } from "./vue-sfc.js";
@@ -34,6 +35,68 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
     if (source) sources.set(file, source);
   }
   return { ...(sources.size && { shell: sources }), themes };
+}
+
+const ATTRIBUTE = /^(class|className|lang|dir|data-[\w-]+)$/;
+
+/** A module that gives `<html>` and `<body>` what the root layout or `_document` writes, without what only the running app knows. */
+export function findDocumentAttributes(project: Project): { file: string; source: string } | undefined {
+  const { root } = project;
+  const layouts = globSync("{,src/}{app/{,*/,*/*/}layout,pages/_document}.{tsx,jsx,js}", { cwd: root });
+  for (const file of [findEntry(project) ?? [], layouts.map((name) => path.join(root, name))].flat()) {
+    if (!/\.[jt]sx?$/.test(file) || !/<(html|Html|body)\b/.test(readFileSync(file, "utf8"))) continue;
+    const program = ts.createProgram([file], { allowJs: true, noResolve: true, noLib: true, types: [] });
+    const [tree, checker] = [program.getSourceFile(file)!, program.getTypeChecker()];
+    const top = new Set<ts.Statement>();
+    const blocks: string[] = [];
+    const visit = (node: ts.Node) => {
+      node.forEachChild(visit);
+      if (!ts.isJsxOpeningLikeElement(node)) return;
+      const tag = node.tagName.getText().toLowerCase();
+      if (tag !== "html" && tag !== "body") return;
+      const body = ts.findAncestor(node, ts.isFunctionLike)?.getChildren().find(ts.isBlock);
+      // A hook's answer is there only while the app renders.
+      const own = body?.statements
+        .filter(ts.isVariableStatement)
+        .filter((one) => !/\buse([A-Z]\w*)?\(/.test(one.getText()));
+      const scope = [...tree.statements, ...(own ?? [])];
+      // Of `cn("a", isDark && "dark")` the first part is known.
+      const known = (value: ts.Node): ts.Node[] => {
+        if (declarationsFor([value], scope, checker)) return [value];
+        if (ts.isCallExpression(value)) return value.arguments.flatMap(known);
+        if (!ts.isTemplateExpression(value)) return [];
+        return [value.head, ...value.templateSpans.flatMap((span) => [span.expression, span.literal])].flatMap(known);
+      };
+      for (const attribute of node.attributes.properties) {
+        const isSpread = ts.isJsxSpreadAttribute(attribute);
+        const name = isSpread ? "" : attribute.name.getText();
+        const given = isSpread ? attribute.expression : attribute.initializer;
+        const value = given && ts.isJsxExpression(given) ? given.expression : given;
+        if (!value || (!isSpread && !ATTRIBUTE.test(name))) continue;
+        const parts = known(value);
+        const isWhole = parts[0] === value;
+        // Half of a language or of a theme's name would be a wrong one.
+        if (!parts.length || (!isWhole && !name.startsWith("class"))) continue;
+        const needed = declarationsFor(parts, scope, checker)!;
+        for (const statement of needed) if (statement.parent === tree) top.add(statement);
+        const texts = parts.map((part) =>
+          ts.isTemplateLiteralToken(part) ? JSON.stringify(part.text) : part.getText(),
+        );
+        const text = isWhole ? texts[0] : `[${texts.join()}].filter((part) => typeof part === "string").join(" ")`;
+        const inside = needed.filter((statement) => statement.parent !== tree).map((statement) => statement.getText());
+        const element = tag === "html" ? "document.documentElement" : "document.body";
+        const object = isSpread ? text : `{ "${name}": ${text} }`;
+        blocks.push(`try {\n${inside.join("\n")}\n__put(${element}, ${object});\n} catch {}`);
+      }
+    };
+    visit(tree);
+    if (!blocks.length) continue;
+    const statements = tree.statements
+      .filter((statement) => top.has(statement))
+      .map((statement) => statement.getText());
+    const put = `const __put = (element, attributes) => { for (const [name, value] of Object.entries(attributes)) if (${ATTRIBUTE}.test(name) && /^(string|number)$/.test(typeof value)) element.setAttribute(name.replace("className", "class"), value); };`;
+    return { file, source: [...statements, put, ...blocks].join("\n") };
+  }
 }
 
 /** `present` has the providers that files further out already bring. */
@@ -86,7 +149,12 @@ function reactShell(
 
 function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
   // Only the app's own state decides about `isDark && <DarkGlobalStyle />`.
-  if (ts.isBinaryExpression(node) || ts.isConditionalExpression(node)) return [];
+  if (ts.isBinaryExpression(node)) return [];
+  // `isRtl ? <RtlTheme>… : <Theme>…` renders them in either branch, so one branch has them all.
+  if (ts.isConditionalExpression(node)) {
+    const branch = [node.whenTrue, node.whenFalse].find((side) => nestedProviders(side).length);
+    return branch ? globalStyles(branch) : [];
+  }
   if (ts.isJsxSelfClosingElement(node) && GLOBAL_STYLES.test(node.tagName.getText())) return [node];
   return node.getChildren().flatMap(globalStyles);
 }
@@ -111,6 +179,8 @@ function vueShell(tree: ts.SourceFile, checker: ts.TypeChecker): string | undefi
   };
   const visit = (node: ts.Node) => {
     node.forEachChild(visit);
+    if (ts.isBinaryExpression(node) && /^app\.config\.globalProperties\b/.test(node.left.getText()))
+      add(`${node.getText()};`, [node.right]);
     if (!ts.isCallExpression(node)) return;
     const { expression } = node;
     const given = [...node.arguments];
