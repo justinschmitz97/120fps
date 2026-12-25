@@ -133,7 +133,8 @@ export default function Sdk() {
       "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
     });
     const { reports } = await measure(root, ".");
-    const remarks = reports.map(({ file, verdict, domNodes, error, notes }) => [
+    const byName = reports.sort((a, b) => a.file.localeCompare(b.file));
+    const remarks = byName.map(({ file, verdict, domNodes, error, notes }) => [
       `${file} ${verdict} ${domNodes}`,
       ...(error ? [`${error.message.split(". ")[0]} ${error.at?.line ?? ""}`.trim()] : []),
       ...notes.filter((note) => !/varies by|Server actions are stubbed/.test(note)),
