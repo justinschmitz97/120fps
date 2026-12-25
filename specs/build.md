@@ -186,8 +186,7 @@
     - not a `…Provider`: `open`, and inside parents added before
   - Vue: component named by "must be used within X", open: project's
     `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
-- React, always, without note: TanStack Router, Docusaurus' router, next-i18next with the English texts
-  (only if `i18next` + `react-i18next` resolve from root)
+- React, always, without note: TanStack Router, Docusaurus' router
 - Vue, always, without note:
   - Vue Router installed and app's own not applied: empty router
   - `push` + `replace` stay on page, unknown route name resolves to `/`
@@ -207,7 +206,7 @@
 - file or package of workspace missing: names folder + script that builds it
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
-  - `useLoaderData`: setup with a router that has loader data
+  - `useLoaderData`: setup with a router whose loader returns real data
 - error thrown by the setup file: says so
 - nothing shows
   - `<NuxtPage>`, `<RouterView>`, `<Outlet>`: `skip`, names a page to measure

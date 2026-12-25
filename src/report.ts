@@ -196,7 +196,6 @@ export function toJson(reports: Report[], base?: string): string {
   return JSON.stringify(complete, null, 2);
 }
 
-/** Markdown for the GitHub job summary. */
 export function formatMarkdown(reports: Report[], base?: string): string {
   const rows = worstFirst(reports).map((report) => {
     const [finding] = report.findings.map(labelled);
@@ -231,7 +230,6 @@ function worstFirst(reports: Report[]): Report[] {
   );
 }
 
-/** What could not be measured or is too slow, the worst first. */
 function problems({ error, metrics }: Report): string[] {
   if (error) return [error.message];
   return metrics
@@ -249,7 +247,6 @@ function shownMetrics({ metrics, verdict }: Report): Metric[] {
   ];
 }
 
-/** What the number means next to its limit and next to the old one. */
 function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, string][] {
   const found: [Style, string][] = [];
   if (change !== "slower" && (fails || total > budget))

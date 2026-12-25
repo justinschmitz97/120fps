@@ -13,7 +13,7 @@ import {
   installing,
   measureInstead,
 } from "../src/project.js";
-import { addKnownProvider, allProviders, explainError, outerProviders, ownProvider } from "../src/providers.js";
+import { addKnownProvider, allProviders, explainError, ownProvider } from "../src/providers.js";
 import { Loader } from "../src/load.js";
 import type { BundleInput } from "../src/bundle.js";
 import { UserError } from "../src/types.js";
@@ -774,7 +774,7 @@ translate("hello");`,
       input,
       "Cannot destructure property 'rows' of 'useLoaderData(...)' as it is undefined.",
       6,
-      ["createMemoryRouter", "loaderData: { page: FILL_IN }"],
+      ["the data of its route's loader", "whose loader returns real data"],
     ],
     ["a context that is called", input, "t is not a function", 10, ["<ThemeContext.Provider value={FILL_IN}>"]],
     ["a global that nothing defines", input, "storage is not defined", 1, ["with globalThis.storage = FILL_IN;"]],
@@ -813,18 +813,6 @@ describe("what is added when an error asks for a library", () => {
     const [provider] = addKnownProvider(message, input)!;
     expect(provider!.wrap).toContain(part);
     expect(provider!.without).toBe(without);
-  });
-
-  it.each([
-    ["the project has the two packages", ["i18next", "react-i18next"], 1],
-    ["only next-i18next itself can reach them", [], 0],
-  ])("comes for next-i18next when %s", (_, installed, count) => {
-    const packages = installed.map((name) => [`node_modules/${name}/package.json`, "{}"]);
-    const app = tempDir({
-      "package.json": `{ "dependencies": { "next-i18next": "*" } }`,
-      ...Object.fromEntries(packages),
-    });
-    expect(outerProviders({ ...input, project: findProject(path.join(app, "Card.tsx")) })).toHaveLength(count);
   });
 
   it("names the import that leaves an element undefined", () => {

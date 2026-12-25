@@ -67,9 +67,6 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
     wrap: `(node) => React.createElement(__RoomContext.Provider, { value: __room }, node)`,
     without: "a connection",
   },
-];
-
-const VUE_KNOWN: typeof KNOWN = [
   {
     when: /Need to install with `app\.use`|\$t is not a function/,
     imports: `import { createI18n as __i18n } from "vue-i18n";`,
@@ -129,30 +126,15 @@ function defaultTexts(root: string): object | undefined {
   if (texts.length) return /^en(-US)?$/.test(texts[0]![0]) ? texts[0]![1] : Object.fromEntries(texts);
 }
 
-/** `appWithTranslation` in pages/_app is what starts it in the app. */
-const nextI18next = (root: string) =>
-  silent(
-    `import __i18next from "i18next"; import { initReactI18next as __translate } from "react-i18next";`,
-    `(node) => (__i18next.isInitialized || __i18next.use(__translate).init({ lng: "en", defaultNS: "common", initAsync: false, initImmediate: false, resources: { en: ${JSON.stringify(defaultTexts(root) ?? {})} } }), node)`,
-  );
-
 /** What goes around the providers an error asked for. */
 export const outerProviders = ({ project }: BundleInput): Provider[] => [
-  // Up to version 12 it brings the two along, where pnpm hides them from the project.
-  ...("next-i18next" in project.dependencies &&
-  ["i18next", "react-i18next"].every((name) => packageDirectory(name, project.root))
-    ? [nextI18next(project.root)]
-    : []),
   ...(nearest(project.root, ["node_modules/@tanstack/react-router"], project) ? [TANSTACK_ROUTER] : []),
   ...("@docusaurus/core" in project.dependencies ? [DOCUSAURUS] : []),
 ];
 
-/** Keeps the entry's path in front, so that its relative imports resolve. */
-const SHELL = "?120fps-shell";
-
-/** Plugins for components only look at names that end in `.vue`. */
+/** In the entry's folder, so that its relative imports resolve; plugins for components only look at names in `.vue`. */
 export const shellId = (file: string) =>
-  posix(file.endsWith(".vue") ? path.join(path.dirname(file), "120fps-shell.vue") : file + SHELL);
+  posix(file.endsWith(".vue") ? path.join(path.dirname(file), "120fps-shell.vue") : `${file}?120fps-shell`);
 
 /** With the app's own ones, the entry's outermost, and those Vue does without when missing, so that no error asks for them. */
 export function allProviders({ file, project, setup, shell, providers }: BundleInput): Provider[] {
@@ -175,13 +157,12 @@ export function allProviders({ file, project, setup, shell, providers }: BundleI
 }
 
 export function addKnownProvider(message: string, { project, file, providers }: BundleInput): Provider[] | undefined {
-  const table = project.framework === "vue" ? VUE_KNOWN : KNOWN;
-  for (const { when, ...known } of table) {
+  for (const { when, ...known } of KNOWN) {
     const [, from = ""] = known.imports.match(/ from "((?:@[^/]+\/)?[^/"]+)/) ?? [];
     const others = providers.filter((present) => present.from !== from);
     // One of the app's that was added after it may need it, too.
     const isMissing =
-      others.length === providers.length || !table.some(({ imports }) => imports === providers[0]!.imports);
+      others.length === providers.length || !KNOWN.some(({ imports }) => imports === providers[0]!.imports);
     if (!when.test(message) || !isMissing || !packageDirectory(from, path.dirname(file))) continue;
     const texts = known.wrap.includes("TEXTS") ? defaultTexts(project.root) : undefined;
     // TanStack Router: the route that the component names, else the front page.
@@ -196,10 +177,9 @@ export function addKnownProvider(message: string, { project, file, providers }: 
 /** The provider or parent component that an error asks for, and the hook or part that needs it. */
 export function missingParent(message: string): { name?: string; asking?: string } {
   // "useCart must be used inside CartProvider", "`MenuItem` must be used within `Menu`"
-  const [, part, parent] =
-    message.match(
-      /(\w+)\W+(?:component )?(?:must|should|can only) be \w+ (?:with)?in(?:side)? (?:an? |the )?\W*([A-Z]\w+)(?!\w|\.\w)/,
-    ) ?? [];
+  const needsParent =
+    /(\w+)\W+(?:component )?(?:must|should|can only) be \w+ (?:with)?in(?:side)? (?:an? |the )?\W*([A-Z]\w+)(?!\w|\.\w)/;
+  const [, part, parent] = message.match(needsParent) ?? [];
   // "Cannot destructure property 'data' of 'useSession(...)' as it is undefined"
   const [, hook, subject] = message.match(/\b(use([A-Z]\w*?)(?:Context)?)(?:\$\d+)?\(\.\.\.\)' as it is/) ?? [];
   const name = message.match(/\b[A-Z]\w+Provider\b/)?.[0] ?? parent ?? (subject && `${subject}Provider`);
@@ -318,26 +298,14 @@ function brokenImport(file: string, project: Project): string | undefined {
     .getSemanticDiagnostics(program.getSourceFile(file))
     .find(({ code }) => [1192, 2305, 2613, 2614, 2724].includes(code));
   if (!found) return;
-  const line = found.file!.getLineAndCharacterOfPosition(found.start!).line + 1;
-  const said = ts
-    .flattenDiagnosticMessageText(found.messageText, " ")
-    .replaceAll(`${posix(path.dirname(file))}/`, "./");
-  return `Line ${line} imports something that is not there. ${said}`;
+  const { line } = found.file!.getLineAndCharacterOfPosition(found.start!);
+  const said = ts.flattenDiagnosticMessageText(found.messageText, " ");
+  return `Line ${line + 1} imports something that is not there. ${said.replaceAll(`${posix(path.dirname(file))}/`, "./")}`;
 }
 
-const REACT_LOADER = `
-    import { createMemoryRouter, RouterProvider } from "react-router";
-    const options = { hydrationData: { loaderData: { page: FILL_IN } } };
-    export default ({ children }) => <RouterProvider router={createMemoryRouter([{ id: "page", path: "*", element: children }], options)} />;`;
-const TANSTACK_LOADER = `
-    import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-    const path = "/FILL_IN", root = createRootRoute(), history = createMemoryHistory({ initialEntries: [path] });
-    const page = (children) => createRoute({ getParentRoute: () => root, path, loader: () => FILL_IN, component: () => children });
-    export default ({ children }) => <RouterProvider router={createRouter({ routeTree: root.addChildren([page(children)]), history })} />;`;
 const MISSING_PROVIDER =
   /must be used (with)?in|Provider|context|No QueryClient|No intl|reading 'theme'|injection|use[A-Z]\w*\(\.\.\.\)' as it is (null|undefined)|\$\w+ is not a function/i;
 
-/** What to do about an error that keeps the component from rendering. */
 export function explainError(message: string, input: BundleInput, at?: Location): string | undefined {
   const { project, setup } = input;
   if (/Too many re-renders/.test(message))
@@ -349,7 +317,7 @@ export function explainError(message: string, input: BundleInput, at?: Location)
   if (/data is undefined"?$/.test(message))
     return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
-    return `It reads the data of its route's loader. ${where} and replace FILL_IN:${"@tanstack/react-router" in project.dependencies ? TANSTACK_LOADER : REACT_LOADER}`;
+    return `It reads the data of its route's loader. ${where} with a router around the children whose loader returns real data.`;
   if (/Element type is invalid/.test(message))
     return brokenImport(input.file, project) ?? "One of the components it renders is undefined. Check its imports.";
   const [, undefinedName] = message.match(/^"?(\w+) is not defined"?$/) ?? [];
