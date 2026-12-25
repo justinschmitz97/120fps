@@ -73,6 +73,7 @@ describe("the status of a cause", () => {
   const leak = (kind: string, file?: string) => cause("leak", `Every mount leaves a ${kind} behind`, 0, file);
   const nested = (name: string) => cause("superlinear", `Cost grows faster than \`rows\`: 4× the …, mostly in ${name}`);
   const heavy = (name: string, size = 400) => cause("heavy-import", `Pulls in ${size} kB of ${name} (unminified)`);
+  const part = (name: string) => cause("hot-function", `The ${name} of A.vue is slow`);
   const wasted = (name: string, times = 400) => cause("wasted-renders", `${name} re-renders ${times}× with nothing …`);
 
   it.each([
@@ -80,6 +81,7 @@ describe("the status of a cause", () => {
     ["another function", "new", nested("sortRows"), nested("findRow")],
     ["another component in the same file", "new", wasted("Cell"), wasted("Row")],
     ["a component that renders less often", "remaining", wasted("Row", 80), wasted("Row")],
+    ["another part of a Vue file", "new", part("setup"), part("template")],
     ["another kind of leak in the same file", "new", leak("setInterval"), leak('"resize" listener')],
     ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
     ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
