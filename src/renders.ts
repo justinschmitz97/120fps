@@ -8,6 +8,7 @@ import type { Location } from "./types.js";
 export interface Component {
   name: string;
   at?: Location;
+  scriptShare?: number;
 }
 
 const ENDLESS_RENDERS = 50;
@@ -17,18 +18,30 @@ export const READS_LAYOUT =
 const READS_PAGE = new RegExp(`\\.current\\b|querySelector|getElementById|${READS_LAYOUT.source}`);
 
 /** What React did that it did not have to. */
-export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Sample) {
+export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Sample, own = 0) {
   const weigh = (records: { weight: number }[]) => records.reduce((sum, { weight }) => sum + weight, 0);
-  const msPerWeight = cost.script / Math.max(1, weigh(commits));
+  const all = commits.flatMap((commit) => commit.renders);
+  // What functions of the project take, `own`, is not spread over all renders: it belongs to the components calling them.
+  const msPerWeight = (cost.script * Math.max(0, 1 - own)) / Math.max(1, weigh(commits));
+  // Together with the first render of each component, which has no record.
+  const timesAll = commits[0]?.rerendered ? 1 : 1 + 1 / Math.max(1, commits.length - 1);
+  const ownMs = (records: { type: number }[]) =>
+    [...Map.groupBy(records, ({ type }) => type)].reduce((ms, [type, { length }]) => {
+      const renders = all.filter((render) => render.type === type).length * timesAll;
+      return ms + (cost.script * (components[type]?.scriptShare ?? 0) * length) / Math.max(length, renders);
+    }, 0);
   const component = (type: number) => ({ ...components[type], name: components[type]?.name || "The component" });
   const byName = <T extends { type: number }>(records: T[]) => Map.groupBy(records, ({ type }) => component(type).name);
   const found: Candidate[] = [];
 
-  const wasted = commits.flatMap((commit) => commit.renders).filter((render) => render.wasted);
+  const wasted = all.filter((render) => render.wasted);
   const alike = Map.groupBy(wasted, ({ type, wasted, parents, keys }) => `${type} ${wasted} ${parents[0]} ${keys}`);
   for (const renders of alike.values()) {
     const cause = describeWaste(stage, renders, component);
-    if (cause) found.push({ id: "wasted-renders", ms: weigh(renders) * msPerWeight, ...cause });
+    const { type } = renders[0]!;
+    const below = all.filter((render) => render.type === type || render.parents.includes(type));
+    const part = renders.length / below.filter((render) => render.type === type).length;
+    if (cause) found.push({ id: "wasted-renders", ms: weigh(renders) * msPerWeight + ownMs(below) * part, ...cause });
   }
 
   for (const [name, remounts] of byName(commits.flatMap((commit) => commit.remounted))) {
@@ -36,7 +49,7 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
     const title = `${name} is defined while rendering, so every render rebuilds ${rebuilds} and loses their state`;
     const fix = `Move ${name} to the top level of the file and pass it what it needs as props.`;
     const { at } = component(remounts[0]!.type);
-    found.push({ id: "remount", ms: weigh(remounts) * msPerWeight, title, fix, at });
+    found.push({ id: "remount", ms: weigh(remounts) * msPerWeight + ownMs(remounts), title, fix, at });
   }
 
   for (const [name, rekeyed] of byName(commits.flatMap((commit) => commit.rekeyed))) {
@@ -44,10 +57,10 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
     const title = `${rekeyed.length}× ${name} is thrown away and rebuilt for data it already showed, because its key changes`;
     const fix = "Use a key that belongs to the item, like its id, without the index in it.";
     const { at } = lineOfProp(stage, parents.map(component), name, "key") ?? component(parents[0]!);
-    found.push({ id: "remount", ms: weigh(rekeyed) * msPerWeight, title, fix, at });
+    found.push({ id: "remount", ms: weigh(rekeyed) * msPerWeight + ownMs(rekeyed), title, fix, at });
   }
 
-  return [...found, ...findCascade(stage, commits, component, cost, msPerWeight)];
+  return [...found, ...findCascade(stage, commits, component, cost, msPerWeight, ownMs)];
 }
 
 /** An effect that sets state, so that everything renders once more. */
@@ -57,6 +70,7 @@ function findCascade(
   component: (type: number) => Component,
   cost: Sample,
   msPerWeight: number,
+  ownMs: (records: RenderRecord[]) => number,
 ): Candidate[] {
   const causeOf = ({ setState }: Commit) =>
     setState.flatMap(({ type, effects }) =>
@@ -74,7 +88,8 @@ function findCascade(
   const times = later.length > ENDLESS_RENDERS ? "over and over without end" : `${later.length + 1}× instead of once`;
   // What only shows up in the second render has to be built once in any case.
   const rerendered = later.reduce((sum, { rerendered }) => sum + rerendered, 0);
-  const ms = rerendered * msPerWeight + (cost.layout * extraLayouts) / Math.max(1, cost.layouts);
+  const rendering = rerendered * msPerWeight + ownMs(later.flatMap(({ renders }) => renders));
+  const ms = rendering + (cost.layout * extraLayouts) / Math.max(1, cost.layouts);
   const title = `${cause.setter} renders ${times}, because an effect calls ${cause.call}`;
   const isFromOutside = /matchMedia|addEventListener|subscribe|localStorage|sessionStorage|window\.|document\./.test(
     cause.code,
@@ -84,7 +99,7 @@ function findCascade(
   const isFlag =
     new RegExp(`\\b${cause.call}\\((true|!0)\\)`).test(cause.code) && !/addEventListener|subscribe/.test(cause.code);
   let fix = isFromOutside
-    ? "Read the first value where the state starts, useState(() => …), or the whole of it with useSyncExternalStore."
+    ? "Read the first value where the state starts, useState(() => …), or if a server renders this too, all of it with useSyncExternalStore and a value for the server."
     : isSetElsewhere
       ? "Set the state where the value it follows changes, not in an effect afterwards."
       : "Compute the value while rendering (in a useMemo if it is expensive) and drop this effect with its state.";

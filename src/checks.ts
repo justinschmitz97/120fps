@@ -1,9 +1,10 @@
 import path from "node:path";
 import { Device, median, SCREEN_FRAMES, Stage, type Sample } from "./browser.js";
 import { adviseOn } from "./diagnose.js";
-import { findImport, loadLess, locateStack } from "./locate.js";
+import { findImport, findItem, functionAt, lineIn, loadLess, locateCode, locateStack } from "./locate.js";
 import { FRAMEWORK, profile } from "./profile.js";
 import { posix } from "./project.js";
+import type { Overview } from "./runtime/fibers.js";
 import type { Finding, Scaling } from "./types.js";
 
 const SCALE_COUNTS = [50, 200, 800];
@@ -16,7 +17,7 @@ const IDLE_LIMIT_MS = 100;
 /** Changes of the page per second: half of what a screen shows, far above clocks and tickers. */
 const IDLE_CHANGES = 30;
 const HEAVY_BYTES = 300_000;
-const HEAVY_MS = 2;
+const HEAVY_MS = 5;
 
 interface Checks {
   scaling?: Scaling;
@@ -28,6 +29,7 @@ type Point = Scaling["points"][number];
 /** What no single render or interaction shows. A `strictness` below 1 also reports what is close to a limit, so noise does not look like a change. */
 export async function runChecks(stage: Stage, strictness = 1): Promise<Checks> {
   const findings = [
+    ...(await findBadKeys(stage)),
     ...(await findLeaks(stage)),
     ...(await findIdleWork(stage, strictness)),
     ...(await findHeavyImports(stage, strictness)),
@@ -85,6 +87,24 @@ async function measureScaling(stage: Stage, strictness: number): Promise<Checks 
   };
 }
 
+/** React complains about missing keys only in development, and Vue never about a key that is new each time. */
+async function findBadKeys(stage: Stage): Promise<Finding[]> {
+  const { files, sourceOf } = stage.bundle;
+  await stage.step("render", stage.scene);
+  const { lists } = await stage.run(() => window.__fps.longestList() as Overview);
+  const missing = lists.flatMap(({ tag, code, isKeyless }) => {
+    const item = isKeyless ? findItem(stage.bundle, tag, locateCode(stage, code)) : undefined;
+    const title = `<${tag}> in this list has no key, so one more at its start changes all of them`;
+    return item && !item.hasKey ? [{ title, at: item.at }] : [];
+  });
+  const pattern = / :key="[^"]*(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
+  const title = "Every render rebuilds all items, because their keys are new each time";
+  const place = (file: string) => lineIn({ file, line: 1 }, sourceOf(file), sourceOf(file).search(pattern));
+  const unstable = files.filter((file) => pattern.test(sourceOf(file))).map((file) => ({ title, at: place(file) }));
+  const fix = "Use a key that belongs to the item, like its id, and not its index.";
+  return [...missing, ...unstable].map((found) => ({ id: "remount", metric: "update", ms: 0, fix, ...found }));
+}
+
 async function findLeaks(stage: Stage): Promise<Finding[]> {
   await stage.step("unmount");
   await stage.run(() => void (window.__fps.handles = new Map()));
@@ -102,9 +122,12 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
     const { kind, stack } = leak!;
     const at = locateStack(stage, stack);
     if (!at || length < LEAK_CYCLES) return [];
+    const isOwn = /setInterval|addEventListener/.test(functionAt(stage, at).split("\n")[0]!);
     const undo = kind === "setInterval" ? "call clearInterval" : "remove the listener";
-    const fix =
-      stage.bundle.framework === "vue" ? `In onUnmounted, ${undo}.` : `Return a function from the effect to ${undo}.`;
+    const place = stage.bundle.framework === "vue" ? "In onUnmounted, " : "Return a function from the effect to ";
+    const fix = isOwn
+      ? `${place}${undo}.`
+      : "What is called here never takes it back: update that package, or call it once for the app and not in a component.";
     return [{ id: "leak", metric: "unmount", ms: 0, title: `Every mount leaves a ${kind} behind`, fix, at }];
   });
 }
@@ -149,17 +172,34 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   // It may just be fading in, or drawing more often than any screen would show.
   const calm = await stage.copyTo(await Device.start(SCREEN_FRAMES));
   await calm.animate(true);
+  // Its cost may be all in React, where a profile does not lead back to the loop: whoever starts something many times.
+  await calm.run(() => {
+    const starts: Record<string, number> = {};
+    for (const name of ["setTimeout", "setInterval", "requestAnimationFrame"] as const) {
+      const start = window[name] as (...args: unknown[]) => number;
+      const counted: typeof start = (...args) => {
+        const stack = new Error().stack!;
+        starts[stack] = (starts[stack] ?? 0) + (name === "setInterval" ? 10_000 / (Number(args[1]) || 1) : 1);
+        return start(...args);
+      };
+      Object.assign(window, { [name]: counted, __fpsStarts: starts });
+    }
+  });
   await calm.step("render", stage.scene);
   const deadline = Date.now() + ENTRY_ANIMATION_MS;
   let idle = await measure(calm, 1);
   while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
   if (idle.isBusy) idle = await measure(calm, 3);
-  const [hot] = idle.isBusy ? (await profile(calm, wait)).functions : [];
+  const starts = Object.entries(await calm.run((): Record<string, number> => Reflect.get(window, "__fpsStarts")));
+  const loops = starts.filter(([, count]) => count >= 10).sort(([, a], [, b]) => b - a);
+  const started = loops.map(([stack]) => locateStack(calm, stack)).find((at) => at);
+  const at = started ?? (idle.isBusy ? (await profile(calm, wait)).functions[0]?.at : undefined);
   await calm.device.browser.close();
   if (!idle.isBusy) return [];
-  const { ms, perSecond } = idle;
-  const isPausing = hot && /IntersectionObserver|visibilitychange/.test(stage.bundle.sourceOf(hot.origin.file));
-  const fix = hot
+  // A slow machine squeezes more than a second of the reference device into one of its own.
+  const { ms, perSecond } = { ...idle, ms: Math.min(1000, idle.ms) };
+  const isPausing = at && /IntersectionObserver|visibilitychange/.test(stage.bundle.sourceOf(at.file));
+  const fix = at
     ? `Do less each time, or run it less often${isPausing ? "" : ", and stop it while it is out of view"}.`
     : perSecond > IDLE_CHANGES * strictness
       ? "Update the page less often, and only when there is something new to show."
@@ -169,7 +209,7 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
       ? `Keeps the main thread busy for ${Math.round(ms)} ms`
       : `Changes the page ${Math.round(perSecond)} times`;
   const title = `${work} per second while nobody touches it`;
-  return [{ id: "idle-work", metric: "idle", ms, title, fix, at: hot?.origin }];
+  return [{ id: "idle-work", metric: "idle", ms, title, fix, at }];
 }
 
 async function findHeavyImports({ bundle, device }: Stage, strictness: number): Promise<Finding[]> {
@@ -194,7 +234,8 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
   await empty.close();
   return heavy.flatMap(([name, { bytes, through }]) => {
     const ms = packages.get(through) ?? 0;
-    if (ms < HEAVY_MS * strictness) return [];
+    // A file of the project is often data, which costs its size and not time.
+    if (ms < HEAVY_MS * strictness && !path.isAbsolute(name)) return [];
     const statement = findImport(bundle, through);
     const label = path.isAbsolute(name) ? path.basename(name) : name;
     const via = path.isAbsolute(name) || through === name ? "" : ` through ${through}`;

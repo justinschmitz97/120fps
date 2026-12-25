@@ -566,17 +566,19 @@ function withStatus(findings: Finding[], known: Finding[] = []): Finding[] {
 }
 
 /** The same cause shows up in several metrics; it is one thing to fix. What makes the component fail comes first. */
-function mergeFindings(findings: Finding[], failing: string[]): Finding[] {
+export function mergeFindings(findings: Finding[], failing: string[]): Finding[] {
   const rank = ({ id, metric }: Finding) => {
     if (id === "error" || id === "hang") return 2;
     return Number(ALWAYS_FAILS.includes(id) || failing.includes(metric));
   };
-  const groups = Map.groupBy(findings, ({ id, at, title }) => `${id} ${at ? `${at.file}:${at.line}` : title}`);
+  // Which line of a function is the slowest may change from one metric to the next; "An effect in …" is no name.
+  const place = ({ at, title }: Finding) => at && `${at.file}:${/^(?!An? )(.+?) is slow/.exec(title)?.[1] ?? at.line}`;
+  const groups = Map.groupBy(findings, (finding) => `${finding.id} ${place(finding) ?? finding.title}`);
   return [...groups.values()]
     .map((group) => {
       const worst = group.reduce((a, b) => (b.ms > a.ms ? b : a));
-      const metric = [...new Set(group.map(({ metric }) => metric))].join(", ");
-      return { finding: { ...worst, metric }, rank: Math.max(...group.map(rank)) };
+      const also = [...new Set(group.map(({ metric }) => metric))].filter((metric) => metric !== worst.metric);
+      return { finding: { ...worst, also }, rank: Math.max(...group.map(rank)) };
     })
     .sort((a, b) => b.rank - a.rank || b.finding.ms - a.finding.ms)
     .map(({ finding }) => finding);

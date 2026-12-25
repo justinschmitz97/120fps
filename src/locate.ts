@@ -46,6 +46,27 @@ export const lineIn = ({ file, line }: Location, source: string, index: number):
   line: line + source.slice(0, index).split("\n").length - 1,
 });
 
+export function findTag({ files, sourceOf }: Stage["bundle"], name: string): Location | undefined {
+  const kebab = name.replace(/(?<=[a-z\d])(?=[A-Z])/g, "-").toLowerCase();
+  const tag = new RegExp(`<(${name}|${kebab})(?=[\\s/>])`);
+  const file = files.find((file) => tag.test(sourceOf(file)));
+  if (file) return lineIn({ file, line: 1 }, sourceOf(file), sourceOf(file).search(tag));
+}
+
+/** What a loop renders as `tag`: in the component `owner`, or the only one of its kind in the project. */
+export function findItem({ files, sourceOf }: Stage["bundle"], tag: string, owner?: Location) {
+  if (!/^[\w.]+$/.test(tag)) return;
+  const loop = String.raw`(?:\.map|Array\.from)\((?:(?!=>)[^;])*=>\s*(?:\{(?:(?!\}\))[^])*?return\s*)?\(?\s*`;
+  const pattern = new RegExp(`(?<=${loop})<${tag}\\b(?:=>|[^>])*|<${tag}\\s[^>]*?v-for=`, "g");
+  const items = (owner ? [owner.file] : files).flatMap((file) =>
+    [...sourceOf(file).matchAll(pattern)].map(({ index, 0: code }) => ({
+      at: lineIn({ file, line: 1 }, sourceOf(file), index),
+      hasKey: /\bkey=|\.\.\.|v-for=/.test(code),
+    })),
+  );
+  return owner ? items.find(({ at }) => at.line >= owner.line) : items.length === 1 ? items[0] : undefined;
+}
+
 /** The statement that brings a package or project file into the bundle; one that takes everything comes first. */
 export function findImport({ files, sourceOf }: Stage["bundle"], target: string) {
   const isTarget = (from: string) =>
@@ -66,22 +87,25 @@ export function findImport({ files, sourceOf }: Stage["bundle"], target: string)
 export function loadLess(statement: ReturnType<typeof findImport>, { framework, sourceOf }: Stage["bundle"]): string {
   const { at, names = [], from = "", takesAll } = statement ?? {};
   if (!at) return "Load it only when it is needed, with import().";
-  if (takesAll) return `Import what you use from "${from}" by name: ${names[0]} holds the whole package.`;
+  const uses = usesOf(sourceOf(at.file), at.file, names);
+  // Of `z.object` the bundler already keeps only `object`.
+  if (takesAll && !uses?.every(({ parent }) => ts.isPropertyAccessExpression(parent) || ts.isQualifiedName(parent)))
+    return `Import what you use from "${from}" by name: ${names[0]} holds the whole package.`;
   const used = names.join(", ") || `"${from}"`;
   if (existsSync(path.join(packageDirectory(from, path.dirname(at.file)) ?? "", `${names[0]}.js`)))
     return `Import ${used} from a file of its own, like "${from}/${names[0]}": "${from}" always comes whole.`;
-  if (!names.length || isOnlyUsedLater(sourceOf(at.file), at.file, names))
+  if (!names.length || (uses?.length && uses.every((use) => ts.findAncestor(use, canWait))))
     return `Load it where ${used} is used, with await import("${from}").`;
   const lazy = framework === "vue" ? "defineAsyncComponent(() => import(…))" : "lazy(() => import(…)) in <Suspense>";
-  return `Move what uses ${used} into a component in a file of its own and load that with ${lazy} once it is needed.`;
+  return `Move what uses ${used} into a component in a file of its own and load that with ${lazy} once it is needed. If this file does little else, load the file itself that way.`;
 }
 
-/** Whether every use is in code that can wait for an import; rendering, hooks and the top of a module cannot. */
-function isOnlyUsedLater(code: string, file: string, names: string[]): boolean {
+/** Where a file uses these names; undefined when its template does. */
+function usesOf(code: string, file: string, names: string[]): ts.Node[] | undefined {
   const isVue = file.endsWith(".vue");
   const script = isVue ? captured(code, /<script[^>]*>([\s\S]*?)<\/script>/g).join("\n") : code;
   const template = isVue ? code.replace(/<script[^>]*>[\s\S]*?<\/script>/g, "").replaceAll("-", "") : "";
-  if (names.some((name) => new RegExp(`\\b${name}\\b`, "i").test(template))) return false;
+  if (names.some((name) => new RegExp(`\\b${name}\\b`, "i").test(template))) return;
   const uses: ts.Node[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) || ts.isTypeNode(node)) return;
@@ -89,9 +113,10 @@ function isOnlyUsedLater(code: string, file: string, names: string[]): boolean {
     node.forEachChild(visit);
   };
   visit(ts.createSourceFile(isVue ? `${file}.ts` : file, script, ts.ScriptTarget.Latest, true));
-  return uses.length > 0 && uses.every((use) => ts.findAncestor(use, canWait));
+  return uses;
 }
 
+/** Rendering, hooks and the top of a module cannot wait for an import. */
 function canWait(node: ts.Node): boolean {
   if (!ts.isFunctionLike(node)) return false;
   if (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Async) return true;

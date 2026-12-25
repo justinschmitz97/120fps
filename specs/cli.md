@@ -81,8 +81,9 @@
   - 5 slowest interactions (3 on `pass`) + every failing one
   - findings: exceptions and hangs, causes of failing metrics and leaks, rest;
     each group by ms
-  - interaction names cut to 26 characters; `→ click "B"`: control revealed
-    by another one
+  - interaction names cut to 26 characters, whole if two would look the same;
+    `then click "B"`: control revealed by another one
+  - `pass` and every metric within budget: `minor:` instead of a number
   - over budget, but not slower than old version: passes, says so, lists causes
 - finding: `new`/`remaining`/`fixed` before title, other metrics after cost
 - controls not tried: count and 3 names; reasons in JSON

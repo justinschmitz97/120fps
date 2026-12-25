@@ -111,16 +111,21 @@ function measured(report: Report): string[] {
   const scene = report.scene === "default" ? "" : `, scene "${report.scene}"`;
   const nodes = `${count(report.domNodes)} DOM node${report.domNodes === 1 ? "" : "s"}`;
   const lines = [paint("dim", `  props ${report.props}${scene} · ${nodes}`), ""];
-  for (const metric of shownMetrics(report)) {
+  const shown = shownMetrics(report);
+  for (const metric of shown) {
     const texts = remarks(metric).map(([style, text]) => `  ${paint(style, text)}`);
-    lines.push(`  ${short(metric.name).padEnd(MAX_NAME)} ${ms(metric.total).padStart(9)}${texts.join("")}`);
+    const alike = shown.filter(({ name }) => short(name) === short(metric.name));
+    const name = alike.length > 1 ? metric.name : short(metric.name);
+    lines.push(`  ${name.padEnd(MAX_NAME)} ${ms(metric.total).padStart(9)}${texts.join("")}`);
   }
   if (report.scaling) lines.push(`  ${scalingText(report.scaling)}`);
   const findings = report.findings.slice(0, MAX_FINDINGS);
   if (findings.length) lines.push("");
   for (const [index, { title, at, fix, ms: cost, metric }] of findings.entries()) {
-    const costs = cost >= 1 ? `~${ms(cost)} of ${metric}` : metric;
-    lines.push(`  ${paint("bold", `${index + 1}. ${title}`)}`, `     ${at ? `${place(at)}  ` : ""}${costs}`);
+    const costs = cost >= 1 ? `~${ms(cost)} ${UNITS[metric] ?? `of ${metric}`}` : metric;
+    const isFine = report.verdict === "pass" && report.metrics.every(({ total, budget }) => total <= budget);
+    const lead = isFine ? "minor: " : `${index + 1}. `;
+    lines.push(`  ${paint("bold", `${lead}${title}`)}`, `     ${at ? `${place(at)}  ` : ""}${costs}`);
     lines.push(`     → ${fix}`);
   }
   if (report.findings.length > findings.length)
@@ -244,9 +249,11 @@ function scalingText({ prop, points, growth }: Scaling): string {
   return `mount by number of \`${prop}\`: ${costs} (${trend})`;
 }
 
+const UNITS: Record<string, string> = { load: "to load the module", idle: "per second without input" };
+
 /** Of a control that another one reveals only the last step; the end stays, since it may be a number. */
 function short(name: string): string {
-  const step = name.replace(/^.* → /, "→ ");
+  const step = name.replace(/^.* → /, "then ");
   return step.length > MAX_NAME ? `${step.slice(0, MAX_NAME - 7)}…${step.slice(-6)}` : step;
 }
 

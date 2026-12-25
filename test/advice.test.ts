@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Stage } from "../src/browser.js";
 import { adviseOn, findSlowFunctions } from "../src/diagnose.js";
-import { findImport, loadLess } from "../src/locate.js";
-import type { HotFunction } from "../src/profile.js";
+import { findImport, findItem, findTag, loadLess } from "../src/locate.js";
+import { mergeFindings } from "../src/measure.js";
+import { REACTIVITY, type HotFunction } from "../src/profile.js";
 import { findRenderProblems } from "../src/renders.js";
 import type { Commit, RenderRecord } from "../src/runtime/page.js";
 
@@ -22,7 +23,6 @@ const hot = (overrides: Partial<HotFunction>): HotFunction => ({
   at: { file: FILE, line: 1 },
   lines: [],
   share: 1,
-  origin: { file: FILE, line: 1 },
   ...overrides,
 });
 
@@ -41,6 +41,13 @@ describe("the advice for a slow function", () => {
       /from rows once before the loop/,
     ],
     ["two passes one after the other", "ids.map(String);\nreturn rows.filter(isOpen);", 1, /^Call toRows once/],
+    [
+      "a search in a counting loop",
+      "for (let i = 0; i < ids.length; i++) {\nout.push(rows.find((row) => row.id === ids[i]));\n}",
+      3,
+      /from rows once before the loop/,
+    ],
+    ["a search in what each item holds", "rows.map((row) => row.tags.find(isOpen));", 1, /^Call toRows once/],
     ["a search in a text", "return rows.filter((row) => row.name.includes(query));", 1, /^Call toRows once/],
     ["a deep clone", "return JSON.parse(JSON.stringify(rows));", 2, /^Copy only what changes/],
   ])("names the line and the change for %s", (_, body, line, fix) => {
@@ -53,6 +60,13 @@ describe("the advice for a slow function", () => {
     const source = "function toRows() {\nconst f = new Intl.NumberFormat();\nlog(f);\nlog(f);\nreturn rows.sort();\n}";
     expect(adviseOn(stageOf(source), hot({ lines: [[5, 0.9]] })).fix).toMatch(/^Sort rows once/);
     expect(adviseOn(stageOf(source), hot({ lines: [[4, 0.1]] })).fix).toMatch(/Intl\.NumberFormat/);
+  });
+
+  it("takes a loop and the search inside of it for one cause, whichever is ahead", () => {
+    const stage = stageOf("function toRows() {\nreturn ids.map((id) =>\nrows.find((row) => row.id === id));\n}");
+    const advise = (lines: HotFunction["lines"]) => adviseOn(stage, hot({ lines }));
+    expect(advise([[3, 0.5], [2, 0.45]])).toMatchObject({ at: { line: 3 } }); // prettier-ignore
+    expect(advise([[2, 0.5], [3, 0.45]])).toEqual(advise([[3, 0.5], [2, 0.45]])); // prettier-ignore
   });
 
   it("points at the call when the time is in a package and does not judge the code around it", () => {
@@ -111,8 +125,13 @@ describe("the advice for Vue", () => {
     expect(advice).toMatchObject({ at: { line: 5 }, fix: expect.stringContaining("in a computed") });
   });
 
-  it("names computed and not useMemo", () => {
-    expect(adviseOn(stageOf("function toRows() {}", [], "vue"), hot({})).fix).toMatch(/else in a computed\.$/);
+  it.each([
+    ["a function that the template calls", {}, /^The template calls toRows .* use a computed/],
+    ["setup", { hook: "setup" }, /into onMounted\.$/],
+    ["a watcher", { hook: "watcher" }, /^It runs for every change it watches/],
+    ["reads of reactive data", { hook: "computed", via: REACTIVITY }, /shallowRef\(\)/],
+  ])("fits %s", (_, overrides, fix) => {
+    expect(adviseOn(stageOf("function toRows() {}", [], "vue"), hot(overrides)).fix).toMatch(fix);
   });
 });
 
@@ -142,6 +161,46 @@ describe("the place of an import", () => {
     const { bundle } = stageOf(`import { run } from 'big';\n${body}`);
     expect(loadLess(findImport(bundle, "big"), bundle)).toMatch(advice);
   });
+});
+
+it("asks for named imports only when the whole package is handed on", () => {
+  const advise = (body: string) => {
+    const { bundle } = stageOf(`import * as z from "big";\n${body}`);
+    return loadLess(findImport(bundle, "big"), bundle);
+  };
+  expect(advise("export const schema = z.object({});")).toMatch(/^Move what uses z/);
+  expect(advise("export const all = pick(z);")).toMatch(/^Import what you use from "big" by name/);
+});
+
+describe("the place of an element", () => {
+  const list =
+    "function List() {\n  return rows.map((row) => {\n    return (\n      <Row row={row} />\n    );\n  });\n}";
+  it.each([
+    ["a callback with a return", list, "Row", { at: { file: FILE, line: 4 }, hasKey: false }],
+    ["a v-for", '<ul>\n  <li v-for="row in rows">{{ row }}</li>\n</ul>', "li", { at: { file: FILE, line: 2 } }],
+    ["one that is in no loop", "function List() {\n  return <Row />;\n}", "Row", undefined],
+    ["two loops with the same", `${list}\n${list}`, "Row", undefined],
+  ])("in a list: %s", (_, source, tag, place) => {
+    const item = findItem(stageOf(source).bundle, tag);
+    if (place) expect(item).toMatchObject(place);
+    else expect(item).toBeUndefined();
+  });
+
+  it("is found by either spelling of a Vue component", () => {
+    const { bundle } = stageOf("<template>\n  <data-table />\n</template>");
+    expect(findTag(bundle, "DataTable")).toEqual({ file: FILE, line: 2 });
+    expect(findTag(bundle, "Data")).toBeUndefined();
+  });
+});
+
+it("shows a function once, with the metric it costs the most, wherever its slowest line is", () => {
+  const found = (metric: string, ms: number, line: number, title = "toRows is slow") =>
+    ({ id: "hot-function", metric, ms, title, fix: "", at: { file: FILE, line } }) as const;
+  const findings = [found("mount", 20, 4), found("update", 30, 6), found("mount", 9, 6, "toCells is slow")];
+  expect(mergeFindings(findings, ["mount", "update"])).toMatchObject([
+    { metric: "update", ms: 30, at: { line: 6 }, also: ["mount"] },
+    { metric: "mount", ms: 9, title: "toCells is slow" },
+  ]);
 });
 
 describe("render problems", () => {
@@ -175,6 +234,14 @@ describe("render problems", () => {
       at: { file: FILE, line: 4 },
       title: expect.stringContaining("List passes a new `onPick`"),
     });
+  });
+
+  it("charges a slow function to the component that calls it, and not to what renders beside it", () => {
+    const components = [row, { name: "List", at: { file: FILE, line: 1 }, scriptShare: 0.9 }];
+    const parent: RenderRecord = { ...render, type: 1, name: "List", wasted: undefined, keys: [], parents: [] };
+    const commits = [commit({ rerendered: 2, weight: 20, renders: [parent, { ...render, parents: [1] }] })];
+    // Half of the tenth that is left to React.
+    expect(findRenderProblems(stageOf(list), commits, components, cost, 0.9)[0]!.ms).toBeCloseTo(5);
   });
 
   it("does not ask for memo() around a component of a package", () => {
