@@ -101,5 +101,5 @@
 - `GITHUB_STEP_SUMMARY` set: counts and table appended to that file
 - hints start with `pnpm`, `yarn`, `bunx` or `npx 120fps`: by lockfile or
   `packageManager`, if 120fps is installed there
-- browser files go to `TEMP/120f<pid>`; removed at end, after a hard kill
+- browser files go to `TEMP/120f<pid>-…`; removed at end, after a hard kill
   by the next run

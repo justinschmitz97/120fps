@@ -1,4 +1,13 @@
-import { appendFileSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  globSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -182,17 +191,24 @@ function remove(folder: string): void {
   }
 }
 
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // Any other code means that it runs, but belongs to someone else.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
 /** A temp folder for this run, which a later one removes if it was killed. Short, for the socket paths of macOS. */
 function useScratch(): string {
   const temp = tmpdir();
-  for (const name of readdirSync(temp).filter((entry) => /^120f\d+$/.test(entry)))
-    try {
-      process.kill(Number(name.slice(4)), 0);
-    } catch {
-      remove(path.join(temp, name));
-    }
-  const own = path.join(temp, `120f${process.pid}`);
-  mkdirSync(own, { recursive: true });
+  for (const name of readdirSync(temp)) {
+    const pid = Number(/^120f(\d+)-/.exec(name)?.[1]);
+    if (pid && !isAlive(pid)) remove(path.join(temp, name));
+  }
+  const own = mkdtempSync(path.join(temp, `120f${process.pid}-`));
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = own;
   return own;
 }

@@ -180,7 +180,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
   });
 
   it("says what a folder left out, names what to run instead and leaves no temp folder behind", async () => {
-    const temp = tempDir({ "120f999999999/leftover": "" });
+    const temp = tempDir({ "120f999999999-dead/leftover": "" });
     const root = tempDir({
       "package.json": '{ "private": true, "dependencies": { "react": "*", "react-dom": "*" } }',
       "ui/Price.tsx": "export default ({ label }: { label: string }) => <p>{label}</p>;\n",
