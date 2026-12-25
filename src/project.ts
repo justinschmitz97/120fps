@@ -235,6 +235,7 @@ const ENTRIES = [
   "main",
   "index",
 ].flatMap((stem) => SCRIPT.map((ext) => `${stem}.${ext}`));
+const LAYOUTS = SCRIPT.map((ext) => `layout.${ext}`);
 export const PREVIEWS = SCRIPT.map((ext) => `.storybook/preview.${ext}`);
 const SHEETS = [
   "app/globals",
@@ -281,13 +282,22 @@ export function findEntry(project: Project): string | undefined {
 }
 
 /** What the app loads globally and no component imports by itself: stylesheets and translations. */
-export function findGlobalImports(project: Project): Import[] {
+export function findGlobalImports(project: Project, file: string): Import[] {
   const { root, appRoot } = project;
   const entry = findEntry(project);
+  // In Next.js all layouts from the root down to the page load theirs, the outer ones first.
+  const isBelow = (folder: string) => !path.relative(root, folder).startsWith("..");
+  const layouts = /[\\/]layout\.\w+$/.test(entry ?? "")
+    ? ancestors(path.dirname(file))
+        .filter(isBelow)
+        .reverse()
+        .flatMap((folder) => firstExisting(folder, LAYOUTS) ?? [])
+    : [];
+  const shell = layouts.length ? layouts : [entry ?? []].flat();
   const preview = firstExisting(root, PREVIEWS);
   // Umi loads it by itself.
   const setup = globSync("src/global.{ts,js}{x,}", { cwd: root }).map((name) => path.join(root, name));
-  const files = new Set([...(entry ? [entry, ...localImports(entry, project)] : []), preview ?? [], setup].flat());
+  const files = new Set([shell.flatMap((one) => [one, ...localImports(one, project)]), preview ?? [], setup].flat());
   const nuxt = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
   const [, css = ""] = (nuxt && readFileSync(nuxt, "utf8").match(/\bcss:\s*\[([^\]]*)\]/)) || [];
   const asImport = (file: string) => ({ specifier: posix(file), importer: file });

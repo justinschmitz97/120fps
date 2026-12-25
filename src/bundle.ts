@@ -156,7 +156,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const vite = await loadVite(project, notes);
   const own = await userConfig(vite, project, notes);
   project.appRoot = own.root ?? project.root;
-  const styles = findGlobalImports(project);
+  const styles = findGlobalImports(project, input.file);
   const usesTailwind = Object.keys(project.dependencies).some((name) => /^@?tailwindcss\b/.test(name));
   // A stylesheet behind an alias or an import cannot be read here, so it gets the benefit of the doubt.
   const loadsTailwind = styles.some(({ specifier, importer }) =>

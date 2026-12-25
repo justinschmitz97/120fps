@@ -212,9 +212,9 @@ describe("what changed since a ref", () => {
     const root = repository(files);
     for (const setting of config) git(root, "config", setting, "true");
     for (const name of changed) write(root, { [name]: `${files[name]}\n` });
-    const { users, unused } = changesSince("HEAD").affected();
+    const { users, unused, framing } = changesSince("HEAD").affected();
     const short = (list: string[]) => list.map((file) => path.relative(root, file).replaceAll("\\", "/"));
-    return { users: short(users), unused: short(unused) };
+    return { users: short(users), unused: short(unused), framing: short(framing) };
   }
 
   it("takes the pages for a stylesheet of the whole app, and never the files around them", () => {
@@ -233,15 +233,17 @@ describe("what changed since a ref", () => {
       "old/pages/api/icon.tsx": view("icon"),
       "old/site.css": "a { color: red }\n",
       "old/nav.ts": "export const nav = 1;\n",
+      "old/unused.ts": "export {};\n",
     };
-    const { users, unused } = affectedBy(files, ["web/app/globals.css", "old/site.css", "old/nav.ts"]);
+    const changed = ["web/app/globals.css", "old/site.css", "old/nav.ts", "old/unused.ts"];
+    const { users, unused, framing } = affectedBy(files, changed);
     expect(users.filter((file) => file.startsWith("web"))).toEqual([
       "web/app/page.tsx",
       "web/app/about/page.tsx",
       "web/components/Header.tsx",
     ]);
     expect(users.filter((file) => file.startsWith("old"))).toEqual(["old/pages/index.tsx", "old/pages/about.tsx"]);
-    expect(unused).toEqual(["old/nav.ts"]);
+    expect([unused, framing]).toEqual([["old/nav.ts", "old/unused.ts"], ["old/nav.ts"]]);
   });
 
   it("knows the ways to write an import, whatever git is set to", () => {

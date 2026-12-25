@@ -35,6 +35,8 @@
   pages below it, shortest address first, then components the entry renders
 - repository read once per run; not at all when a target is named
 - changed `.tsx`, `.jsx`, `.vue` left out as build output, not ignored: `skip`
+- changed file only the entry, a layout, `_app` or a root file uses: `skip`,
+  note says it is part of the frame
 - changed script or stylesheet no component uses, lockfile, `.env*`: `skip`
 - untracked `node_modules`: never read
 
@@ -54,6 +56,7 @@
   - faster interaction: only if mount and update didn't get faster
   - metric unchanged: `remaining`, old side not explained
     - except causes that count renders (`wasted-renders`, `remount`, `cascade`)
+- old side searched with 0.6 × the limits; before `fixed`, the new side too
 - same cause: same id, file and function, component, package or kind of leak
   - file git detects as moved: same file
   - `large-dom`: always the same; `idle-work`: by file only

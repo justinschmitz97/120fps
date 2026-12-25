@@ -50,8 +50,8 @@ function git(...args: string[]): string {
 export interface Changes {
   overlay: Overlay;
   components: string[];
-  /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed files without one. */
-  affected(): Record<"users" | "unused", string[]>;
+  /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed files without one, `framing` those of them that only the app's entry or a layout uses. */
+  affected(): Record<"users" | "unused" | "framing", string[]>;
   /** Changed components that git does not ignore, in a folder for build output. */
   leftOut: string[];
   /** Changed files that both sides would take as they are now: packages, variables, config. */
@@ -124,9 +124,9 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     overlay,
     components,
     affected() {
-      const { users, unused } = usersOf([...others, ...components], top);
+      const { unused, ...found } = usersOf([...others, ...components], top);
       return {
-        users,
+        ...found,
         unused: unused.filter((file) => others.includes(file) && /\.([cm]?[jt]s|css|s[ac]ss|less)$/.test(file)),
       };
     },
@@ -190,7 +190,8 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
       : importersOf(file);
   const users = new Set(reach(files, showing).filter(isMeasurable));
   const unused = files.filter((file) => !reach([file], showing).some((one) => users.has(one)));
-  return { users: [...users].filter((file) => !files.includes(file)), unused };
+  const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
+  return { users: [...users].filter((file) => !files.includes(file)), unused, framing };
 }
 
 /** What a file and the imports that mean it have in common: no extension, no `index`, no underscore of Sass. */

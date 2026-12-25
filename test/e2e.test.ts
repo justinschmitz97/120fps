@@ -480,11 +480,12 @@ export default {};
     });
 
     it("tells what is new from what was there on the same line, in the same step or under another name", async () => {
-      const code = (sort: string, ms: number, folder: string, onClick: string) =>
+      // Work of its own: waiting for a time would be spent in the clock, which is slow in some virtual machines.
+      const code = (sort: string, steps: number, folder: string, onClick: string) =>
         [
           `import { useState } from "react";`,
           `import { useSize } from "./${folder}/useSize";`,
-          `function ${sort}(text: string) { const end = performance.now() + ${ms}; while (performance.now() < end); return text; }`,
+          `function ${sort}(text: string) { let sum = 0; for (let step = 0; step < ${steps}; step++) sum += Math.sqrt(step); return sum && text; }`,
           `const fail = (text: string) => { throw new Error(text); };`,
           "export default function Card() {",
           "  const [count, setCount] = useState(0);",
@@ -495,7 +496,7 @@ export default {};
       const size = `import { useEffect } from "react";\nexport const useSize = () => useEffect(() => addEventListener("resize", () => {}), []);\n`;
       const root = tempDir({
         "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
-        "Card.tsx": code("sortAll", 80, "hooks", ""),
+        "Card.tsx": code("sortAll", 6e7, "hooks", ""),
         "hooks/useSize.ts": size,
         // Only a search for all components that a change affects would stumble over it.
         "other/package.json": "{",
@@ -504,7 +505,7 @@ export default {};
       commitAll(root);
       rmSync(path.join(root, "hooks"), { recursive: true });
       write(root, {
-        "Card.tsx": code("sortFast", 40, "lib", `fail("added");`),
+        "Card.tsx": code("sortFast", 3e7, "lib", `fail("added");`),
         "lib/useSize.ts": size,
         "other/label.ts": "export const label = 2;\n",
       });
@@ -520,10 +521,10 @@ export default {};
     });
 
     it("notices that another component re-renders now, although the update takes as long as before", async () => {
-      const part = (name: string) =>
-        `const ${name} = ({ row }: { row: number }) => { let x = 0; for (let k = 0; k < 40000; k++) x += Math.sqrt(k); return <p>{row} {x > 0}</p>; };\n`;
+      const part = (name: string, tag: string) =>
+        `const ${name} = ({ row }: { row: number }) => { let x = 0; for (let k = 0; k < 40000; k++) x += Math.sqrt(k); return <${tag}>{row} {x > 0}</${tag}>; };\n`;
       const code = (row: string, cell: string) =>
-        `import { memo } from "react";\nconst rows = Array.from({ length: 300 }, (_, row) => row);\n${part("Row")}${part("Cell")}const First = ${row};\nconst Second = ${cell};\nexport default () => <div>{rows.map((row) => <First key={row} row={row} />)}{rows.map((row) => <Second key={row} row={row} />)}</div>;\n`;
+        `import { memo } from "react";\nconst rows = Array.from({ length: 300 }, (_, row) => row);\n${part("Row", "p")}${part("Cell", "b")}const First = ${row};\nconst Second = ${cell};\nexport default () => <div>{rows.map((row) => <First key={row} row={row} />)}{rows.map((row) => <Second key={row} row={row} />)}</div>;\n`;
       const root = tempDir({
         "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
         "Card.tsx": code("Row", "memo(Cell)"),

@@ -123,6 +123,7 @@
 ## global styles
 
 - stylesheets + i18n imports of entry file, its imports, Storybook preview
+  - entry is a Next.js `layout`: of all layouts around the file, outer ones first
 - stylesheets linked in `index.html` | listed in `nuxt.config`
   - none found: conventional one, like `src/index.css` or `app/globals.css`
 - Umi: `src/global.tsx` imports + `src/global.css`

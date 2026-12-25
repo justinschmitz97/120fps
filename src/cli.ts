@@ -67,7 +67,7 @@ async function main(): Promise<number> {
   const found: Partial<Changes> = positionals.length ? {} : changes!;
   const { components = [], leftOut = [] } = found;
   // Reads the whole repository, which a component that was named does not need.
-  const { users, unused } = found.affected?.() ?? { users: [], unused: [] };
+  const { users, unused, framing } = found.affected?.() ?? { users: [], unused: [], framing: [] };
   const matched = positionals.flatMap((target) => expand(target, isComponent, isBeside, example));
   // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
   const tests = matched.filter(({ file }) => isBeside(file) && !matched.every((one) => isBeside(one.file)));
@@ -140,7 +140,10 @@ async function main(): Promise<number> {
   for (const file of users.slice(MAX_USERS))
     skip(file, `Uses code that changed, but only the ${MAX_USERS} nearest such components are measured.`);
   const naming = `Name one it affects: ${COMMAND} <file> --vs ${values.vs ?? "HEAD"}`;
-  for (const file of unused) skip(file, `Changed, but no component imports it by itself. ${naming}`);
+  const frame =
+    "Changed, but only the frame around the pages uses it (entry, layout, _app or root), which is not measured.";
+  for (const file of unused)
+    skip(file, framing.includes(file) ? frame : `Changed, but no component imports it by itself. ${naming}`);
   for (const file of leftOut)
     skip(file, `Changed, but left out as build output. To measure it: ${COMMAND} ${argument(file)}`);
   for (const file of changes?.uncomparable ?? [])
