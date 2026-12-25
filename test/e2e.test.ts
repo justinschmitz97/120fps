@@ -50,12 +50,29 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     ["work that goes on while nobody touches it", REACT, "Ticker.tsx", "idle-work", "setInterval("],
     ["an exception in one of several controls", REACT, "Toolbar.tsx", "error", "throw new"],
     ["a slow computed in Vue", VUE, "Total.vue", "hot-function", "while ("],
+    ["a slow <script setup> in Vue", VUE, "Setup.vue", "hot-function", "while ("],
     ["a slow click on a plain element in Vue", VUE, "Picker.vue", "hot-function", "while ("],
   ])("fails %s and points at its line", async (_, cwd, file, id, text) => {
     const { code, reports } = await measure(cwd, file);
     expect(reports[0]!.verdict).toBe("fail");
-    expect(causes(reports[0]!)).toContain(`${id} ${file}:${lineOf(path.join(cwd, file), text)}`);
+    expect(causes(reports[0]!), JSON.stringify(reports)).toContain(
+      `${id} ${file}:${lineOf(path.join(cwd, file), text)}`,
+    );
     expect(code).toBe(1);
+  });
+
+  it("does not ask for a cleanup that only a package could do", async () => {
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "node_modules/bus/package.json": '{ "name": "bus", "type": "module", "exports": "./index.js" }',
+      "node_modules/bus/index.js": 'export const join = () => window.addEventListener("resize", () => {});\n',
+      "Chat.tsx":
+        'import { useEffect } from "react";\nimport { join } from "bus";\nexport default function Chat() {\n  useEffect(() => join(), []);\n  return <p>Chat</p>;\n}\n',
+    });
+    const { reports } = await measure(root, "Chat.tsx");
+    expect(reports[0]!.findings).toMatchObject([
+      { id: "leak", at: { file: "Chat.tsx", line: 4 }, fix: expect.stringContaining("update that package") },
+    ]);
   });
 
   it("uses fields and keys like a person and names what it leaves out", async () => {

@@ -77,6 +77,12 @@ describe("the report", () => {
     );
   });
 
+  it("does not number what costs little in a component within its budgets", () => {
+    const shown = (total: number) => lines({ metrics: [metric("mount", total)], findings: [finding] }).join("\n");
+    expect(shown(20)).toContain("minor: formatRow is slow");
+    expect(shown(60)).toContain("1. formatRow is slow");
+  });
+
   it("shows what changed next to the old number", () => {
     const shown = lines({
       metrics: [
@@ -119,7 +125,7 @@ describe("the report", () => {
   it("shortens the name of a control so that similar ones stay apart", () => {
     const names = ['click "Open the menu of row 1"', 'click "Open the menu of row 1" → click "Save"'];
     const shown = lines({ metrics: names.map((name) => metric(name, 1, { kind: "interaction" })) });
-    expect(shown).toEqual(expect.arrayContaining(['click "Open the men…row 1" 1.0 ms', '→ click "Save" 1.0 ms']));
+    expect(shown).toEqual(expect.arrayContaining(['click "Open the men…row 1" 1.0 ms', 'then click "Save" 1.0 ms']));
   });
 
   it("puts a component's own text on one line, without control characters", () => {

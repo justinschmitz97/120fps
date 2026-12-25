@@ -17,29 +17,56 @@ function componentOf({ tag, type }: Fiber): Function | undefined {
   return typeof component === "function" ? component : undefined;
 }
 
+function nameOf(node: Fiber): string {
+  if (typeof node.type === "string") return node.type;
+  const { displayName, name, __name } = (componentOf(node) ?? node.type ?? {}) as Fiber;
+  return String(node.type?.displayName ?? displayName ?? name ?? __name ?? "").replace(/\$\d+$/, "");
+}
+
 const typeIds = new Map<Function, number>();
 function typeId(type: Function): number {
   if (!typeIds.has(type)) typeIds.set(type, fps.types.push(type) - 1);
   return typeIds.get(type)!;
 }
 
-/** Every fiber after those below it, with the component that renders it. */
-function walk(look: (fiber: Fiber, owner?: Function) => void, first = lastRoot?.current, owner?: Function): void {
+/** Every fiber after those below it. */
+function walk(look: (fiber: Fiber) => void, first = lastRoot?.current): void {
   for (let fiber = first; fiber; fiber = fiber.sibling) {
-    walk(look, fiber.child, componentOf(fiber) ?? owner);
-    look(fiber, owner);
+    walk(look, fiber.child);
+    look(fiber);
   }
 }
 
-fps.longestList = () => {
-  let longest: { owner?: Function; count: number } = { count: 0 };
-  walk((fiber, owner) => {
-    let count = 0;
-    for (let child = fiber.child; child; child = child.sibling) count++;
-    if (count > longest.count) longest = { owner: componentOf(fiber) ?? owner, count };
-  });
-  return { type: longest.owner ? typeId(longest.owner) : -1, count: longest.count };
-};
+function childrenOf(node: Fiber): Fiber[] {
+  const inner = node.component?.subTree ?? node.suspense?.activeBranch;
+  if (inner) return [inner];
+  const children: Fiber[] = Array.isArray(node.children) ? node.children : [];
+  for (let child = node.child; child; child = child.sibling) children.push(child);
+  return children;
+}
+
+/** The longest list, all lists, and how much each component renders, in React and in Vue. */
+function overview() {
+  const lists: { type: number; code: string; tag: string; count: number; isKeyless: boolean }[] = [];
+  const parts: Record<string, number> = {};
+  const visit = (node: Fiber, owner?: Function): number => {
+    owner = componentOf(node) ?? owner;
+    const children = childrenOf(node);
+    const [tag = "", ...others] = new Set(children.map(nameOf));
+    const isKeyless = !others.length && children.every(({ key }) => key === null);
+    if (children.length >= 10)
+      lists.push({ type: owner ? typeId(owner) : -1, code: String(owner), tag, count: children.length, isKeyless });
+    const weight = children.reduce((sum, child) => sum + visit(child, owner), 1);
+    parts[nameOf(node)] = (parts[nameOf(node)] ?? 0) + weight;
+    return weight;
+  };
+  const root = lastRoot?.current ?? Reflect.get(document.getElementById("root")!, "_vnode");
+  const size = root ? visit(root) : 0;
+  const longest = lists.reduce((a, b) => (b.count > a.count ? b : a), { type: -1, tag: "", count: 0 });
+  return { ...longest, lists, size, parts, nodes: fps.domNodes() };
+}
+fps.longestList = overview;
+export type Overview = ReturnType<typeof overview>;
 
 /** An error boundary keeps errors to itself; React only tells the console. */
 let logged: unknown;
@@ -121,7 +148,7 @@ function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number
   const { change, provider } = contextChange(prev, fiber);
   const render: RenderRecord = {
     type: typeId(type),
-    name: String(fiber.type.displayName ?? Reflect.get(type, "displayName") ?? type.name).replace(/\$\d+$/, ""),
+    name: nameOf(fiber),
     keys,
     parents,
     weight: 1,

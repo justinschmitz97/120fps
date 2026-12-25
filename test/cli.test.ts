@@ -98,6 +98,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       [
         ["Nested.tsx", "remount", "const Item ="],
         ["Keys.tsx", "remount", "<Item key="],
+        ["Unkeyed.tsx", "remount", "<li>"],
         ["Cascade.tsx", "cascade", "useEffect(() =>"],
         ["Context.tsx", "wasted-renders", "value={{"],
       ],
@@ -110,6 +111,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
         ["Styles.tsx", "style-injection", "insertRule"],
         ["Superlinear.tsx", "superlinear", "names.filter("],
         ["Idle.tsx", "idle-work", "setInterval"],
+        ["Frames.tsx", "idle-work", "requestAnimationFrame(next)"],
       ],
     ],
   ])("names the causes %s at their lines", async (_, expected) => {
