@@ -91,7 +91,6 @@ export async function start(harness: ReactHarness): Promise<void> {
     update: () => draw(),
     unmount: () => display(null),
   };
-  fps.ready = true;
 }
 
 /** Component Story Format: args, render functions and decorators, as Storybook applies them. */

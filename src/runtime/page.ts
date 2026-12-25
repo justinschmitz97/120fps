@@ -59,6 +59,7 @@ interface State {
   /** A stand-in for a server action has returned nothing since the last look at the errors. */
   calledAction?: boolean;
   isLate: boolean;
+  notes: string[];
   ready: boolean;
   /** Whether the app gets every frame, or only those that a step waits for. */
   isLive: boolean;
@@ -89,7 +90,7 @@ declare global {
 
 const look = { domNodes, lacks, unknownTags, handlersOf, labelOf };
 const api = { ...look, report, takeErrors, settle, finishAnimations, step };
-const empty = { errors: [], scenes: [], types: [], commits: null, handles: null, measured: null };
+const empty = { errors: [], notes: [], scenes: [], types: [], commits: null, handles: null, measured: null };
 const fps = (window.__fps = { ...api, ...empty, ready: false, isLive: true, isLate: false } as unknown as Page);
 
 // --- errors ---
@@ -289,13 +290,14 @@ function unknownTags(): string[] {
     .flatMap(({ localName }) => (customElements.get(localName) ? [] : [localName]));
 }
 
+const CONTAINERS = "dialog,[role$=dialog],[role=listbox],[role=menu],[role=tablist],ul,ol,table";
 /** What a user would call this control. */
 function labelOf(element: Element): string {
   const field = element as HTMLInputElement;
   const ids = element.getAttribute("aria-labelledby")?.split(" ") ?? [];
   const labelledBy = ids.map((id) => document.getElementById(id)?.textContent).join(" ");
-  // A list or a dialog is not called by everything in it.
-  const isContainer = element.matches("dialog,[role$=dialog],[role=listbox],[role=menu],[role=tablist],ul,ol,table");
+  // A list, a dialog or an editor is not called by everything in it.
+  const isContainer = element.matches(`${CONTAINERS},[contenteditable]`);
   const icon = element.querySelector("img[alt],svg[aria-label],svg title");
   const text =
     element.getAttribute("aria-label") ||

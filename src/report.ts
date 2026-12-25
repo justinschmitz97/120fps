@@ -102,9 +102,10 @@ const labelled = ({ title, metric, also, status, ...finding }: Finding): Finding
 });
 
 function untriedLines({ untried }: Report): string[] {
-  const names = untried.slice(0, 3).map(({ control }) => control);
-  const list = `${names.join(", ")}${untried.length > 3 ? ", …" : ""}`;
-  return untried.length ? ["", `  not tried: ${untried.length} (${list}), each with its reason in --json`] : [];
+  // Nobody waits for the rest.
+  const names = untried.map(({ control }) => control).filter((name) => !/(^|→ )(hover|drop|drag|scroll) /.test(name));
+  const list = `${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}`;
+  return names.length ? ["", `  not tried: ${names.length} (${list}), each with its reason in --json`] : [];
 }
 
 function measured(report: Report): string[] {

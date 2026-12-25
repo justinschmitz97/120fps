@@ -42,6 +42,8 @@ export interface BundleInput {
   madeUp?: Record<string, string>;
   /** The app's own providers. */
   shell?: Map<string, string>;
+  /** What the page has on `<html>` and `<body>`; null to leave it out. */
+  frame?: ReturnType<typeof findDocumentAttributes> | null;
   /** Readable error messages instead of production's error codes. */
   development?: boolean;
   /** The other side of `--vs`: file contents that replace the ones on disk. */
@@ -167,6 +169,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   notes.push(...env.notes);
   const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;
   const reachable: Reachable = new Map();
+  const { frame = findDocumentAttributes(project, notes, input.file) } = input;
   const config: InlineConfig = {
     ...vite.mergeConfig(defaults(input, env), ownConfig),
     configFile: false,
@@ -176,7 +179,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
     ...(!own.css?.postcss && { css: { ...own.css, postcss: await loadPostcss(project) } }),
     plugins: [
-      harnessPlugin(input, styles, vite, reachable, notes),
+      harnessPlugin({ ...input, frame }, styles, vite, reachable, notes),
       shimPlugin(project, notes, input.file),
       await reactCompiler(project, notes, compiling),
       ownPlugins,
@@ -206,7 +209,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       },
     },
   };
-  const result = await vite.build(config).catch((error) => {
+  const building = vite.build(config).catch((error) => {
     const { plugin, hook } = error.errors?.[0] ?? error;
     const index = ownPlugins?.findIndex(({ name }) => name === plugin) ?? -1;
     // One that fails on a file says what is wrong with that file.
@@ -218,8 +221,15 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       throw /resolve|could not load/i.test(plainText(second)) ? error : second;
     });
   });
-  const [{ output }] = [result].flat() as [Rollup.RollupOutput];
-  return assemble(output, input, reachable, notes, path.resolve(project.appRoot, own.publicDir || "public"));
+  try {
+    const [{ output }] = [await building].flat() as [Rollup.RollupOutput];
+    return assemble(output, input, reachable, notes, path.resolve(project.appRoot, own.publicDir || "public"));
+  } catch (error) {
+    if (!frame?.without) throw error;
+    const built = await build({ ...input, frame: null }, notes);
+    notes.push(frame.without);
+    return built;
+  }
 }
 
 async function loadVite(project: Project, notes: string[]): Promise<typeof import("vite")> {
@@ -348,10 +358,9 @@ function harnessPlugin(
   reachable: Reachable,
   notes: string[],
 ): Plugin {
-  const { file, project, overlay } = input;
+  const { file, project, overlay, frame } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, source]) => [shellId(from), source]));
-  const layout = findDocumentAttributes(project, notes);
-  if (layout) shells.set(layout.id, layout.source);
+  if (frame) shells.set(frame.id, frame.source);
   const showsPages = /router-?view/i.test(overlay?.get(file) ?? readFileSync(file, "utf8"));
   return {
     name: "120fps",
@@ -394,7 +403,7 @@ function harnessPlugin(
       return (overlay && deletedFile(id, importer, overlay)) ?? (isBare ? workspaceSource(id, importer) : undefined);
     },
     load(id) {
-      if (id === ENTRY) return (layout ? `import "${layout.id}";\n` : "") + entrySource(input, styles.length);
+      if (id === ENTRY) return entrySource(input, styles.length);
       if (id === "\0empty:120fps") return "";
       // Usually an optional package, required inside a try.
       if (id.startsWith("\0missing:")) return `throw new Error("Cannot find module '${id.slice(9)}'");`;
@@ -496,7 +505,7 @@ function workspaceSource(id: string, importer: string): string | undefined {
 }
 
 function entrySource(input: BundleInput, styleCount: number): string {
-  const { file, project, exportName, setup, stories, sidecar, libraries } = input;
+  const { file, project, exportName, setup, stories, sidecar, libraries, frame } = input;
   const isVue = project.framework === "vue";
   const providers = allProviders(input);
   const from = (target: string) => JSON.stringify(posix(target));
@@ -528,6 +537,10 @@ import { createRoot } from "react-dom/client";
 import { start } from ${from(path.join(RUNTIME, "react.js"))};
 const h = React.createElement;
 await start({ React, createRoot, flushSync, ${given}, exportName: ${JSON.stringify(exportName)}, providers: [${wraps}] });`,
+    // What a layout imports may be part of this file, so it is not awaited, and what it throws is not the component's fault.
+    frame?.without
+      ? `import("${frame.id}").catch(() => __fps.notes.push(${JSON.stringify(frame.without)})).then(() => (__fps.ready = true));`
+      : `${frame ? `import "${frame.id}";` : ""} __fps.ready = true;`,
   ].join("\n");
 }
 

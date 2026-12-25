@@ -60,7 +60,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     expect(code).toBe(1);
   });
 
-  const NO_CHANGE = "nothing on the page changed, so there is nothing to time";
+  const NO_CHANGE = "nothing in the document changed, so there is nothing to time";
   const listed = ({ untried }: Report) => untried.map(({ control, reason }) => `${control}: ${reason}`);
 
   it("uses fields and keys like a person and names what it leaves out", async () => {
@@ -127,6 +127,161 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       'click "File" → click "Delete"',
     ]);
     expect(listed(reports[0]!)).toEqual(['click "Close": only the first 8 controls are measured']);
+  });
+
+  it("finds each control again and says why it leaves one out", async () => {
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "app/layout.tsx": `import { theme } from "../theme";\nexport default () => <html lang={theme} />;\n`,
+      "theme.ts": `export const theme = "dark";\nthrow new Error("THEME is missing");\n`,
+      "Search.tsx": `import { useState } from "react";
+const Field = ({ name, from, hits }: { name: string; from: number; hits: string[] }) => {
+  const [text, setText] = useState("");
+  const [picked, pick] = useState("");
+  const found = text.length < from ? [] : hits.filter((hit) => hit.toLowerCase().includes(text));
+  return (
+    <div>
+      <input aria-label={name} onChange={(event) => setText(event.target.value.toLowerCase())} />
+      <p>{picked}</p>
+      <section>{found.map((hit) => <button key={hit} onClick={() => pick(hit)}>{hit}</button>)}</section>
+    </div>
+  );
+};
+export default () => (
+  <>
+    <Field name="City" from={1} hits={["Paris", "Oslo", "Accra"]} />
+    <Field name="Name" from={3} hits={["Hannah", "Bob"]} />
+  </>
+);
+`,
+      "Signup.tsx": `import { useState } from "react";
+export default function Signup() {
+  const [log, setLog] = useState("");
+  const send = (event: React.FormEvent) => (event.preventDefault(), setLog("sent"));
+  return (
+    <>
+      <form onSubmit={send}>
+        <label><input type="checkbox" required /> Terms</label>
+        <label><input type="radio" name="plan" required /> Free</label>
+        <select aria-label="Country" required><option value="">Choose</option><option>DE</option></select>
+        <input aria-label="Seats" type="number" min={18} max={19} />
+        <input aria-label="Code" pattern="[0-9]{5}" required />
+        <button>Buy</button>
+      </form>
+      <form onSubmit={send}>
+        <input aria-label="Coupon" pattern="AB-[0-9]{2}" required />
+        <button>Redeem</button>
+      </form>
+      {log && <p>Thanks</p>}
+    </>
+  );
+}
+`,
+      "Shadow.tsx": `import { useState } from "react";
+export default function Shadow() {
+  const [clicks, setClicks] = useState(0);
+  const draw = (host: HTMLElement | null) => {
+    if (host) (host.shadowRoot ?? host.attachShadow({ mode: "open" })).innerHTML = String(clicks);
+  };
+  return <div><span ref={draw} /><button onClick={() => setClicks(clicks + 1)}>Go</button></div>;
+}
+`,
+      "Texts.tsx": `import { useState } from "react";
+let mounts = 0;
+export default function Texts() {
+  const [order] = useState(Math.random);
+  const [name] = useState(() => "x".repeat(40 + mounts++));
+  const [log, setLog] = useState("");
+  return (
+    <div>
+      <button onClick={() => setLog("order")}>Order {order}</button>
+      <button onClick={() => setLog("name")}>{name}</button>
+      {log}
+    </div>
+  );
+}
+`,
+      "Wizard.tsx": `import { useState } from "react";
+export default function Wizard() {
+  const [step, setStep] = useState(1);
+  const finish = () => setStep(3);
+  return (
+    <div>
+      <h2>Step {step}</h2>
+      {step === 1 ? <button onClick={() => setStep(2)}>Next</button> : <button onClick={finish}>Finish</button>}
+    </div>
+  );
+}
+`,
+    });
+    const { reports } = await measure(root, ".");
+    const byFile = reports.toSorted((a, b) => a.file.localeCompare(b.file));
+    const names = byFile.map(({ file, metrics }) => [file, ...metrics.slice(2).map(({ name }) => name)]);
+    const stable = (texts: string[]) => texts.map((text) => text.replaceAll(/0\.\d+|xx+/g, "…"));
+    expect(names.map(stable)).toEqual([
+      ["app/layout.tsx"],
+      [
+        "Search.tsx",
+        'type "City"',
+        'type "Name"',
+        'type "City" → click "Paris"',
+        'type "City" → click "Accra"',
+        'type "Name" → click "Hannah"',
+      ],
+      ["Shadow.tsx", 'click "Go"'],
+      [
+        "Signup.tsx",
+        'click "Buy"',
+        'type "Seats"',
+        'type "Code"',
+        'type "Coupon"',
+        'click "Terms"',
+        'click "Free"',
+        'press ArrowDown in "Country"',
+      ],
+      ["Texts.tsx", 'click "Order …"'],
+      ["Wizard.tsx", 'click "Next"', 'click "Next" → click "Finish"'],
+    ]);
+    const isHere = (text: string) => !text.includes("only the first 8 controls");
+    const CHANGES = "its text or its place changes with each page load";
+    expect(stable(byFile.flatMap(listed).filter(isHere))).toEqual([
+      'click "Redeem": no made-up value fits "Coupon", so the form is not sent',
+      `click "……": ${CHANGES}`,
+      `click "Order …" → click "……": ${CHANGES}`,
+    ]);
+    expect(byFile[1]!.notes).toContain(
+      "Measured without what app/layout.tsx writes on <html> and <body>, since that does not run in a browser.",
+    );
+  });
+
+  it("counts a control in thousands of rows once and still reaches what comes after them", async () => {
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Table.tsx": `import { useState } from "react";
+const ROWS = Array.from({ length: 6000 }, (_, index) => index);
+export default function Table() {
+  const [log, setLog] = useState("");
+  return (
+    <div>
+      {ROWS.map((row) => (
+        <p key={row}>
+          <button onClick={() => setLog("edit")}>Edit {row}</button>
+          <button onClick={() => setLog("delete")}>Delete {row}</button>
+        </p>
+      ))}
+      <form onSubmit={(event) => (event.preventDefault(), setLog("saved"))}>
+        <button>Save</button>
+      </form>
+      {log}
+    </div>
+  );
+}
+`,
+    });
+    const { reports } = await measure(root, "Table.tsx");
+    expect(reports[0]!.metrics.map(({ name }) => name)).toContain('click "Save"');
+    const again = "the same control in another row of a list (5999 alike)";
+    expect(listed(reports[0]!)).toEqual([`click "Edit 1": ${again}`, `click "Delete 1": ${again}`]);
   });
 
   it("reports a component that throws and still measures the next one", async () => {

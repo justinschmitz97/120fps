@@ -13,26 +13,23 @@ export interface Interaction {
   key?: string;
   /** What is typed before the key, without being measured. */
   text?: string;
-  /** The control's own text, to notice when another one is in its place. */
+  /** The control's own text without what a counter or a random id changes, to notice when another one is in its place. */
   label: string;
+  /** What it does: its action and the code behind it. */
+  id: string;
+  /** In a list the text says which row it is, not which control. */
+  isInRow: boolean;
   /** What has to be clicked first for this element to exist. */
   after?: Interaction;
 }
 
-/** What each type of field accepts. */
-const VALUES: Record<string, string> = {
-  email: "anna@example.com",
-  url: "https://example.com",
-  tel: "2025550100",
-  number: "12",
-  date: "2024-01-15",
-  time: "10:30",
-  month: "2024-01",
-  week: "2024-W03",
-  "datetime-local": "2024-01-15T10:30",
-};
+/** Some of these fit any type of field, and long ones or those of one kind of character many patterns. */
+const TEXTS = [
+  ..."anna anna@example.com https://example.com 12 2024-01-15 10:30 2024-01 2024-W03 2024-01-15T10:30".split(" "),
+  ...Array.from({ length: 60 }, (_, index) => "1aA"[index % 3]!.repeat(index / 3 + 1)),
+];
 
-const ORDER = [/^click submit/, /^type/, /^click/, /^press Arrow/, /^drag/, /^press/, /^scroll/];
+const ORDER = [/^click submit/, /^type/, /^click/, /^press Arrow/, /^drag/, /^press/, /^scroll/, /^/];
 const NEVER: Record<string, string> = {
   upload: "no file is picked",
   hover: "hovering is not measured",
@@ -49,14 +46,18 @@ async function findControls(NEVER: Record<string, string>) {
   /** Where nobody listens, a click would only measure the browser. */
   const reactsToClick = (element: Element | null): boolean =>
     !!element && (!!handlerOf(element, POINTER) || reactsToClick(element.parentElement));
+  const all = document.querySelectorAll("*");
+  const tagOf = ({ tagName }: Element) => tagName;
+  /** The children of each element by tag, once, since thousands of rows ask for the same ones. */
+  const children = new Map(Array.from(all, (parent) => [parent, Map.groupBy(parent.children, tagOf)] as const));
   /** Leaves out which row of a list it is, so that the same control in every row has the same place. */
   const placeOf = (element: Element, isRow = false): string => {
     if (element === document.body) return "";
-    const siblings = [...element.parentElement!.children].filter(({ tagName }) => tagName === element.tagName);
+    const siblings = children.get(element.parentElement!)!.get(element.tagName)!;
     const looksLike = ({ className, childElementCount }: Element) =>
       className === element.className && childElementCount === element.childElementCount;
     const isList = siblings.length > 8 || (isRow && siblings.length > 2 && siblings.every(looksLike));
-    return `${placeOf(element.parentElement!, true)}>${element.tagName}${isList ? "" : siblings.indexOf(element)}`;
+    return `${placeOf(element.parentElement!, true)}>${element.tagName}${isList ? "*" : siblings.indexOf(element)}`;
   };
   const pathOf = (element: Element): number[] =>
     element === document.body
@@ -119,13 +120,10 @@ async function findControls(NEVER: Record<string, string>) {
     if (scrolls.length) return scrolls;
     return handlerOf(element, /^(mouse|pointer)(enter|over|move)/) ? ["hover"] : [];
   };
-  type Found = { action: string; label: string; tag: string; code: string; path: number[] };
-  const found: (Found & { reason?: string; count: number })[] = [];
-  /** Alike ones that are left out are listed once, with their number. */
-  const left = new Map<string, { count: number }>();
-  const seen = new Set<string>();
+  type Found = { action: string; label: string; tag: string; code: string; path: number[]; place: string };
+  /** By place and action, so that the rows of a list count once. */
+  const found = new Map<string, Found & { reason?: string; count: number }>();
   for (const element of document.body.querySelectorAll("*")) {
-    if (found.length > 200) break;
     if (element.closest("[aria-hidden=true],[inert]")) continue;
     // Behind a styled checkbox is often a hidden one, and the label is what gets clicked.
     const control = element instanceof HTMLLabelElement ? element.control : null;
@@ -137,32 +135,31 @@ async function findControls(NEVER: Record<string, string>) {
     if ((!actions.length && !isNative) || !isVisible(element)) continue;
     const role = element.getAttribute("role");
     const tag = `<${role && !element.matches("input") ? role : element.tagName.toLowerCase()}>`;
-    const label = labelOf(element);
+    const place = placeOf(element);
     for (const action of actions.length ? actions : [target.matches(FIELDS) ? "type" : "click"]) {
       // Fields that look alike are still different ones when they are not called the same.
       const isField = target.matches(FIELDS) && !action.startsWith("click");
-      const id = `${placeOf(element)} ${isField ? label : ""} ${action}`;
-      const repeated = seen.has(id) ? "the same control in another row of a list" : undefined;
-      const reason = actions.length ? (NEVER[action] ?? repeated) : isDisabled ? "disabled" : "nothing listens to it";
-      const key = `${action} ${label || tag} ${reason}`;
-      const alike = left.get(key);
-      if (alike) {
-        alike.count++;
-        continue;
+      const unusable = actions.length ? NEVER[action] : isDisabled ? "disabled" : "nothing listens to it";
+      // Asked for of each of thousands of rows, `labels` would slow the page down for good.
+      const id = `${place} ${isField ? labelOf(element) : ""} ${action} ${unusable}`;
+      const isRepeated = !unusable && found.has(id);
+      const key = isRepeated ? `${id} again` : id;
+      const alike = found.get(key);
+      if (alike) alike.count++;
+      else {
+        const reason = isRepeated ? "the same control in another row of a list" : unusable;
+        const handler = handlerOf(target, action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/);
+        const [label, code] = [labelOf(element), String(handler ?? "")];
+        found.set(key, { action, label, tag, code, path: pathOf(element), place, reason, count: 1 });
       }
-      const handler = handlerOf(target, action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/);
-      const entry = { action, label, tag, code: String(handler ?? ""), path: pathOf(element), reason, count: 1 };
-      found.push(entry);
-      if (reason) left.set(key, entry);
-      else seen.add(id);
     }
   }
   const { scrollHeight, clientHeight } = document.documentElement;
   const globals = [window, document].flatMap((target) => handlersOf(target));
   if (scrollHeight > clientHeight && globals.some(([name]) => name === "scroll"))
-    found.push({ action: "scroll y", label: "", tag: "the page", code: "", path: [], count: 1 });
+    found.set("", { action: "scroll y", label: "", tag: "the page", code: "", path: [], place: "", count: 1 });
   const shortcuts = globals.flatMap(([name, handler]) => (name.startsWith("key") ? [String(handler)] : []));
-  return { found, shortcuts };
+  return { found: [...found.values()], shortcuts };
 }
 
 /** The controls a user can reach right now, the main one first, and those that are left out. */
@@ -172,10 +169,11 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
   const lateClicks = found.filter(({ action, reason }) => action === "click" && !reason).slice(5);
   const rankOf = (control: (typeof found)[number]) =>
     lateClicks.includes(control) ? ORDER.length : ORDER.findIndex((pattern) => pattern.test(control.action));
+  found.sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || rankOf(a) - rankOf(b));
   const timesUsed = new Map<string, number>();
   const controls: Interaction[] = [];
   const untried: Report["untried"] = [];
-  for (const { action, label, tag, code, path: place, reason, count } of found.sort((a, b) => rankOf(a) - rankOf(b))) {
+  for (const { action, label, tag, code, path: indexes, place, reason, count } of found.slice(0, 200)) {
     const [kind, key] = action.split(" ") as [Interaction["kind"], string?];
     // The text of whatever scrolls says nothing about it.
     const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
@@ -188,28 +186,25 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     }
     const used = (timesUsed.get(name) ?? 0) + 1;
     timesUsed.set(name, used);
-    controls.push({ kind, key, label, path: place, name: used > 1 ? `${name} (${used})` : name });
+    const isInRow = place.includes("*");
+    const own = { kind, key, id: `${action} ${code}`, isInRow, path: indexes, label: label.replace(/\S*\d\S*/g, "") };
+    controls.push({ ...own, name: used > 1 ? `${name} (${used})` : name });
   }
   // Those of a library are no shortcuts: it notices how the user moves the focus.
   if (shortcuts.some((code) => locateCode(stage, code)))
     untried.push({ control: "keyboard shortcuts", reason: "which keys they use is not known" });
-  if (found.length > 200) untried.push({ control: "all further controls", reason: "only the first 200 are looked at" });
+  if (found.length > 200) untried.push({ control: "all further controls", reason: "only the first 200 are listed" });
   return { controls, untried };
 }
 
 /** Runs in the page: all that can be seen of it. A click moves the focus by itself, a key only when somebody reads it. */
-function lookAt(isKey: boolean): string {
+export function lookAt(isKey: boolean): string {
   const states = [...document.querySelectorAll("*")].map((element) => {
     const { value, checked, scrollTop, scrollLeft } = element as HTMLInputElement;
-    return `${value} ${checked} ${scrollTop} ${scrollLeft} ${isKey && element === document.activeElement}`;
+    return `${value} ${checked} ${scrollTop} ${scrollLeft} ${isKey && element === document.activeElement} ${element.shadowRoot?.innerHTML}`;
   });
   // A handler that only throws has an effect as well.
   return `${document.documentElement.outerHTML} ${states} ${window.__fps.errors.length}`;
-}
-
-export async function watch(stage: Stage, { kind }: Interaction): Promise<() => Promise<boolean>> {
-  const before = await stage.run(lookAt, kind === "press");
-  return async () => (await stage.run(lookAt, kind === "press")) !== before;
 }
 
 /** Onto the first of its list, the first one onto the last: where it lands, the order is another. */
@@ -221,33 +216,48 @@ function dropPoint(path: number[]) {
   return { x: x + width / 2, y: y + height / 2 + (other === element ? 80 : 0) };
 }
 
-/** Brings the page to where the interaction can happen. Returns false when its control is not there. */
-export async function prepare(stage: Stage, interaction: Interaction): Promise<boolean | "covered"> {
+/** Brings the page to where the interaction can happen. Returns false when its control is not there, or why it is no use. */
+export async function prepare(stage: Stage, interaction: Interaction): Promise<boolean | string> {
   if (interaction.after) {
     if ((await prepare(stage, interaction.after)) !== true) return false;
     await perform(stage, interaction.after);
   }
   const point = await stage.run(
-    async ({ path, kind, key, label, VALUES }) => {
-      await window.__fps.finishAnimations();
+    async ({ path, kind, key, label, TEXTS }) => {
+      const { finishAnimations, labelOf, settle } = window.__fps;
+      await finishAnimations();
       if (!path.length) {
         window.scrollTo(0, 0);
         return { x: innerWidth / 2, y: innerHeight / 2 };
       }
-      const element = path.reduce<Element | undefined>((parent, index) => parent?.children[index], document.body);
-      if (!element || window.__fps.labelOf(element) !== label) return;
-      element.scrollIntoView({ block: "center", behavior: "instant" });
-      const { form, type } = element as HTMLInputElement;
+      const find = () => path.reduce<Element | undefined>((parent, index) => parent?.children[index], document.body);
+      let element = find();
+      if (!element || labelOf(element).replace(/\S*\d\S*/g, "") !== label) return;
+      const { form, type, formNoValidate } = element as HTMLInputElement;
       const isSent = key === "Enter" || (kind === "click" && type === "submit");
       const own = /Enter|ArrowUp/.test(key ?? "") ? [element] : [];
-      for (const field of [...own, ...(isSent && form ? form.elements : [])]) {
-        const isText = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
-        if (!isText || field.value || /file|hidden/.test(field.type)) continue;
+      const inputs = [...own, ...(isSent && form ? form.elements : [])] as HTMLInputElement[];
+      for (const box of inputs) if (box.matches("[type=checkbox]:invalid,[type=radio]:invalid")) box.click();
+      for (const field of inputs.filter((one) => one.willValidate && !/file|submit|image|box|radio/.test(one.type))) {
+        const { type, value, min, max, placeholder, validity } = field;
+        const options = [...field.querySelectorAll<HTMLOptionElement>("option:enabled")].map((option) => option.value);
+        if (validity.valid && (value || options.length)) continue;
         // React overrides the setter of the element itself to notice changes.
         const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
-        setter.call(field, VALUES[field.type] ?? "anna");
+        const texts = [...(type === "tel" ? ["2025550100"] : []), ...TEXTS, min, max, placeholder];
+        for (const text of options.length ? options : texts) {
+          setter.call(field, text);
+          if (field.value && validity.valid) break;
+        }
         for (const event of ["input", "change"]) field.dispatchEvent(new Event(event, { bubbles: true }));
       }
+      // What was filled in may draw the form anew.
+      if (inputs.length) await settle();
+      element = find() ?? element;
+      const isChecked = /Enter|submit/.test(key ?? "") && !form?.noValidate && !formNoValidate;
+      const invalid = isChecked && form?.querySelector<HTMLInputElement>(":is(input,select,textarea):invalid");
+      if (invalid) return `no made-up value fits "${labelOf(invalid) || invalid.type}", so the form is not sent`;
+      element.scrollIntoView({ block: "center", behavior: "instant" });
       const { left, right, top, bottom } = element.getBoundingClientRect();
       const spots = [0.5, 0.1, 0.9].flatMap((x) =>
         [0.5, 0.1, 0.9].map((y) => ({
@@ -259,25 +269,19 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
         (element as HTMLElement).focus();
         return spots[0];
       }
-      const inner = (x: number, y: number) =>
-        document.elementFromPoint(x, y)?.closest("button,a,input,select,textarea");
-      const free = spots.filter(({ x, y }) => element.contains(document.elementFromPoint(x, y)));
-      return free.find(({ x, y }) => [element, null, undefined].includes(inner(x, y))) ?? free[0] ?? "covered";
+      const topmost = ({ x, y }: { x: number; y: number }) => document.elementFromPoint(x, y);
+      const free = spots.filter((spot) => element.contains(topmost(spot)));
+      const clear = free.find((at) => [element, null].includes(topmost(at)!.closest("a,button,input,select,textarea")));
+      return clear ?? free[0] ?? "something else covers it";
     },
-    { ...interaction, after: undefined, VALUES },
+    { ...interaction, after: undefined, id: undefined, TEXTS },
   );
-  if (!point || point === "covered") return point ?? false;
+  if (typeof point !== "object") return point ?? false;
   await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
   if (interaction.text) await withLimit(stage.page.keyboard.type(interaction.text), interaction.name);
   await stage.run(() => window.__fps.settle());
   return true;
 }
-
-/** Some fields only react from the third letter on. */
-export const withMoreText = (interaction: Interaction): Interaction => ({
-  ...interaction,
-  ...(interaction.key === "a" ? { key: "n", text: "an" } : { key: "3", text: "12" }),
-});
 
 export async function perform(stage: Stage, interaction: Interaction): Promise<void> {
   const { mouse, keyboard } = stage.page;

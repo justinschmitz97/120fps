@@ -187,16 +187,22 @@ describe("the report", () => {
     const shown = lines({
       metrics: [metric("mount", 1643)],
       findings: [{ ...finding, status: "remaining", also: ["update"] }],
-      untried: ["A", "B", "C", "D"].map((control) => ({ control, reason: "covered" })),
+      untried: ["click A", "hover A", "type B", "press C", "click A → scroll D", "click A → click D"].map(
+        (control) => ({
+          control,
+          reason: "covered",
+        }),
+      ),
     });
     expect(shown).toEqual(
       expect.arrayContaining([
         "mount 1.64 s still over budget (50 ms)",
         "1. remaining: formatRow is slow",
         "src/rows.ts:12 ~80 ms of mount (also update)",
-        "not tried: 4 (A, B, C, …), each with its reason in --json",
+        "not tried: 4 (click A, type B, press C, …), each with its reason in --json",
       ]),
     );
+    expect(lines({ untried: [{ control: "hover A", reason: "" }] }).join()).not.toContain("not tried");
   });
 
   it("wraps between words, below the start of the text, and keeps places in one piece", () => {

@@ -78,17 +78,20 @@
   - dialog: Escape; `listbox`, `menu`, `tablist`: Escape too
 - first 8 measured; + ≤ 3 new ones per action that reveals them, ≤ 12 in all
 - after 60 s: rest not tried
-- same control in every row of list counts once; so do > 8 equal siblings
+- same control in every row of list counts once, before any limit; so do > 8
+  equal siblings
   - rows: > 8 siblings, or ≥ 3 with same class and number of children
   - fields: only with same name
 - one control may get several actions: click and scroll
 - clicks: only where control or something around it listens; at point where
   nothing covers it
 - hidden checkbox or radio: its visible label
-- text fields: first letter, or third if that costs more; then, with key
-  handler or form's submit handler: Enter, Escape
+- text fields: first letter, or third if that shows more nodes, or as many and
+  costs more; then, with key handler or form's submit handler: Enter, Escape
 - date and time fields: hold valid value, then ArrowUp
-- submit and Enter: empty text fields of form filled first
+- submit and Enter: fields of form filled first until browser accepts them:
+  required boxes and lists, `min`, `max`, simple `pattern`
+  - no value fits: left out, names field
 - drag: draggable element, by pointer to first of its list; first one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
@@ -98,7 +101,11 @@
     drop target, hover, upload, keyboard shortcuts of project
 - name: accessible name ≤ 40 chars, else tag or role and `file:line` of handler
   - dialog and list: never named by their content
-- control with other text than at start: tried again on new page
+- found again by place and text, words with digits aside; else tried on new
+  page; still not there: left out
+- new after an action: other text or handler, so `Next` → `Finish` counts
+  - in rows of list, or without text: other place or handler
+- `untried`: 200 at most, clicks before hovers
 
 ## when a component does not mount
 

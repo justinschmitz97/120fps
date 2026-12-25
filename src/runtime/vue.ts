@@ -68,5 +68,4 @@ export async function start(harness: VueHarness): Promise<void> {
     update: () => void tick.value++,
     unmount: () => void (shown.value = () => null),
   };
-  fps.ready = true;
 }

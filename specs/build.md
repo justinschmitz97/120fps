@@ -110,6 +110,7 @@
   - `NuxtImg`, `NuxtPicture` of `@nuxt/image`: plain `<img>`
 - images, links and routers render, but navigate nowhere
 - Next static image import: `src`, `width`, `height`, `blurDataURL`
+  - size cannot be read, like pointer of Git LFS: without it, note names file
 - `next/font`, also from packages like `geist`: `className`, `variable`, `style`
   - local: project's files loaded
   - Google: family `__Name` then `fallback` | generic family; note names fonts
@@ -134,7 +135,10 @@
   - from `index.html` | `public/index.html`, without placeholders
   - from root layout | `_document` | entry file: values and spreads
     - needs parameter, `await` or a hook: left out
-    - `cn(…)` or template with such a part: the other parts of the class
+    - `cn(…)`, `[…].filter(…).join(" ")` or template with such a part: the other
+      parts of the class
+    - code it needs does not build or throws: left out, with note
+  - several root layouts: nearest above component, else first, with note
 - stylesheet links to other hosts in these files: note names them
 
 ## providers
