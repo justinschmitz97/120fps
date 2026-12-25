@@ -271,7 +271,7 @@ describe("render problems", () => {
 
   it("finds who passes the new prop, past the wrappers of a package", () => {
     const components = [row, { name: "Box" }, { name: "List", at: { file: FILE, line: 1 } }];
-    const [found] = findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost);
+    const [found] = findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost, 100);
     expect(found).toMatchObject({
       at: { file: FILE, line: 4 },
       title: expect.stringContaining("List passes a new `onPick`"),
@@ -279,11 +279,11 @@ describe("render problems", () => {
   });
 
   it("charges a slow function to the component that calls it, and not to what renders beside it", () => {
-    const components = [row, { name: "List", at: { file: FILE, line: 1 }, scriptShare: 0.9 }];
+    const components = [row, { name: "List", at: { file: FILE, line: 1 }, scriptShare: 0.5 }];
     const parent: RenderRecord = { ...render, type: 1, name: "List", wasted: undefined, keys: [], parents: [] };
     const commits = [commit({ rerendered: 2, weight: 20, renders: [parent, { ...render, parents: [1] }] })];
-    // Half of the tenth that is left to React.
-    expect(findRenderProblems(stageOf(list), commits, components, cost, 0.9)[0]!.ms).toBeCloseTo(5);
+    // Half of what React itself took; the rest of the 100 ms belongs to nobody here.
+    expect(findRenderProblems(stageOf(list), commits, components, cost, 10)[0]!.ms).toBeCloseTo(5);
   });
 
   it.each([
@@ -294,20 +294,20 @@ describe("render problems", () => {
     const stage = stageOf(`function App() {\n${body.replace("\n", ";\n")}\n}\nconst Money = createContext(null);`);
     const components = [row, { name: "App", at: { file: FILE, line: 1 } }];
     const wasted: RenderRecord = { ...render, wasted: "context", keys: [], parents: [1] };
-    const [found] = findRenderProblems(stage, [commit({ renders: [wasted] })], components, cost);
+    const [found] = findRenderProblems(stage, [commit({ renders: [wasted] })], components, cost, 100);
     expect(found).toMatchObject({ title: expect.stringContaining(`: ${context} gets a new value`), at: { line } });
   });
 
   it("asks for one handler above the loop, and for state that is set from the old one", () => {
     const source = "function List() {\n  return ids.map((id) => <Row onPick={() => pick(id)} />);\n}";
     const components = [row, { name: "Box" }, { name: "List", at: { file: FILE, line: 1 } }];
-    const [found] = findRenderProblems(stageOf(source), [commit({ renders: [render] })], components, cost);
+    const [found] = findRenderProblems(stageOf(source), [commit({ renders: [render] })], components, cost, 100);
     expect(found!.fix).toMatch(/^Make one `onPick` for all of them above the loop.*setX\(\(old\) => …\)/);
   });
 
   it("does not ask for memo() around a component of a package", () => {
     const components = [{ name: "Row" }, { name: "List", at: { file: FILE, line: 1 } }];
-    expect(findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost)).toEqual([]);
+    expect(findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost, 100)).toEqual([]);
   });
 
   it.each([
@@ -321,7 +321,7 @@ describe("render problems", () => {
     ];
     const stage = stageOf("");
     Object.assign(stage.bundle, { assets: new Map([["/entry.js", effect]]), locate: () => ({ file: FILE, line: 7 }) });
-    expect(findRenderProblems(stage, commits, [row], cost)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
+    expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
   });
 
   it("ignores state that a package sets in its own effect", () => {
@@ -334,8 +334,10 @@ describe("render problems", () => {
       assets: new Map([["/entry.js", "() => setOpen(true)"]]),
       locate: () => ({ external: "big" }),
     });
-    expect(findRenderProblems(stage, commits, [row], cost)).toEqual([]);
+    expect(findRenderProblems(stage, commits, [row], cost, 100)).toEqual([]);
     Object.assign(stage.bundle, { locate: () => ({ file: FILE, line: 7 }) });
-    expect(findRenderProblems(stage, commits, [row], cost)).toMatchObject([{ id: "cascade", ms: 25, at: { line: 7 } }]);
+    expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([
+      { id: "cascade", ms: 25, at: { line: 7 } },
+    ]);
   });
 });

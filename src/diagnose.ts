@@ -70,9 +70,10 @@ export async function diagnose(
     return { name: name.replace(/\$\d+$/, "") || variable || "", at, scriptShare };
   });
 
+  const reactMs = measured.script * profiled.rendering;
   const candidates = [
     ...findSlowFunctions(stage, profiled.functions, cost, name),
-    ...findRenderProblems(stage, commits, components, cost, profiled.explained).filter(({ at }) => at),
+    ...findRenderProblems(stage, commits, components, cost, reactMs).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
   if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection"))

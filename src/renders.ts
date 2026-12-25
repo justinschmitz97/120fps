@@ -17,15 +17,15 @@ export const IN_PLACE = "What it shows has to be replaced by a new object then, 
 const ENDLESS_RENDERS = 50;
 export const READS_LAYOUT =
   /[\w.]*\.(?:(?:offset|client|scroll)(?:Width|Height|Top|Left)\b|getBoundingClientRect\(\)|innerText)|getComputedStyle/g;
+const CREATES_CONTEXT = /(?:const|let|var) (\w+)[^=\n]*= *(?:React\.)?createContext\b/g;
 // None of this is there yet while the component renders for the first time.
 const READS_PAGE = new RegExp(`\\.current\\b|querySelector|getElementById|${READS_LAYOUT.source}`);
 
-/** What React did that it did not have to. */
-export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Sample, own = 0) {
+/** What React did that it did not have to. It took `ms` itself: functions belong to their components, the rest to nobody. */
+export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Sample, ms: number) {
   const weigh = (records: { weight: number }[]) => records.reduce((sum, { weight }) => sum + weight, 0);
   const all = commits.flatMap((commit) => commit.renders);
-  // What functions of the project and of packages take, `own`, belongs to the components they run in, not to all renders.
-  const msPerWeight = (cost.script * (1 - own)) / Math.max(1, weigh(commits));
+  const msPerWeight = ms / Math.max(1, weigh(commits));
   // Together with the first render of each component, which has no record.
   const timesAll = commits[0]?.rerendered ? 1 : 1 + 1 / Math.max(1, commits.length - 1);
   const ownMs = (records: { type: number }[]) =>
@@ -63,18 +63,19 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
     found.push({ id: "remount", ms: weigh(rekeyed) * msPerWeight + ownMs(rekeyed), title, fix, at });
   }
 
-  return [...found, ...findCascade(stage, commits, component, cost, msPerWeight, ownMs)];
+  const cascade = findCascade(stage, commits, component);
+  if (!cascade) return found;
+  const { later, ...cause } = cascade;
+  // What only shows up in the second render has to be built once in any case.
+  const rerendered = later.reduce((sum, { rerendered }) => sum + rerendered, 0) * msPerWeight;
+  const extraLayouts = Math.min(later.length, Math.max(0, cost.layouts - 1)) / Math.max(1, cost.layouts);
+  const again = rerendered + ownMs(later.flatMap(({ renders }) => renders)) + cost.layout * extraLayouts;
+  found.push({ id: "cascade", ms: again, ...cause });
+  return found;
 }
 
 /** An effect that sets state, so that everything renders once more. */
-function findCascade(
-  stage: Stage,
-  commits: Commit[],
-  component: (type: number) => Component,
-  cost: Sample,
-  msPerWeight: number,
-  ownMs: (records: RenderRecord[]) => number,
-): Candidate[] {
+function findCascade(stage: Stage, commits: Commit[], component: (type: number) => Component) {
   const causeOf = ({ setState }: Commit) =>
     setState.flatMap(({ type, effects }) =>
       effects.flatMap((code) => {
@@ -86,21 +87,13 @@ function findCascade(
   // Without an effect of the project it is a library that sets state, and nothing to fix here.
   const later = commits.filter((commit, index) => commits[index - 1]?.causesNext && causeOf(commit));
   const cause = later[0] && causeOf(later[0]);
-  if (!cause) return [];
-  const extraLayouts = Math.min(later.length, Math.max(0, cost.layouts - 1));
+  if (!cause) return;
+  const { at, call, code } = cause;
   const times = later.length > ENDLESS_RENDERS ? "over and over without end" : `${later.length + 1}× instead of once`;
-  // What only shows up in the second render has to be built once in any case.
-  const rerendered = later.reduce((sum, { rerendered }) => sum + rerendered, 0);
-  const rendering = rerendered * msPerWeight + ownMs(later.flatMap(({ renders }) => renders));
-  const ms = rendering + (cost.layout * extraLayouts) / Math.max(1, cost.layouts);
-  const title = `${cause.setter} renders ${times}, because an effect calls ${cause.call}`;
-  const isFromOutside = /matchMedia|addEventListener|subscribe|localStorage|sessionStorage|window\.|document\./.test(
-    cause.code,
-  );
-  const isSetElsewhere =
-    captured(stage.bundle.sourceOf(cause.at.file), new RegExp(`\\b(${cause.call})\\(`, "g")).length > 1;
-  const isFlag =
-    new RegExp(`\\b${cause.call}\\((true|!0)\\)`).test(cause.code) && !/addEventListener|subscribe/.test(cause.code);
+  const title = `${cause.setter} renders ${times}, because an effect calls ${call}`;
+  const isFromOutside = /matchMedia|addEventListener|subscribe|(local|session)Storage|window\.|document\./.test(code);
+  const isSetElsewhere = captured(stage.bundle.sourceOf(at.file), new RegExp(`\\b(${call})\\(`, "g")).length > 1;
+  const isFlag = new RegExp(`\\b${call}\\((true|!0)\\)`).test(code) && !/addEventListener|subscribe/.test(code);
   let fix = isFromOutside
     ? "Read the first value where the state starts, useState(() => …), or if a server renders this too, all of it with useSyncExternalStore and a value for the server."
     : isSetElsewhere
@@ -108,9 +101,9 @@ function findCascade(
       : "Compute the value while rendering (in a useMemo if it is expensive) and drop this state; what else the effect does stays.";
   if (isFlag)
     fix = "Keep it, as server rendering and portals need that flag, and wrap what both renders show alike in memo().";
-  if (READS_PAGE.test(cause.code))
+  if (READS_PAGE.test(code))
     fix = "It reads the page, so keep it, in useLayoutEffect to run before anything is painted, or do this in CSS.";
-  return [{ id: "cascade", ms, title, fix, at: cause.at }];
+  return { later, title, fix, at };
 }
 
 function describeWaste(stage: Stage, renders: RenderRecord[], component: (type: number) => Component) {
@@ -122,9 +115,7 @@ function describeWaste(stage: Stage, renders: RenderRecord[], component: (type: 
   if (render.wasted === "context") {
     const [provider] = parents;
     const { files, sourceOf } = stage.bundle;
-    const made = files.flatMap((file) =>
-      captured(sourceOf(file), /(?:const|let|var) (\w+)[^=\n]*= *(?:React\.)?createContext\b/g),
-    );
+    const made = files.flatMap((file) => captured(sourceOf(file), CREATES_CONTEXT));
     const isProvider = (tag: string) => /(Provider|Context)$/.test(tag) || made.includes(tag.split(".")[0]!);
     const passed = lineOfProp(stage, parents, "value", isProvider);
     const context = passed?.tag.replace(/\.Provider$/, "") ?? "its context";

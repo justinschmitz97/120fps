@@ -191,29 +191,36 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
     const perSecond = (changes * 1000) / IDLE_WINDOW_MS / windows;
     return { ms, perSecond, isBusy: ms > limit || perSecond > IDLE_CHANGES * strictness };
   };
-  await stage.animate(true);
-  await stage.step("render", stage.scene);
+  /** While frames follow each other without a pause, no step would ever come to its end. */
+  const renderLive = async (stage: Stage) => {
+    await stage.step("render", stage.scene);
+    await stage.run(() => window.__fps.finishAnimations());
+    await stage.cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+    await stage.run(() => {
+      window.__fps.isLive = true;
+      void window.__fps.settle();
+    });
+  };
+  await renderLive(stage);
   // Otherwise the garbage of all earlier steps gets collected now.
   await stage.cdp.send("HeapProfiler.collectGarbage");
   // Images and fonts may still arrive in the first moments.
   const isBusy = (await measure(stage, 1)).isBusy && (await measure(stage, 1)).isBusy;
-  await stage.step("unmount");
   await stage.animate(false);
+  await stage.step("unmount");
   if (!isBusy) return [];
   // It may just be fading in, or drawing more often than any screen would show.
   const calm = await stage.copyTo(await Device.start(SCREEN_FRAMES));
-  await calm.animate(true);
   await calm.run(traceTimers);
-  await calm.step("render", stage.scene);
+  await renderLive(calm);
   const deadline = Date.now() + ENTRY_ANIMATION_MS;
   let idle = await measure(calm, 1);
   while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
   await calm.run(() => void (Reflect.get(window, "__fpsTimers").runs = {}));
   if (idle.isBusy) idle = await measure(calm, 3);
   let at = idle.isBusy ? (await profile(calm, wait)).functions.find(({ share }) => share > CLEAR_SHARE)?.at : undefined;
-  const runs = Object.entries(await calm.run((): Timers["runs"] => Reflect.get(window, "__fpsTimers").runs)).sort(
-    ([, a], [, b]) => b - a,
-  );
+  const counts = await calm.run((): Timers["runs"] => Reflect.get(window, "__fpsTimers").runs);
+  const runs = Object.entries(counts).sort(([, a], [, b]) => b - a);
   const starts = Map.groupBy(runs, ([stack]) => JSON.stringify(locateStack(calm, stack)));
   // The page gets quiet once the culprit no longer runs, even when all of its cost is in React.
   for (const group of idle.isBusy ? [...starts.values()].slice(0, MAX_STOPPED) : []) {

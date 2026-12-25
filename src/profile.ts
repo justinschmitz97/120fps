@@ -38,8 +38,8 @@ export interface Profiled {
   packages: Map<string, number>;
   /** Share of all script time by the line of the output where a function starts, with everything it calls. */
   shares: Map<string, number>;
-  /** Share of functions of the project and of packages, so not of the framework itself. */
-  explained: number;
+  /** Share of the framework itself, so not of the project, packages or the browser. */
+  rendering: number;
 }
 
 export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
@@ -69,7 +69,7 @@ export async function profile(
   const locate = (url: string, line: number, column?: number) =>
     URL.canParse(url) ? bundle.locate(new URL(url).pathname, line, column) : undefined;
   let total = 0;
-  let explained = 0;
+  let rendering = 0;
   let rounds = 0;
   /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time. */
   const patience = () =>
@@ -114,8 +114,7 @@ export async function profile(
       }
       const ours = stack.filter((frame) => frame.at && !isFramework(frame));
       for (const place of new Set(ours.map(({ place }) => place))) add(inclusive, place, time);
-      const first = stack.find((frame) => frame.at);
-      if (first && !isFramework(first)) explained += time;
+      if (isFramework(stack.find((frame) => frame.at) ?? stack[0]!)) rendering += time;
       const culprit = findCulprit(stack, bundle);
       if (!culprit) continue;
       const { name, at, via } = culprit;
@@ -138,7 +137,7 @@ export async function profile(
   const toMs = (time: number) => (time / rounds / 1000) * factor;
   const byImport = new Map([...packages].map(([name, time]) => [name, toMs(time)]));
   const shares = new Map(ranked(inclusive, total));
-  return { functions, ms: toMs(total), packages: byImport, shares, explained: explained / total };
+  return { functions, ms: toMs(total), packages: byImport, shares, rendering: rendering / total };
 }
 
 export const placeOf = (asset: string, offset: number) => `${asset}:${offset}`;

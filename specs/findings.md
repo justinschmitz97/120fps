@@ -14,6 +14,8 @@
   - function: same file and name, whatever its slowest line, one advice
 - cost of a slow function: charged to components calling it, never to others
   that render beside it
+- cost of a render: its part of the script time React itself took; time that
+  belongs to no function and not to React is charged to nobody
 - no place known: none shown, never line 1 instead
 - place: in project, never inside package
   - several with the same code: the one kept in a variable of that name
@@ -77,7 +79,8 @@
     component in a file of its own
   - import by name only if `* as` or the default is used as a whole
 - `leak` left by a package: end it by what it offers, else update it
-- `idle-work`: timers and frames stopped by where they started, up to 4,
+- `idle-work`: renders with animations and frames paused, then lets them run
+  - timers and frames stopped by where they started, up to 4,
   those that run most often first; place is the one that calms the page
   - else function with > 40 % of the time, else none
 - search for causes fails: numbers stay, note
