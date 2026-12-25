@@ -43,7 +43,8 @@
 ## slower or faster
 
 - both sides measured in turns
-- change counts when > 2 ms, > 10 % and outside noise (rank test)
+- change counts when > 10 %, > 2 ms and outside noise (rank test)
+  - below 5 ms: > 40 % and > 1 ms in place of 2 ms
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
   - with ≥ 5 rounds: slowest and fastest of each side left out
 - likely slower: measured again on two new pages, second result counts

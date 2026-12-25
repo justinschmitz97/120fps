@@ -244,7 +244,7 @@ function shownMetrics({ metrics, verdict }: Report): Metric[] {
 function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, string][] {
   const found: [Style, string][] = [];
   if (change !== "slower" && (fails || total > budget))
-    found.push([fails ? "red" : "bold", `${fails ? "" : "still "}over budget (${budget} ms)`]);
+    found.push([fails ? "red" : "bold", `${fails ? "" : change ? "still " : "barely "}over budget (${budget} ms)`]);
   if (change === "same") found.push(["dim", `same as before (${ms(before)})`]);
   else if (change) {
     const ratio = Math.max(total, before) / Math.max(Math.min(total, before), 0.1);

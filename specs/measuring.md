@@ -16,7 +16,8 @@
   - CSS animations + transitions paused
   - finite ones finished before next sample
   - `requestAnimationFrame` callbacks: only in the 2 frames after each step
-- idle check counts busy time, and page changes: > 30 per second reported
+- idle check counts busy time, and page changes: reported if > 30 per second, or
+  in 90 % of the frames of a `requestAnimationFrame` loop
 - no network beyond build and `public/`:
   - other images answered with pixel, videos and sounds with silence, fetch and
     WebSocket never answered, rest 404
@@ -27,6 +28,7 @@
 - workers of the build run
 - WebGL or WebGPU: note that graphics card time is not counted
 - page > 1.5 GB, ArrayBuffers included, or crashed twice: `error`, page closed
+  - < 1.5 times over it: garbage collected, looked at once more
   - page busy > 0.7 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless a request is open
@@ -43,10 +45,11 @@
 
 ## report
 
-- `fail`: metric over budget, `error`, `hang`, `leak`, or `idle-work` with a
-  line of the project; with `--vs`: any finding left
+- `fail`: metric over budget by more than its spread, `error`, `hang`, `leak`, or
+  `idle-work` with a line of the project
+  - with `--vs`: metric slower, or new finding that no metric stands for
 - JSON `environment.browserVersion`: of the browser that measured
-- total within its spread of the budget: one note, verdict unchanged
+- total within its spread of the budget: `pass`, one note
   - not for metrics compared with an old version
 
 ## cost
@@ -57,7 +60,9 @@
     run right after step, `Date.now()` + `performance.now()` jump ahead
   - without: longer timers, timers set by timers, idle callbacks
 - multiplied by device factor: fixed workload against mid-range phone
-  - workload runs before every sample; median of last 5 counts
+  - workload: list of 270 rows built, laid out, removed; a busy machine slows it
+    down as much as components, JSON or sums much less
+  - runs after every sample; mean of last 8 counts
 - empty step subtracted
 
 ## metrics
@@ -70,6 +75,9 @@
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number: note
 - over budget, but < 2 times: measured again, lower number counts
+- no more rounds after 5 (interaction: 3), not with `--vs`:
+  - below 5 ms and 1/8 of budget
+  - over 2 times the budget, spread < 10 %
 - > 100,000 nodes: `large-dom` fails at once, nothing else measured
 - mount and update stop early after 4 s each, with ≥ 3 rounds (`--vs`: ≥ 5)
 
@@ -132,8 +140,8 @@ In this order, until one works:
 - else `error` with message, `file:line` and next step
   - renders nothing, throws nothing, no sidecar: `skip`
     - same for elements without text, media, color, border or icon
-  - ≤ 2 nodes without control, file exports ≥ 2 parts, no scene: `skip`, names
-    sidecar to write
+  - file exports ≥ 2 parts, no scene: `skip` names the parts and the sidecar to
+    write
   - same with providers around app root, throws without them: `skip`
 - no answer within 15 s: hang
   - located with debugger

@@ -12,6 +12,7 @@ import {
   wrap,
 } from "../src/report.js";
 import { bytesOf } from "../src/browser.js";
+import type { Bundle } from "../src/bundle.js";
 import { UserError, type Finding, type Metric, type Report } from "../src/types.js";
 import { reportsOf, run, tempDir } from "./files.js";
 
@@ -213,7 +214,7 @@ describe("the report", () => {
       ),
     });
     expect(shown.slice(3)).toEqual([
-      "mount 1.64 s still over budget (50 ms)",
+      "mount 1.64 s barely over budget (50 ms)",
       "",
       "1. remaining: formatRow is slow",
       "src/rows.ts:12 ~80 ms of mount (also update)",
@@ -335,7 +336,7 @@ describe("the browser", () => {
     const { Device, Stage } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
     const keep = "const keep = () => (window.kept ??= []).push(new Uint8Array(1e7).fill(1));";
     const html = `<body><script>${keep} window.start = () => { ${work} };</script></body>`;
-    const bundle = { html, assets: new Map(), publicDir: "" } as unknown as Parameters<typeof Stage.open>[1];
+    const bundle = { html, assets: new Map(), publicDir: "" } as unknown as Bundle;
     const device = await Device.start();
     try {
       const stage = await Stage.open(device, bundle, 1.5e8);
@@ -353,6 +354,21 @@ describe("the browser", () => {
       });
       await device.browser.close();
       expect(await (await Stage.open(device, bundle)).run(() => 1)).toBe(1);
+    } finally {
+      await device.browser.close();
+    }
+  });
+
+  it("goes on when most of the memory is only garbage", async () => {
+    const { Device, Stage } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
+    const device = await Device.start();
+    try {
+      const bundle = { html: "<body></body>", assets: new Map(), publicDir: "" } as unknown as Bundle;
+      const stage = await Stage.open(device, bundle, 1.5e8);
+      const work = () => Array.from({ length: 25 }, () => new Array(1e6).fill(0.5)).length;
+      expect(await stage.run(work)).toBe(25);
+      await new Promise((done) => setTimeout(done, 1500));
+      expect(await stage.run(() => 1)).toBe(1);
     } finally {
       await device.browser.close();
     }
