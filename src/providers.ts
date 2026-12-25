@@ -317,7 +317,7 @@ export function explainError(message: string, input: BundleInput, at?: Location)
   if (/data is undefined"?$/.test(message))
     return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
-    return `It reads the data of its route's loader, and what was made up for it does not fit. ${where} with a router around the children whose loader returns real data.`;
+    return `It reads the data of its route's loader. ${where} with a router around the children whose loader returns real data.`;
   if (/Element type is invalid/.test(message))
     return brokenImport(input.file, project) ?? "One of the components it renders is undefined. Check its imports.";
   const [, undefinedName] = message.match(/^"?(\w+) is not defined"?$/) ?? [];

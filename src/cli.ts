@@ -67,8 +67,8 @@ async function main(): Promise<number> {
   const changes = values.vs || !positionals.length ? changesSince(values.vs ?? "HEAD", example) : undefined;
   const base = changes && (values.vs ?? "the last commit");
   const { components, leftOut } = (!positionals.length && changes) || { components: [], leftOut: [] };
-  // Reads the whole repository, which a component that was named does not need.
   const none = { users: [], unused: [], framing: [] };
+  // Reads the whole repository, which a component that was named does not need.
   const { users, unused, framing } = (!positionals.length && changes?.affected()) || none;
   const matched = positionals.flatMap((target) => expand(target, compare, example));
   // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
