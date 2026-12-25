@@ -484,7 +484,11 @@ class Run {
     if (checks.failure) throw checks.failure;
     if (!this.before) return;
     const known = (await runChecks(this.before, 0.6)).findings;
-    findings.push(...(await this.compare(checks.findings, known, () => runChecks(this.current, 0.6))));
+    const compared = await this.compare(checks.findings, known, () => runChecks(this.current, 0.6));
+    // The first look at the old version may have missed it, or timed it too low.
+    const isNew = ({ status, ms }: Finding) => status === "new" && ms > 0;
+    const old = compared.some(isNew) ? (await runChecks(this.before, 0.6)).findings : [];
+    findings.push(...compared.flatMap((one) => (isNew(one) ? withStatus([one], old, this.origin).slice(0, 1) : one)));
     // What one metric lost and another still has is not fixed, and what is new in one of them is new.
     const has = (status: Finding["status"], cause: Finding) =>
       findings.some((one) => one.status === status && isSame(one, cause, this.origin));
@@ -580,10 +584,7 @@ function spreadOf(samples: Sample[]): number {
   return sorted[Math.ceil(sorted.length * 0.75) - 1]! - sorted[Math.floor(sorted.length * 0.25)]!;
 }
 
-export function toMetric(
-  { name, kind, after, before }: Omit<Measured, "prepare" | "work">,
-  budgets: Partial<Budgets>,
-): Metric {
+export function toMetric({ name, kind, after, before }: Measured, budgets: Partial<Budgets>): Metric {
   const { total, layout } = summarize(after);
   const comparison = before.length > 2 ? compareSamples(after, before) : undefined;
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];

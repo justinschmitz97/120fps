@@ -66,6 +66,7 @@
   - `new` in one metric, `remaining` in another: `new`
   - `large-dom` only when nodes grew by > 10 %
   - `leak`: counted, one more of its kind than before: `new`
+- checks: old version asked again when one with a cost looks `new`
 - `fixed`: gone; text and Markdown show title only, JSON its old location
   - cause: only if metric got faster, or slower with a new cause
 - run fails on: failing metric; `new` leak, idle work, heavy import,

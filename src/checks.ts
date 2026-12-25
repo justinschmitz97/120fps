@@ -230,8 +230,7 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
       observer.disconnect();
       window.requestAnimationFrame = start;
       // A loop that changes every frame it gets: a starved machine draws few, any other one 60 per second.
-      const isLoop = drawn > 0 && asked > drawn && changes > drawn * 0.9;
-      return isLoop ? Math.max(changes, (duration * 60) / 1000) : changes;
+      return drawn && asked > drawn && changes > drawn * 0.9 ? Math.max(changes, duration * 0.06) : changes;
     }, IDLE_WINDOW_MS);
   /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
   const measure = async (stage: Stage, windows: number) => {

@@ -63,7 +63,7 @@ describe("comparing timings", () => {
     ["over it by less than its rounds differ", false, samples(40, 50, 70, 80, 90), []],
     ["a little over it and no slower than before", true, around(54), around(54)],
   ])("judges a metric %s", (_, fails, after, before) => {
-    expect(toMetric({ name: "mount", kind: "mount", after, before }, { mount: 50 }).fails).toBe(fails);
+    expect(toMetric({ name: "mount", kind: "mount", after, before } as never, { mount: 50 }).fails).toBe(fails);
   });
 
   it("reports the median of the old version", () => {
