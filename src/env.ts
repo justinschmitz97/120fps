@@ -4,6 +4,9 @@ import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
 import type { Project } from "./project.js";
 
+export const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
+export const contentOf = (file: string) => (isFile(file) ? readFileSync(file, "utf8") : undefined);
+
 const PUBLIC = ["NEXT_PUBLIC_", "REACT_APP_", "PUBLIC_", "GATSBY_", "EXPO_PUBLIC_", "BUN_PUBLIC_"];
 
 const ADDRESS: [RegExp, string] = [/(URL|URI|ENDPOINT)$/, "https://example.invalid"];
@@ -19,14 +22,13 @@ const RUNNERS: Record<string, string> = { pnpm: "pnpm", yarn: "yarn", bun: "bunx
 export function commandIn(directory: string, isInstalled = false): string {
   const has = (name: string) => existsSync(path.join(directory, name));
   const isHere = isInstalled || has("node_modules/120fps");
-  const manifest = has("package.json") ? readFileSync(path.join(directory, "package.json"), "utf8") : "";
+  const manifest = contentOf(path.join(directory, "package.json")) ?? "";
   const manager = /"packageManager":\s*"(\w+)/.exec(manifest)?.[1] ?? LOCKS.find(has)?.split(/[-.]/)[0];
   const parent = path.dirname(directory);
   if (!manager && parent !== directory) return commandIn(parent, isHere);
   return `${(isHere && RUNNERS[manager ?? ""]) || "npx"} 120fps`;
 }
 
-export const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
 export const COMMAND = commandIn(STARTED_IN);
 export const relative = (file: string) => path.relative(STARTED_IN, file).replaceAll("\\", "/");
 
@@ -100,9 +102,9 @@ function exampleEnv({ root, workspace }: Project) {
       .map((name) => path.join(directory, name)),
   );
   return files.flatMap((file) =>
-    Object.entries(parseEnv(readFileSync(file, "utf8"))).flatMap(([name, value]) => {
+    variablesIn(file).flatMap(([name, value]) => {
       // "your-project-url" is meant for people, and clients throw at it.
-      const isHint = ADDRESS[0].test(name) && !/^\/|:\/\//.test(value!);
+      const isHint = ADDRESS[0].test(name) && !/^\/|:\/\//.test(value ?? "");
       return value ? [[name, isHint ? ADDRESS[1] : value] as const] : [];
     }),
   );
@@ -116,8 +118,8 @@ export function environment(
   madeUp: Record<string, string> = {},
 ) {
   const directory = path.resolve(project.appRoot, envDir || ".");
-  // Astro and Rsbuild have their own prefix.
-  const prefixes = [envPrefix ?? (project.viteConfig ? "VITE_" : ["VITE_", "PUBLIC_"])].flat();
+  // Astro and Rsbuild have their own prefix, and so has Bun.
+  const prefixes = [envPrefix ?? (project.viteConfig ? "VITE_" : ["VITE_", "PUBLIC_", "BUN_PUBLIC_"])].flat();
   const load = (from: string, prefix: string | string[]) => vite.loadEnv("production", from, prefix);
   const set = { ...load(directory, ""), ...load(project.root, "") };
   const shared = load(project.root, PUBLIC);

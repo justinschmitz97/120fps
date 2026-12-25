@@ -1,9 +1,9 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, globSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import type { Plugin } from "vite";
 import { exportsOf } from "./compare.js";
-import { firstExisting, mappedPaths, packageDirectory, packageEntry, posix, type Project } from "./project.js";
+import { contentOf } from "./env.js";
+import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, type Project } from "./project.js";
 import { routeOf } from "./shims.js";
 
 /** Browser stand-ins for the parts of Nuxt that need a running Nuxt app. Anything else from `#app` does nothing. */
@@ -48,18 +48,11 @@ export const addColors = async () => {
 
 type Source = Record<"from" | "name", string>;
 
-/** What the module of UnoCSS adds to Vite; the config file is the project's. */
-async function unocss(root: string): Promise<Plugin[]> {
-  const directory = packageDirectory("@unocss/vite", packageDirectory("@unocss/nuxt", root) ?? root);
-  return directory ? (await import(pathToFileURL(packageEntry(directory)).href)).default() : [];
-}
-
 /** Nuxt's auto-imports, taken from the files `nuxi prepare` writes into .nuxt. */
-export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin[]>[]] {
+export function nuxtPlugin(project: Project): [Plugin, false | Promise<Plugin[] | undefined>] {
   const inside = globSync("*/.nuxt", { cwd: project.root });
   const generated = firstExisting(project.root, [".nuxt", ...inside]) ?? project.root;
-  const read = (name: string) =>
-    existsSync(path.join(generated, name)) ? readFileSync(path.join(generated, name), "utf8") : "";
+  const read = (name: string) => contentOf(path.join(generated, name)) ?? "";
   const i18n = packageDirectory("@nuxtjs/i18n", project.root);
   const locate = (from: string) =>
     /^\.(?!.*@nuxtjs\/i18n\/dist)/.test(from) ? posix(path.resolve(generated, from)) : from.replace(/^[#.].*/, "#app");
@@ -79,7 +72,7 @@ export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin
     components.set(local!, isStandIn ? { from: "#app", name: local! } : { from: locate(from!), name: name! });
   }
 
-  const [hasUi, hasUno] = ["@nuxt/ui", "@unocss/nuxt"].map((name) => name in project.dependencies);
+  const [hasUi, hasUno = false] = ["@nuxt/ui", "@unocss/nuxt"].map((name) => name in project.dependencies);
   const standIns = [APP, i18n && I18N, hasUi && UI_COLORS, hasUno && `import "uno.css";`].filter(Boolean).join("\n");
   const missing = [...imports.values(), ...components.values()].filter(
     ({ from, name }) => from === "#app" && !new RegExp(`(const|function|,) ${name}( = |\\()`).test(standIns),
@@ -102,7 +95,7 @@ export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin
     const from = posix(path.join(app, file));
     for (const [local, name] of exportsOf(from)) if (!imports.has(local)) imports.set(local, { from, name });
   }
-  const modules: Plugin = {
+  const autoImports: Plugin = {
     name: "120fps:nuxt",
     enforce: "pre",
     config: () => ({
@@ -119,11 +112,11 @@ export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin
       if (id === "#imports" || id === "#components") return `\0${id}`;
       if (/^#app(\/|$)/.test(id)) return "\0#app";
       // One copy for the app and the module, which pnpm hides from the project.
-      if (id === "vue-i18n" && i18n) return this.resolve(id, path.join(i18n, "package.json"), { skipSelf: true });
+      if (id === "vue-i18n" && i18n) return this.resolve(id, path.join(i18n, "package.json"));
       if (!id.startsWith("#") && !importer?.startsWith("\0#") && !importer?.startsWith(posix(generated))) return null;
       // Only the tsconfig in .nuxt knows where these are.
       const [mapped] = mappedPaths(id, imported);
-      const found = mapped && (await this.resolve(mapped, imported, { skipSelf: true }));
+      const found = mapped && (await this.resolve(mapped, imported));
       return found || (/^#(build|internal)\//.test(id) ? "\0#app" : null);
     },
     load(id) {
@@ -133,46 +126,45 @@ export function nuxtPlugin(project: Project): [Plugin, Plugin, ...Promise<Plugin
         .map(([local, { from, name }]) => `export { ${name} as ${local} } from ${JSON.stringify(from)};`)
         .join("\n");
     },
+    // Runs on compiled .vue files, where a component in the template has become a call.
+    transform: { order: "post", handler: addImports },
   };
-  // Runs on compiled .vue files, where a component in the template has become a call.
-  const autoImports: Plugin = {
-    name: "120fps:nuxt-imports",
-    enforce: "post",
-    transform(code, id) {
+  function addImports(code: string, id: string) {
+    if (
+      // Components of a Nuxt module count on the auto-imports as well.
+      /node_modules(?!.*\.vue(\?|$))/.test(id) ||
+      id.startsWith("\0") ||
+      !/\.(vue|[jt]sx?)(\?|$)/.test(id) ||
+      /type=style/.test(id)
+    )
+      return null;
+    const added = new Set<string>();
+    const use = (name: string, source: Source, local = `__nuxt_${name}`) => {
+      added.add(`import { ${source.name} as ${local} } from ${JSON.stringify(source.from)};`);
+      return local;
+    };
+    const resolved = code
+      // A component of the file's own name comes with one more argument.
+      .replace(/_?resolveComponent\("([\w-]+)"[^)]*\)/g, (call, name: string) => {
+        const pascal = name.replace(/(^|-)(\w)/g, (_, _dash, letter: string) => letter.toUpperCase());
+        const source = components.get(pascal);
+        return source ? use(pascal, source) : call;
+      })
+      .replace(/\b_ctx\.(\w+)/g, (access, name: string) => {
+        const source = imports.get(name);
+        return source ? use(name, source) : access;
+      });
+    for (const [local, source] of imports)
       if (
-        // Components of a Nuxt module count on the auto-imports as well.
-        /node_modules(?!.*\.vue(\?|$))/.test(id) ||
-        id.startsWith("\0") ||
-        !/\.(vue|[jt]sx?)(\?|$)/.test(id) ||
-        /type=style/.test(id)
+        new RegExp(`(?<![.\\w$])${local}\\(`).test(code) &&
+        !new RegExp(
+          `(function|const|let|var|class|as)\\s+${local}\\b|import\\s[^;]*?[{,\\s]${local}[\\s,}][^;]*?from`,
+        ).test(code)
       )
-        return null;
-      const added = new Set<string>();
-      const use = (name: string, source: Source, local = `__nuxt_${name}`) => {
-        added.add(`import { ${source.name} as ${local} } from ${JSON.stringify(source.from)};`);
-        return local;
-      };
-      const resolved = code
-        // A component of the file's own name comes with one more argument.
-        .replace(/_?resolveComponent\("([\w-]+)"[^)]*\)/g, (call, name: string) => {
-          const pascal = name.replace(/(^|-)(\w)/g, (_, _dash, letter: string) => letter.toUpperCase());
-          const source = components.get(pascal);
-          return source ? use(pascal, source) : call;
-        })
-        .replace(/\b_ctx\.(\w+)/g, (access, name: string) => {
-          const source = imports.get(name);
-          return source ? use(name, source) : access;
-        });
-      for (const [local, source] of imports)
-        if (
-          new RegExp(`(?<![.\\w$])${local}\\(`).test(code) &&
-          !new RegExp(
-            `(function|const|let|var|class|as)\\s+${local}\\b|import\\s[^;]*?[{,\\s]${local}[\\s,}][^;]*?from`,
-          ).test(code)
-        )
-          use(local, source, local);
-      return added.size ? { code: `${[...added].join(" ")} ${resolved}`, map: null } : null;
-    },
-  };
-  return [modules, autoImports, ...(hasUno ? [unocss(project.root)] : [])];
+        use(local, source, local);
+    return added.size ? { code: `${[...added].join(" ")} ${resolved}`, map: null } : null;
+  }
+  // What the module of UnoCSS adds to Vite; the config file is the project's.
+  const host = packageDirectory("@unocss/nuxt", project.root) ?? project.root;
+  return [autoImports, hasUno && importPackage("@unocss/vite", host).then((plugin) => plugin?.())];
 }

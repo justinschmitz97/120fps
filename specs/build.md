@@ -12,7 +12,7 @@
 - Solid, Svelte, Astro, Angular, Lit: `skip`, names library
 - Vue 2, Yarn PnP (`.pnp.cjs`): refused before build, names version | `nodeLinker`
 - project's own React, Preact or Vue, never one bundled with 120fps
-- `@vitejs/plugin-vue` not installed: copy bundled with 120fps, project's
+- no `vite.config`: `@vitejs/plugin-vue` bundled with 120fps, project's
   `vue/compiler-sfc`
   - not installed: refused before build, names command of lockfile's package manager
 - React 16 + 17: old `ReactDOM.render`; no `react/jsx-runtime`: `createElement`
@@ -33,7 +33,7 @@
 - no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
   - tsconfig `paths` + `baseUrl`
   - `resolve.alias` + `source.alias` of `webpack.config`, `rspack.config`,
-    `rsbuild.config`, object | function; config unreadable: import error names alias
+    `rsbuild.config`, object | function
   - `alias` of `package.json` (Parcel)
   - import with nothing but types: dropped, also under `verbatimModuleSyntax`
   - `react-native-web` in dependencies: used for `react-native`; `.web.*` files first
@@ -86,12 +86,11 @@
   deleted at exit; `node_modules` exempt
 - import that does not resolve: message names importer, line and next step
   - `install`, `add` of the lockfile's package manager, `build` | `build:*` script
-  - workspace package whose folder is gone: says so
   - tsconfig `paths` to a missing file: names the target
 
 ## stand-ins
 
-- common `next/*` modules, Umi
+- common `next/*` modules
 - Gatsby: static queries get made-up data, with note
   - images of `gatsby-plugin-image`: empty boxes of their size
 - Next.js + Nuxt routes
@@ -99,7 +98,7 @@
   - `usePathname`: route of file's own folder, else `/`; other names: undefined
 - Vue Router: each `:name` of `path: "…"` in files or folders named `*rout*`,
   and of `pages/[name].vue`, is `"1"`
-- TanStack Start server functions, Umi `request`: never answer, count as open
+- TanStack Start server functions: never answer, count as open
 - Docusaurus: `@site/*`, `@theme/*` (`src/theme`, then theme-classic),
   `@docusaurus/*`, own config; no page context, so whole pages fail
 - `window.docusaurus`, `chrome` + `browser` (extension packages), names of
@@ -135,7 +134,6 @@
   - entry is a Next.js `layout`: of all layouts around the file, outer ones first
 - stylesheets linked in `index.html` | listed in `nuxt.config`
   - none found: conventional one, like `src/index.css` or `app/globals.css`
-- Umi: `src/global.tsx` imports + `src/global.css`
 - Tailwind 4: compiled before Vite's import step, which drops late `@import`s
   - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note
@@ -161,7 +159,7 @@
   - measured component is one of these files: without those it brings itself
   - outside those of setup file, which win
   - styles rendered as element, like `<CssBaseline />`, `<GlobalStyle />`
-    - in `a ? b : c`: those of the first branch with providers
+    - in `a ? b : c`: those of `c`, if it has providers
   - Vue: plugins + `app.config.globalProperties` of entry file
   - Vue: `…Provider`, `v-app`, `UApp` in template of
     `App.vue`, with fixed values and imports as props
@@ -194,7 +192,7 @@
   - Nuxt: `$route`, `$router`, `$config`, `$colorMode`
   - component with `async setup`: `<Suspense>` around it
   - Quasar CLI: Quasar with all its components, `quasar.css`
-- providers in both halves of `a ? b : c`: app's condition decides
+- providers in both halves of `a ? b : c`: those of `c`
 - lazily loaded pages of route tables: left out
   - component shows `RouterView`: kept
 - left out: providers with values from function parameters or `await`

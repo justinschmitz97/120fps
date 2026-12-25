@@ -1,7 +1,7 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { captured, findEntry, firstExisting, localImports, posix, PREVIEWS, type Project } from "./project.js";
+import { captured, findEntry, findPage, findPreview, localImports, posix, type Project } from "./project.js";
 import { vueWrapper } from "./vue-sfc.js";
 
 /** The app's theme providers, and whether they need nothing that only the running app knows. */
@@ -9,6 +9,7 @@ export type Themes = Map<ts.JsxOpeningElement, boolean>;
 const PROVIDER = /(Providers?|Router|Theme|Store|Context)$/;
 /** Styles for the whole page that libraries like styled-components and MUI render as an element. */
 const GLOBAL_STYLES = /^(CssBaseline|\w*(Global|Base|Normalize|Reset)(Styles?|Css|CSS))$/;
+const SYNTAX_ONLY: ts.CompilerOptions = { allowJs: true, noResolve: true, noLib: true, types: [] };
 const ATTRIBUTE = /^(class|className|lang|dir|data-[\w-]+)$/;
 
 /** Reads the providers around the app's root: for its entry file and what that imports, a module that wraps any component. */
@@ -16,23 +17,22 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
   const entry = findEntry(project);
   // The index of a library renders nothing itself; its components' providers are not an app's.
   const isLibrary = entry && project.framework === "react" && !/<[A-Za-z]/.test(readFileSync(entry, "utf8"));
-  const start = isLibrary ? firstExisting(project.root, PREVIEWS) : entry;
+  const start = isLibrary ? findPreview(project) : entry;
   const inside = entry && !isLibrary ? localImports(entry, project) : [];
-  const files = [start ?? "", ...inside].filter((file) => /\.[jt]sx?$/.test(file));
-  const program = ts.createProgram(files, { allowJs: true, noResolve: true, noLib: true, types: [] });
+  const files = [...new Set([start ?? "", ...inside])];
+  const program = ts.createProgram(files, SYNTAX_ONLY);
   const checker = program.getTypeChecker();
   const sources = new Map<string, string>();
   const present = new Set<string>();
   const themes: Themes = new Map();
-  for (const file of new Set(files)) {
-    const tree = program.getSourceFile(file)!;
+  for (const file of files) {
+    const tree = program.getSourceFile(file);
     // The layout wraps the page in <Providers>, and this file is where that comes from.
-    if (checker.getSymbolsInScope(tree, ts.SymbolFlags.Value).some(({ name }) => present.has(name))) continue;
-    const source = project.framework === "vue" ? vueShell(tree, checker) : reactShell(tree, checker, present, themes);
-    if (source) sources.set(file, source);
-  }
-  for (const file of new Set([start ?? "", ...inside].filter((file) => /\bapp\.vue$/i.test(file)))) {
-    const source = vueWrapper(readFileSync(file, "utf8"), project.root);
+    if (tree && checker.getSymbolsInScope(tree, ts.SymbolFlags.Value).some(({ name }) => present.has(name))) continue;
+    const inScript = project.framework === "vue" ? vueShell : reactShell;
+    const source = tree
+      ? inScript(tree, checker, present, themes)
+      : /\bapp\.vue$/i.test(file) && vueWrapper(readFileSync(file, "utf8"), project.root);
     if (source) sources.set(file, source);
   }
   return { ...(sources.size && { shell: sources }), themes };
@@ -40,7 +40,7 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
 
 /** A module that gives `<html>` and `<body>` what `index.html`, the root layout or `_document` write on them. When its other code may fail, `without` tells the user so. */
 export function findDocumentAttributes(project: Project, notes: string[], component: string) {
-  const page = firstExisting(project.appRoot, ["index.html", "public/index.html"]);
+  const page = findPage(project);
   const pattern = "{,src/}{app/{,*/,*/*/}layout,pages/_document}.{tsx,jsx,js}";
   const layouts = globSync(pattern, { cwd: project.root }).map((name) => path.join(project.root, name));
   const isAround = (layout: string) => component.startsWith(path.dirname(layout) + path.sep);
@@ -66,7 +66,7 @@ export function findDocumentAttributes(project: Project, notes: string[], compon
   const roots = [...texts].filter(([file, text]) => /\.[jt]sx?$/.test(file) && /<(html|Html|body)\b/.test(text));
   const relative = (file: string) => posix(path.relative(project.root, file));
   for (const [file] of roots) {
-    const program = ts.createProgram([file], { allowJs: true, noResolve: true, noLib: true, types: [] });
+    const program = ts.createProgram([file], SYNTAX_ONLY);
     const [tree, checker] = [program.getSourceFile(file)!, program.getTypeChecker()];
     const visit = (node: ts.Node) => {
       node.forEachChild(visit);
@@ -129,11 +129,9 @@ function reactShell(
   present: Set<string>,
   themes: Themes,
 ): string | undefined {
-  const [chain, otherwise] = ([true, false] as const).map((side) =>
-    nestedProviders(tree, side)
-      .map(({ openingElement }) => openingElement)
-      .filter((element) => !present.has(element.tagName.getText())),
-  ) as [ts.JsxOpeningElement[], ts.JsxOpeningElement[]];
+  const chain = nestedProviders(tree)
+    .map(({ openingElement }) => openingElement)
+    .filter((element) => !present.has(element.tagName.getText()));
   const sheets = globalStyles(tree).filter((element) => !present.has(element.tagName.getText()));
   const [first] = [...chain, ...sheets];
   if (!first) return;
@@ -148,43 +146,36 @@ function reactShell(
   // They may read the theme of a provider that stays out.
   const usableSheets = usable.length === chain.length ? sheets.filter(isUsable) : [];
   if (!usable.length && !usableSheets.length) return;
-  // `isRtl ? <RtlTheme>… : <Theme>…`: only the app's own state says which one it is.
-  const fork = ts.findAncestor(
-    usable.find((element) => !otherwise.includes(element)),
-    (node): node is ts.ConditionalExpression =>
-      ts.isConditionalExpression(node) && !!nestedProviders(node.whenFalse).length && isUsable(node.condition),
-  );
-  const other = fork ? otherwise.filter(isUsable) : [];
-  const all = [...usable, ...other, ...usableSheets];
+  const all = [...usable, ...usableSheets];
   for (const element of all) present.add(element.tagName.getText());
-  const included = declarationsFor([...all, ...(fork ? [fork.condition] : [])], scope, checker)!;
+  const included = declarationsFor(all, scope, checker)!;
   const content = `${usableSheets.map((element) => element.getText()).join("")}{children}`;
   const textOf = (isTop: boolean) =>
     included
       .filter((statement) => (statement.parent === tree) === isTop)
       .map((statement) => statement.getText())
       .join("\n");
-  const wrap = (elements: ts.JsxOpeningElement[]) =>
-    `<>${elements.reduceRight((inner, element) => `${element.getText()}${inner}</${element.tagName.getText()}>`, content)}</>`;
-  const wrapped = fork ? `${fork.condition.getText()} ? ${wrap(usable)} : ${wrap(other)}` : wrap(usable);
-  return `${textOf(true)}\nexport const __wrap = (node) => <AppShell>{node}</AppShell>;\nfunction AppShell({ children }) {\n${textOf(false)}\nreturn ${wrapped};\n}`;
+  const wrapped = usable.reduceRight(
+    (inner, element) => `${element.getText()}${inner}</${element.tagName.getText()}>`,
+    content,
+  );
+  return `${textOf(true)}\nexport const __wrap = (node) => <AppShell>{node}</AppShell>;\nfunction AppShell({ children }) {\n${textOf(false)}\nreturn <>${wrapped}</>;\n}`;
 }
 
 function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
   // Only the app's own state decides about `isDark && <DarkGlobalStyle />`.
   if (ts.isBinaryExpression(node)) return [];
-  // `isRtl ? <RtlTheme>… : <Theme>…` renders them in either branch, so one of the two has them all.
   if (ts.isConditionalExpression(node))
     return nestedProviders(node.whenFalse).length ? globalStyles(node.whenFalse) : [];
   if (ts.isJsxSelfClosingElement(node) && GLOBAL_STYLES.test(node.tagName.getText())) return [node];
   return node.getChildren().flatMap(globalStyles);
 }
 
-/** The outermost provider element and the providers nested in it, following the first branch that has any or, of `a ? b : c`, this side. */
-function nestedProviders(node: ts.Node, side = true): ts.JsxElement[] {
+/** The outermost provider element and the providers nested in it. Of `isRtl ? <RtlTheme>… : <Theme>…` the last branch that has any: the usual case. */
+function nestedProviders(node: ts.Node): ts.JsxElement[] {
   const isProvider = ts.isJsxElement(node) && PROVIDER.test(node.openingElement.tagName.getText());
-  const branches = !side && ts.isConditionalExpression(node) ? [node.whenFalse, node.whenTrue] : node.getChildren();
-  const [inner = []] = branches.map((branch) => nestedProviders(branch, side)).filter((chain) => chain.length);
+  const branches = ts.isConditionalExpression(node) ? [node.whenFalse, node.whenTrue] : node.getChildren();
+  const inner = branches.map(nestedProviders).find((chain) => chain.length) ?? [];
   return isProvider ? [node, ...inner] : inner;
 }
 
@@ -245,7 +236,9 @@ function declarationsFor(
       const [declaration] = symbol?.declarations ?? [];
       if (!declaration) return text in globalThis || BROWSER_GLOBALS.test(text);
       if (ts.findAncestor(declaration, (outer) => outer === root)) return true;
-      const statement = scope.find((one) => one === ts.findAncestor(declaration, isStatementOrParameter));
+      const statement = scope.find(
+        (one) => one === ts.findAncestor(declaration, (outer) => ts.isStatement(outer) || ts.isParameter(outer)),
+      );
       if (!statement || included.has(statement)) return !!statement;
       if (!ts.isSourceFile(statement.parent) && /\bawait\b/.test(statement.getText())) return false;
       included.add(statement);
@@ -255,5 +248,3 @@ function declarationsFor(
   };
   return nodes.every(follow) ? scope.filter((statement) => included.has(statement)) : undefined;
 }
-
-const isStatementOrParameter = (node: ts.Node) => ts.isStatement(node) || ts.isParameter(node);
