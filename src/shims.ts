@@ -4,11 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Alias, Plugin, Rollup } from "vite";
 import ts = require("typescript");
-import { mappedPaths, packageDirectory, posix, type Project } from "./project.js";
+import { mappedPaths, measureInstead, packageDirectory, posix, type Project } from "./project.js";
 import { NothingToMeasure } from "./types.js";
 
 export const VALUES = JSON.stringify(posix(fileURLToPath(new URL("runtime/values.js", import.meta.url))));
-const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}, reload() {}, prefetch: async () => {}, pathname: PATH, route: PATH, asPath: PATH, basePath: "", query: PARAMS, isReady: true, events: { on() {}, off() {}, emit() {} } }`;
+const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}, reload() {}, prefetch: async () => {}, pathname: PATH, route: PATH, asPath: PATH, basePath: BASE, query: PARAMS, isReady: true, events: { on() {}, off() {}, emit() {} } }`;
 
 const UMI = `import { createElement as h } from "react"; const history = ${ROUTER}; const place = { pathname: "/", search: "", hash: "" }; const params = {}; const search = [new URLSearchParams(), () => {}];
 const intl = { locale: "en-US", formatMessage: ({ id, defaultMessage }) => defaultMessage ?? id };
@@ -48,7 +48,7 @@ export default forwardRef((props, ref) => h("img", { ...getImageProps(props).pro
   "next/link": `import { createElement as h, forwardRef } from "react";
 export const useLinkStatus = () => ({ pending: false });
 export default forwardRef(({ href, prefetch, replace, scroll, shallow, locale, passHref, legacyBehavior, onNavigate, ...rest }, ref) =>
-  legacyBehavior ? rest.children : h("a", { ...rest, href: href?.pathname ?? href, ref }));`,
+  legacyBehavior ? rest.children : h("a", { ...rest, href: (href?.pathname ?? href)?.replace(/^(?=\\/)/, BASE), ref }));`,
   "next/navigation": `const router = ${ROUTER}; const search = new URLSearchParams(); const segments = [];
 export const useRouter = () => router; export const usePathname = () => PATH; export const useSearchParams = () => search; export const useParams = () => PARAMS;
 export const useSelectedLayoutSegment = () => null; export const useSelectedLayoutSegments = () => segments; export const useServerInsertedHTML = () => {};
@@ -82,6 +82,11 @@ export default ({ src, variable, weight, style, fallback } = {}, name) => {
   gatsby: `import { createElement as h } from "react"; import { anyValue } from ${VALUES}; const data = anyValue("query");
 export const Link = ({ to, activeClassName, activeStyle, partiallyActive, replace, state, ...rest }) => h("a", { ...rest, href: to }); export const navigate = () => {}; export const withPrefix = (path) => path;
 export const graphql = () => {}; export const useStaticQuery = () => data; export const StaticQuery = ({ render, children }) => (render ?? children)(data); export const Script = () => null; export const Slice = Script;`,
+  // Its images come out of Gatsby's build, so boxes of their size take their place.
+  "gatsby-plugin-image": `import { createElement as h } from "react"; import { PIXEL } from ${VALUES};
+export const StaticImage = ({ alt, width, height, aspectRatio = width && height && width / height, className, imgClassName, style }) => h("div", { className, style: { display: "inline-block", width, maxWidth: "100%", ...style } }, h("img", { src: PIXEL, alt, className: imgClassName, style: { width: "100%", aspectRatio } }));
+export const GatsbyImage = ({ image, ...rest }) => StaticImage({ ...image, ...rest }); export const getSrc = () => PIXEL; export const withArtDirection = (image) => image;
+export const getImage = (node) => node?.childImageSharp?.gatsbyImageData ?? node?.gatsbyImageData ?? node;`,
   "@tanstack/react-start": `const same = () => fn; const fn = Object.assign(() => fetch("/server-function"), { url: "", middleware: same, validator: same, inputValidator: same, handler: same, client: same, server: same });
 export const createServerFn = same; export const createMiddleware = same; export const useServerFn = (f) => f; export const createServerOnlyFn = same; export const createClientOnlyFn = (f) => f;
 export const createIsomorphicFn = () => ({ client: (f) => f, server() { return this; } });`,
@@ -129,6 +134,7 @@ function hostGlobals({ dependencies, root }: Project): string[] {
   const exposed = preloads.map((name) => readFileSync(path.join(root, name), "utf8")).join("\n");
   return [
     ...(/\b(wxt|plasmo|crxjs|types\/chrome|webextension-polyfill)\b/.test(packages) ? ["chrome", "browser"] : []),
+    ...(packages.includes("@docusaurus/core") ? ["docusaurus"] : []),
     ...(packages.includes("@tauri-apps/") ? ["__TAURI_INTERNALS__"] : []),
     ...[...exposed.matchAll(/exposeInMainWorld\(\s*["'](\w+)/g)].map(([, name]) => name!),
   ];
@@ -194,7 +200,7 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
       if (legacy && !existsSync(path.join(legacy, `${path.basename(id)}.js`))) return `\0${id}`;
       if (id === "server-only")
         throw new NothingToMeasure(
-          `${posix(path.relative(project.root, importer!))} is server-only code, so this component cannot run in a browser. Measure the client components it renders.`,
+          `${posix(path.relative(project.root, importer!))} is server-only code, so this component cannot run in a browser. ${measureInstead(file, project)}`,
         );
       return null;
     },
@@ -206,14 +212,12 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
       if (typeof shim === "string" && id.slice(1) in SESSIONS)
         notes.push(`The signed-in user and page data of ${id.slice(1)} are made up.`);
       if (typeof shim === "string")
-        return `const PATH = ${JSON.stringify(route.path)}, PARAMS = ${JSON.stringify(route.params)};\n${shim}`;
+        return `const BASE = process.env.__NEXT_ROUTER_BASEPATH ?? "", PATH = ${JSON.stringify(route.path)}, PARAMS = ${JSON.stringify(route.params)};\n${shim}`;
       const url = `import url from ${JSON.stringify(`${id}?url`)};`;
       if (hasSvgComponents && id.endsWith(".svg")) {
         const [, attributes = "", body = ""] = readFileSync(id, "utf8").match(/<svg([^>]*)>([\s\S]*)<\/svg>/) ?? [];
         // React takes attributes by their HTML names too, but no style that is a string.
-        const given = [...attributes.matchAll(/([\w:-]+)="([^"]*)"/g)]
-          .filter(([, name]) => name !== "style")
-          .map(([, name, value]) => [name, value]);
+        const given = [...attributes.matchAll(/(?<=\s)(?!style=)([\w:-]+)="([^"]*)"/g)].map(([, ...pair]) => pair);
         const component = `(props) => h("svg", { ...${JSON.stringify(Object.fromEntries(given))}, ...props, dangerouslySetInnerHTML: { __html: ${JSON.stringify(body)} } })`;
         return `import { createElement as h } from "react";\n${isCreateReactApp ? `${url} export default url; export const ReactComponent = ${component};` : `export default ${component};`}`;
       }
@@ -256,6 +260,8 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         actions.add(id);
         return { code: serverActionStubs(code), map: null };
       }
+      if ("gatsby" in project.dependencies && /\b(useStaticQuery|StaticQuery)\b/.test(code))
+        notes.push("The data of Gatsby's static queries is made up.");
       if (/<style\s+jsx\b/.test(code))
         notes.push("Built without the scoped styles of <style jsx>, so they apply to the whole page here.");
       return changed;

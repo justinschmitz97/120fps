@@ -13,12 +13,14 @@ import {
   installing,
   measureInstead,
 } from "../src/project.js";
-import { addKnownProvider, explainError, outerProviders, ownProvider } from "../src/providers.js";
+import { addKnownProvider, allProviders, explainError, outerProviders, ownProvider } from "../src/providers.js";
 import { Loader } from "../src/load.js";
-import type { UserError } from "../src/types.js";
+import type { BundleInput } from "../src/bundle.js";
+import { UserError } from "../src/types.js";
 import { pathToFileURL } from "node:url";
 import { routeOf, serverActionStubs, shimPlugin } from "../src/shims.js";
 import { nuxtPlugin } from "../src/nuxt.js";
+import { tailwindPlugin } from "../src/postcss.js";
 import { vueWrapper } from "../src/vue-sfc.js";
 import { write, tempDir } from "./files.js";
 
@@ -325,17 +327,17 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
         });`,
       "src/turbo.js": `export default "by turbopack";`,
       "src/webpack.js": `export default "by webpack";`,
-      "src/Card.jsx": `import a from "turbo-alias"; import b from "webpack-alias";
-        export default () => <p>{a}{b}{process.env.FROM_CONFIG}{process.env.NEXT_PUBLIC_VERSION}{import.meta.env.BUN_PUBLIC_A}</p>;`,
+      "src/Card.jsx": `import a from "turbo-alias"; import b from "webpack-alias"; import Link from "next/link";
+        export default () => <p><Link href="/a" />{a}{b}{process.env.FROM_CONFIG}{process.env.NEXT_PUBLIC_VERSION}{import.meta.env.BUN_PUBLIC_A}</p>;`,
     });
     await build(root, "src/Card.jsx");
     const built = await build(root, "src/Card.jsx");
     const script = String(built.assets.get("/entry.js"));
-    const given = ["phase-production-build from-dotenv", "version from the config", "from-bun"];
+    const given = ["phase-production-build from-dotenv", `"/docs"`, "version from the config", "from-bun"];
     for (const text of ["by turbopack", "by webpack", ...given]) expect(script).toContain(text);
     expect(globalThis).toMatchObject({ timesRead: 1 });
     // No word about the React Compiler: Next.js runs it only when its config says so.
-    expect(built.notes).toEqual(["Built without basePath, raw-loader of next.config.mjs."]);
+    expect(built.notes).toEqual(["Built without raw-loader of next.config.mjs."]);
     expect(process.env.ONLY_IN_DOTENV).toBeUndefined();
   });
 
@@ -354,13 +356,13 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const root = tempDir({
       "package.json": react(),
       "node_modules/wrap/package.json": "{}",
-      "node_modules/wrap/index.js": "module.exports = (config) => ({ ...config, basePath: '/docs' });",
+      "node_modules/wrap/index.js": "module.exports = (config) => ({ ...config, images: {} });",
       "next.config.js": `module.exports = require("wrap")({ env: { DIR: require("path").basename(__dirname) } });`,
       "src/Card.jsx": `export default () => <p>{process.env.DIR}</p>;`,
     });
     const { assets, notes } = await build(root, "src/Card.jsx");
     expect(String(assets.get("/entry.js"))).toContain(path.basename(root));
-    expect(notes).toEqual(["Built without basePath of next.config.js."]);
+    expect(notes).toEqual(["Built without images of next.config.js."]);
   });
 
   it("reads Parcel's aliases, and names loaders and Babel plugins it leaves out", async () => {
@@ -377,23 +379,29 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const built = await build(root, "src/Card.jsx");
     expect(String(built.assets.get("/entry.js"))).toContain("by parcel");
     expect(built.notes).toEqual([
-      "Built without yaml-loader of webpack.config.js.",
       "Built without babel.plugins of package.json.",
+      "Built without yaml-loader of webpack.config.js.",
     ]);
   });
 
-  it("reads JSON that a project plugin turned into code, and names the Vite it replaces", async () => {
+  it("reads JSON that a project plugin turned into code, and imports CommonJS like the older Vite it names", async () => {
     const root = tempDir({
-      "package.json": react(),
+      "package.json": JSON.stringify({ type: "module", dependencies: { react: "*" } }),
+      "node_modules/chart/package.json": "{}",
+      "node_modules/chart/index.js": "exports.__esModule = true; exports.default = 'the chart';",
       "node_modules/vite/package.json": `{ "version": "5.4.0" }`,
       "node_modules/vite/dist/node/index.js": "",
       "vite.config.js": `export default { plugins: [{ name: "messages", enforce: "pre",
         transform: (code, id) => (id.endsWith(".json") ? "export default " + code : null) }] };`,
       "src/en.json": `{ "hi": "from messages" }`,
-      "src/Card.jsx": `import en from "./en.json"; export default () => <p>{en.hi}</p>;`,
+      "src/Card.jsx": `import en from "./en.json"; import Chart from "./Chart"; export default () => <p>{en.hi}<Chart /></p>;`,
+      "src/Chart.jsx": `import chart from "chart"; export default () => chart;`,
     });
     const built = await build(root, "src/Card.jsx");
-    expect(String(built.assets.get("/entry.js"))).toContain("from messages");
+    const script = String(built.assets.get("/entry.js"));
+    expect(script).toContain("from messages");
+    // With `, 1` behind it, `default` is all of `exports`, as in Node.
+    expect(script).toMatch(/the chart";\s*\}\)\)\)\(\)\);/);
     expect(built.notes).toEqual(["Built with Vite 8, not with your project's Vite 5."]);
   });
 
@@ -420,6 +428,20 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const assets = [...(await build(root, "src/Card.jsx")).assets.values()].join();
     expect(assets).toContain("from source");
     expect(assets).toContain(".from-source");
+  });
+
+  it("says that a package of a workspace has no stylesheet of its own", async () => {
+    const root = tempDir({
+      "package.json": "{}",
+      "ui/package.json": react(),
+      "ui/Card.jsx": `export default () => <p className="p-4" />;`,
+      "ui/Plain.jsx": `import "./plain.css"; export default () => <p className="p" />;`,
+      "ui/plain.css": "",
+    });
+    expect((await build(root, "ui/Card.jsx")).notes).toEqual([
+      "This package loads no global stylesheet. Import the one of your app in 120fps.setup.tsx.",
+    ]);
+    expect((await build(root, "ui/Plain.jsx")).notes).toEqual([]);
   });
 
   it("locates built code of the repository in its source", async () => {
@@ -561,6 +583,49 @@ it("stands in for the globals that a preload script sets", () => {
   expect(notes).toEqual([expect.stringContaining("Only the real app has api")]);
 });
 
+it("stands in for the global that the links of Docusaurus prefetch with", () => {
+  const root = tempDir({ "package.json": `{ "dependencies": { "@docusaurus/core": "*" } }` });
+  const { transform } = shimPlugin(findProject(path.join(root, "src/App.jsx")), []) as any;
+  const link = "export default () => window.docusaurus.prefetch(target);";
+  expect(transform(link, "/node_modules/@docusaurus/core/lib/client/exports/Link.js").code).toMatch(/^import "virtual/);
+});
+
+it("stands in for Gatsby's images and says that query data is made up", async () => {
+  const root = tempDir({
+    "package.json": JSON.stringify({ dependencies: { gatsby: "*", "gatsby-plugin-image": "*" } }),
+  });
+  const notes: string[] = [];
+  const { resolveId, load, transform } = shimPlugin(findProject(path.join(root, "Hero.jsx")), notes) as any;
+  expect(await resolveId("gatsby-plugin-image")).toBe("\0gatsby-plugin-image");
+  expect(load("\0gatsby-plugin-image")).toContain("export const StaticImage = ");
+  transform("export const Nav = () => <Link />;", "/src/Nav.jsx");
+  expect(notes).toEqual([]);
+  transform("const data = useStaticQuery(query);", "/src/Hero.jsx");
+  expect(notes).toEqual(["The data of Gatsby's static queries is made up."]);
+});
+
+it("compiles a stylesheet for Tailwind with what only the bundler can resolve", async () => {
+  const root = tempDir({
+    "package.json": "{}",
+    ...Object.fromEntries(
+      ["tailwindcss", "@tailwindcss/vite", "@tailwindcss/node", "@tailwindcss/oxide"].map((name) => [
+        `node_modules/${name}/package.json`,
+        `{ "version": "4.0.0", "exports": "./index.mjs" }`,
+      ]),
+    ),
+    "node_modules/@tailwindcss/oxide/index.mjs": "export class Scanner { scan() { return []; } }",
+    "node_modules/@tailwindcss/node/index.mjs": `export const compile = async (css, { base, customCssResolver }) => {
+      const found = await Promise.all(["#build/ui.css", "tailwindcss"].map((id) => customCssResolver(id, base)));
+      return { root: "none", sources: [], build: () => JSON.stringify(found) };
+    };`,
+  });
+  const { transform } = tailwindPlugin(findProject(path.join(root, "Card.jsx")), []) as any;
+  const context = { resolve: async (id: string) => ({ id: id === "tailwindcss" ? "/lib.js" : "/.nuxt/ui.css" }) };
+  const { code } = await transform.call(context, `@import "tailwindcss";`, path.join(root, "main.css"));
+  // The package's own stylesheet is Tailwind's to find.
+  expect(JSON.parse(code)).toEqual(["/.nuxt/ui.css", null]);
+});
+
 describe("the variables of a checkout", () => {
   const root = tempDir({
     ".env": "NEXT_PUBLIC_SET=real\nSERVER_SECRET=hidden\n",
@@ -609,6 +674,7 @@ describe("finding what an error says is missing around a component", () => {
     "node_modules/icons/package.json": `{ "name": "icons", "types": "index.d.ts" }`,
     "node_modules/icons/index.d.ts": "export declare function Menu(): null;",
     "ui/menu.tsx": "export function DropdownMenu() {}\nexport function DropdownMenuItem() {}",
+    "aside.tsx": "export function Aside() {}\nAside.Provider = function AsideProvider() {};",
     "cart/provider.tsx": "export function CartProvider({ limit }: { limit: number }) {}",
     "org.jsx": `import { createContext, useContext } from "react";
 const Org = createContext(null);
@@ -634,6 +700,12 @@ export function useOrg() {
       "realm",
     ],
     ["CartProvider", "useCart must be used inside a CartProvider.", /cart\/provider\.tsx"/, `{ "limit": 20 }`],
+    [
+      "Aside.Provider",
+      "useAside must be used within an AsideProvider",
+      /{ Aside as __Aside } .*aside\.tsx"/,
+      "(__Aside.Provider, {",
+    ],
   ])("finds %s as the parent an error asks for", (from, message, imports, props) => {
     const provider = ownProvider(message, input)!;
     expect(provider).toMatchObject({
@@ -760,6 +832,19 @@ describe("what is added when an error asks for a library", () => {
   });
 });
 
+it("gives a Vue route the parameters that the app's routes name", () => {
+  const root = tempDir({
+    "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+    "node_modules/vue-router/package.json": "{}",
+    "src/router/index.ts": `export const routes = [{ path: "/u/:user/:slug(.*)?" }, { path: "/about", name: "a:b" }];`,
+    "src/pages/[id].vue": "",
+  });
+  const file = path.join(root, "src/pages/[id].vue");
+  const given = { file, exportName: "default", project: findProject(file), libraries: [], providers: [] };
+  const [router] = allProviders(given);
+  expect(router!.wrap).toContain(`params: { ...{"id":"1","user":"1","slug":"1"}, `);
+});
+
 describe("the next step for a component that fails", () => {
   const root = tempDir({
     "package.json": "{}",
@@ -779,6 +864,53 @@ describe("the next step for a component that fails", () => {
     ["a prop on the line", { file, line: 8 }, /^Give it real props .*--init/],
   ])("follows from %s", (_, at, fix) => {
     expect(explain(at).details).toMatchObject({ kind: "render", fix: expect.stringMatching(fix) });
+  });
+
+  it.each([
+    [
+      "a page for the outlet",
+      "export default () => <main><Outlet /></main>;",
+      /^It only shows the page of a route.* 120fps .*src\/pages\/Home\.tsx$/,
+    ],
+    [
+      "the redirect and its condition",
+      `export default () => {\n  if (!user) {\n    return <Navigate to="/" />;\n  }\n};`,
+      /^It renders nothing, and line 3 leads to another page if !user\./,
+    ],
+    ["the props of any other", "export default () => null;", /^It renders nothing on its own\./],
+  ])("names %s when nothing shows", (_, source, message) => {
+    const root = tempDir({ "package.json": "{}", "src/App.tsx": source, "src/pages/Home.tsx": "" });
+    const file = path.join(root, "src/App.tsx");
+    const empty = new Loader(null!, { props: [] } as never, { file: "src/App.tsx" } as never);
+    const given = { ...input, file, setup: undefined, project: findProject(file) };
+    expect((empty as unknown as { explain(input: object): UserError }).explain(given).message).toMatch(message);
+  });
+
+  it("does not put the measured component's own providers around it", async () => {
+    const root = tempDir({
+      "package.json": "{}",
+      "src/index.jsx": `import { Provider } from "ui"; import App from "./App"; render(<Provider><App /></Provider>);`,
+      "src/App.jsx": `import { Router } from "ui"; export default () => <Router><Page /></Router>;`,
+    });
+    const file = path.join(root, "src/App.jsx");
+    const shells: string[][] = [];
+    const open = async ({ shell }: BundleInput): Promise<never> => {
+      shells.push([...(shell?.keys() ?? [])]);
+      throw new UserError("stop");
+    };
+    const loader = new Loader(open, { props: [] } as never, {} as never);
+    await loader.load({ ...input, file, setup: undefined, project: findProject(file) } as never).catch(() => {});
+    expect(shells).toEqual([[path.join(root, "src/index.jsx")], []]);
+  });
+
+  it("sends Nuxt users to its generator for a component it does not know", () => {
+    const notes: string[] = [];
+    const loader = new Loader(null!, null!, { notes } as never) as any;
+    const project = { framework: "vue", dependencies: { nuxt: "*" } };
+    loader.reportUnregistered({ nodes: 9, unknown: ["ExtraCard"] }, { ...input, project });
+    expect(notes).toEqual([
+      "Not registered, so only empty tags: ExtraCard. Nuxt finds components when it prepares. Run: npx nuxi prepare",
+    ]);
   });
 });
 
@@ -954,24 +1086,29 @@ import ThemeProvider from "./ThemeProvider.vue"
 
 describe("what Nuxt generates", () => {
   const root = tempDir({
-    "package.json": JSON.stringify({ dependencies: { nuxt: "*" } }),
+    "package.json": JSON.stringify({ dependencies: { nuxt: "*", "@nuxt/ui": "*" } }),
+    "node_modules/@nuxtjs/i18n/package.json": "{}",
     "app/.nuxt/ui/button.ts": "",
     "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
     "app/.nuxt/app.config.mjs": "",
     "app/composables/useMoney.ts": "export const useMoney = () => 1;\n",
     "app/.nuxt/imports.d.ts":
-      "export { defineAppConfig, useThing } from '#app/nuxt';\nexport { cn } from '../utils/cn';\n",
-    "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\nexport const NuxtImg: typeof import("../../node_modules/@nuxt/image/dist/NuxtImg.vue")['default']\n`,
+      "export { defineAppConfig, useThing } from '#app/nuxt';\nexport { cn } from '../utils/cn';\nexport { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';\n",
+    "app/.nuxt/components.d.ts": `export const Carousel: typeof import("../Carousel.vue")['default']\nexport const NuxtImg: typeof import("../../node_modules/@nuxt/image/dist/NuxtImg.vue")['default']\nexport const NuxtLayout: typeof import("../../node_modules/nuxt/dist/app/components/nuxt-layout.mjs")['default']\nexport const NuxtWelcome: typeof import("../../node_modules/nuxt/dist/app/components/welcome.vue")['default']\n`,
   });
   const [modules, autoImports] = nuxtPlugin(findProject(path.join(root, "app/pages/index.vue")));
   const { resolveId, load } = modules as unknown as Record<"resolveId" | "load", (id: string) => unknown>;
-  const context = { resolve: async (target: string) => (existsSync(`${target}.ts`) ? `${target}.ts` : null) };
+  const context = {
+    resolve: async (target: string, importer: string) =>
+      target === "vue-i18n" ? importer : existsSync(`${target}.ts`) ? `${target}.ts` : null,
+  };
 
   it.each([
     ["a template on disk", "#build/ui/button", path.join(root, "app/.nuxt/ui/button.ts")],
     ["a template kept in memory", "#build/fetch", "\0#app"],
     ["a part of Nuxt itself", "#app/composables/router", "\0#app"],
     ["a package", "vue", null],
+    ["what a module brings along", "vue-i18n", path.join(root, "node_modules/@nuxtjs/i18n/package.json")],
   ])("resolves %s", async (_, id, expected) => {
     expect(await resolveId.call(context, id)).toBe(expected);
   });
@@ -980,7 +1117,16 @@ describe("what Nuxt generates", () => {
     const source = String(load("\0#app"));
     expect(source).toContain('import appConfig from "#build/app.config"');
     expect(source.match(/ defineAppConfig\b/g)).toHaveLength(1);
-    expect(source).toContain("export const useThing = () => {};");
+    expect(source).toContain("export const useThing = ");
+    // The colors that the app config picks for Nuxt UI, which its plugin would add.
+    expect(source).toContain("export const addColors = ");
+  });
+
+  it("shows what is inside a component it has no stand-in for", () => {
+    const [, NuxtLayout] = /export const NuxtLayout = (.*);/.exec(String(load("\0#app")))!;
+    const render = new Function(`return ${NuxtLayout}`)();
+    expect(render({}, { slots: { default: () => "the page" } })).toBe("the page");
+    expect(render()).toBeUndefined();
   });
 
   it.each([
@@ -988,6 +1134,8 @@ describe("what Nuxt generates", () => {
     ["a composable written since `nuxi prepare`", "useMoney()", "useMoney", "app/composables/useMoney.ts"],
     ["a component", '_resolveComponent("carousel")', "__nuxt_Carousel", "app/Carousel.vue"],
     ["one with the name of the file", '_resolveComponent("Carousel", true)', "__nuxt_Carousel", "app/Carousel.vue"],
+    ["a composable of @nuxtjs/i18n, as a stand-in", "useLocalePath()", "useLocalePath", "#app"],
+    ["the welcome page itself", '_resolveComponent("NuxtWelcome")', "__nuxt_NuxtWelcome", "components/welcome.vue"],
     ["an image of @nuxt/image, as a stand-in", '_resolveComponent("NuxtImg")', "__nuxt_NuxtImg", "#app"],
   ])("imports %s", (_, code, expected, from) => {
     const transform = autoImports!.transform as unknown as (code: string, id: string) => { code: string };

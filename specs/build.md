@@ -21,7 +21,8 @@
 ## bundler
 
 - Vite in production mode; project's own if ≥ 8 and `vite.config` exists
-  - older one: bundled Vite, note names both versions
+  - older one: bundled Vite, note names both versions; default import of a
+    CommonJS package as before Vite 8: its `default`
   - output stays in memory, never written into project
 - own `vite.config`: loaded, without:
   - `build`, `server`, `base`, `test`
@@ -41,13 +42,13 @@
 - `next.config`: run once per root, 10 s limit, output dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
-  - applied: `env`, `NEXT_PUBLIC_*` it sets in `process.env`,
+  - applied: `env`, `basePath`, `NEXT_PUBLIC_*` it sets in `process.env`,
     `sassOptions` (`additionalData`, include + load paths),
     `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
   - `reactCompiler`: off unless set, options passed on
-  - named in note: `basePath`, `images`, `compiler.styledComponents` | `emotion`
+  - named in note: `images`, `compiler.styledComponents` | `emotion`
     | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
-  - cannot load: built without it, with note; text searched for what it sets
+  - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
@@ -90,15 +91,20 @@
 
 ## stand-ins
 
-- common `next/*` modules, Gatsby, Umi
+- common `next/*` modules, Umi
+- Gatsby: static queries get made-up data, with note
+  - images of `gatsby-plugin-image`: empty boxes of their size
 - Next.js + Nuxt routes
   - parameters: `[name]` below `app` | `pages` = `"1"`, `[...name]` = `["1"]`
   - `usePathname`: route of file's own folder, else `/`; other names: undefined
+- Vue Router: each `:name` of `path: "…"` in files or folders named `*rout*`,
+  and of `pages/[name].vue`, is `"1"`
 - TanStack Start server functions, Umi `request`: never answer, count as open
 - Docusaurus: `@site/*`, `@theme/*` (`src/theme`, then theme-classic),
   `@docusaurus/*`, own config; no page context, so whole pages fail
-- `chrome` + `browser` (extension packages), names of `exposeInMainWorld`
-  (Electron), Tauri's internals: one object that answers nothing, with note
+- `window.docusaurus`, `chrome` + `browser` (extension packages), names of
+  `exposeInMainWorld` (Electron), Tauri's internals: one object that
+  answers nothing, with note
 - `dotenv/config`: empty
 - Clerk (React), Inertia `usePage` + `Head`: made-up user and page, with note
   - the rest of the package stays
@@ -107,6 +113,9 @@
   - `#build/…`: file in `.nuxt`; not on disk → `#app` stand-in
   - `useAppConfig`: app's own config
   - color mode: light
+  - `@nuxtjs/i18n`: `useI18n` of vue-i18n with one locale, paths as they are
+  - Nuxt UI: colors of app config; UnoCSS module: its Vite plugin
+  - component without a stand-in, like `NuxtLayout`: only its content
   - `NuxtImg`, `NuxtPicture` of `@nuxt/image`: plain `<img>`
 - images, links and routers render, but navigate nowhere
 - Next static image import: `src`, `width`, `height`, `blurDataURL`
@@ -128,7 +137,10 @@
   - none found: conventional one, like `src/index.css` or `app/globals.css`
 - Umi: `src/global.tsx` imports + `src/global.css`
 - Tailwind 4: compiled before Vite's import step, which drops late `@import`s
+  - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note
+- package of a workspace without global stylesheet, component with classes and
+  without a stylesheet of its own: note
 - stylesheet that does not compile: error, exit 2, `file:line` + cause
   - missing font file, remote `@import`: no error
 - `@import` of CSS that does not resolve: names it and stylesheet that has it
@@ -146,6 +158,7 @@
 
 - `120fps.setup.tsx`, nearest to component, up to workspace root
 - providers around root in app's entry file, with values
+  - measured component is one of these files: without those it brings itself
   - outside those of setup file, which win
   - styles rendered as element, like `<CssBaseline />`, `<GlobalStyle />`
     - in `a ? b : c`: those of the first branch with providers
@@ -169,7 +182,7 @@
     - hook whose context is empty: `…Provider` exported beside it
     - module of part or hook first: `MenuItem` within `Menu` →
       project's `DropdownMenu` beside `DropdownMenuItem`
-    - else exported anywhere in project
+    - else exported anywhere in project, also as `Aside.Provider = …`
     - not a `…Provider`: `open`, and inside parents added before
   - Vue: component named by "must be used within X", open: project's
     `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
@@ -196,6 +209,11 @@
   with `FILL_IN` where value is unknown
   - `useLoaderData`: setup with a router that has loader data
 - error thrown by the setup file: says so
+- nothing shows
+  - `<NuxtPage>`, `<RouterView>`, `<Outlet>`: `skip`, names a page to measure
+  - `<Navigate>`, `redirect()`, `navigate()`, `router.push()`: `skip`, names
+    line + condition, says to set that state in the setup file
+- component Nuxt does not know: `npx nuxi prepare`
 - `X is not defined`: set `globalThis.X` in the setup file
 - invalid element type: names the import that does not exist
 - no prop near the failing line: advises the setup file, not props

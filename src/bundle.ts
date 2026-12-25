@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync, statSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -7,7 +7,7 @@ import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
 import { keepFiles, withoutExit } from "./guard.js";
-import { environment } from "./env.js";
+import { environment, isFile } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin } from "./nuxt.js";
 import { loadPostcss, tailwindPlugin } from "./postcss.js";
@@ -15,7 +15,6 @@ import {
   findGlobalImports,
   firstExisting,
   mappedPaths,
-  NEXT_CONFIGS,
   packageDirectory,
   packageEntry,
   posix,
@@ -97,24 +96,8 @@ export const bundle = (input: BundleInput, notes: string[] = []) =>
     throw failure;
   });
 
-const contentOf = (file: string) =>
-  statSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, "utf8") : undefined;
+const contentOf = (file: string) => (isFile(file) ? readFileSync(file, "utf8") : undefined);
 const pathOf = (id: string) => id.split("?")[0]!;
-
-/** Settings that only the project's own build tool would apply. */
-function noteLeftOut({ root, viteConfig }: Project, notes: string[], readNext: boolean): void {
-  const next = readNext ? undefined : firstExisting(root, NEXT_CONFIGS);
-  const babel = viteConfig ? [] : globSync("{.babelrc{,.js,.json},babel.config.{js,json,cjs}}", { cwd: root });
-  for (const [config, settings] of [
-    [next, /\b(env|resolveAlias|sassOptions|styledComponents|swcPlugins|webpack)\s*[:(]/g],
-    [babel[0] && path.join(root, babel[0]), /\b(plugins)\b/g],
-  ] as const) {
-    const names = new Set([...((config && contentOf(config)) ?? "").matchAll(settings)].map(([, name]) => name));
-    if (config && names.size) notes.push(`Built without ${[...names].join(", ")} of ${path.basename(config)}.`);
-  }
-  if (!viteConfig && firstExisting(root, ["package.json"]) && readPackage(root).babel?.plugins)
-    notes.push("Built without babel.plugins of package.json.");
-}
 
 /** What the project's own config may change. */
 function defaults({ project, development }: BundleInput, env: ReturnType<typeof environment>): InlineConfig {
@@ -153,7 +136,7 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
 
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const { project } = input;
-  const vite = await loadVite(project, notes);
+  const { vite, isOlder } = await loadVite(project, notes);
   const own = await userConfig(vite, project, notes);
   project.appRoot = own.root ?? project.root;
   const styles = findGlobalImports(project, input.file);
@@ -162,9 +145,11 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const loadsTailwind = styles.some(({ specifier, importer }) =>
     /tailwind|@import\s+["'](?!https?:)/.test(contentOf(path.resolve(path.dirname(importer), specifier)) ?? "tailwind"),
   );
+  const isBare = !styles.length && !input.setup && project.root !== project.workspace;
   if (usesTailwind && !loadsTailwind)
     notes.push("Found no global stylesheet that loads Tailwind, so its utilities are missing here.");
-  noteLeftOut(project, notes, own.reactCompiler !== undefined);
+  else if (isBare && /^(?![^]*(<style|\.(css|s[ac]ss|less)\b))[^]*\bclass(Name)?=/.test(contentOf(input.file) ?? ""))
+    notes.push("This package loads no global stylesheet. Import the one of your app in 120fps.setup.tsx.");
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
   const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;
@@ -174,6 +159,8 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     ...vite.mergeConfig(defaults(input, env), ownConfig),
     configFile: false,
     base: "/",
+    // Before Vite 8, the default import of a CommonJS package was its `default` everywhere.
+    legacy: { inconsistentCjsInterop: isOlder },
     logLevel: "silent",
     // Vite logs who imports a missing stylesheet; the error it throws next names neither.
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
@@ -232,21 +219,26 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   }
 }
 
-async function loadVite(project: Project, notes: string[]): Promise<typeof import("vite")> {
+async function loadVite(project: Project, notes: string[]): Promise<{ vite: typeof import("vite"); isOlder: boolean }> {
   const directory = project.viteConfig && packageDirectory("vite", project.root);
   const entry = directory && path.join(directory, "dist/node/index.js");
   // Older ones bundle with Rollup, which takes three times as long. Their plugins run in ours, too.
-  if (!entry || !existsSync(entry)) return import("vite");
+  if (!entry || !existsSync(entry)) return { vite: await import("vite"), isOlder: false };
   const major = Number.parseInt(readPackage(directory).version);
-  if (major >= 8) return import(pathToFileURL(entry).href);
+  if (major >= 8) return { vite: await import(pathToFileURL(entry).href), isOlder: false };
   notes.push(`Built with Vite 8, not with your project's Vite ${major}.`);
-  return import("vite");
+  return { vite: await import("vite"), isOlder: true };
 }
 
 type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reactCompiler?: boolean | object };
 
 async function userConfig(vite: typeof import("vite"), project: Project, notes: string[]): Promise<OwnConfig> {
   if (!project.viteConfig) {
+    const [babel = ""] = globSync("{.babelrc{,.js,.json},babel.config.{js,json,cjs}}", { cwd: project.root });
+    if (/\bplugins\b/.test(contentOf(path.join(project.root, babel)) ?? ""))
+      notes.push(`Built without plugins of ${babel}.`);
+    if (firstExisting(project.root, ["package.json"]) && readPackage(project.root).babel?.plugins)
+      notes.push("Built without babel.plugins of package.json.");
     const next = await nextConfig(vite, project).catch(
       (error) => void notes.push(`next.config could not be loaded, built without it: ${reasonOf(error, project)}`),
     );
@@ -330,10 +322,7 @@ async function reactCompiler(project: Project, notes: string[], on?: boolean | o
       "Built without the React Compiler, because @babel/core is not installed: your app may re-render less than this.",
     );
   const babel = await import(pathToFileURL(babelEntry).href).then((module) => module.default ?? module);
-  const config = firstExisting(project.root, NEXT_CONFIGS);
-  // Without it, components are compiled that the app leaves as they are.
-  const [, written = "infer"] = (config && contentOf(config)!.match(/compilationMode:\s*["'](\w+)/)) || [];
-  const options = typeof on === "object" ? on : on ? {} : { compilationMode: written };
+  const options = typeof on === "object" ? on : {};
   return {
     name: "120fps:react-compiler",
     enforce: "pre",

@@ -16,7 +16,8 @@ First match wins:
 - `preview.meta().story()` of Storybook 10 like story objects
 - array exports, exports in `excludeStories`: no stories
 - broken story: skipped; none renders → made up props, with note
-- made up props throw or render nothing → required props only
+- made up props throw or render nothing → required props only → every
+  optional boolean `true`
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
 - `Card` shows no text and nothing painted, file has ≥ 2 more exports
   `Card…`: `skip`, names parts + file to write

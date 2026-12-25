@@ -52,6 +52,11 @@ export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | und
         from: id,
         shouldRewriteUrls: true,
         onDependency() {},
+        // It knows no aliases, and what it leaves out it cannot compile either.
+        customCssResolver: async (sheet: string, base: string) => {
+          const found = await this.resolve(sheet, path.join(base, "index.css"));
+          return found && /\.css$/.test(found.id) ? found.id : undefined;
+        },
       });
       const found = compiler.root === "none" ? [] : [compiler.root ?? { base: root, pattern: "**/*" }];
       // Tailwind 4.0 calls them globs.

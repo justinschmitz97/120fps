@@ -37,7 +37,7 @@ function scenesOf<Props = Record<string, unknown>>(
     lib,
     (hook: () => unknown) => hook(),
   );
-  return { scenes, props: scenes[0]!.props };
+  return { scenes, props: scenes[0]!.props, fallbacks: made.fallbacks };
 }
 
 const component = (props: string, parameter = "props") =>
@@ -283,6 +283,14 @@ describe("props made up from types", () => {
     ["destructuring", component("{ tags?: string[] }", `{ tags = ["a", "b"] }`), "S.tsx"],
   ])("leaves a list that %s fills at its default", (_, source, name) => {
     expect(Object.keys(scenesOf(source, name).props)).not.toContain("tags");
+  });
+
+  it("turns every switch on as the last attempt to show something", () => {
+    const { scenes, fallbacks } = scenesOf(component("{ label: string; showsFeed?: boolean; showsTags?: boolean }"));
+    expect(scenes[fallbacks - 1]).toEqual({
+      name: "every switch on",
+      props: { label: "Label", showsFeed: true, showsTags: true },
+    });
   });
 
   it.each([
