@@ -92,7 +92,6 @@ export async function start(harness: ReactHarness): Promise<void> {
     // As after a click: at once with the cleanup, so that no timer finds the elements gone and the component alive.
     unmount: () => harness.flushSync(() => display(null)),
   };
-  fps.ready = true;
 }
 
 /** Component Story Format: args, render functions and decorators, as Storybook applies them. */

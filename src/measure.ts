@@ -5,7 +5,7 @@ import { bundle, type BundleInput } from "./bundle.js";
 import { compareSamples, isSame, isSamePlace, looksSlower, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, type Work } from "./diagnose.js";
-import { discover, perform, prepare, watch, withMoreText, type Interaction } from "./interact.js";
+import { discover, lookAt, perform, prepare, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
@@ -264,7 +264,8 @@ class Run {
     this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} controls are measured`);
     this.untried.push(...untried);
     this.atStart = [...controls.map(({ name }) => name), ...untried.map(({ control }) => control)];
-    const known = new Set(controls.map(({ path }) => path.join()));
+    const keysOf = ({ id, label, path }: Interaction) => [`${id} ${label || path}`, `${id} ${path}`];
+    const known = new Set(controls.flatMap(keysOf));
     if (this.before) {
       await remount(this.before);
       for (const control of (await discover(this.before)).controls) this.oldControls.set(control.name, control);
@@ -283,14 +284,12 @@ class Run {
         (stage) => perform(stage, this.controlOn(stage, interaction)!),
       );
       const revealed = await this.interact(result, interaction);
-      const fresh = revealed.filter(({ path }) => !known.has(path.join()));
+      // "Next" can turn into "Finish" at the same place, while a click on "Sort" only gives a row another text.
+      const fresh = revealed.filter((one) => !keysOf(one).some((key, at) => (!at || one.isInRow) && known.has(key)));
       const added = fresh.splice(0, Math.min(MAX_REVEALED, MAX_TRIED - queue.length));
-      for (const { path } of added) known.add(path.join());
+      for (const key of added.flatMap(keysOf)) known.add(key);
       queue.push(...added);
-      this.leaveOut(
-        fresh,
-        `only ${MAX_REVEALED} of what one action reveals are measured, ${MAX_TRIED} controls in all`,
-      );
+      this.leaveOut(fresh, `only ${MAX_REVEALED} controls that an action reveals and ${MAX_TRIED} in all are measured`);
       if (result.after.length) measured.push(result);
     }
     this.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
@@ -317,21 +316,25 @@ class Run {
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
         try {
-          const state = await result.prepare(stage);
-          if (state === "covered") {
-            this.leaveOut([interaction], "something else covers it");
-            return revealed;
+          let state = await result.prepare(stage);
+          // An earlier control left something behind that outlives the component, like a dismissed banner.
+          if (!state) state = await result.prepare((stage = await this.replace(stage)));
+          if (state !== true && stage === this.before) {
+            this.oldControls.delete(name);
+            continue;
           }
-          if (!state) {
-            // An earlier control left something behind that outlives the component, like a dismissed banner.
-            stage = await this.replace(stage);
-            if (round || !(await result.prepare(stage))) continue;
+          if (state !== true) {
+            const reason = typeof state === "string" ? state : "its text or its place changes with each page load";
+            this.leaveOut([interaction], reason);
+            result.after = [];
+            return revealed;
           }
           // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
           const isDoubtful = !round && stage === this.current && /click|press|drag/.test(interaction.kind);
-          const hasChanged = isDoubtful ? await watch(stage, interaction) : undefined;
+          const look = () => stage.run(lookAt, interaction.kind === "press");
+          const seen = isDoubtful && (await look());
           const cost = await stage.cost(() => result.work(stage));
-          if (hasChanged) isUnchanged = !(await hasChanged());
+          if (seen) isUnchanged = seen === (await look());
           result[stage === this.current ? "after" : "before"].push(cost);
           if (round) continue;
           if (stage === this.current && interaction.kind === "type") await this.tryMoreText(result, interaction);
@@ -346,14 +349,14 @@ class Run {
           this.report.notes.push(`${name} froze the old version.`);
           await this.replace(stage);
           this.oldControls.delete(name);
-          result.before = [];
         }
       }
+    if (!this.oldControls.has(name)) result.before = [];
     await this.reportErrors(name);
     // One round alone is too noisy to decide this, and work that shows nothing still counts.
     if (isUnchanged && summarize(result.after).total < DEFAULT_BUDGETS.update) {
       result.after = [];
-      this.leaveOut([interaction], "nothing on the page changed, so there is nothing to time");
+      this.leaveOut([interaction], "nothing in the document changed, so there is nothing to time");
     }
     return revealed;
   }
@@ -371,15 +374,21 @@ class Run {
     return [];
   }
 
-  /** Goes on with the third letter when it costs more than the first. */
+  /** Some fields only react from the third letter on: goes on with it, and leaves its page, when it shows more or costs more. */
   private async tryMoreText(result: Measured, interaction: Interaction): Promise<void> {
-    const first = { ...interaction };
-    Object.assign(interaction, withMoreText(interaction));
+    const first = { key: interaction.key, text: undefined };
+    const countNodes = () => this.current.run(() => window.__fps.domNodes());
+    const nodes = await countNodes();
+    Object.assign(interaction, first.key === "a" ? { key: "n", text: "an" } : { key: "3", text: "12" });
     if ((await result.prepare(this.current)) === true) {
       const cost = await this.current.cost(() => result.work(this.current));
-      if (cost.total > result.after[0]!.total * 1.25 + 4) return void (result.after = [cost]);
+      const added = (await countNodes()) - nodes;
+      const isSlower = cost.total > result.after[0]!.total * 1.25 + 4;
+      if (added > 0 || (!added && isSlower)) return void (result.after = [cost]);
     }
-    Object.assign(interaction, first, { text: undefined });
+    Object.assign(interaction, first);
+    await result.prepare(this.current);
+    await result.work(this.current);
   }
 
   /** Errors the old version throws as well are not the change's fault. */

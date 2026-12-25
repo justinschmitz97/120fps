@@ -88,7 +88,8 @@
   - over budget, but not slower than old version: passes, says so, lists causes
 - finding: `new`/`remaining`/`fixed` before title, other metrics after cost
   - `fixed`: title only
-- controls not tried: count and 3 names; reasons in JSON
+- controls not tried: count and 3 names, without hovers, drags and scrolling;
+  reasons in JSON
 - one named component, `pass`, made-up props: last lines name `--init`
 - ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits
 - progress on stderr: current file, `2 of 5` when several

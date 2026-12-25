@@ -192,6 +192,11 @@ function attributesFrom(source: string) {
   return set;
 }
 
+const attributesFor = (root: string, name: string, notes: string[] = []) => {
+  const file = path.join(root, name);
+  return attributesFrom(findDocumentAttributes(findProject(file), notes, file)!.source);
+};
+
 /** The page's own scripts only exist once they are compiled. */
 async function build(root: string, name: string) {
   const compiled = path.join(import.meta.dirname, "../dist/bundle.js");
@@ -210,11 +215,29 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const root = tempDir({
       "package.json": react({ next: "*" }),
       "node_modules/next/package.json": "{}",
-      "node_modules/next/dist/compiled/image-size/index.js": "module.exports = () => ({ width: 40, height: 30 });",
+      "node_modules/next/dist/compiled/image-size/index.js":
+        "module.exports = (bytes) => { if (String(bytes) !== 'png') throw new TypeError('unsupported file type'); return { width: 40, height: 30 }; };",
       "src/a.png": "png",
-      "src/Card.jsx": `export default () => <p>{require("./a.png").default.width}</p>;`,
+      "src/b.png": "version https://git-lfs.github.com/spec/v1",
+      "src/Card.jsx": `import b from "./b.png"; export default () => <p title={b.src}>{require("./a.png").default.width}</p>;`,
     });
-    expect(await scriptOf(root, "src/Card.jsx")).toContain("width: 40");
+    const { assets, notes } = await build(root, "src/Card.jsx");
+    expect(String(assets.get("/entry.js"))).toContain("width: 40");
+    expect(notes).toEqual(["src/b.png has no size to read. In Git LFS? Run: git lfs pull"]);
+  });
+
+  it("builds without the layout's attributes when these need code for a server", async () => {
+    const root = tempDir({
+      "package.json": react({ next: "*" }),
+      "app/layout.jsx": `import { theme } from "../src/theme"; export default () => <html className={theme()} />;`,
+      "src/theme.js": `import "server-only"; export const theme = () => "dark";`,
+      "src/Card.jsx": `export default () => <p />;`,
+      "src/Theme.jsx": `import { theme } from "./theme"; export default () => <p className={theme()} />;`,
+    });
+    expect((await build(root, "src/Card.jsx")).notes).toEqual([
+      "Measured without what app/layout.jsx writes on <html> and <body>, since that does not run in a browser.",
+    ]);
+    await expect(build(root, "src/Theme.jsx")).rejects.toThrow("src/theme.js is server-only code");
   });
 
   it("says which file no plugin can read, in place of importing it as nothing", async () => {
@@ -229,15 +252,17 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
   it("takes the classes of index.html and names the stylesheets it links from elsewhere", async () => {
     const root = tempDir({
       "package.json": react(),
-      "index.html": `<html lang="de" class="<%= theme %>"><head><link rel="stylesheet" href="//fonts.test/a.css?v=1"></head>
-<body class="font-sans" data-side="left" data-mode='{{ mode }}' onload="go()"></body></html>`,
+      "index.html": `<html lang=de class="<%= theme %>"><head><link rel="stylesheet" href="//fonts.test/a.css?v=1">
+<script>const page = '<body class="other">';</script></head><body class="font-sans [&>p]:m-1" data-side="left" data-mode='{{ mode }}' onload="go()"></body></html>`,
       "src/Card.jsx": `export default () => <p />;`,
     });
     const built = await build(root, "src/Card.jsx");
     expect(built.notes).toEqual([expect.stringContaining("these stylesheets are missing: //fonts.test/a.css.")]);
     expect(String(built.assets.get("/entry.js"))).toContain("font-sans");
-    const { source } = findDocumentAttributes(findProject(path.join(root, "src/Card.jsx")), [])!;
-    expect(attributesFrom(source)).toEqual({ html: { lang: "de" }, body: { class: "font-sans", "data-side": "left" } });
+    expect(attributesFor(root, "src/Card.jsx")).toEqual({
+      html: { lang: "de" },
+      body: { class: "font-sans [&>p]:m-1", "data-side": "left" },
+    });
   });
 
   it.each([
@@ -833,8 +858,35 @@ export default async function Layout({ children, params, isOpen }) {
   );
 }`,
   });
-  const { source } = findDocumentAttributes(findProject(path.join(root, "src/Card.jsx")), [])!;
-  expect(attributesFrom(source)).toEqual({ html: { dir: "ltr", "data-font": "inter" }, body: { class: "dark" } });
+  expect(attributesFor(root, "src/Card.jsx")).toEqual({
+    html: { dir: "ltr", "data-font": "inter" },
+    body: { class: "dark" },
+  });
+});
+
+it.each([
+  ['cn("a", store.get("mode"), getTheme("dark-key", store))', "a"],
+  ['["antialiased", isRtl && "rtl"].filter(Boolean).join(" ")', "antialiased"],
+])("takes only classes from %s", (classes, expected) => {
+  const root = tempDir({
+    "package.json": "{}",
+    "app/layout.jsx": `export default ({ store, isRtl }) => <html className={${classes}} />;`,
+  });
+  expect(attributesFor(root, "src/Card.jsx").html).toEqual({ class: expected });
+});
+
+it("takes the root layout around the component, else says which one it took", () => {
+  const layout = (name: string) => `export default () => <html className="${name}" />;`;
+  const root = tempDir({
+    "package.json": "{}",
+    "app/(a)/layout.jsx": layout("a"),
+    "app/(b)/layout.jsx": layout("b"),
+  });
+  const notes: string[] = [];
+  expect(attributesFor(root, "app/(b)/Card.jsx", notes).html).toEqual({ class: "b" });
+  expect(notes).toEqual([]);
+  expect(attributesFor(root, "src/Card.jsx", notes).html).toEqual({ class: "a" });
+  expect(notes).toEqual(["Of 2 files that write <html> or <body>, app/(a)/layout.jsx is the one used here."]);
 });
 
 it("stands in for next/font with the family, the classes and the variable an app relies on", () => {

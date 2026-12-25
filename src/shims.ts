@@ -219,8 +219,13 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
       }
       if ("next" in project.dependencies && /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/.test(id)) {
         const sizes = path.join(packageDirectory("next", project.root) ?? "", "dist/compiled/image-size/index.js");
-        const { width, height } = existsSync(sizes) ? createRequire(import.meta.url)(sizes)(readFileSync(id)) : {};
-        return `${url} export default { src: url, width: ${width}, height: ${height}, blurDataURL: url };`;
+        let size: { width?: number; height?: number } = {};
+        try {
+          if (existsSync(sizes)) size = createRequire(import.meta.url)(sizes)(readFileSync(id));
+        } catch {
+          notes.push(`${posix(path.relative(project.root, id))} has no size to read. In Git LFS? Run: git lfs pull`);
+        }
+        return `${url} export default { src: url, width: ${size.width}, height: ${size.height}, blurDataURL: url };`;
       }
       return null;
     },

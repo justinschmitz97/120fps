@@ -177,6 +177,7 @@ export class Loader {
       ...[shell, input.setup].filter((file) => file !== undefined).map(relative),
       ...input.providers.map(({ from, without }) => (without ? `${from}, without ${without}` : from)),
     ];
+    report.notes.push(...(await stage.run(() => window.__fps.notes)));
     report.notes.push(...stage.bundle.notes, ...wrappers.map((from) => `Wrapped in providers from ${from}.`));
     if (isServerOnly(input)) report.notes.push(SERVER_ONLY);
   }

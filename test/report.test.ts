@@ -197,7 +197,9 @@ describe("the report", () => {
         { ...finding, status: "remaining", also: ["update"] },
         { ...finding, title: "sortRows is slow", status: "fixed" },
       ],
-      untried: ["A", "B", "C", "D"].map((control) => ({ control, reason: "covered" })),
+      untried: ["click A", "hover A", "type B", "press C", "click A → scroll D", "click A → click D"].map(
+        (control) => ({ control, reason: "covered" }),
+      ),
     });
     expect(shown.slice(3)).toEqual([
       "mount 1.64 s still over budget (50 ms)",
@@ -207,8 +209,9 @@ describe("the report", () => {
       "→ Create the formatter once.",
       "2. fixed: sortRows is slow",
       "",
-      "not tried: 4 (A, B, C, …), each with its reason in --json",
+      "not tried: 4 (click A, type B, press C, …), each with its reason in --json",
     ]);
+    expect(lines({ untried: [{ control: "hover A", reason: "" }] }).join()).not.toContain("not tried");
   });
 
   it("wraps between words, below the start of the text, and keeps places in one piece", () => {
