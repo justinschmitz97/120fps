@@ -170,6 +170,18 @@ it(
   },
 );
 
+/** What the module sets on a page's `<html>` and `<body>`. */
+function attributesFrom(source: string) {
+  const set: Record<string, Record<string, string>> = { html: {}, body: {} };
+  const document = {
+    querySelector: (tag: string) => ({
+      setAttribute: (name: string, value: string) => (set[tag]![name] = value),
+    }),
+  };
+  new Function("document", source)(document);
+  return set;
+}
+
 /** The page's own scripts only exist once they are compiled. */
 async function build(root: string, name: string) {
   const compiled = path.join(import.meta.dirname, "../dist/bundle.js");
@@ -201,22 +213,21 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       "src/data.yaml": "title: Hello\n",
       "src/Card.jsx": `import data from "./data.yaml"; export default () => <p>{data}</p>;`,
     });
-    await expect(build(root, "src/Card.jsx")).rejects.toThrow(
-      "No plugin of this build reads .yaml files: src/data.yaml.",
-    );
+    await expect(build(root, "src/Card.jsx")).rejects.toThrow("No plugin of this build reads src/data.yaml.");
   });
 
   it("takes the classes of index.html and names the stylesheets it links from elsewhere", async () => {
     const root = tempDir({
       "package.json": react(),
-      "index.html": `<html lang="de" class="<%= theme %>"><head><link rel="stylesheet" href="//fonts.test/a.css"></head>
-<body class="font-sans" data-mode='dark' onload="go()"></body></html>`,
+      "index.html": `<html lang="de" class="<%= theme %>"><head><link rel="stylesheet" href="//fonts.test/a.css?v=1"></head>
+<body class="font-sans" data-side="left" data-mode='{{ mode }}' onload="go()"></body></html>`,
       "src/Card.jsx": `export default () => <p />;`,
     });
     const built = await build(root, "src/Card.jsx");
-    expect(built.html).toContain(`<html lang="de"><head>`);
-    expect(built.html).toContain(`<body class="font-sans" data-mode='dark'><div id="root">`);
     expect(built.notes).toEqual([expect.stringContaining("these stylesheets are missing: //fonts.test/a.css.")]);
+    expect(String(built.assets.get("/entry.js"))).toContain("font-sans");
+    const { source } = findDocumentAttributes(findProject(path.join(root, "src/Card.jsx")), [])!;
+    expect(attributesFrom(source)).toEqual({ html: { lang: "de" }, body: { class: "font-sans", "data-side": "left" } });
   });
 
   it.each([
@@ -769,15 +780,8 @@ export default async function Layout({ children, params, isOpen }) {
   );
 }`,
   });
-  const { source } = findDocumentAttributes(findProject(path.join(root, "src/Card.jsx")))!;
-  const element = () => {
-    const attributes: Record<string, string> = {};
-    return { attributes, setAttribute: (name: string, value: string) => (attributes[name] = value) };
-  };
-  const document = { documentElement: element(), body: element() };
-  new Function("document", source)(document);
-  expect(document.documentElement.attributes).toEqual({ dir: "ltr", "data-font": "inter" });
-  expect(document.body.attributes).toEqual({ class: "dark" });
+  const { source } = findDocumentAttributes(findProject(path.join(root, "src/Card.jsx")), [])!;
+  expect(attributesFrom(source)).toEqual({ html: { dir: "ltr", "data-font": "inter" }, body: { class: "dark" } });
 });
 
 it("stands in for next/font with the family, the classes and the variable an app relies on", () => {
@@ -791,9 +795,8 @@ import localFont from "next/font/local";
 localFont({ src: [{ path: "fonts/a.woff2" }] });`;
   const { code } = transform!(layout, "/app/layout.jsx");
   expect(code.split("\n")).toHaveLength(3);
-  expect(code).toContain(`import __fontFile0 from "./fonts/a.woff2?url";`);
+  expect(code).toContain(`path: new URL("./fonts/a.woff2", import.meta.url).href`);
   expect(code).toContain(`const Sans = (options) => __googleFont(options, "Source_Sans_3");`);
-  expect(code).toContain("path: __fontFile0");
   generateBundle!({}, {});
   expect(notes).toEqual([expect.stringContaining("show in a fallback font: Source Sans 3.")]);
 
@@ -807,9 +810,7 @@ localFont({ src: [{ path: "fonts/a.woff2" }] });`;
     variable: "__font1_var",
     style: { fontFamily: family, fontWeight: 700 },
   });
-  expect(rules).toEqual([
-    `.__font1{font-family:${family};font-weight:700;font-style:inherit}.__font1_var{--font-sans:${family}}`,
-  ]);
+  expect(rules).toEqual([`.__font1{font-family:${family};font-weight:700}.__font1_var{--font-sans:${family}}`]);
 });
 
 it("wraps like the root of a Vue app, without what its state decides", () => {

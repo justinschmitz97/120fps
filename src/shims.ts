@@ -69,9 +69,8 @@ export default ({ src, variable, weight, style, fallback } = {}, name) => {
   const generic = /Mono|Code/.test(name) ? "monospace" : /(?<!Sans_)Serif|Playfair|Lora|Merriweather|Garamond|Fraunces/.test(name) ? "serif" : "sans-serif";
   const family = [face, ...(fallback ?? [generic])].join(", ");
   for (const one of [src ?? []].flat()) { const font = new FontFace(face, 'url("' + (one.path ?? one) + '")', { weight: one.weight ?? weight, style: one.style ?? style }); document.fonts.add(font); font.load(); }
-  const isSingle = (value) => typeof value === "string" && !value.includes(" ");
-  const rules = { fontFamily: family, ...(isSingle(weight) && { fontWeight: Number(weight) || weight }), ...(isSingle(style) && { fontStyle: style }) };
-  const css = "." + id + "{font-family:" + family + ";font-weight:" + (rules.fontWeight ?? "inherit") + ";font-style:" + (rules.fontStyle ?? "inherit") + "}";
+  const rules = { fontFamily: family, ...(Number(weight) && { fontWeight: Number(weight) }), ...(typeof style === "string" && { fontStyle: style }) };
+  const css = "." + id + "{" + Object.entries(rules).map(([key, value]) => key.replace(/[A-Z]/, "-$&").toLowerCase() + ":" + value).join(";") + "}";
   document.head.append(Object.assign(document.createElement("style"), { textContent: css + (variable ? "." + id + "_var{" + variable + ":" + family + "}" : "") }));
   return { className: id, variable: variable ? id + "_var" : "", style: rules };
 };`,
@@ -146,27 +145,6 @@ const { navbar, ...rest } = config.themeConfig ?? {};
 export default { ...config, themeConfig: { colorMode: {}, docs: { sidebar: {} }, metadata: [], ...rest, navbar: { items: [], ...navbar } } };`
     : `export default { currentLocale: "en", localeConfigs: { en: { direction: "ltr", htmlLang: "en" } } };`;
 
-/** Font files become imports; Google's fonts, which only the network has, become calls of the local stand-in. */
-function nextFonts(code: string, fromGoogle: Set<string>): string {
-  const imports = new Set<string>();
-  const linked = code.includes("next/font/local")
-    ? code.replace(/(\b(?:src|path)\s*:\s*)["']([^"'\n]+\.(?:woff2?|[ot]tf|eot))["']/g, (_, key, file: string) => {
-        const name = `__fontFile${imports.size}`;
-        imports.add(`import ${name} from ${JSON.stringify(`${file.replace(/^(?!\.)/, "./")}?url`)};`);
-        return key + name;
-      })
-    : code;
-  const stubbed = linked.replace(/import\s*\{([^}]+)\}\s*from\s*["']next\/font\/google["'];?/g, (_, names: string) => {
-    imports.add(`import __googleFont from "next/font/local";`);
-    return names.replace(/(\w+)(?:\s+as\s+(\w+))?\s*,?/g, (_, font: string, local = font) => {
-      fromGoogle.add(font.replaceAll("_", " "));
-      return `const ${local} = (options) => __googleFont(options, "${font}");`;
-    });
-  });
-  // On the first line, so that every other line keeps its number.
-  return [...imports].join("") + stubbed;
-}
-
 /** What frameworks and webpack setups do that a plain Vite build does not. */
 export function shimPlugin(project: Project, notes: string[], file = ""): Plugin {
   const isCreateReactApp = "react-scripts" in project.dependencies;
@@ -177,9 +155,6 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
   const route = routeOf(file, project.root);
   const actions = new Set<string>();
   const googleFonts = new Set<string>();
-  const next = "next" in project.dependencies && packageDirectory("next", project.root);
-  const sizes = next && path.join(next, "dist/compiled/image-size/index.js");
-  const imageSize = sizes && existsSync(sizes) ? createRequire(import.meta.url)(sizes) : undefined;
   return {
     name: "120fps:shims",
     enforce: "pre",
@@ -243,8 +218,8 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         return `import { createElement as h } from "react";\n${isCreateReactApp ? `${url} export default url; export const ReactComponent = ${component};` : `export default ${component};`}`;
       }
       if ("next" in project.dependencies && /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/.test(id)) {
-        // Next.js knows the size of an imported image.
-        const { width, height } = imageSize?.(readFileSync(id)) ?? {};
+        const sizes = path.join(packageDirectory("next", project.root) ?? "", "dist/compiled/image-size/index.js");
+        const { width, height } = existsSync(sizes) ? createRequire(import.meta.url)(sizes)(readFileSync(id)) : {};
         return `${url} export default { src: url, width: ${width}, height: ${height}, blurDataURL: url };`;
       }
       return null;
@@ -259,16 +234,26 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         return { code: id.endsWith(".vue") ? code.replace(/<script\b[^>]*>/, `$&${added}`) : added + code, map: null };
       }
       if (id.startsWith("\0")) return null;
+      let fonts = code.replace(/import\s*\{([^}]+)\}\s*from\s*["']next\/font\/google["'];?/g, (_, names: string) =>
+        names.replace(/(\w+)(?:\s+as\s+(\w+))?\s*,?/g, (_, font: string, local = font) => {
+          googleFonts.add(font.replaceAll("_", " "));
+          return `const ${local} = (options) => __googleFont(options, "${font}");`;
+        }),
+      );
+      // On the first line, so that every other line keeps its number.
+      if (fonts !== code) fonts = `import __googleFont from "next/font/local";${fonts}`;
+      const file = /(\b(?:src|path)\s*:\s*)["']([^"'\n]+\.(?:woff2?|[ot]tf|eot))["']/g;
+      if (code.includes("next/font/local")) fonts = fonts.replace(file, '$1new URL("./$2", import.meta.url).href');
+      const changed = fonts === code ? null : { code: fonts, map: null };
       // Packages like geist call next/font too.
-      const isOwn = !id.includes("node_modules");
-      if (isOwn && /^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*\n|\s)*["']use server["']/.test(code)) {
+      if (id.includes("node_modules")) return changed;
+      if (/^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*\n|\s)*["']use server["']/.test(code)) {
         actions.add(id);
         return { code: serverActionStubs(code), map: null };
       }
-      if (isOwn && /<style\s+jsx\b/.test(code))
+      if (/<style\s+jsx\b/.test(code))
         notes.push("Built without the scoped styles of <style jsx>, so they apply to the whole page here.");
-      const withFonts = nextFonts(code, googleFonts);
-      return withFonts === code ? null : { code: withFonts, map: null };
+      return changed;
     },
     generateBundle(_, output) {
       if (googleFonts.size)

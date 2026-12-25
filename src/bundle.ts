@@ -163,7 +163,6 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   notes.push(...env.notes);
   const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;
   const reachable: Reachable = new Map();
-  const layout = findDocumentAttributes(project);
   const config: InlineConfig = {
     ...vite.mergeConfig(defaults(input, env), ownConfig),
     configFile: false,
@@ -173,14 +172,14 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
     ...(!own.css?.postcss && { css: { ...own.css, postcss: await loadPostcss(project) } }),
     plugins: [
-      harnessPlugin(input, styles, layout, vite, reachable, notes),
+      harnessPlugin(input, styles, vite, reachable, notes),
       shimPlugin(project, notes, input.file),
       await reactCompiler(project, notes, compiling),
       ownPlugins,
       tailwindPlugin(project, notes),
       await vuePlugins(input, ownPlugins),
       jsonAsCode,
-      unreadFiles(project),
+      { name: "120fps:unread-files", enforce: "post" as const, transform: refuseUnread },
       "nuxt" in project.dependencies && nuxtPlugin(project),
     ],
     build: {
@@ -216,8 +215,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     });
   });
   const [{ output }] = [result].flat() as [Rollup.RollupOutput];
-  const publicDir = path.resolve(project.appRoot, own.publicDir || "public");
-  return assemble(output, input, reachable, notes, publicDir, indexHtml(project, layout?.file, notes));
+  return assemble(output, input, reachable, notes, path.resolve(project.appRoot, own.publicDir || "public"));
 }
 
 async function loadVite(project: Project, notes: string[]): Promise<typeof import("vite")> {
@@ -251,13 +249,12 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
     );
     const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
     const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
+    // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
+    for (const plugin of flat) if (plugin) plugin.closeBundle = undefined;
     return {
       ...config,
       ...(root && { root: path.resolve(project.root, root) }),
-      plugins: flat
-        .filter((plugin): plugin is Plugin => !!plugin && !FOREIGN_PLUGINS.test(plugin.name))
-        // Nothing is written, and what they do with the written files, like adding up their size, crashes.
-        .map((plugin) => Object.assign(plugin, { closeBundle: undefined })),
+      plugins: flat.filter((plugin): plugin is Plugin => !!plugin && !FOREIGN_PLUGINS.test(plugin.name)),
     };
   } catch (error) {
     notes.push(
@@ -346,15 +343,14 @@ async function reactCompiler(project: Project, notes: string[], on?: boolean | o
 function harnessPlugin(
   input: BundleInput,
   styles: Import[],
-  layout: ReturnType<typeof findDocumentAttributes>,
   vite: typeof import("vite"),
   reachable: Reachable,
   notes: string[],
 ): Plugin {
   const { file, project, overlay } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, source]) => [shellId(from), source]));
-  const layoutId = layout && `${posix(layout.file)}?120fps-document`;
-  if (layoutId) shells.set(layoutId, layout!.source);
+  const layout = findDocumentAttributes(project, notes);
+  if (layout) shells.set(layout.id, layout.source);
   const showsPages = /router-?view/i.test(overlay?.get(file) ?? readFileSync(file, "utf8"));
   return {
     name: "120fps",
@@ -397,7 +393,7 @@ function harnessPlugin(
       return (overlay && deletedFile(id, importer, overlay)) ?? (isBare ? workspaceSource(id, importer) : undefined);
     },
     load(id) {
-      if (id === ENTRY) return entrySource(input, styles.length, layoutId);
+      if (id === ENTRY) return (layout ? `import "${layout.id}";\n` : "") + entrySource(input, styles.length);
       if (id === "\0empty:120fps") return "";
       // Usually an optional package, required inside a try.
       if (id.startsWith("\0missing:")) return `throw new Error("Cannot find module '${id.slice(9)}'");`;
@@ -438,17 +434,10 @@ const jsonAsCode: Plugin = {
 };
 
 /** A file that no plugin turned into code would be read as JavaScript, and import as nothing. */
-const unreadFiles = ({ root }: Project): Plugin => ({
-  name: "120fps:unread-files",
-  enforce: "post",
-  transform(code, id) {
-    const [, kind] = pathOf(id).match(/\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)$/) ?? [];
-    if (!kind || /\bexport\s*(default\b|[{*]|(const|let|var)\s)|\bmodule\.exports\b/.test(code)) return null;
-    throw new UserError(`No plugin of this build reads .${kind} files: ${posix(path.relative(root, pathOf(id)))}.`, {
-      fix: `Add the Vite plugin for .${kind} files to vite.config, or move the data into a .json or .ts file.`,
-    });
-  },
-});
+function refuseUnread(code: string, id: string): void {
+  if (/\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)$/.test(pathOf(id)) && !/\bexport[\s{*]|\bmodule\.exports\b/.test(code))
+    throw new UserError(`No plugin of this build reads ${pathOf(id)}. Add one to vite.config, or use .json or .ts.`);
+}
 
 /** Build output of the repository itself brings its source map, so that findings name the source. */
 function withSourceMap(id: string, { workspace }: Project) {
@@ -501,7 +490,7 @@ function workspaceSource(id: string, importer: string): string | undefined {
   );
 }
 
-function entrySource(input: BundleInput, styleCount: number, layoutId?: string): string {
+function entrySource(input: BundleInput, styleCount: number): string {
   const { file, project, exportName, setup, stories, sidecar, libraries } = input;
   const isVue = project.framework === "vue";
   const providers = allProviders(input);
@@ -520,7 +509,6 @@ function entrySource(input: BundleInput, styleCount: number, layoutId?: string):
   const wraps = providers.map(({ wrap }) => wrap).join();
   return [
     ...Array.from({ length: styleCount }, (_, index) => `import "${STYLE}${index}";`),
-    ...(layoutId ? [`import ${JSON.stringify(layoutId)};`] : []),
     ...parts.map(({ name, target }) => `import * as ${name} from ${from(target)};`),
     ...providers.map(({ imports }) => imports),
     ...libraries.map((library, index) => `import * as library${index} from ${from(library)};`),
@@ -538,35 +526,12 @@ await start({ React, createRoot, flushSync, ${given}, exportName: ${JSON.stringi
   ].join("\n");
 }
 
-/** What `index.html` writes on `<html>` and `<body>`, and a note about the stylesheets the app links from elsewhere. */
-function indexHtml({ appRoot }: Project, layout: string | undefined, notes: string[]) {
-  const file = firstExisting(appRoot, ["index.html", "public/index.html"]);
-  const page = (contentOf(file ?? "") ?? "").replace(/<!--[\s\S]*?-->/g, "");
-  const links = `${page}${contentOf(layout ?? "") ?? ""}`.matchAll(
-    /<link\b[^>]*?href=["']((?:https?:)?\/\/[^"']+)[^>]*>/g,
-  );
-  const sheets = [...links].filter(([tag]) => /stylesheet|fonts\.googleapis/.test(tag));
-  // Without the query, which makes Google's addresses longer than a note.
-  const remote = [...new Set(sheets.map(([, href]) => href!.split("?")[0]))];
-  if (remote.length)
-    notes.push(
-      `There is no network while measuring, so these stylesheets are missing: ${remote.join(", ")}. To include them, install them as packages and import them.`,
-    );
-  return ["html", "body"].map((tag) => {
-    const [opening = ""] = page.match(new RegExp(`<${tag}\\s[^>]*>`, "i")) ?? [];
-    const attributes = opening.match(/\s(class|lang|dir|data-[\w-]+)=("[^"]*"|'[^']*')/g) ?? [];
-    // Placeholders are filled by the server or the bundler.
-    return attributes.filter((attribute) => !/<%|\{\{|%\w+%/.test(attribute)).join("");
-  });
-}
-
 function assemble(
   output: Rollup.RollupOutput["output"],
   { file, project, overlay }: BundleInput,
   reachable: Reachable,
   notes: string[],
   publicDir: string,
-  [onHtml, onBody]: string[],
 ): Bundle {
   const assets = new Map<string, string | Uint8Array>();
   const chunks = new Map<string, Chunk>();
@@ -598,7 +563,7 @@ function assemble(
     packages,
     notes,
     serverFile: [...reachable].find(([id]) => id.includes("__vite-browser-external"))?.[1].importer,
-    html: `<!doctype html><html${onHtml}><head><meta charset="utf-8"><style>:where(html,body,#root){height:100%}</style>${sheets.join("")}</head><body${onBody}><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`,
+    html: `<!doctype html><html><head><meta charset="utf-8"><style>:where(html,body,#root){height:100%}</style>${sheets.join("")}</head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`,
     framework: project.framework,
     files: [...reachable.keys()]
       .filter((id) => path.isAbsolute(id) && !packageOf(id))

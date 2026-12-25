@@ -47,7 +47,7 @@
     | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
   - cannot load: built without it, with note; text searched for what it sets
 - JSON turned into code by a project plugin: read as code
-- own plugins' `closeBundle`: not called, since nothing is written
+- own plugins' `closeBundle`: not called
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
 - `.jsx` + `.tsx` in Vue projects: Vue's JSX plugin, never React's runtime
