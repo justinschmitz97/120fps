@@ -137,13 +137,31 @@ describe("telling which library a file is written for", () => {
   });
 });
 
+it("takes the stylesheets of all layouts around a page, the outer ones first", () => {
+  const root = tempDir({
+    "package.json": `{ "dependencies": { "next": "*", "react": "*" } }`,
+    "app/layout.tsx": `import "./globals.css";`,
+    "app/shop/layout.tsx": `import "./shop.css";`,
+    "app/shop/[id]/page.tsx": "",
+    "app/blog/layout.tsx": `import "./blog.css";`,
+    "components/Card.tsx": "",
+  });
+  const sheetsFor = (name: string) => {
+    const file = path.join(root, name);
+    return findGlobalImports(findProject(file), file).map(({ specifier }) => specifier);
+  };
+  expect(sheetsFor("app/shop/[id]/page.tsx")).toEqual(["./globals.css", "./shop.css"]);
+  expect(sheetsFor("components/Card.tsx")).toEqual(["./globals.css"]);
+});
+
 it("finds the stylesheets that Umi loads by itself", () => {
   const root = tempDir({
     "package.json": "{}",
     "src/global.tsx": `import "../tailwind.css";`,
     "src/global.less": "",
   });
-  const found = findGlobalImports(findProject(path.join(root, "src/Card.tsx")));
+  const file = path.join(root, "src/Card.tsx");
+  const found = findGlobalImports(findProject(file), file);
   expect(found.map(({ specifier }) => path.basename(specifier))).toEqual(["tailwind.css", "global.less"]);
 });
 

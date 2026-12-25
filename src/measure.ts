@@ -457,13 +457,7 @@ class Run {
     this.report.scaling = checks.scaling;
     if (!this.before) return void findings.push(...checks.findings);
     const known = (await runChecks(this.before, 0.6)).findings;
-    let compared = withStatus(checks.findings, known, this.origin);
-    // The old side was also asked what is only close to a limit, so "fixed" needs the new one asked alike.
-    if (compared.some(isFixed)) {
-      const near = withStatus((await runChecks(this.current, 0.6)).findings, known, this.origin);
-      compared = [...compared.filter((one) => !isFixed(one)), ...near.filter(isFixed)];
-    }
-    findings.push(...compared);
+    findings.push(...(await this.compare(checks.findings, known, () => runChecks(this.current, 0.6))));
     // What one metric lost and another still has is not fixed, and what is new in one of them is new.
     const has = (status: Finding["status"], cause: Finding) =>
       findings.some((one) => one.status === status && isSame(one, cause, this.origin));
@@ -472,10 +466,22 @@ class Run {
       .map((one) => (one.status === "remaining" && one.ms && has("new", one) ? { ...one, status: "new" } : one));
   }
 
+  /** The old side was also asked what is only close to a limit, so "fixed" needs the new one asked alike. */
+  private async compare(found: Finding[], known: Finding[], askCloser: () => Promise<{ findings: Finding[] }>) {
+    const compared = withStatus(found, known, this.origin);
+    if (!compared.some(isFixed)) return compared;
+    const near = withStatus((await askCloser()).findings, known, this.origin);
+    return [...compared.filter((one) => !isFixed(one)), ...near.filter(isFixed)];
+  }
+
   /** Next to an older version each cause is new, remaining or fixed. */
   private async findCauses(measured: Measured, { total, budget, fails, change }: Metric): Promise<Finding[]> {
     const { after, before } = measured;
     const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };
+    const askCloser = async (stage: Stage, samples: Sample[]) => {
+      const closer = { ...subject, cost: summarize(samples), relevantMs: subject.relevantMs * 0.6 };
+      return { findings: (await diagnose(stage, closer)).causes };
+    };
     // A metric this fast has no cause that would be listed.
     const found =
       total > subject.relevantMs
@@ -486,10 +492,10 @@ class Run {
     // Explaining the old version takes time, and behind a number that did not move only counted renders can be new.
     const isSteady = change === "same";
     const isCompared = before.length && (!isSteady || found.causes.some(isCounted));
-    // Asked for more than the new one, so that what is close to the limit does not pass for new.
-    const old = { ...subject, cost: summarize(before), relevantMs: subject.relevantMs * (isSteady ? 0.6 : 1) };
-    const known = isCompared ? await diagnose(this.before, old) : undefined;
-    const causes = withStatus(found.causes, known?.causes, this.origin);
+    const known = isCompared ? (await askCloser(this.before, before)).findings : [];
+    const causes = isSteady
+      ? withStatus(found.causes, known, this.origin)
+      : await this.compare(found.causes, known, () => askCloser(this.current, after));
     const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
     const hasNew = causes.some(({ status }) => status === "new");
     // Only a number that moved tells a change from what the profiler happened to see this time.
