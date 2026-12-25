@@ -126,8 +126,20 @@ function defaultTexts(root: string): object | undefined {
   if (texts.length) return /^en(-US)?$/.test(texts[0]![0]) ? texts[0]![1] : Object.fromEntries(texts);
 }
 
+/** `appWithTranslation` in pages/_app is what starts it in the app. */
+const nextI18next = (root: string) =>
+  silent(
+    `import __i18next from "i18next"; import { initReactI18next as __translate } from "react-i18next";`,
+    `(node) => (__i18next.isInitialized || __i18next.use(__translate).init({ lng: "en", defaultNS: "common", initAsync: false, initImmediate: false, resources: { en: ${JSON.stringify(defaultTexts(root) ?? {})} } }), node)`,
+  );
+
 /** What goes around the providers an error asked for. */
 export const outerProviders = ({ project }: BundleInput): Provider[] => [
+  // Up to version 12 it brings the two along, where pnpm hides them from the project.
+  ...("next-i18next" in project.dependencies &&
+  ["i18next", "react-i18next"].every((name) => packageDirectory(name, project.root))
+    ? [nextI18next(project.root)]
+    : []),
   ...(nearest(project.root, ["node_modules/@tanstack/react-router"], project) ? [TANSTACK_ROUTER] : []),
   ...("@docusaurus/core" in project.dependencies ? [DOCUSAURUS] : []),
 ];
@@ -306,6 +318,7 @@ function brokenImport(file: string, project: Project): string | undefined {
 const MISSING_PROVIDER =
   /must be used (with)?in|Provider|context|No QueryClient|No intl|reading 'theme'|injection|use[A-Z]\w*\(\.\.\.\)' as it is (null|undefined)|\$\w+ is not a function/i;
 
+/** What to do about an error that keeps the component from rendering. */
 export function explainError(message: string, input: BundleInput, at?: Location): string | undefined {
   const { project, setup } = input;
   if (/Too many re-renders/.test(message))
