@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts = require("typescript");
-import { argument, COMMAND, managerOf } from "./env.js";
+import { argument, COMMAND } from "./env.js";
 import { NothingToMeasure, UserError } from "./types.js";
 
 export interface Project {
@@ -131,7 +131,8 @@ export function checkInstalled(project: Project): void {
 export function installing(specifier: string, project: Project, importer = project.root): { fix?: string } {
   const { dependencies, workspace, root } = project;
   const name = packageNameOf(specifier);
-  const manager = managerOf(workspace) ?? "npm";
+  const lock = firstExisting(workspace, ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]);
+  const manager = lock ? path.basename(lock).split(/[-.]/)[0]! : "npm";
   // A package of the workspace has to write its own files first.
   const manifest =
     specifier[0] === "."
@@ -193,11 +194,8 @@ export async function importPackage(name: string, from: string): Promise<any> {
 
 /** The provider wrapper for this component: the nearest `120fps.setup.*` up to the workspace root. */
 export function findSetup(file: string, project: Project): string | undefined {
-  return nearest(
-    path.dirname(file),
-    MODULE.map((ext) => `120fps.setup.${ext}`),
-    project,
-  );
+  const names = MODULE.map((ext) => `120fps.setup.${ext}`);
+  return nearest(path.dirname(file), names, project);
 }
 
 /** Where `paths` and `baseUrl` of the nearest tsconfig or jsconfig may point for this specifier. */
