@@ -6,7 +6,7 @@ import type { Report } from "./types.js";
 export interface Interaction {
   /** `click "Sort"`; unique within a component. */
   name: string;
-  kind: "click" | "type" | "press" | "scroll" | "drag";
+  kind: "click" | "type" | "press" | "choose" | "scroll" | "drag";
   /** Child indexes from <body>, which survive a remount because the tree is rebuilt the same way. */
   path: number[];
   /** What is pressed, or the direction to scroll. */
@@ -29,7 +29,7 @@ const TEXTS = [
   ...Array.from({ length: 60 }, (_, index) => "1aA"[index % 3]!.repeat(index / 3 + 1)),
 ];
 
-const ORDER = [/^click submit/, /^type/, /^click/, /^press Arrow/, /^drag/, /^press/, /^scroll/, /^/];
+const ORDER = [/^click submit/, /^type/, /^click/, /^(choose|press Arrow)/, /^drag/, /^press/, /^scroll/, /^/];
 const NEVER: Record<string, string> = {
   upload: "no file is picked",
   hover: "hovering is not measured",
@@ -90,7 +90,7 @@ async function findControls(NEVER: Record<string, string>) {
       if (type === "range") return ["press ArrowRight"];
       // Typed part by part a date only counts at the end, so it starts out complete.
       if (/date|time|month|week/.test(type)) return ["press ArrowUp"];
-      if (type.startsWith("select")) return ["press ArrowDown"];
+      if (type.startsWith("select")) return ["choose"];
       if (!/checkbox|radio|button|submit|reset|image/.test(type))
         return [
           `type ${/number|tel/.test(type) ? 1 : "a"}`,
@@ -179,7 +179,7 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
     const at = !text && code ? locateCode(stage, code) : undefined;
     const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
-    const name = `${kind} ${kind === "press" ? `${key} in ` : ""}${which}`;
+    const name = `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
     if (reason) {
       untried.push({ control: name, reason: count > 1 ? `${reason} (${count} alike)` : reason });
       continue;
@@ -205,6 +205,15 @@ export function lookAt(isKey: boolean): string {
   });
   // A handler that only throws has an effect as well.
   return `${document.documentElement.outerHTML} ${states} ${window.__fps.errors.length}`;
+}
+
+function chooseNext(path: number[]) {
+  const element = path.reduce<Element>((parent, index) => parent.children[index]!, document.body);
+  const options = [...element.querySelectorAll<HTMLOptionElement>("option:enabled")];
+  const next = options[options.findLastIndex(({ selected }) => selected) + 1] ?? options[0];
+  if (!next || next.selected) return;
+  next.selected = true;
+  for (const event of ["input", "change"]) element.dispatchEvent(new Event(event, { bubbles: true }));
 }
 
 /** Onto the first of its list, the first one onto the last: where it lands, the order is another. */
@@ -265,7 +274,7 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
           y: Math.max(top, 0) * (1 - y) + Math.min(bottom, innerHeight) * y,
         })),
       );
-      if (kind === "type" || kind === "press") {
+      if (kind === "type" || kind === "press" || kind === "choose") {
         (element as HTMLElement).focus();
         return spots[0];
       }
@@ -289,6 +298,8 @@ export async function perform(stage: Stage, interaction: Interaction): Promise<v
   const act = async () => {
     if (kind === "scroll") return key === "x" ? mouse.wheel(400, 0) : mouse.wheel(0, 400);
     if (kind === "press" || kind === "type") return keyboard.press(key);
+    // On a Mac the arrow keys open a menu of the system instead.
+    if (kind === "choose") return stage.run(chooseNext, interaction.path);
     const drop = kind === "drag" && (await stage.run(dropPoint, interaction.path));
     await mouse.down();
     // In steps, since a drag only starts once the pointer has moved a little.

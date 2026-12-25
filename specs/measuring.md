@@ -71,8 +71,9 @@
 ## interactions
 
 - choice depends on page only: same page → same controls, every run
-- order: submit, typing, 5 clicks, arrow keys, drag, Enter and Escape,
-  scrolling, other clicks
+- order: submit, typing, 5 clicks, arrow keys and `<select>`, drag, Enter and
+  Escape, scrolling, other clicks
+  - `<select>`: next option, `input` + `change` event; no key, same on every system
   - arrow keys: `listbox`, `menu`, `tablist`, `combobox`, `tab`, `menuitem` with
     key handler
   - dialog: Escape; `listbox`, `menu`, `tablist`: Escape too
