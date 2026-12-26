@@ -269,9 +269,11 @@ async function step(action: "render" | "update" | "unmount", scene = 0, size?: S
 
 const knownStyles = new WeakSet<Element>();
 const styleTexts = new Set<string>();
-/** Who adds the same rules under a new name each time makes every round slower than the one before. A library adds its own once. */
+/** Each copy makes the next round slower. A library goes on using its tags, which have attributes or no text. */
 function dropRepeatedStyles(): void {
-  const added = [...document.querySelectorAll("style")].filter((one) => !knownStyles.has(one));
+  const added = [...document.querySelectorAll("style")].filter(
+    (one) => one.textContent && !one.attributes.length && !knownStyles.has(one),
+  );
   const texts = added.map(({ textContent }) => textContent!.replace(/\d+/g, ""));
   for (const [index, style] of added.entries())
     if (styleTexts.has(texts[index]!)) style.remove();

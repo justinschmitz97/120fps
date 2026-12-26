@@ -71,6 +71,7 @@
   - runs after every sample; mean of last 8 counts
 - empty step subtracted
 - `<style>` that a mount adds once more, digits aside: removed with the component
+  - not one with attributes or without text, a library still uses it
 
 ## metrics
 

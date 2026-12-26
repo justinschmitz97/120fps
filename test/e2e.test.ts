@@ -1895,6 +1895,23 @@ export default function Styled() {
     expect(reports[0]!.findings, output).toEqual([]);
   });
 
+  it("leaves the style tags of a library alone, which has their rules only in the sheet and uses them later", async () => {
+    const source = `let [mounts, first] = [0, null as HTMLStyleElement | null];
+export default function Themed() {
+  const style = document.createElement("style");
+  style.setAttribute("data-library", "css");
+  if (mounts++ < 3) document.head.insertBefore(style, first && first.nextSibling);
+  else if (!first!.isConnected) throw new Error("the tag of the library is gone");
+  first = mounts < 4 ? style : first;
+  return <p>Themed</p>;
+}
+`;
+    const root = tempDir({ "package.json": manifest({ react: "*" }), "Themed.tsx": source });
+    const { reports, output } = await measure(root, "Themed.tsx");
+    expect(reports[0]!.verdict, output).toBe("pass");
+    expect(reports[0]!.findings, output).toEqual([]);
+  });
+
   describe("--vs HEAD", () => {
     const card = "export default function Card({ title }: { title: string }) {\n  return <h2>{title}</h2>;\n}\n";
 
