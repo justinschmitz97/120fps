@@ -146,9 +146,6 @@ In this order, until one works:
    - router: made up loader data, again after each navigation
 4. React: provider or parent component named by error message
 5. made up props instead of stories
-6. TanStack Query: made up data for every query, note
-   - also when only a loading state or a fallback shows
-   - what throws then: note, no finding
 
 - else `error` with message, `file:line` and next step
   - renders nothing, throws nothing, no sidecar: `skip`

@@ -6,7 +6,7 @@ import { filesIn, sourceFiles } from "./env.js";
 import type { Location } from "./types.js";
 import { captured, nearest, packageDirectory, packageEntry, posix, setupName, type Project } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps, targetOf } from "./props.js";
-import { routeOf, VALUES } from "./shims.js";
+import { routeOf } from "./shims.js";
 
 /** Providers that need nothing from the app, so they can be added without asking. */
 const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
@@ -132,19 +132,6 @@ const nextI18next = (root: string) =>
     `import __i18next from "i18next"; import { initReactI18next as __translate } from "react-i18next";`,
     `(node) => (__i18next.isInitialized || __i18next.use(__translate).init({ lng: "en", defaultNS: "common", initAsync: false, initImmediate: false, resources: { en: ${JSON.stringify(defaultTexts(root) ?? {})} } }), node)`,
   );
-
-export const MADE_UP_ANSWERS = "The data of its queries is made up, since no server answers here.";
-/** Every query has made-up data from the start, so that what waits for a server shows more than that it does. */
-export function answeredQueries({ file, project, providers }: BundleInput): Provider[] | undefined {
-  const name = `@tanstack/${project.framework}-query`;
-  const isAnswered = providers.some(({ imports }) => imports.includes(MADE_UP_ANSWERS));
-  if (isAnswered || !packageDirectory(name, path.dirname(file))) return;
-  const imports = `import { QueryClient as __Queries } from "${name}"; import { anyValue as __answer } from ${VALUES}; const { defaultQueryOptions: __own } = __Queries.prototype; let __noted;
-__Queries.prototype.defaultQueryOptions = function (given) { __noted ||= __fps.notes.push("${MADE_UP_ANSWERS}"); const options = __own.call(this, given);
-  const data = () => __answer([options.queryKey].flat(9).findLast((part) => typeof part === "string") ?? "data");
-  return { ...options, initialData: options.initialData ?? (options.getNextPageParam ? () => ({ pages: [data()], pageParams: [0] }) : data) }; };`;
-  return [silent(imports, "(node) => node"), ...providers];
-}
 
 /** What goes around the providers an error asked for. */
 export const outerProviders = ({ project }: BundleInput): Provider[] => [
@@ -340,6 +327,8 @@ export function explainError(message: string, input: BundleInput, at?: Location)
     return "It sets state while rendering, which starts the next render. Set it in an event handler, or compute the value.";
   const isVue = project.framework === "vue";
   const where = setup ? `In ${path.basename(setup)}` : `Create ${setupName(project)} next to your package.json`;
+  if (/data is undefined"?$/.test(message))
+    return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
     return `It reads the data of its route's loader. ${where} with a router around the children whose loader returns real data.`;
   if (/Element type is invalid/.test(message))

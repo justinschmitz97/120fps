@@ -10,7 +10,7 @@ import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
-import { MADE_UP_ANSWERS, missingParent, outerProviders } from "./providers.js";
+import { missingParent, outerProviders } from "./providers.js";
 import { closeCalls, describeError, emptyReport, hasBudget } from "./report.js";
 import {
   DEFAULT_BUDGETS,
@@ -452,7 +452,7 @@ class Run {
     if (missingParent(message).name)
       return void notes.push(`${metric} needs what the app has around it, so its number is not usable: ${message}`);
     // Forms and clients check what they get, and that was made up.
-    if (/\binvalid|\bmust be\b|\bis required\b/i.test(message) || notes.includes(MADE_UP_ANSWERS))
+    if (/\binvalid|\bmust be\b|\bis required\b/i.test(message))
       return void notes.push(
         `${metric} does not accept the made-up values, so its number is not usable. Give it real ones with --init: ${message}`,
       );

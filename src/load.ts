@@ -9,7 +9,7 @@ import { argument, COMMAND, contentOf, madeUpEnv, sourceFiles } from "./env.js";
 import { locateStack } from "./locate.js";
 import { measureInstead, posix, setupName, type Project } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
-import { addKnownProvider, answeredQueries, explainError, isProvider, ownProvider } from "./providers.js";
+import { addKnownProvider, explainError, isProvider, ownProvider } from "./providers.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
 import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report } from "./types.js";
 
@@ -107,9 +107,6 @@ export class Loader {
       : { stage: opened, healthy: [], error: (await opened.takeErrors())[0] };
     const [typical] = healthy;
     if (scenes && typical) {
-      const isLoading = typical.waitsFor.length || typical.lacks === "a loading state";
-      const answered = isLoading && (await this.loadAnswered(input));
-      if (answered) return answered;
       if (input.development) return this.load({ ...input, development: false });
       // The first scene is the typical one; a clearly slower one is where the problem is.
       const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
@@ -134,8 +131,6 @@ export class Loader {
     const at = found && existsSync(found.file) ? found : undefined;
     const changes = this.nextAttempt(input, !!scenes, error, at);
     if (changes) return this.load({ ...input, ...changes });
-    const answered = await this.loadAnswered(input);
-    if (answered) return answered;
     throw this.explain(input, stage, error, at);
   }
 
@@ -257,17 +252,6 @@ export class Loader {
     // At most an element around them is left.
     if (nodes - unknown.length < 2) throw new UserError(message, { kind: "render", fix });
     this.report.notes.push(`${message} ${fix}`);
-  }
-
-  /** Tries once whether data for its queries shows more. */
-  private async loadAnswered(input: BundleInput): Promise<Mounted | undefined> {
-    const providers = answeredQueries(input);
-    if (!providers) return;
-    try {
-      return await this.load({ ...input, providers });
-    } catch (error) {
-      if (!(error instanceof UserError)) throw error;
-    }
   }
 
   /** Tries it once with what the app sets up around its root. */

@@ -1273,7 +1273,6 @@ export default () => <Link href={usePage().url}><Name /></Link>;
       "auth/Hello.tsx": `import { useSession } from "next-auth/react";
 export default () => useSession().data?.user && <p>Hello</p>;
 `,
-      "queries/package.json": manifest({ "@tanstack/react-query": "*", react: "*" }),
       ...at(
         "queries",
         installed(
@@ -1284,12 +1283,6 @@ export const useQuery = (options) => ({ data: client.defaultQueryOptions(options
 `,
         ),
       ),
-      "queries/Fruits.tsx": `import { useQuery } from "@tanstack/react-query";
-export default function Fruits() {
-  const { data } = useQuery<{ name: string }[]>({ queryKey: ["fruits", 1] });
-  return data ? <ul>{data.map((one, at) => <li key={at}>{one.name}</li>)}</ul> : null;
-}
-`,
       "legacy/package.json": manifest({ react: "*", "regenerator-runtime": "*" }),
       "legacy/node_modules/regenerator-runtime/package.json": "{}",
       "legacy/node_modules/regenerator-runtime/runtime.js": "globalThis.regeneratorRuntime = {};\n",
@@ -1310,7 +1303,7 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
       "electron/Ping.vue": `<script setup>\nwindow.api.ping();\n</script>\n<template><p>Ping</p></template>\n`,
     });
     const files = ["actions/Actions.tsx", "next/Fonts.tsx", "clerk/Account.tsx", "gatsby/Hero.tsx"];
-    const others = ["auth/Hello.tsx", "queries/Fruits.tsx", "legacy/Table.jsx"];
+    const others = ["auth/Hello.tsx", "legacy/Table.jsx"];
     const { reports, output } = await measure(root, ...files, "docs/Go.tsx", "electron/Ping.vue", ...others);
     const madeUp = (name: string) => `The signed-in user and other data of ${name} are made up.`;
     const onlyApp = (name: string) =>
@@ -1328,7 +1321,6 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
       ["docs/Go.tsx pass", onlyApp("docusaurus")],
       ["electron/Ping.vue pass", onlyApp("api")],
       ["auth/Hello.tsx pass", "The signed-in user of next-auth is made up."],
-      ["queries/Fruits.tsx pass", "The data of its queries is made up, since no server answers here."],
       ["legacy/Table.jsx pass"],
     ]);
   });
