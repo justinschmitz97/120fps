@@ -33,12 +33,14 @@
   - page busy > 0.7 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
-- then one note, unless file name says so, such as `Skeleton.tsx`:
-  - only a loading state; not when a request is open, which has its own note
-  - only a request to sign in, without fields
-  - only a message that data is missing or failed to load
+- then one note, first that fits; with open request: remedy in note of its own
+  - part of a `<Suspense>` still missing, by name if it is an async component
+    - nothing around the fallback: `skip`
+  - unless path says so, such as `Skeleton.tsx`: only a loading state, login or
+    message that data is missing or failed to load
+  - list that component itself writes has no rows
 - navigation, new tabs and iframes blocked; no `document.startViewTransition`
-- `location.reload()` or `window.close()` without a click: exception
+- `location.reload()`, `window.close()` or other page without a click: exception
 - exception with "undefined" after a stubbed server action: note with line
 - exception from package alone, after component was removed: ignored
 - `120fps.setup.tsx`: exported `setup()` runs before first render
@@ -141,11 +143,16 @@ In this order, until one works:
 1. with providers around app root, see build; then without
 2. empty or minified error: development build, then production again
 3. provider named by error message (router, query, …)
+   - router: made up loader data, again after each navigation
 4. React: provider or parent component named by error message
 5. made up props instead of stories
+6. TanStack Query: made up data for every query, note
+   - also when only a loading state or a fallback shows
+   - what throws then: note, no finding
 
 - else `error` with message, `file:line` and next step
   - renders nothing, throws nothing, no sidecar: `skip`
+    - names global of real app, open request or hooks that gave nothing
     - same for elements without text, media, color, border or icon
   - file exports ≥ 2 parts, no scene: `skip` names the parts and the sidecar to
     write

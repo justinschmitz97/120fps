@@ -137,15 +137,12 @@ export const MADE_UP_ANSWERS = "The data of its queries is made up, since no ser
 /** Every query has made-up data from the start, so that what waits for a server shows more than that it does. */
 export function answeredQueries({ file, project, providers }: BundleInput): Provider[] | undefined {
   const name = `@tanstack/${project.framework}-query`;
-  if (!packageDirectory(name, path.dirname(file))) return;
-  const imports = `import { QueryClient as __Queries } from "${name}"; import { anyValue as __answer } from ${VALUES};
-const { defaultQueryOptions: __own } = __Queries.prototype; let __noted;
-__Queries.prototype.defaultQueryOptions = function (given) {
-  __noted ||= __fps.notes.push("${MADE_UP_ANSWERS}");
-  const options = __own.call(this, given); const key = [options.queryKey].flat(9).findLast((part) => typeof part === "string");
-  const data = () => (options.getNextPageParam ? { pages: [__answer(key ?? "data")], pageParams: [0] } : __answer(key ?? "data"));
-  return { ...options, initialData: options.initialData ?? data };
-};`;
+  const isAnswered = providers.some(({ imports }) => imports.includes(MADE_UP_ANSWERS));
+  if (isAnswered || !packageDirectory(name, path.dirname(file))) return;
+  const imports = `import { QueryClient as __Queries } from "${name}"; import { anyValue as __answer } from ${VALUES}; const { defaultQueryOptions: __own } = __Queries.prototype; let __noted;
+__Queries.prototype.defaultQueryOptions = function (given) { __noted ||= __fps.notes.push("${MADE_UP_ANSWERS}"); const options = __own.call(this, given);
+  const data = () => __answer([options.queryKey].flat(9).findLast((part) => typeof part === "string") ?? "data");
+  return { ...options, initialData: options.initialData ?? (options.getNextPageParam ? () => ({ pages: [data()], pageParams: [0] }) : data) }; };`;
   return [silent(imports, "(node) => node"), ...providers];
 }
 
@@ -249,7 +246,7 @@ function parentInReach(parent: string, part: string, file: string, project: Proj
   for (const source of sources.reverse())
     for (const node of [source, ...source.statements.filter(ts.isImportDeclaration).map((it) => it.moduleSpecifier)]) {
       const module = checker.getSymbolAtLocation(node);
-      // React has a type called `Provider`, too.
+      // React also has a type `Provider`.
       const isValue = (symbol: ts.Symbol) => targetOf(symbol, checker).flags & ts.SymbolFlags.Value;
       const names = module ? checker.getExportsOfModule(module).flatMap((it) => (isValue(it) ? it.name : [])) : [];
       // react-redux has `Provider` beside `useSelector`, a menu has `DropdownMenu` beside `DropdownMenuItem`.

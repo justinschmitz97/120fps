@@ -109,7 +109,9 @@
   - `usePathname`: route of file's own folder, else `/`; other names: undefined
 - Vue Router: each `:name` of `path: "…"` in files or folders named `*rout*`,
   and of `pages/[name].vue`, is `"1"`
-- TanStack Start server functions: never answer, count as open
+- TanStack Start server functions: JSON of `GET /server-function`, which stays
+  open unless stubbed
+- `astro:actions`, `astro:transitions/client`: do nothing, with note
 - Docusaurus: `@site/*`, `@theme/*` (`src/theme`, then theme-classic),
   `@docusaurus/*`, own config; no page context, so whole pages fail
 - `window.docusaurus`, `chrome` + `browser` (extension packages), names of
@@ -117,6 +119,8 @@
   answers nothing, with note
 - `dotenv/config`: empty
 - Clerk (React): own hooks and components, made-up user and organization, note
+- `next-auth/react`: made-up user unless app passes a session, note once read
+- not built with Vite: `regeneratorRuntime` global, if installed
 - Inertia `usePage` + `Head`: made-up user and page, with note
   - the rest of the package stays
 - Nuxt's `#app` + auto-imports, also in `.vue` files of its modules
@@ -192,7 +196,7 @@
       `{locales,messages,lang,translations}/en…json`, else keys
     - Vue: Unhead
   - React: parent component named by error, props made up from its types
-    - hook that is `null`: `useSession` → `SessionProvider`
+    - hook that is `null`: `useCart` → `CartProvider`
     - hook whose context is empty: `…Provider` exported beside it
     - module of part or hook first: `MenuItem` within `Menu` →
       project's `DropdownMenu` beside `DropdownMenuItem`

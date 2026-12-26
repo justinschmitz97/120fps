@@ -44,6 +44,9 @@ const isServerOnly = ({ file, project }: BundleInput) =>
   /^(src\/)?app\//.test(posix(path.relative(project.root, file))) &&
   !/^\s*["']use client["']|\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=/m.test(readFileSync(file, "utf8"));
 
+const onlyOnServer = ({ file, project }: BundleInput, why: string) =>
+  new NothingToMeasure(`${why}, so this component cannot run in a browser. ${measureInstead(file, project)}`);
+
 const linesUpTo = ({ file, line }: Location, count: number) =>
   readFileSync(file, "utf8").split("\n", line).slice(-count).join("\n");
 
@@ -83,7 +86,6 @@ function emptyBecause(file: string, project: Project): string | undefined {
 
 export class Loader {
   private triedShell = false;
-  private triedAnswers = false;
   private themes: Themes = new Map();
   /** With the app's providers it renders nothing, for example because nobody is logged in. */
   private emptyInApp?: NothingToMeasure;
@@ -106,8 +108,8 @@ export class Loader {
       : { stage: opened, healthy: [], error: (await opened.takeErrors())[0] };
     const [typical] = healthy;
     if (scenes && typical) {
-      const isWaiting = typical.waitsFor.length || typical.lacks === "a loading state";
-      const answered = isWaiting && (await this.loadAnswered(input));
+      const isLoading = typical.waitsFor.length || typical.lacks === "a loading state";
+      const answered = isLoading && (await this.loadAnswered(input));
       if (answered) return answered;
       if (input.development) return this.load({ ...input, development: false });
       // The first scene is the typical one; a clearly slower one is where the problem is.
@@ -123,16 +125,14 @@ export class Loader {
     const isForServer = /is not (defined|a function|a constructor)|undefined|Cannot find module/;
     // While rendering, only a message with the stand-in's name is surely about that.
     const reason = scenes ? /__vite_browser_external/ : isForServer;
-    const { file, project } = input;
-    const umi = "@umijs/max" in project.dependencies ? ", and only the build of Umi replaces @umijs/max" : "";
+    const umi = "@umijs/max" in input.project.dependencies ? ", and only the build of Umi replaces @umijs/max" : "";
     if (serverFile && error && reason.test(error.message))
-      throw new NothingToMeasure(
-        `${posix(path.relative(project.root, serverFile))} needs Node.js (${error.message})${umi}, so this component cannot run in a browser. ${measureInstead(file, project)}`,
+      throw onlyOnServer(
+        input,
+        `${posix(path.relative(input.project.root, serverFile))} needs Node.js (${error.message})${umi}`,
       );
     if (error && /async Client Component/.test(error.message))
-      throw new NothingToMeasure(
-        `It waits for an async component or a promise like cookies(), which only a server has. ${measureInstead(file, project)}`,
-      );
+      throw onlyOnServer(input, "It waits for an async component or a promise like that of cookies()");
     const found = error && locateStack(stage, error.stack);
     // The lines of the app's shell are not those of a file.
     const at = found && existsSync(found.file) ? found : undefined;
@@ -226,10 +226,7 @@ export class Loader {
 
     const { lacks, waitsFor, hasOthers, hasEmptyList } = scene;
     const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
-    if (parts && !hasOthers)
-      throw new NothingToMeasure(
-        `It only shows the fallback of ${parts}, an async server component. ${measureInstead(input.file, input.project)}`,
-      );
+    if (parts && !hasOthers) throw onlyOnServer(input, `It only shows the fallback of ${parts}, an async component`);
     let missing = hasEmptyList && "A list in it is empty, so what a row costs was not measured.";
     if (waitsFor.length)
       missing = `Of ${parts ? `${parts}, an async server component,` : "what a <Suspense> holds,"} only the fallback was measured.`;
@@ -269,9 +266,8 @@ export class Loader {
 
   /** Tries once whether data for its queries shows more. */
   private async loadAnswered(input: BundleInput): Promise<Mounted | undefined> {
-    const providers = this.triedAnswers ? undefined : answeredQueries(input);
+    const providers = answeredQueries(input);
     if (!providers) return;
-    this.triedAnswers = true;
     try {
       return await this.load({ ...input, providers });
     } catch (error) {

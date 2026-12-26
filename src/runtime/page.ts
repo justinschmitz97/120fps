@@ -279,17 +279,16 @@ function domNodes(): number {
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
 function lacks(): string | undefined {
   const text = document.body.innerText.trim();
-  const has = (selector: string) =>
-    [...document.querySelectorAll(selector)].some((one) => one.checkVisibility({ checkOpacity: true }));
+  const has = (css: string) =>
+    [...document.querySelectorAll(css)].some((it) => it.checkVisibility({ checkOpacity: true }));
   const signs = `[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])`;
   const isPulsing = !text && has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]');
   if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(signs) || isPulsing)) return "a loading state";
   if (!text && ![...document.querySelectorAll("body *")].some(isPainted)) return "nothing";
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
-  const isAsking =
-    /^(sign|log) ?in$|\b((sign|log) ?in|login) to (see|view|continue|access|use)\b|\b(not|must be) (signed|logged) ?in\b/i;
-  if (isLogin || isAsking.test(text)) return "what it shows without a signed-in user";
+  const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
+  if (isLogin || isGate.test(text)) return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
   if (noData.test(text)) return "its message for missing data";
 }

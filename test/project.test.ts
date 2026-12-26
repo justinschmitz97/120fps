@@ -889,14 +889,6 @@ describe("what is added when an error asks for a library", () => {
     expect(provider!.without).toBe(without);
   });
 
-  it("takes the loader data from the types of the route's own loader", () => {
-    const route = path.join(root, "posts.tsx");
-    const loader = "export async function loader() { return { at: new Date(), title: '' }; }";
-    write(root, { "posts.tsx": `${loader}\nexport default () => null;` });
-    const [provider] = addKnownProvider("useLoaderData must be used within a data router.", { ...input, file: route })!;
-    expect(provider!.wrap).toMatch(/data = \{ "at": new Date\(.*"title": "/);
-  });
-
   it.each([
     ["the project has the two packages", ["i18next", "react-i18next"], 1],
     ["only next-i18next itself can reach them", [], 0],

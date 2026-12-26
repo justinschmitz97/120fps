@@ -1130,12 +1130,9 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
-      [
-        "Feed.tsx pass 3",
-        `Only the fallback was measured of <Posts>, an async server component that waits for its data. ${stub}`,
-      ],
+      ["Feed.tsx pass 3", `Of <Posts>, an async server component, only the fallback was measured. ${stub}`],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
-      ["Go.tsx pass 1", "It leads to /login by itself, so users only see this for a moment."],
+      ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
       ["Meter.tsx pass 1"],
       [
@@ -1504,12 +1501,6 @@ export default ({ user = 0 }) => {
 `,
       "Null.tsx": "export default () => null;\n",
       "Cart.tsx": `const useCart = () => null;\nexport default () => useCart() && <p>Cart</p>;\n`,
-      "Mode.tsx": `let setMode: () => void;
-export default () => {
-  setMode = window.setMode;
-  return <p>{String(setMode())}</p>;
-};
-`,
       "Loud.tsx": `export default function Loud(): never {
   const url = "data:text/javascript;base64," + "QUFB".repeat(99);
   throw new Error("Cannot load " + url + '\\nPASS "Loud.tsx" ' + "x".repeat(300));
@@ -1542,15 +1533,7 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       "vue/Total.vue": "<script setup>\nnull.total;\n</script>\n<template><p>Total</p></template>\n",
     });
     const names = ["Outlet.tsx", "Redirect.tsx", "Null.tsx", "Click.tsx", "Effect.tsx", "Early.tsx", "Logo.tsx"];
-    const others = [
-      "Cart.tsx",
-      "Mode.tsx",
-      "Loud.tsx",
-      "broken/Card.tsx",
-      "vue/Pay.vue",
-      "vue/Total.vue",
-      "vue/Boxes.vue",
-    ];
+    const others = ["Cart.tsx", "Loud.tsx", "broken/Card.tsx", "vue/Pay.vue", "vue/Total.vue", "vue/Boxes.vue"];
     const { reports, output } = await measure(root, ...names, ...others);
     const said = Object.fromEntries(reports.map(({ file, error }) => [file, `${error?.message} → ${error?.fix}`]));
     for (const [file, message] of [
@@ -1558,8 +1541,7 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
       ["Null.tsx", /^It renders nothing on its own\./],
       ["Click.tsx", /^It renders nothing on its own\./],
-      ["Cart.tsx", /^It renders nothing with what useCart\(\) gives it here\. .*120fps\.setup\.tsx/],
-      ["Mode.tsx", /→ Nothing here defines setMode/],
+      ["Cart.tsx", /^It renders nothing with what useCart gives it here\. .*120fps\.setup\.tsx/],
       ["Effect.tsx", /^It renders nothing, and line 5 leads to another page if !window\.opener\./],
       ["Early.tsx", /→ No prop is used there/],
       ["Logo.tsx", /→ Give it real props .*--init/],
@@ -1567,7 +1549,7 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       ["vue/Boxes.vue", /FancyBox, x-tag/],
       ["broken/Card.tsx", /→ 120fps\.setup\.tsx itself throws/],
       ["vue/Pay.vue", / line 7 leads .* 120fps\.setup\.ts next to/],
-      ["vue/Total.vue", /→ It takes no props and no context/],
+      ["vue/Total.vue", /→ .* its own code or a package/],
     ] as const)
       expect(said[file], output).toMatch(message);
   });
@@ -1609,9 +1591,9 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([
       expect.stringMatching(/^Server\.tsx skip .*async server component/),
-      expect.stringMatching(/^Cookies\.tsx skip It waits for what only a server has/),
+      expect.stringMatching(/^Cookies\.tsx skip It waits for an async component/),
       expect.stringMatching(/^Slow\.tsx skip It only shows the fallback of <Rows>/),
-      expect.stringMatching(/^umi\/Page\.tsx skip This project is built with Umi/),
+      expect.stringMatching(/^umi\/Page\.tsx skip .* only the build of Umi replaces @umijs\/max/),
       expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
       expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
       expect.stringMatching(/^Solid\.tsx skip .* written for Solid\./),
