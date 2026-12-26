@@ -11,7 +11,8 @@ const DATE_WORD =
 export const IMAGE =
   /^(src|srcset)$|(image|avatar|photo|picture|logo|poster|thumbnail|cover)(url|src|uri)?$|[a-z]Src$/i;
 /** `currency_code` reads like `currencyCode`. */
-export const camelCase = (name: string) => name.replace(/(?<=[a-z0-9])_([a-z])/g, (_, next: string) => next.toUpperCase());
+export const camelCase = (name: string) =>
+  name.replace(/(?<=[a-z0-9])_([a-z])/g, (_, next: string) => next.toUpperCase());
 /** What narrows a list down, where any made-up text would hide every row. */
 export const QUERY = /(query|search|filter|keyword)(Text|Term|String)?$|^q$/i;
 export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
