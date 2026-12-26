@@ -119,18 +119,15 @@ function takeErrors(): State["errors"] {
   return fps.errors.splice(0);
 }
 
-type Destination = { url: string; sameDocument: boolean };
+type Navigation = { navigationType: string; destination: { url: string; sameDocument: boolean } };
 /** Without a click the component itself ends the page, over and over for a user. */
 function reportEnd(what: string): void {
   if (!navigator.userActivation.isActive) report(new Error(`It ${what} by itself, so nobody could use it.`), String);
 }
 (window as unknown as { navigation: EventTarget }).navigation.addEventListener("navigate", (event) => {
-  const { navigationType, destination } = event as Event & { navigationType: string; destination: Destination };
+  const { navigationType, destination } = event as Event & Navigation;
   if (navigationType === "reload") reportEnd("reloads the page");
-  else if (!destination.sameDocument && !navigator.userActivation.isActive)
-    fps.notes.push(
-      `It leads to ${destination.url.replace(origin, "")} by itself, so users only see this for a moment.`,
-    );
+  else if (!destination.sameDocument) reportEnd(`leads to ${destination.url.replace(origin, "")}`);
 });
 const quiet = { open: () => null, alert() {}, print() {}, confirm: () => true, prompt: () => "" };
 Object.assign(window, quiet, { close: () => reportEnd("closes the window") }, { process: { env: {}, browser: true } });
@@ -290,9 +287,9 @@ function lacks(): string | undefined {
   if (!text && ![...document.querySelectorAll("body *")].some(isPainted)) return "nothing";
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
-  const asksForUser =
-    /^(sign|log) ?in$|\b((sign|log) ?in|login) to (see|view|continue|access|use)\b|\b(not|(must|need to|have to) be) (signed|logged) ?in\b/i;
-  if (isLogin || asksForUser.test(text)) return "what it shows without a signed-in user";
+  const isAsking =
+    /^(sign|log) ?in$|\b((sign|log) ?in|login) to (see|view|continue|access|use)\b|\b(not|must be) (signed|logged) ?in\b/i;
+  if (isLogin || isAsking.test(text)) return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
   if (noData.test(text)) return "its message for missing data";
 }

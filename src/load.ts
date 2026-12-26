@@ -29,17 +29,13 @@ type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 /** A scene that rendered; `cost` is the lowest of its mounts. */
 type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>>;
 
-const UMI = "@umijs/max";
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT =
   /\b((pre)?load(er|ing)?|progress|skeleton|spinner|sign|log ?(in|out)|auth|alert|errors?|catch|empty|not ?found|toast(s|er)?|offline)\b/i;
 const wordsOf = (file: string) => file.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[^a-z]+/gi, " ");
 
-/** Hooks that bring something from outside of the component: a context, a store, data. */
-const outerHooks = (file: string) =>
-  contentOf(file)?.match(
-    /(?<![\w$])use(?!(State|Reducer|\w*Effect|Memo|Callback|Ref|Id|Transition|DeferredValue|ImperativeHandle)\b)[A-Z]\w*(?=[(<])|(?<![\w$.])(use|inject)(?=\()/g,
-  ) ?? [];
+/** Hooks that bring something from outside: a context, a store, data. */
+const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/g;
 
 export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
 /** Hooks and handlers only work in client components. */
@@ -127,15 +123,15 @@ export class Loader {
     const isForServer = /is not (defined|a function|a constructor)|undefined|Cannot find module/;
     // While rendering, only a message with the stand-in's name is surely about that.
     const reason = scenes ? /__vite_browser_external/ : isForServer;
+    const { file, project } = input;
+    const umi = "@umijs/max" in project.dependencies ? ", and only the build of Umi replaces @umijs/max" : "";
     if (serverFile && error && reason.test(error.message))
       throw new NothingToMeasure(
-        UMI in input.project.dependencies
-          ? `This project is built with Umi, which writes what ${UMI} exports only for its own build. Measure a component that does not import it.`
-          : `${posix(path.relative(input.project.root, serverFile))} needs Node.js (${error.message}), so this component cannot run in a browser. ${measureInstead(input.file, input.project)}`,
+        `${posix(path.relative(project.root, serverFile))} needs Node.js (${error.message})${umi}, so this component cannot run in a browser. ${measureInstead(file, project)}`,
       );
     if (error && /async Client Component/.test(error.message))
       throw new NothingToMeasure(
-        `It waits for what only a server has: an async component, or a promise like that of cookies(). ${measureInstead(input.file, input.project)}`,
+        `It waits for an async component or a promise like cookies(), which only a server has. ${measureInstead(file, project)}`,
       );
     const found = error && locateStack(stage, error.stack);
     // The lines of the app's shell are not those of a file.
@@ -184,19 +180,16 @@ export class Loader {
     const reason = error ? undefined : emptyBecause(input.file, input.project);
     if (reason) return new NothingToMeasure(reason);
     const elsewhere = `Set that up in ${setupName(input.project)} next to your package.json.`;
-    const hooks = new Set([input.file, at?.file ?? ""].flatMap(outerHooks));
-    const read = [...hooks]
-      .slice(0, 3)
-      .map((name) => `${name}()`)
-      .join(", ");
+    const hooks = [input.file, at?.file ?? ""].flatMap((file) => contentOf(file)?.match(OUTER_HOOK) ?? []);
+    const read = [...new Set(hooks)].slice(0, 3).join(", ");
     if (!error) {
-      const [host] = stage.bundle.notes.flatMap((note) => note.match(/^Only the real app has (.+)\. Here/)?.[1] ?? []);
+      const [host] = /(?<=^Only the real app has ).+(?=\. Here)/m.exec(stage.bundle.notes.join("\n")) ?? [];
       const source = host ?? (stage.requests.size ? "an unanswered request" : !values && read);
-      const props = values && `give it props that show something: ${init}`;
+      const why = source
+        ? `with what ${source} gives it here. ${elsewhere} Or measure`
+        : `${values ? `with ${values}` : "on its own"}. Measure`;
       return new NothingToMeasure(
-        source
-          ? `It renders nothing with what ${source} gives it here. ${elsewhere}${props && ` Or ${props}`}`
-          : `It renders nothing ${values ? `with ${values}` : "on its own"}. Measure a component that uses it${props ? `, or ${props}` : "."}`,
+        `It renders nothing ${why} a component that uses it${values ? `, or give it props that show something: ${init}` : "."}`,
       );
     }
     if (this.emptyInApp) return this.emptyInApp;
@@ -212,9 +205,7 @@ export class Loader {
     const props = sidecar
       ? `Check the props in ${sidecar}.`
       : !this.made.props.length
-        ? read
-          ? `It takes no props, so this comes from its code or from what ${read} gives it. ${elsewhere}`
-          : "It takes no props and no context, so this comes from its own code or a package it imports."
+        ? `It takes no props, so this comes from its own code or ${read ? `from what ${read} gives it. ${elsewhere}` : "a package it imports."}`
         : near !== undefined && !new RegExp(`\\b(${names})\\b`).test(near)
           ? `No prop is used there, so the value comes from a module, a context or a store. ${elsewhere}`
           : `Give it real props${values && ` instead of ${values}`}: ${init}`;
@@ -235,22 +226,17 @@ export class Loader {
 
     const { lacks, waitsFor, hasOthers, hasEmptyList } = scene;
     const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
-    const onServer = `${parts}, an async server component that waits for its data`;
     if (parts && !hasOthers)
       throw new NothingToMeasure(
-        `It only shows the fallback of ${onServer}. ${measureInstead(input.file, input.project)}`,
+        `It only shows the fallback of ${parts}, an async server component. ${measureInstead(input.file, input.project)}`,
       );
-    const isMeant = IS_MEANT.test(wordsOf(relative(input.file)));
-    const missing = [
-      lacks && !isMeant && `Only ${lacks} was measured.`,
-      parts && `Only the fallback was measured of ${onServer}.`,
-      waitsFor.length && !parts && !lacks && "Of what a <Suspense> holds, only the fallback was measured.",
-      hasEmptyList && "A list in it is empty, so what a row costs was not measured.",
-    ].filter(Boolean);
+    let missing = hasEmptyList && "A list in it is empty, so what a row costs was not measured.";
+    if (waitsFor.length)
+      missing = `Of ${parts ? `${parts}, an async server component,` : "what a <Suspense> holds,"} only the fallback was measured.`;
+    if (lacks && !parts && !IS_MEANT.test(wordsOf(relative(input.file)))) missing = `Only ${lacks} was measured.`;
     // Requests that nobody answers have a remedy in a note of their own.
-    if (missing.length && !stage.requests.size)
-      missing.push(`To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`);
-    if (missing.length) report.notes.push(missing.join(" "));
+    const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
+    if (missing) report.notes.push(stage.requests.size ? missing : missing + remedy);
     for (const [theme, isInShell] of input.setup ? [] : this.themes)
       if (!input.shell || !isInShell)
         report.notes.push(
@@ -259,9 +245,7 @@ export class Loader {
     const [shell] = input.shell?.keys() ?? [];
     const wrappers = [
       ...[shell, input.setup].filter((file) => file !== undefined).map(relative),
-      ...input.providers
-        .filter(({ from }) => from)
-        .map(({ from, without }) => (without ? `${from}, without ${without}` : from)),
+      ...input.providers.flatMap(({ from, without }) => (from && without ? `${from}, without ${without}` : from || [])),
     ];
     report.notes.push(...(await stage.run(() => window.__fps.notes)));
     report.notes.push(...stage.bundle.notes, ...wrappers.map((from) => `Wrapped in providers from ${from}.`));
@@ -288,13 +272,10 @@ export class Loader {
     const providers = this.triedAnswers ? undefined : answeredQueries(input);
     if (!providers) return;
     this.triedAnswers = true;
-    const { notes } = this.report;
-    this.report.notes = [...notes];
     try {
       return await this.load({ ...input, providers });
     } catch (error) {
       if (!(error instanceof UserError)) throw error;
-      this.report.notes = notes;
     }
   }
 

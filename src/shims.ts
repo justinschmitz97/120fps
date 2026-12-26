@@ -97,9 +97,8 @@ export const GatsbyImage = ({ image, ...rest }) => StaticImage({ ...image, ...re
 export const getImage = (node) => node?.childImageSharp?.gatsbyImageData ?? node?.gatsbyImageData ?? node;`,
   "astro:actions": `const call = new Proxy(async () => ({}), { get: (_, key) => (key === "then" ? undefined : call) }); export const actions = call; export const isInputError = () => false; export class ActionError extends Error {}`,
   "astro:transitions/client": `export const navigate = async () => {}; export const supportsViewTransitions = false; export const transitionEnabledOnThisPage = false; export const getFallback = () => "none";`,
-  "@tanstack/react-start": `export function createServerFn() { const path = "/server-function" + (this ? "/" + this : ""); const fn = async () => (await fetch(path)).json();
-  return Object.assign(fn, Object.fromEntries(["middleware", "validator", "inputValidator", "handler", "client", "server"].map((key) => [key, () => fn])), { url: "" }); }
-export const createMiddleware = createServerFn; export const useServerFn = (f) => f; export const createServerOnlyFn = createServerFn; export const createClientOnlyFn = (f) => f;
+  "@tanstack/react-start": `const same = () => fn; const fn = Object.assign(async () => (await fetch("/server-function")).json(), { url: "", middleware: same, validator: same, inputValidator: same, handler: same, client: same, server: same });
+export const createServerFn = same; export const createMiddleware = same; export const useServerFn = (f) => f; export const createServerOnlyFn = same; export const createClientOnlyFn = (f) => f;
 export const createIsomorphicFn = () => ({ client: (f) => f, server() { return this; } });`,
 };
 
@@ -266,9 +265,6 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         actions.add(id);
         return { code: serverActionStubs(code), map: null };
       }
-      // Each server function asks at an address of its own, so that a stub can tell them apart.
-      if (code.includes("@tanstack/react-start"))
-        return { code: code.replace(/\b(\w+)(\s*=\s*createServerFn)(?=\()/g, '$1$2.bind("$1")'), map: null };
       if ("gatsby" in project.dependencies && /\b(useStaticQuery|StaticQuery)\b/.test(code))
         notes.push("The data of Gatsby's static queries is made up.");
       if (/<style\s+jsx\b/.test(code))

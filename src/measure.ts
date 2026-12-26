@@ -452,13 +452,9 @@ class Run {
     if (missingParent(message).name)
       return void notes.push(`${metric} needs what the app has around it, so its number is not usable: ${message}`);
     // Forms and clients check what they get, and that was made up.
-    if (/\binvalid|\bmust be\b|\bis required\b/i.test(message))
+    if (/\binvalid|\bmust be\b|\bis required\b/i.test(message) || notes.includes(MADE_UP_ANSWERS))
       return void notes.push(
         `${metric} does not accept the made-up values, so its number is not usable. Give it real ones with --init: ${message}`,
-      );
-    if (notes.includes(MADE_UP_ANSWERS))
-      return void notes.push(
-        `${metric} throws, maybe since that data is made up, so its number is not usable: ${message}`,
       );
     if (!at)
       return void notes.push(

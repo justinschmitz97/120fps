@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import type { BundleInput, Provider } from "./bundle.js";
-import { contentOf, filesIn, sourceFiles } from "./env.js";
+import { filesIn, sourceFiles } from "./env.js";
 import type { Location } from "./types.js";
 import { captured, nearest, packageDirectory, packageEntry, posix, setupName, type Project } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps, targetOf } from "./props.js";
@@ -14,13 +14,13 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
     when: /may be used only in the context of a <Router>|within a data router|Cannot destructure property 'basename'|\buse(Route)?LoaderData\b/,
     imports: `import { createMemoryRouter as __router, RouterProvider as __Router } from "${name}";`,
     // Every click that leads anywhere loads again.
-    wrap: `(node) => { const data = LOADER; return React.createElement(__Router, { router: __router([{ id: "root", path: "*", loader: () => data, element: node }], { hydrationData: { loaderData: { root: data } } }) }); }`,
+    wrap: `(node) => { const data = any("loader"); return React.createElement(__Router, { router: __router([{ id: "root", path: "*", loader: () => data, element: node }], { hydrationData: { loaderData: { root: data } } }) }); }`,
   })),
   {
     // Hooks of TanStack Router want a route that matched.
     when: /Invariant failed|Could not find an active match/,
     imports: `import { createMemoryHistory as __pageHistory, createRootRoute as __pageRoot, createRoute as __pageRoute, createRouter as __pageRouter, RouterProvider as __PageRouter } from "@tanstack/react-router";`,
-    wrap: `(node) => { const root = __pageRoot(); const page = __pageRoute({ getParentRoute: () => root, path: PATH, loader: () => LOADER, component: () => node }); return React.createElement(__PageRouter, { router: __pageRouter({ routeTree: root.addChildren([page]), history: __pageHistory({ initialEntries: [PATH.replace(/\\$\\w*/g, "1")] }) }) }); }`,
+    wrap: `(node) => { const root = __pageRoot(); const page = __pageRoute({ getParentRoute: () => root, path: PATH, loader: () => any("loader"), component: () => node }); return React.createElement(__PageRouter, { router: __pageRouter({ routeTree: root.addChildren([page]), history: __pageHistory({ initialEntries: [PATH.replace(/\\$\\w*/g, "1")] }) }) }); }`,
     without: "your loader's data",
   },
   {
@@ -184,19 +184,6 @@ export function allProviders({ file, project, setup, shell, providers }: BundleI
   ];
 }
 
-/** What the types say that the file's own loader returns, where a date is one, else guessed from each name. */
-function loaderData(file: string, project: Project): string {
-  const text = readFileSync(file, "utf8");
-  const added = "export const LoaderData = (props: { data: Awaited<ReturnType<typeof loader>> }) => null;";
-  const get = (name: string) => (path.resolve(name) === path.resolve(file) ? `${text}\n${added}` : undefined);
-  const isTyped = /\.tsx$/.test(file) && /^export (async function|const) loader\b/m.test(text);
-  const { props } = isTyped
-    ? synthesizeProps(file, "LoaderData", project, { overlay: { get, origin: (name) => name } })
-    : { props: [] };
-  const [[, source] = ["", ""]] = props;
-  return source && !librariesOf(source).length ? source : 'any("loader")';
-}
-
 export function addKnownProvider(message: string, { project, file, providers }: BundleInput): Provider[] | undefined {
   for (const { when, ...known } of KNOWN) {
     const [, from = ""] = known.imports.match(/ from "((?:@[^/]+\/)?[^/"]+)/) ?? [];
@@ -209,9 +196,7 @@ export function addKnownProvider(message: string, { project, file, providers }: 
     // TanStack Router: the route that the component names, else the front page.
     const [, route = "/"] = readFileSync(file, "utf8").match(/(?:getRouteApi\(|\bfrom:\s*)["'](\/[^"']*)/) ?? [];
     // In one go, since a text of the app may hold such a word, too.
-    const wrap = known.wrap.replace(/TEXTS|PATH|LOADER/g, (word) =>
-      word === "LOADER" ? loaderData(file, project) : JSON.stringify(word === "PATH" ? route : (texts ?? {})),
-    );
+    const wrap = known.wrap.replace(/TEXTS|PATH/g, (word) => JSON.stringify(word === "PATH" ? route : (texts ?? {})));
     const without = /LoaderData/.test(message) ? "your loader's data" : texts ? undefined : known.without;
     return [{ ...known, from, wrap, without }, ...others];
   }
@@ -358,18 +343,14 @@ export function explainError(message: string, input: BundleInput, at?: Location)
     return "It sets state while rendering, which starts the next render. Set it in an event handler, or compute the value.";
   const isVue = project.framework === "vue";
   const where = setup ? `In ${path.basename(setup)}` : `Create ${setupName(project)} next to your package.json`;
-  if (/data is undefined"?$/.test(message))
-    return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
     return `It reads the data of its route's loader. ${where} with a router around the children whose loader returns real data.`;
   if (/Element type is invalid/.test(message))
     return brokenImport(input.file, project) ?? "One of the components it renders is undefined. Check its imports.";
-  const [, unknown = "", isMissing] = message.match(/^"?(\w+) is not (defined|a function)"?$/) ?? [];
-  const isGlobal = isMissing === "defined" || (at && contentOf(at.file)?.includes(`window.${unknown}`));
-  const undefinedName = isGlobal && unknown;
+  const [, undefinedName] = message.match(/^"?(\w+) is not defined"?$/) ?? [];
   if (undefinedName) {
     const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
-    return `Nothing here defines ${undefinedName}, which your app's build, a plugin or a script of its page does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;
+    return `Nothing here defines ${undefinedName}, which your app's build or a plugin does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;
   }
   const context = at && contextAt(message, at, project);
   if (!context && !MISSING_PROVIDER.test(message)) return;
