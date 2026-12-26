@@ -80,12 +80,18 @@ describe("the status of a cause", () => {
   };
   const leak = (kind: string, file?: string) => cause("leak", `Every mount leaves a ${kind} behind`, 0, file);
   const nested = (name: string) => cause("superlinear", `Cost grows faster than \`rows\`: 4× the …, mostly in ${name}`);
+  const unnamed = {
+    ...cause("superlinear", "Cost grows faster than `rows`: 4× the items take 6× as long"),
+    at: undefined,
+  };
   const heavy = (name: string, size = 400) => cause("heavy-import", `Pulls in ${size} kB of ${name} (unminified)`);
   const wasted = (name: string, times = 400) => cause("wasted-renders", `${name} re-renders ${times}× with nothing …`);
 
   it.each([
     ["the same function", "remaining", nested("findRow"), nested("findRow")],
     ["another function", "new", nested("sortRows"), nested("findRow")],
+    ["one that was not seen before", "remaining", nested("findRow"), unnamed],
+    ["one that is not seen now", "remaining", unnamed, nested("findRow")],
     ["the same one at twice its cost", "new", { ...nested("findRow"), ms: 90 }, nested("findRow")],
     ["another component in the same file", "new", wasted("Cell"), wasted("Row")],
     ["another part of the same .vue file", "new", nested("The setup of A.vue"), nested("The template of A.vue")],

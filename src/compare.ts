@@ -327,14 +327,19 @@ type Origin = Overlay["origin"];
 export const isSamePlace = ({ at }: Pick<Finding, "at">, { at: old }: Pick<Finding, "at">, origin: Origin) =>
   !at || !old || at.file === old.file || origin(at.file) === old.file;
 
-/** The function, component, package or listener that a title is about; the numbers in it differ from run to run. */
+/** The function, component, package or listener that a title is about; the numbers in it differ from run to run. None when the growing cost has no function. */
 const subjectOf = ({ title }: Finding) =>
-  /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?((?:(?:An?|The) )?\S+)/.exec(title)?.[1];
+  /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?(?!Cost grows )((?:(?:An?|The) )?\S+)/.exec(
+    title,
+  )?.[1];
 
 export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
   // There is only one such number per component, wherever it is located this time.
   if (a.id !== b.id || a.id === "large-dom") return a.id === b.id;
-  return isSamePlace(a, b, origin) && (a.id === "idle-work" || subjectOf(a) === subjectOf(b));
+  if (!isSamePlace(a, b, origin)) return false;
+  const [now, old] = [a, b].map(subjectOf);
+  // The profiler does not see the function each time.
+  return a.id === "idle-work" || !now || !old || now === old;
 }
 
 export function withStatus(findings: Finding[], known: Finding[] = [], origin: Origin): Finding[] {
