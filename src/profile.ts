@@ -1,6 +1,7 @@
 import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
+import { CLEAR_SHARE } from "./limits.js";
 import { posix } from "./project.js";
 import { functionNode, once, rolesOf } from "./syntax.js";
 import type { Location } from "./types.js";
@@ -44,8 +45,6 @@ export interface Profiled {
 }
 
 export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
-/** From this share on, one line or call stands for all the time of a function. */
-export const CLEAR_SHARE = 0.4;
 export const REACTIVITY = "@vue/reactivity";
 const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;

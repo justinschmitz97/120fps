@@ -4,10 +4,12 @@ import ts = require("typescript");
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import { argument, COMMAND, contentOf, madeUpEnv, sourceFiles } from "./env.js";
+import { FAR_TOO_SLOW, MAX_NODES } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { findPreview, measureInstead, posix, setupName } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider, explainError, isProvider, ownProvider } from "./providers.js";
+import { isClearlySlower } from "./samples.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
 import {
   ENDLESS_LOOP,
@@ -22,11 +24,6 @@ import {
 
 /** What the harness draws for it is nothing but the providers. */
 const EMPTY_SCENE = -1;
-/** Beyond, every mount takes seconds and gigabytes. */
-export const MAX_NODES = 50_000;
-/** Milliseconds from which on once is enough: nobody has to know more precisely how slow that is. */
-export const FAR_TOO_SLOW = 2000;
-
 /** A component on a page, and what it took to get it there. */
 export interface Mounted {
   stage: Stage;
@@ -121,7 +118,7 @@ export class Loader {
       if (input.development) return this.load({ ...input, development: false });
       // The first scene is the typical one; a clearly slower one is where the problem is.
       const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
-      const chosen = slowest.cost > typical.cost * 1.25 + 4 ? slowest : typical;
+      const chosen = isClearlySlower(slowest.cost, typical.cost) ? slowest : typical;
       // `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts.
       const { parts = [], props } = this.made;
       const hasSlots =

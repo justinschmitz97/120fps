@@ -8,10 +8,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page, Route } from "playwright-core";
 import { isFile } from "./env.js";
+import { HANG_MS, PAGE_BYTES } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { setupName } from "./project.js";
-import type { Page as Fps } from "./runtime/page.js";
-import { UserError, type Bundle, type Location } from "./types.js";
+import type { Action } from "./runtime/page.js";
+import type { Size } from "./runtime/state.js";
+import { median } from "./samples.js";
+import { UserError, type Bundle, type Location, type Sample } from "./types.js";
 // `import … from` would first scan these megabytes for exports.
 import playwright = require("playwright-core");
 
@@ -31,13 +34,14 @@ const ORIGIN = "http://localhost";
 /** The switch above does not hold for WebRTC, which would ask these servers for the address of this machine. */
 const WITHOUT_ICE = `RTCPeerConnection = webkitRTCPeerConnection = new Proxy(RTCPeerConnection, { construct: (Peer, [config]) => new Peer({ ...config, iceServers: [] }) });
 RTCPeerConnection.prototype.setConfiguration = () => {};`;
-/** Compiled for Node, so the empty export at the end has to go. */
-const pageScript = () =>
-  ["page", "fibers"]
-    .map((name) => readFileSync(new URL(`./runtime/${name}.js`, import.meta.url), "utf8").replace("export {};", ""))
-    .concat(WITHOUT_ICE)
-    .map((code) => `(() => {${code}\n})();`)
-    .join("\n");
+/** In the order in which they need each other. */
+const SCRIPTS = "state errors clock look listeners fibers lists commits controls actions unrest page".split(" ");
+/** Compiled as modules, which a page cannot have before its own scripts: here they share one scope. */
+const pageScript = () => {
+  const codeOf = (name: string) => readFileSync(new URL(`./runtime/${name}.js`, import.meta.url), "utf8");
+  const scripts = SCRIPTS.map((name) => codeOf(name).replace(/^import .*;$|^export (\{\};)?/gm, ""));
+  return `(() => {${[...scripts, WITHOUT_ICE].join("\n")}\n})();`;
+};
 /** What Chrome insists on; it recognizes pictures and fonts by itself. */
 const CONTENT_TYPES: Record<string, string> = {
   ".js": "text/javascript",
@@ -128,8 +132,6 @@ async function download(): Promise<string | undefined> {
 }
 
 const MAX_PAGES = 60;
-/** ArrayBuffers do not count towards the limit of the heap, and a page without a limit takes the machine with it. */
-const PAGE_BYTES = 1.5e9;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
 const REFERENCE_MS = 13;
@@ -221,18 +223,10 @@ async function counters(cdp: CDPSession): Promise<Record<string, number>> {
   return Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
 }
 
-/** Main-thread milliseconds on the reference device. */
-export interface Sample {
-  total: number;
-  script: number;
-  layout: number;
-  layouts: number;
-}
-
 export class HangError extends Error {}
 
 /** A component can loop forever, and then the page never answers again. */
-export async function withLimit<Result>(work: Promise<Result>, what: string, limit = 15_000): Promise<Result> {
+export async function withLimit<Result>(work: Promise<Result>, what: string, limit = HANG_MS): Promise<Result> {
   const { promise: expired, reject } = Promise.withResolvers<never>();
   const timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
   return Promise.race([work, expired]).finally(() => clearTimeout(timer));
@@ -418,7 +412,7 @@ export class Stage {
     return result.value;
   }
 
-  step(action: Parameters<Fps["step"]>[0], scene = 0, size?: Parameters<Fps["step"]>[2]): Promise<void> {
+  step(action: Action, scene = 0, size?: Size): Promise<void> {
     return this.run(({ action, scene, size }) => window.__fps.step(action, scene, size), { action, scene, size });
   }
 
@@ -530,9 +524,3 @@ export function bytesOf(id: number, rows: string): number {
 
 /** Closing a frozen page would wait forever. */
 const close = (context: BrowserContext) => withLimit(context.close(), "closing the page", 2000).catch(() => {});
-
-export function median(values: number[]): number {
-  const sorted = values.toSorted((a, b) => a - b);
-  const middle = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-}

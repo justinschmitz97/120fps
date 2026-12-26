@@ -1,0 +1,116 @@
+import { report } from "./errors.js";
+import { fps } from "./state.js";
+
+// --- timers: those up to half a second that a step sets, such as a debounced search, are part of its cost ---
+const timers = new Map<number, { at: number; run: () => void }>();
+/** Instead of waiting for them, the page's clock jumps ahead. A debounce looks at it to see whether its time is up. */
+let skipped = 0;
+const { setTimeout: startTimer, clearTimeout: stopTimer, setInterval: startInterval } = window;
+const now = performance.now.bind(performance);
+performance.now = () => now() + skipped;
+// Of one clock with it, or rounding would leave a debounce a millisecond to wait for.
+Date.now = () => Math.round(performance.timeOrigin + performance.now());
+
+window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
+  const run = () => {
+    timers.delete(id);
+    callback(...rest);
+  };
+  const id = startTimer(run, delay);
+  if (!fps.isLive && delay <= 500) timers.set(id, { at: performance.now() + delay, run });
+  return id;
+}) as typeof setTimeout;
+window.setInterval = ((...args: Parameters<typeof setInterval>) => {
+  const id = startInterval(...args);
+  fps.handles?.set(id, `setInterval ${new Error().stack}`);
+  return id;
+}) as typeof setInterval;
+// The two are interchangeable.
+window.clearInterval = window.clearTimeout = (id) => {
+  fps.handles?.delete(id);
+  timers.delete(id as number);
+  stopTimer(id);
+};
+
+async function runTimers(): Promise<void> {
+  for (const [id, { at, run }] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
+    if (!timers.has(id)) continue;
+    stopTimer(id);
+    skipped += Math.max(0, at - performance.now());
+    await scheduler.postTask(run).catch(report);
+  }
+  // One that starts itself again and again is an animation or a poll.
+  timers.clear();
+}
+
+// --- frames ---
+const canvas = document.createElement("canvas");
+canvas.width = canvas.height = 1;
+canvas.style.cssText = "position:fixed;top:0;left:0;will-change:transform";
+const pixel = canvas.getContext("2d") as CanvasRenderingContext2D;
+/** Chrome holds back the frame after one that drew nothing new. Any element but a canvas would repaint the whole page. */
+function draw(): void {
+  if (!canvas.isConnected) document.documentElement.append(canvas);
+  pixel.clearRect(0, 0, 1, 1);
+  pixel.fillStyle = pixel.fillStyle === "#000000" ? "#00000002" : "#000000";
+  pixel.globalAlpha = 0.01;
+  pixel.fillRect(0, 0, 1, 1);
+}
+
+// It waits for frames that only come when a step asks for them. Apps have to do without it in other browsers, too.
+delete (Document.prototype as { startViewTransition?: unknown }).startViewTransition;
+const { requestAnimationFrame: frameOf, cancelAnimationFrame: cancelFrame } = window;
+/** Chrome's own time of a frame stands still along with the animations, and stays behind from then on. */
+const requestFrame = (callback: FrameRequestCallback) => frameOf(() => callback(performance.now()));
+/** The app's callbacks for the next frame. Without a frame limit its animations would run hundreds of times per step. */
+let callbacks = new Map<number, FrameRequestCallback>();
+let lastId = 0;
+window.requestAnimationFrame = (callback) => {
+  if (fps.isLive) return requestFrame(callback);
+  callbacks.set(--lastId, callback);
+  return lastId;
+};
+window.cancelAnimationFrame = (id) => (id < 0 ? void callbacks.delete(id) : cancelFrame(id));
+
+function frame(): Promise<void> {
+  draw();
+  return new Promise((done) =>
+    requestFrame((time) => {
+      const due = callbacks;
+      callbacks = new Map();
+      for (const callback of due.values())
+        try {
+          callback(time);
+        } catch (error) {
+          report(error);
+        }
+      draw();
+      done();
+    }),
+  );
+}
+
+/** An idle callback would never come while an animation keeps drawing frames. */
+export const idle = () => scheduler.postTask(() => {}, { priority: "background" });
+
+async function twoFrames(): Promise<void> {
+  await frame();
+  await frame();
+  await idle();
+}
+
+export async function settle(): Promise<void> {
+  await twoFrames();
+  if (!timers.size) return;
+  await runTimers();
+  await twoFrames();
+}
+
+/** Jumps to the end of what is still fading or sliding. */
+export async function finishAnimations(): Promise<void> {
+  const running = document
+    .getAnimations()
+    .filter(({ playState, effect }) => playState === "running" && effect?.getComputedTiming().endTime !== Infinity);
+  for (const animation of running) animation.finish();
+  if (running.length) await settle();
+}

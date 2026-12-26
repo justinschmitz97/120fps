@@ -1,16 +1,22 @@
 import path from "node:path";
 import ts = require("typescript");
-import type { Sample, Stage } from "./browser.js";
+import type { Stage } from "./browser.js";
+import {
+  CAUSE,
+  CLEAR_SHARE,
+  LARGE_DOM,
+  LONG_LIST,
+  NOTABLE_SHARE,
+  STYLES_SHARE,
+  THRASHING,
+  UNEXPLAINED,
+} from "./limits.js";
 import { attributesOf, findCode, findImport, findTags, functionAt, lineIn } from "./locate.js";
-import { CLEAR_SHARE, FRAMEWORK, placeOf, profile, REACTIVITY, type HotFunction, type Profiled } from "./profile.js";
+import { FRAMEWORK, placeOf, profile, REACTIVITY, type HotFunction, type Profiled } from "./profile.js";
 import { findRenderProblems, findRowProblems, IN_PLACE, READS_LAYOUT, RUNS_ALWAYS, type Component } from "./renders.js";
-import type { Overview } from "./runtime/fibers.js";
+import type { Overview } from "./runtime/lists.js";
 import { declares, functionNode, lineOf, loopsAround, nodesIn, parse, runsAlways } from "./syntax.js";
-import type { Candidate } from "./types.js";
-
-const MIN_SHARE = 0.05;
-const LARGE_DOM = 1500;
-const LONG_LIST = 100;
+import type { Candidate, Sample } from "./types.js";
 
 export interface Work {
   name: string;
@@ -26,9 +32,9 @@ interface Subject extends Work {
   relevantMs: number;
 }
 
-/** What a cause has to cost to be listed: nobody goes after less than 5 ms in a metric that passes. */
+/** What a cause has to cost to be listed. */
 export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
-  Math.max(fails ? 1 : 5, relevantMs, cost.total * MIN_SHARE);
+  Math.max(fails ? CAUSE.failing : CAUSE.passing, relevantMs, cost.total * CAUSE.share);
 
 export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const { name, cost: measured, fails, prepare, work } = subject;
@@ -38,25 +44,10 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
   const cost = { ...measured, script };
   await prepare(stage);
-  await stage.run(() => {
-    window.__fps.commits = [];
-    window.__fps.longestList();
-    for (const element of document.querySelectorAll("#root *")) Reflect.set(element, "__fpsOld", true);
-  });
+  await stage.run(() => window.__fps.startRecording());
   await work(stage);
-  const { commits, types, self, page, rebuilt } = await stage.run((scene) => {
-    const { commits, types, scenes, measured } = window.__fps;
-    window.__fps.commits = null;
-    const elements = [...document.querySelectorAll("#root *")];
-    return {
-      rebuilt: elements.filter((element) => !Reflect.has(element, "__fpsOld")).length / Math.max(1, elements.length),
-      commits: commits!,
-      types: types.map((type) => ({ name: type.name, code: type.toString() })),
-      // The scene of a story or sidecar may hand it new props each time.
-      self: scenes[scene]?.view ? -1 : types.indexOf(measured!),
-      page: window.__fps.longestList(),
-    };
-  }, stage.scene);
+  const recorded = await stage.run((scene) => window.__fps.stopRecording(scene), stage.scene);
+  const { commits, types, self, page, rebuilt } = recorded;
   const components = types.map(({ name, code }) => {
     const { asset = "", line = 0, at: found } = findCode(stage, code, name) ?? {};
     const at = found?.external ? undefined : found;
@@ -90,7 +81,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   }
   const causes = candidates.filter(({ ms }) => ms >= needed);
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
-  const isUnexplained = (found = causes) => fails && unexplained(found) > cost.total / 2;
+  const isUnexplained = (found = causes) => fails && unexplained(found) > cost.total * UNEXPLAINED;
   const own = components[self];
   // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
   const isRendered = renders.some(({ type, isMemo }) => type === self && !isMemo);
@@ -99,7 +90,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     const fix = `Wrap ${own.name} in memo(), which skips it as long as its parent passes the same props. ${IN_PLACE}`;
     const shares = [...new Set(renders.map(({ type }) => type))].map((type) => components[type]?.scriptShare ?? 0);
     const ms = reactMs + shares.reduce((sum, share) => sum + share, 0) * cost.script;
-    if (ms >= cost.total / 4) causes.push({ id: "wasted-renders", ms, title, fix, at: own.at });
+    if (ms >= cost.total * NOTABLE_SHARE) causes.push({ id: "wasted-renders", ms, title, fix, at: own.at });
   }
   if (isUnexplained()) causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }));
   const split = `${causes.length ? "All of" : "No single cause for"} ${name}: ${breakDown(cost)}`;
@@ -140,7 +131,7 @@ function breakDown({ total, script, layout }: Sample): string {
 }
 
 export function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: Sample, metric: string): Candidate[] {
-  const thrashes = cost.layouts > 10 && cost.layout > cost.total * 0.15;
+  const thrashes = cost.layouts > THRASHING.layouts && cost.layout > cost.total * THRASHING.share;
   return functions.map((hot) => {
     const { name, share, via } = hot;
     const ms = share * (cost.script + (thrashes ? cost.layout : 0));
@@ -153,7 +144,7 @@ export function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: 
       return { id: "layout-thrash", ms, title, fix, at: lineIn(hot.at, source, reads[0].index) };
     }
     const { fix, at } = adviseOn(stage, hot, metric);
-    if (fix === STYLE_ADVICE && share > 0.1) {
+    if (fix === STYLE_ADVICE && share > STYLES_SHARE) {
       const title = `${name} adds style rules each time, and each one makes the browser restyle the page`;
       return { id: "style-injection", ms: cost.layout + share * cost.script, title, fix, at };
     }
@@ -191,7 +182,7 @@ function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cos
   const isKnown = (name: string) => profiled.functions.slice(0, 3).some(({ via }) => via === name);
   return [...profiled.packages]
     .map(([name, ms]) => ({ name, ms: ms * (cost.script / profiled.ms), ...findImport(bundle, name) }))
-    .filter(({ name, ms }) => ms >= cost.total / 4 && isPackage(name) && !isKnown(name))
+    .filter(({ name, ms }) => ms >= cost.total * NOTABLE_SHARE && isPackage(name) && !isKnown(name))
     .flatMap(({ name, ms, at, names }): Candidate[] => {
       const title = `${name} and what it loads take the time, not your own code`;
       // Without an import it is a component that the build makes known everywhere.

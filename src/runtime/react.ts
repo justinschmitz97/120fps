@@ -1,5 +1,5 @@
-import type { Scene } from "./page.js";
 import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
+import type { Scene } from "./state.js";
 
 type Any = any;
 type Module = Record<string, Any>;
@@ -20,40 +20,29 @@ export interface ReactHarness {
 
 const isComponent = (value: Any) => typeof value === "function" || (typeof value === "object" && !!value?.$$typeof);
 
-export async function start(harness: ReactHarness): Promise<void> {
-  const { React, createRoot, module, stories, setup } = harness;
-  const h = React.createElement;
-  const fps = window.__fps;
-  const exported = module[harness.exportName];
+function measuredIn({ module, exportName, stories, sidecar }: ReactHarness): Any {
+  const exported = module[exportName];
   // A route of TanStack Router names its component in its options.
   const component = exported?.options?.component ?? exported;
-  if (!isComponent(component) && !stories && !harness.sidecar) {
-    const found = Object.keys(module).filter((name) => isComponent(module[name]));
-    throw new Error(`"${harness.exportName}" is not a component. This file exports: ${found.join(", ") || "none"}`);
-  }
-  let inner = component;
-  while (inner && typeof inner === "object") inner = inner.type ?? inner.render;
-  fps.measured = inner ?? null;
+  if (isComponent(component) || stories || sidecar) return component;
+  const found = Object.keys(module).filter((name) => isComponent(module[name]));
+  throw new Error(`"${exportName}" is not a component. This file exports: ${found.join(", ") || "none"}`);
+}
 
+/** Around a component it is the parent that keeps what the component reports as changed. */
+const controlledBy = (React: Any) =>
   function Controlled({ of, props }: { of: Any; props: Record<string, unknown> }) {
     const [state, setState] = React.useState({});
     const [handlers] = React.useState(() =>
       controlledProps(props, (change) => setState((current: object) => ({ ...current, ...change }))),
     );
-    return h(of, { ...props, ...handlers, ...state });
-  }
+    return React.createElement(of, { ...props, ...handlers, ...state });
+  };
 
-  const sidecar = harness.sidecar?.default;
-  if (isComponent(sidecar)) fps.scenes.push({ name: "sidecar", view: sidecar });
-  else fps.overrides = sidecar;
-  if (stories) fps.scenes.push(...(await storyScenes(h, stories, component, Controlled)));
-
-  const { providers } = harness;
-  if (setup?.default) providers.push((node) => h(setup.default, null, node));
-  await setup?.setup?.();
+/** Shows a node within the providers, which stay and are not part of its cost. */
+function displayIn({ React, createRoot, providers }: ReactHarness): (node: unknown) => void {
   let root: ReturnType<typeof createRoot> | undefined;
   let show: ((node: unknown) => void) | undefined;
-  /** Holds the scene, so that the providers around it stay and are not part of its cost. */
   function Slot({ first }: { first: unknown }) {
     const [node, setNode] = React.useState(first);
     React.useLayoutEffect(() => {
@@ -62,19 +51,39 @@ export async function start(harness: ReactHarness): Promise<void> {
     }, []);
     return node;
   }
-  const display = (node: unknown) => {
+  return (node) => {
     if (show) return show(node);
     // The first time, or after an error that no boundary caught, which empties the root.
     root?.unmount();
-    root = createRoot(document.getElementById("root")!);
-    root.render(providers.reduceRight((inner, provide) => provide(inner), h(Slot, { first: node })));
+    root = createRoot(document.querySelector("#root") as Element);
+    root.render(providers.reduceRight((inner, provide) => provide(inner), React.createElement(Slot, { first: node })));
   };
+}
+
+export async function start(harness: ReactHarness): Promise<void> {
+  const { React, createRoot, flushSync, stories, setup } = harness;
+  const h = React.createElement;
+  const fps = window.__fps;
+  const component = measuredIn(harness);
+  let inner = component;
+  while (inner && typeof inner === "object") inner = inner.type ?? inner.render;
+  fps.measured = inner ?? null;
+
+  const Controlled = controlledBy(React);
+  const sidecar = harness.sidecar?.default;
+  if (isComponent(sidecar)) fps.scenes.push({ name: "sidecar", view: sidecar });
+  else fps.overrides = sidecar;
+  if (stories) fps.scenes.push(...(await storyScenes(h, stories, component, Controlled)));
+
+  if (setup?.default) harness.providers.push((node) => h(setup.default, null, node));
+  await setup?.setup?.();
+  const display = displayIn(harness);
   display(null);
 
   const use = (hook: () => unknown) => {
     let made: unknown;
     const root = createRoot(document.createElement("div"));
-    harness.flushSync(() => root.render(h(() => ((made = hook()), null))));
+    flushSync(() => root.render(h(() => ((made = hook()), null))));
     root.unmount();
     return made;
   };
@@ -90,7 +99,7 @@ export async function start(harness: ReactHarness): Promise<void> {
     },
     update: () => draw(),
     // As after a click: at once with the cleanup, so that no timer finds the elements gone and the component alive.
-    unmount: () => harness.flushSync(() => display(null)),
+    unmount: () => flushSync(() => display(null)),
   };
 }
 

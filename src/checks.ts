@@ -1,28 +1,32 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Device, median, SCREEN_FRAMES, Stage, type Sample } from "./browser.js";
+import { Device, SCREEN_FRAMES, Stage } from "./browser.js";
 import { adviseOn } from "./diagnose.js";
+import {
+  CLEAR_SHARE,
+  FLAT_GROWTH,
+  HEAVY,
+  IDLE_CHANGES,
+  IDLE_LIMIT_MS,
+  LEAK_CYCLES,
+  LOOP_SHARE,
+  STEEP_GROWTH,
+} from "./limits.js";
 import { findImport, findTags, loadLess, locateCode, locateStack } from "./locate.js";
-import { CLEAR_SHARE, FRAMEWORK, profile } from "./profile.js";
+import { FRAMEWORK, profile } from "./profile.js";
 import { posix } from "./project.js";
 import { findNewKeys, STABLE_KEY } from "./renders.js";
-import type { Page } from "./runtime/page.js";
-import type { Finding, Location, Scaling } from "./types.js";
+import { median } from "./samples.js";
+import type { Finding, Location, Sample, Scaling } from "./types.js";
 
 const SCALE_COUNTS = [50, 200, 800];
 /** Four times the items can take sixteen times as long, so stop well before it feels frozen. */
 const SCALE_LIMIT_MS = 500;
-const LEAK_CYCLES = 4;
 const IDLE_WINDOW_MS = 250;
 /** Confetti and numbers that count up end by themselves until then. */
 const LONGEST_ANIMATION_MS = 5000;
-const IDLE_LIMIT_MS = 100;
-/** Changes of the page per second: half of what a screen shows, far above clocks and tickers. */
-const IDLE_CHANGES = 30;
 /** Of what runs most often, so many are stopped to see whether the page gets quiet. */
 const MAX_STOPPED = 4;
-const HEAVY_BYTES = 300_000;
-const HEAVY_MS = 5;
 
 interface Checks {
   scaling?: Scaling;
@@ -71,11 +75,15 @@ async function measureScaling(stage: Stage, strictness: number): Promise<Checks 
     if (totals.at(-1)!.ms > SCALE_LIMIT_MS) break;
   }
   const exponent = (from: Point, to: Point) => Math.log(to.ms / from.ms) / Math.log(to.count / from.count);
-  const isFlat = totals.length > 1 && exponent(totals[0]!, totals.at(-1)!) < 0.2;
+  const isFlat = totals.length > 1 && exponent(totals[0]!, totals.at(-1)!) < FLAT_GROWTH;
   const scaling: Scaling = { prop, points: totals, growth: isFlat ? "flat" : "linear" };
   const grown = [totals, scripts].find((points) => {
     const [previous, last] = points.slice(-2);
-    return last && exponent(previous!, last) >= 1 + 0.35 * strictness && last.ms >= 20 * strictness;
+    return (
+      last &&
+      exponent(previous!, last) >= 1 + STEEP_GROWTH.above * strictness &&
+      last.ms >= STEEP_GROWTH.ms * strictness
+    );
   });
   if (!grown) return { scaling, findings: [] };
   const [previous, last] = grown.slice(-2) as [Point, Point];
@@ -118,11 +126,15 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
     [...Map.groupBy(starts, String)].filter(([, { length }]) => length >= mounts).map(([start]) => start);
   /** What is due for so many mounts, by what started it, except what was due at the last look. */
   const findDue = async (mounts: number) => {
-    const due = await stage.run(() => Object.values(window.__fps.timers!.due));
-    await stage.run(() => void (window.__fps.timers!.due = {}));
+    const due = await stage.run(() => {
+      const { timers } = window.__fps;
+      const starts = Object.values(timers.due);
+      timers.due = {};
+      return starts;
+    });
     return findFrequent(due, mounts);
   };
-  await stage.run(traceTimers);
+  await stage.run(() => window.__fps.traceTimers());
   await stage.step("unmount");
   // Loops of the whole app, or of earlier mounts, which nobody saw starting.
   const old = await findDue(1);
@@ -138,7 +150,7 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
     const again = await findDue(LEAK_CYCLES);
     loops = loops.filter((timer) => again.includes(timer));
   }
-  const handles = await stage.run(() => [...window.__fps.handles!.values()]);
+  const handles = await stage.run(() => [...(window.__fps.handles?.values() ?? [])]);
   await stage.animate(false);
   return [...findFrequent(handles, LEAK_CYCLES), ...loops].flatMap((leak) => {
     const at = locateStack(stage, leak);
@@ -160,144 +172,95 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
 const startsHere = ({ bundle }: Stage, { file, line }: Location) =>
   /setInterval|setTimeout|requestAnimationFrame|addEventListener/.test(bundle.sourceOf(file).split("\n")[line - 1]!);
 
-/** Runs in the page: keeps what is due and counts how often it runs, by the stack that started it first, and can stop it. */
-function traceTimers(): void {
-  const timers: NonNullable<Page["timers"]> = { runs: {}, stopped: [], due: {} };
-  window.__fps.timers = timers;
-  let running: string | undefined;
-  Error.stackTraceLimit = 50;
-  for (const name of ["setTimeout", "setInterval", "requestAnimationFrame"] as const) {
-    const end = name.replace("set", "clear").replace("request", "cancel") as "clearTimeout";
-    const start = window[name] as (...args: unknown[]) => number;
-    const stop = window[end];
-    const traced = (callback: (...values: unknown[]) => void, ...others: unknown[]) => {
-      // What goes on by itself leads back to the call that started it.
-      const timer = running ?? `${name} ${new Error().stack}`;
-      // The clock of this very check comes from no file.
-      if (!timer.includes("://")) return start(callback, ...others);
-      const run = (...values: unknown[]) => {
-        delete timers.due[name + id];
-        if (timers.stopped.includes(timer)) return;
-        timers.runs[timer] = (timers.runs[timer] ?? 0) + 1;
-        running = timer;
-        queueMicrotask(() => (running = undefined));
-        callback(...values);
-      };
-      const id = start(run, ...others);
-      timers.due[name + id] = timer;
-      return id;
-    };
-    const ended = (id: number) => (delete timers.due[name + id], stop(id));
-    Object.assign(window, { [name]: traced, [end]: ended });
+/** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
+async function watchIdle(stage: Stage, strictness: number, windows = 1) {
+  const costs: number[] = [];
+  let perSecond = 0;
+  let isDrawnAnew = false;
+  for (let window = 0; window < windows; window++) {
+    let seen = { seconds: 1, perSecond: 0, isDrawnAnew: false };
+    const { total } = await stage.cost(async () => (seen = await waitIdly(stage)));
+    costs.push(total / seen.seconds);
+    perSecond += seen.perSecond / windows;
+    isDrawnAnew ||= seen.isDrawnAnew;
   }
+  const ms = median(costs);
+  const [isSlow, isOften] = [ms > IDLE_LIMIT_MS * strictness, perSecond > IDLE_CHANGES * strictness];
+  return { ms, perSecond, isDrawnAnew, isSlow, isOften, isBusy: isSlow || isOften };
 }
+type Idle = Awaited<ReturnType<typeof watchIdle>>;
+
+const waitIdly = (stage: Stage) =>
+  stage.run(({ ms, loopShare }) => window.__fps.watchChanges(ms, loopShare), {
+    ms: IDLE_WINDOW_MS,
+    loopShare: LOOP_SHARE,
+  });
 
 async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]> {
-  const limit = IDLE_LIMIT_MS * strictness;
-  /** Waits for some frames, which a starved machine draws late, and counts the tasks that changed the page meanwhile. */
-  const wait = (stage: Stage) =>
-    stage.run(async (duration) => {
-      let [changes, place, asked, drawn] = [0, 0, 0, 0];
-      const { requestAnimationFrame: start } = window;
-      window.requestAnimationFrame = (callback) => {
-        const next = place + 1;
-        asked = Math.max(asked, next);
-        return start((time) => {
-          place = drawn = next;
-          callback(time);
-          place = 0;
-        });
-      };
-      const observer = new MutationObserver(() => changes++);
-      observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-      const from = performance.now();
-      const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-      const drawFrames = async () => {
-        for (let frame = 0; frame < 3; frame++) await new Promise(start);
-      };
-      await Promise.all([pause(duration), Promise.race([drawFrames(), pause(duration * 10)])]);
-      const seconds = (performance.now() - from) / 1000;
-      observer.disconnect();
-      window.requestAnimationFrame = start;
-      // A loop that changes every frame it gets: a starved machine draws few, any other one 60 per second.
-      const isLoop = drawn && asked > drawn && changes > drawn * 0.9;
-      return { seconds, perSecond: Math.max(changes / seconds, isLoop ? 60 : 0) };
-    }, IDLE_WINDOW_MS);
-  /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
-  const measure = async (stage: Stage, windows: number) => {
-    const costs: number[] = [];
-    let perSecond = 0;
-    for (let window = 0; window < windows; window++) {
-      let seen = { seconds: 1, perSecond: 0 };
-      const { total } = await stage.cost(async () => (seen = await wait(stage)));
-      costs.push(total / seen.seconds);
-      perSecond += seen.perSecond / windows;
-    }
-    const ms = median(costs);
-    return { ms, perSecond, isBusy: ms > limit || perSecond > IDLE_CHANGES * strictness };
-  };
   await stage.step("render", stage.scene);
   await stage.animate(true);
   // Otherwise the garbage of all earlier steps gets collected now.
   await stage.cdp.send("HeapProfiler.collectGarbage");
   // Images and fonts may still arrive in the first moments.
-  const isBusy = (await measure(stage, 1)).isBusy && (await measure(stage, 1)).isBusy;
+  const isBusy = (await watchIdle(stage, strictness)).isBusy && (await watchIdle(stage, strictness)).isBusy;
   await stage.animate(false);
   await stage.step("unmount");
   if (!isBusy) return [];
   // It may just be fading in, or drawing more often than any screen would show.
   const calm = await stage.copyTo(await Device.start(SCREEN_FRAMES));
-  await calm.run(traceTimers);
+  await calm.run(() => window.__fps.traceTimers());
   await calm.step("render", calm.scene);
   await calm.animate(true);
   const deadline = Date.now() + LONGEST_ANIMATION_MS;
-  let idle = await measure(calm, 1);
-  while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
-  await calm.run(() => void (window.__fps.timers!.runs = {}));
-  if (idle.isBusy) idle = await measure(calm, 3);
-  // An animation that only writes styles or attributes, as CSS and GSAP do.
-  const isCheap =
-    idle.ms <= limit &&
-    (await calm.run(async (duration) => {
-      let isCheap = true;
-      const observer = new MutationObserver(() => (isCheap = false));
-      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
-      return new Promise<boolean>((done) => setTimeout(() => done(isCheap), duration));
-    }, IDLE_WINDOW_MS));
-  let at = idle.isBusy ? (await profile(calm, wait)).functions.find(({ share }) => share > CLEAR_SHARE)?.at : undefined;
-  const runs = Object.entries(await calm.run(() => window.__fps.timers!.runs)).sort(([, a], [, b]) => b - a);
+  let idle = await watchIdle(calm, strictness);
+  while (idle.isBusy && Date.now() < deadline) idle = await watchIdle(calm, strictness);
+  await calm.run(() => void (window.__fps.timers.runs = {}));
+  if (idle.isBusy) idle = await watchIdle(calm, strictness, 3);
+  const cause = idle.isBusy ? await causeOfUnrest(calm, idle, strictness) : undefined;
+  await calm.device.browser.close();
+  return cause ? [describeUnrest(stage, idle, cause)] : [];
+}
+
+/** The line that starts it, and whether any script runs. */
+async function causeOfUnrest(calm: Stage, idle: Idle, strictness: number) {
+  const { functions } = await profile(calm, waitIdly);
+  const runs = Object.entries(await calm.run(() => window.__fps.timers.runs)).sort(([, a], [, b]) => b - a);
   const starts = Map.groupBy(runs, ([stack]) => JSON.stringify(locateStack(calm, stack)));
   // The page gets quiet once the culprit no longer runs, even when all of its cost is in React.
-  for (const group of idle.isBusy ? [...starts.values()].slice(0, MAX_STOPPED) : []) {
+  for (const group of [...starts.values()].slice(0, MAX_STOPPED)) {
     const stacks = group.map(([stack]) => stack);
-    await calm.run((stacks) => void window.__fps.timers!.stopped.push(...stacks), stacks);
-    const rest = await measure(calm, 1);
-    if (idle.ms > limit ? rest.ms > idle.ms / 2 : rest.perSecond > idle.perSecond / 2) continue;
-    at = locateStack(calm, stacks[0]!) ?? at;
+    await calm.run((stacks) => void window.__fps.timers.stopped.push(...stacks), stacks);
+    const rest = await watchIdle(calm, strictness);
+    if (idle.isSlow ? rest.ms > idle.ms / 2 : rest.perSecond > idle.perSecond / 2) continue;
+    const at = locateStack(calm, stacks[0] ?? "");
+    if (at) return { at, hasScript: true };
     break;
   }
-  await calm.device.browser.close();
-  if (!idle.isBusy) return [];
+  return { at: functions.find(({ share }) => share > CLEAR_SHARE)?.at, hasScript: runs.length > 0 };
+}
+
+function describeUnrest(stage: Stage, idle: Idle, { at, hasScript }: { at?: Location; hasScript: boolean }): Finding {
   // A slow machine squeezes more than a second of the reference device into one of its own.
-  const { ms, perSecond } = { ...idle, ms: Math.min(1000, idle.ms) };
+  const ms = Math.min(1000, idle.ms);
   const isPausing = at && /IntersectionObserver|visibilitychange/.test(stage.bundle.sourceOf(at.file));
   const fix = at
     ? `${startsHere(stage, at) ? "Do" : "What is called here keeps running: have it do"} less each time, or run it less often${isPausing ? "" : ", and stop it while it is out of view"}.`
-    : perSecond > IDLE_CHANGES * strictness
+    : idle.isOften
       ? "Update the page less often, and only when there is something new to show."
-      : runs.length
+      : hasScript
         ? "No line of yours starts it by itself: leave out the packages in here one after the other until the page gets quiet."
         : "No JavaScript runs, but an animation has the page drawn anew for every frame: animate only transform or opacity.";
-  const title = `${ms > limit ? `Keeps the main thread busy for ${Math.round(ms)} ms` : `Changes the page ${Math.round(perSecond)} times`} per second while nobody touches it`;
-  // Without its milliseconds it does not fail.
+  const title = `${idle.isSlow ? `Keeps the main thread busy for ${Math.round(ms)} ms` : `Changes the page ${Math.round(idle.perSecond)} times`} per second while nobody touches it`;
+  // An animation that only writes styles or attributes, as CSS and GSAP do. Without its milliseconds it does not fail.
+  const isCheap = !idle.isSlow && !idle.isDrawnAnew;
   const cheap = isCheap && { ms: 0, fix: "It costs little, so it does not fail. Stop it while it is out of view." };
-  return [{ id: "idle-work", metric: "idle", ms, title, fix, at, ...cheap }];
+  return { id: "idle-work", metric: "idle", ms, title, fix, at, ...cheap };
 }
 
 async function findHeavyImports({ bundle, device }: Stage, strictness: number): Promise<Finding[]> {
   const heavy = [...bundle.packages].filter(
     ([name, { bytes }]) =>
-      bytes >= HEAVY_BYTES * strictness && !FRAMEWORK.test(name) && name !== posix(bundle.files[0]!),
+      bytes >= HEAVY.bytes * strictness && !FRAMEWORK.test(name) && name !== posix(bundle.files[0]!),
   );
   if (!heavy.length) return [];
   const empty = await Stage.open(device, { ...bundle, html: bundle.html.replace(/<script.*<\/script>/, "") });
@@ -311,7 +274,7 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
   return heavy.flatMap(([name, { bytes, through }]) => {
     const ms = packages.get(through) ?? 0;
     // A file of the project is often data, which costs its size and not time.
-    if (ms < HEAVY_MS * strictness && !path.isAbsolute(name)) return [];
+    if (ms < HEAVY.ms * strictness && !path.isAbsolute(name)) return [];
     const statement = findImport(bundle, through);
     // Nobody can load later what the build brings in by itself.
     if (!statement && !path.isAbsolute(name)) return [];

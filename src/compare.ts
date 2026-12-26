@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { median, type Sample } from "./browser.js";
 import { COMMAND, isFile } from "./env.js";
+import { CERTAIN, JUMP, MIN_CHANGE, SAME_COST, SUSPICIOUS } from "./limits.js";
 import { captured, findEntry, findProject, localImports, posix, readPackage } from "./project.js";
-import { UserError, type Finding, type Metric, type Overlay } from "./types.js";
+import { median } from "./samples.js";
+import { UserError, type Finding, type Metric, type Overlay, type Sample } from "./types.js";
 
 /** Tests, stories and files for 120fps, which sit next to a component. */
 export const isBeside = (file: string) => /\.(test|spec|stories|120fps)\.|120fps\.setup/.test(path.basename(file));
@@ -289,11 +290,6 @@ function addAutoImports(sources: Map<string, string>, add: (key: string, importe
   };
 }
 
-/** Less is noise, or nothing that anyone feels. README and specs/comparing.md name the same numbers. */
-const MIN_CHANGE = { ms: 2, share: 0.1 };
-const CERTAIN = 2.57;
-const SUSPICIOUS = 1.3;
-
 /** A change counts when it is large enough to matter and the samples of the two sides hardly mix. */
 export function compareSamples(
   after: Sample[],
@@ -325,7 +321,7 @@ function separation(a: number[], b: number[]): number {
 /** Slow components only get a few rounds, too few for the test. There, half as much again counts, apart from one stray round. */
 function jumped(a: number[], b: number[]): boolean {
   const usual = (samples: number[]) => (samples.length > 4 ? samples.toSorted((x, y) => x - y).slice(1, -1) : samples);
-  const isBelow = (low: number[], high: number[]) => Math.max(...usual(low)) * 1.5 < Math.min(...usual(high));
+  const isBelow = (low: number[], high: number[]) => Math.max(...usual(low)) * JUMP < Math.min(...usual(high));
   return isBelow(a, b) || isBelow(b, a);
 }
 
@@ -356,9 +352,10 @@ export function withStatus(findings: Finding[], known: Finding[] = [], origin: O
   const current = findings
     .toSorted((a, b) => Number(wasThere(b)) - Number(wasThere(a)))
     .map((finding): Finding => {
-      // Rendered only three times, the same long list takes one page almost twice as long as the next.
-      const slack = finding.id === "superlinear" ? 2 : 1.5;
-      const index = left.findIndex((old) => isSame(finding, old, origin) && finding.ms <= old.ms * slack + 2);
+      const times = finding.id === "superlinear" ? SAME_COST.superlinear : SAME_COST.times;
+      const index = left.findIndex(
+        (old) => isSame(finding, old, origin) && finding.ms <= old.ms * times + SAME_COST.ms,
+      );
       // Without a cost it is the number that tells: one leak more in the same file is a new one.
       if (index >= 0 && !finding.ms) left.splice(index, 1);
       return { ...finding, status: index < 0 ? "new" : "remaining" };

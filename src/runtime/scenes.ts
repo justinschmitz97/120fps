@@ -1,4 +1,4 @@
-import type { Adapter, Scene } from "./page.js";
+import type { Adapter, Scene } from "./state.js";
 import { anyValue } from "./values.js";
 
 type Props = Record<string, unknown>;

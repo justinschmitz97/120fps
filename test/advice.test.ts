@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Stage } from "../src/browser.js";
 import { adviseOn, findSlowFunctions } from "../src/diagnose.js";
 import { findImport, findTags, loadLess } from "../src/locate.js";
-import { mergeFindings } from "../src/measure.js";
+import { mergeFindings } from "../src/verdict.js";
 import { profile, REACTIVITY, type HotFunction } from "../src/profile.js";
 import { findNewKeys, findRenderProblems } from "../src/renders.js";
-import type { Commit, RenderRecord } from "../src/runtime/page.js";
+import type { Commit, RenderRecord } from "../src/runtime/state.js";
 
 const FILE = "src/rows.tsx";
 
