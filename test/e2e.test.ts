@@ -1577,22 +1577,23 @@ export default function Timers() {
     });
 
     it("asks the old version again before it calls a cause new", async () => {
-      // Grows in a line on the first look at its page, and faster than that from then on.
-      const list = (isSlow: string) => `let wasLong = false, isAgain = false;
+      // The old one grows in a line on the first look at its page, and faster than that from then on.
+      // It loops more, since Chrome runs a loop faster that was skipped at first.
+      const list = (isSlow: string, steps: number) => `let wasLong = false, isAgain = false;
 export default function List({ items }: { items: string[] }) {
   wasLong ||= items.length === 800;
   isAgain ||= wasLong && items.length < 50;
   let sum = 0;
-  if (${isSlow}) for (let i = 0; i < items.length * items.length * 30; i++) sum += Math.sqrt(i);
+  if (${isSlow}) for (let i = 0; i < items.length * items.length * ${steps}; i++) sum += Math.sqrt(i);
   return <ul title={String(sum > 0)}>{items.map((item, at) => <li key={at}>{item}</li>)}</ul>;
 }
 `;
       const root = tempDir({
         "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
-        "List.tsx": list("isAgain"),
+        "List.tsx": list("isAgain", 45),
       });
       commitAll(root);
-      write(root, { "List.tsx": list("true") });
+      write(root, { "List.tsx": list("true", 30) });
       const { code, reports, output } = await measure(root, "List.tsx", "--vs", "HEAD");
       const found = reports[0]!.findings.map(({ status, id }) => `${status} ${id}`);
       expect(found, output).toEqual(["remaining superlinear"]);
