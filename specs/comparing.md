@@ -7,6 +7,7 @@
 - changed files read from git while building; no checkout, no baseline file
 - both sides use today's installed packages and build config
 - both sides get same stories, sidecar and made up props
+  - optional prop the old version does not get: left out on both, note
 - old side throws or renders < half the nodes with them:
   props from its own types, if those render more
 - renamed or moved file: compared with old name, old imports from old folder
@@ -17,10 +18,11 @@
 ## which components
 
 - changed or new component files
-- up to 5 that load changed code, nearest first; others: `skip`
+- up to 5 that load changed code, nearest first, none started after 60 s;
+  others: `skip`
   - components that render a changed one count, through any number of files
   - found by import name: static, dynamic, `export … from`,
-    package name of workspace package
+    package name of workspace package, subpaths of its `exports`
   - relative import: only the file it points at, folders by their `index`
   - Sass and CSS: without extension, `_` or `./` too
   - data, images, fonts: by name with extension
@@ -43,16 +45,18 @@
 ## slower or faster
 
 - both sides measured in turns
-- change counts when > 10 %, > 2 ms and outside noise (rank test)
-  - below 5 ms: > 40 % and > 1 ms in place of 2 ms, if one side has ≥ 3 ms
+- change counts when ≥ 2 ms, ≥ 10 % and outside noise (rank test)
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
   - with ≥ 5 rounds: slowest and fastest of each side left out
-- likely slower: measured again on two new pages, second result counts
-- controls matched by name; control without counterpart: budget counts
+- likely slower or faster: measured again on two new pages, second result counts
+- controls matched by name; without counterpart: `new, no old value`, budget
+  counts
 
 ## findings
 
-- each: `new`, `remaining` or `fixed`; listed in this order
+- each: `new`, `worse`, `remaining` or `fixed`; listed in this order
+  - `worse`: like `new`, with a cost, in a file that did not change
+    - `edited`: largest change in ≤ 3 changed files it builds from
 - causes explained for a metric: slower, faster or over budget
   - faster interaction: only if mount and update didn't get faster
   - metric unchanged: `remaining`, old side not explained
@@ -68,7 +72,7 @@
   - `leak`: counted, one more of its kind than before: `new`
 - checks: old version asked again when one with a cost looks `new`
 - `fixed`: gone; text and Markdown show title only, JSON its old location
-  - cause: only if metric got faster, or slower with a new cause
+  - cause: only if metric got faster
 - run fails on: failing metric; `new` leak, idle work, heavy import,
   superlinear cost, exception or hang
 - exception on both sides, same message and file: not reported; first other

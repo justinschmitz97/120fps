@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Sample } from "../src/browser.js";
-import { changesSince, compareSamples, isComponent, looksSlower, withStatus } from "../src/compare.js";
+import { changesSince, compareSamples, isComponent, looksChanged, withStatus } from "../src/compare.js";
 import { toMetric } from "../src/measure.js";
 import type { Finding } from "../src/types.js";
 import { tempDir, write } from "./files.js";
@@ -50,7 +50,7 @@ describe("comparing timings", () => {
     ["1 ms more in a tiny component", "same", around(2.1), around(1.1)],
     ["over 2 ms more in a tiny component", "slower", around(2.9), around(0.4)],
     ["less than 1 ms more", "same", around(3.2), around(2.3)],
-    ["half as much again of a few milliseconds", "slower", around(3.9), around(2.6)],
+    ["half as much again, but less than 2 ms", "same", around(3.9), around(2.6)],
     ["less than 2 ms more", "same", around(11.8), around(10)],
     ["less than 10 % more", "same", around(215), around(200)],
     ["a jump with one stray round", "slower", samples(44, 45, 43, 44, 46), samples(2, 2, 50, 2, 2)],
@@ -72,8 +72,8 @@ describe("comparing timings", () => {
   it("asks for a closer look before it is certain, but not on two samples", () => {
     const [after, before] = [samples(13, 14, 15), samples(10, 11, 12)];
     expect(compareSamples(after, before)).toEqual({ before: 11, change: "same" });
-    expect(looksSlower(after, before)).toBe(true);
-    expect(looksSlower(samples(40, 41), samples(10, 11))).toBe(false);
+    expect(looksChanged(after, before)).toBe(true);
+    expect(looksChanged(samples(40, 41), samples(10, 11))).toBe(false);
   });
 });
 
@@ -161,6 +161,8 @@ describe("what changed since a ref", () => {
     expect(overlay.get(path.join(root, "Changed.tsx"))).toBe(view("old"));
     expect(overlay.get(path.join(root, "Untracked.tsx"))).toBeNull();
     expect(overlay.get(path.join(root, "Same.tsx"))).toBeUndefined();
+    write(root, { "Changed.tsx": `// Zero.\n${view("old")}\n// One.\n// Two.\n` });
+    expect(overlay.editedLine(path.join(root, "Changed.tsx"))).toBe(3);
   });
 
   it("follows changes through packages, barrels and auto-imports, and names what no component uses", () => {
@@ -168,8 +170,11 @@ describe("what changed since a ref", () => {
       "packages/utils/package.json": `{ "name": "@acme/utils", "main": "dist/index.js" }`,
       "packages/utils/src/index.ts": `export * from "./money";\n`,
       "packages/utils/src/money.ts": "export const price = 1;\n",
+      "packages/ui/package.json": `{ "name": "@acme/ui", "exports": { "./button": "./dist/PushButton.js" } }`,
+      "packages/ui/src/PushButton.tsx": view("button"),
       "packages/ui/src/theme.css": "a { color: red }\n",
       "templates/{{name}}.ts": "export {};\n",
+      "apps/shop/Toolbar.tsx": `import { PushButton } from "@acme/ui/button";\n${view("toolbar")}`,
       "apps/shop/Cart.tsx": `import { price } from "@acme/utils";\n${view("cart")}`,
       "apps/shop/App.tsx": `import "@acme/ui/src/theme.css";\n${view("app")}`,
       "apps/nuxt/package.json": `{ "dependencies": { "nuxt": "*" } }`,
@@ -180,6 +185,7 @@ describe("what changed since a ref", () => {
     const root = repository(files);
     for (const name of [
       "packages/utils/src/money.ts",
+      "packages/ui/src/PushButton.tsx",
       "packages/ui/src/theme.css",
       "templates/{{name}}.ts",
       "apps/nuxt/composables/useTotal.ts",
@@ -187,7 +193,12 @@ describe("what changed since a ref", () => {
       write(root, { [name]: `${files[name as keyof typeof files]}\n` });
     const { users, unused } = changesSince("HEAD").affected();
     const names = (list: string[]) => list.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort();
-    expect(names(users)).toEqual(["apps/nuxt/Total.vue", "apps/shop/App.tsx", "apps/shop/Cart.tsx"]);
+    expect(names(users)).toEqual([
+      "apps/nuxt/Total.vue",
+      "apps/shop/App.tsx",
+      "apps/shop/Cart.tsx",
+      "apps/shop/Toolbar.tsx",
+    ]);
     expect(names(unused)).toEqual(["templates/{{name}}.ts"]);
   });
 
@@ -376,7 +387,7 @@ describe("what changed since a ref", () => {
   it("says that comparing needs git outside a repository", () => {
     const root = tempDir({}, tmpdir());
     process.chdir(root);
-    expect(() => changesSince("HEAD")).toThrow(/needs a git repository/);
+    expect(() => changesSince("HEAD")).toThrow(/needs git and a repository/);
     process.chdir(start);
     rmSync(root, { recursive: true });
   });

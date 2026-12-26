@@ -19,19 +19,19 @@ browser and points at the code.
   npx 120fps --vs main --json       CI: fails on what got slower than on main
   npx 120fps Table.tsx --init       writes Table.120fps.tsx to edit its props
   npx 120fps src --budget mount=99  limits in ms, default mount=${DEFAULT_BUDGETS.mount},
-                                    update=${DEFAULT_BUDGETS.update},interaction=${DEFAULT_BUDGETS.interaction};
-                                    next to --vs only yours count
+                                    update=${DEFAULT_BUDGETS.update},interaction=${DEFAULT_BUDGETS.interaction}; with --vs
+                                    the defaults only count for what is new
 Options: --vs <ref>, --json, --init, --budget <list>, -v, --version, -h, --help
 
 Props: Table.120fps.tsx, else Table.stories.tsx, else the component's types.
 Providers: a file beside package.json,
   120fps.setup.tsx: export default ({ children }) => <App>{children}</App>
   120fps.setup.ts for Vue: export const install = (app) => app.use(plugin)
-Times are main-thread milliseconds on a mid-range phone.
+Times are main-thread milliseconds on a mid-range phone: JavaScript with
+effects, style, layout and paint, the median of up to 12 rounds.
 Exit code: 0 fine, 1 too slow/slower/hangs/leaks/throws, 2 could not measure
 (throws or never ends while rendering, or a file you name has no component).
-A changed file not measured, also one past 4 minutes, is listed and leaves the
-exit code.`;
+Changed files that are skipped are listed and leave the exit code.`;
 
 const OPTIONS = {
   vs: { type: "string" },
@@ -72,16 +72,19 @@ async function main(): Promise<number> {
   const none = { users: [], unused: [], framing: [] };
   // Reads the whole repository, which a component that was named does not need.
   const { users, unused, framing } = (!positionals.length && changes?.affected()) || none;
-  const matched = positionals.flatMap((target) => expand(target, compare, example));
+  const expanded = positionals.flatMap((target) => expand(target, compare, example));
+  const matched = [...new Map(expanded.map((one) => [`${one.file}#${one.exportName}`, one])).values()];
   // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
   const tests = matched.filter(({ file }) => isBeside(file) && !matched.every((one) => isBeside(one.file)));
   const targets: Target[] = [
     ...matched.filter((target) => !tests.includes(target)),
     ...[...components, ...users.slice(0, MAX_USERS)].map((file) => ({ file })),
   ];
+  const measureOne = () => `Measure one with: ${COMMAND} ${example() ?? "<file>"}`;
   if (!targets.length && !unused.length && !leftOut.length && !changes?.uncomparable.length) {
     const message = `No component changed since ${base}.`;
-    const fix = `Measure one with: ${COMMAND} ${example() ?? "<file>"}${values.vs ? "" : `\nMeasure what this branch changed with: ${COMMAND} --vs main`}`;
+    const branch = !values.vs && compare.mainBranch();
+    const fix = `${measureOne()}${branch ? `\nMeasure what this branch changed with: ${COMMAND} --vs ${branch}` : ""}`;
     const nothing: Report = { ...format.emptyReport(""), verdict: "skip", error: { message, fix } };
     return print(values.json ? format.toJson([nothing], base) : `${message}\n\n${fix}`);
   }
@@ -117,9 +120,12 @@ async function main(): Promise<number> {
   const skip = (file: string, message: string) =>
     reports.push({ ...format.emptyReport(relative(file)), verdict: "skip", error: { message } });
   const forOne = `${COMMAND} <file> --vs ${values.vs ?? "HEAD"}`;
+  const tooFar = `Uses code that changed. Only the ${MAX_USERS} nearest such components are measured, and none is started after ${USERS_MS / 1000} s. Measure it with: ${forOne}`;
   for (const [index, target] of targets.entries()) {
-    if (!positionals.length && performance.now() > CHANGES_MS) {
-      skip(target.file, `No component is started after ${CHANGES_MS / 60_000} minutes. Measure it with: ${forOne}`);
+    const isUser = users.includes(target.file);
+    if (!positionals.length && performance.now() > (isUser ? USERS_MS : CHANGES_MS)) {
+      const tooLate = `Changed, but no component is started after ${CHANGES_MS / 60_000} minutes. Measure it with: ${forOne}`;
+      skip(target.file, isUser ? tooFar : tooLate);
       continue;
     }
     const label = `${targets.length > 1 ? `${index + 1} of ${targets.length} ` : ""}${relative(target.file)}`;
@@ -131,38 +137,39 @@ async function main(): Promise<number> {
     status("");
     const name = argument(target.file, target.exportName);
     if (!index && tests.length) report.notes.push(`Not measured: ${tests.length} tests, stories and 120fps files.`);
-    if (users.includes(target.file)) report.notes.unshift("Measured because it uses code that changed.");
-    if (report.metrics.some(({ fails, total, budget, change }) => change && !fails && total > budget))
+    if (isUser) report.notes.unshift("Measured because it uses code that changed.");
+    const isStillOver = report.metrics.some(({ total, budget, change }) => change && total > budget);
+    if (isStillOver && !report.metrics.some(({ change }) => change === "slower"))
       report.notes.push(
         `Not slower, but still over budget.${report.findings.some(({ status }) => status !== "fixed") ? "" : ` To see why: ${COMMAND} ${name}`}`,
       );
-    const isHelper = report.verdict === "skip" && target.isNamed && /\.[jt]s$/.test(target.file);
-    const imports = ['"', "'"].map((quote) => `/${path.parse(target.file).name}${quote}`);
-    const isUser = (file: string) => imports.some((end) => readFileSync(file, "utf8").includes(end));
-    const user = isHelper && sourcesIn(".").find((file) => isComponent(file, "") && isUser(file));
-    if (user) report.error!.fix ??= `Measure a component that uses it: ${COMMAND} ${argument(user)}`;
+    if (positionals.length && targets.length === 1 && !changes && report.metrics.length) {
+      if (report.verdict === "pass" && report.props.startsWith("made up"))
+        report.notes.push(`The props were made up. To measure with real ones: ${COMMAND} ${name} --init`);
+      report.notes.push(`After a change: ${COMMAND} ${name} --vs HEAD`);
+    }
+    const { base: fileName, name: stem } = path.parse(target.file);
+    const imports = [stem, fileName].flatMap((end) => [`/${end}"`, `/${end}'`]);
+    const imported = (file: string) => imports.some((end) => readFileSync(file, "utf8").includes(end));
+    const isHelper = report.verdict === "skip" && target.isNamed && !report.error?.fix;
+    const user = isHelper && sourcesIn(".").find((file) => isComponent(file, "") && imported(file));
+    if (user) report.error!.fix = `Measure a component that uses it: ${COMMAND} ${argument(user)}`;
     reports.push(report);
     if (!values.json) show(`${format.formatReport(report, hasColor)}\n`);
   }
-  for (const file of users.slice(MAX_USERS))
-    skip(file, `Uses code that changed, but only the ${MAX_USERS} nearest such components are measured.`);
-  const frame =
-    "Changed, but only the frame around the pages uses it (entry, layout, _app or root), which is not measured.";
-  const alone = `Changed, but no component imports it by itself. Name one it affects: ${forOne}`;
+  for (const file of users.slice(MAX_USERS)) skip(file, tooFar);
+  const frame = "Changed, but only the frame around the pages uses it (entry, layout, _app or root), which is skipped.";
+  const alone = `Changed, but no component is known to use it. If one does: ${forOne}`;
   for (const file of unused) skip(file, framing.includes(file) ? frame : alone);
   for (const file of leftOut)
     skip(file, `Changed, but left out as build output. To measure it: ${COMMAND} ${argument(file)}`);
   for (const file of changes?.uncomparable ?? [])
     skip(file, "Cannot be compared: both sides use today's packages and config.");
   if (values.json) print(format.toJson(reports, base));
-  else if (reports.length > 1 || !positionals.length) show(format.formatSummary(reports, base, hasColor));
-  else if (!changes && reports[0]!.metrics.length) {
-    const name = argument(targets[0]!.file, targets[0]!.exportName);
-    print(`After a change: ${COMMAND} ${name} --vs HEAD`);
-    if (reports[0]!.verdict === "pass" && reports[0]!.props.startsWith("made up"))
-      print(`The props were made up. To measure with real ones: ${COMMAND} ${name} --init`);
+  else {
+    if (reports.length > 1 || !positionals.length) show(format.formatSummary(reports, base, hasColor));
+    show(targets.length ? format.environmentLine(reports) : measureOne());
   }
-  if (!values.json) show(format.environmentLine(reports));
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, format.formatMarkdown(reports, base));
   const verdicts = new Set(reports.map(({ verdict }) => verdict));
@@ -186,9 +193,11 @@ const beat = setInterval(() => step && toStderr(`${step}\n`), 4500).unref();
 
 /** `isNews`: worth a line of its own where lines cannot be replaced. */
 function status(text: string, isNews = false): void {
-  if (process.stderr.isTTY) return void toStderr(`\r\x1b[K${text.slice(0, process.stderr.columns - 1)}`);
+  // The step at the end tells more than the folders at the start.
+  if (process.stderr.isTTY) return void toStderr(`\r\x1b[K${text.slice(1 - process.stderr.columns)}`);
   step = text;
-  if (isNews && text) toStderr(`${text}\n`);
+  if (!isNews) return;
+  toStderr(`${text}\n`);
   beat.refresh();
 }
 
@@ -223,8 +232,9 @@ function useScratch(): string {
 }
 
 const MAX_USERS = 5;
-/** A check of a pull request has to end. */
+/** A check of a pull request has to end, and what did not change itself matters less. */
 const CHANGES_MS = 240_000;
+const USERS_MS = 60_000;
 
 interface Target {
   file: string;
@@ -328,6 +338,7 @@ main()
   .catch((thrown) => {
     status("");
     const file = (thrown instanceof UserError && thrown.file) || "";
+
     // What reaches this place without a kind of its own is about the command.
     const usage = { kind: "usage" as const, fix: `All options: ${COMMAND} --help` };
     const report = format.tidy({ ...format.emptyReport(file), error: { ...usage, ...format.describeError(thrown) } });

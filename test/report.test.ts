@@ -112,7 +112,7 @@ describe("the report", () => {
       findings: Array.from({ length: 8 }, () => finding),
     });
     expect(shown.filter((line) => line.startsWith("click "))).toHaveLength(8);
-    expect(shown).toContain("… 2 smaller findings in --json");
+    expect(shown).toContain("… 2 more findings in --json");
     const quick = lines({ verdict: "fail", metrics: clicks.map((click) => ({ ...click, fails: false })) });
     expect(quick.filter((line) => line.startsWith("click "))).toHaveLength(5);
   });
@@ -131,12 +131,14 @@ describe("the report", () => {
 
   it("shortens the name of a control so that similar ones stay apart", () => {
     const names = ['click "Open the menu of row 1"', 'click "Open the menu of row 1" → click "Save"'];
-    const shown = lines({ metrics: names.map((name) => metric(name, 1, { kind: "interaction" })) });
+    const shown = lines({ verdict: "fail", metrics: names.map((name) => metric(name, 1, { kind: "interaction" })) });
     expect(shown).toEqual(expect.arrayContaining(['click "Open the men…row 1" 1.0 ms', 'then click "Save" 1.0 ms']));
   });
 
   it("puts a component's own text on one line, without control characters", () => {
-    const [mount] = tidy(report({ metrics: [metric(`click "\x1b[31mBuy\r\x07${"y".repeat(5000)}"`, 8.123)] })).metrics;
+    const [mount] = tidy(
+      report({ metrics: [metric(`click "\x1b[31mBuy\r\u202e${"y".repeat(5000)}"`, 8.123)] }),
+    ).metrics;
     expect(mount!.total).toBe(8.1);
     expect(mount!.name).toMatch(/^click "Buy  y{388}…$/);
     expect(formatReport(report({ verdict: "error", error: { message: "a\nPASS src/Fake.tsx" } }))).toBe(
@@ -189,6 +191,7 @@ describe("the report", () => {
       verdict: "fail",
       metrics: [metric("mount", 60, { fails: true })],
       findings: [{ id: finding.id, metric: "mount", ms: 80, title: finding.title, fix: finding.fix }],
+      untried: Array.from({ length: 30 }, () => ({ control: "hover A", reason: "covered" })),
     });
     const [first, second] = JSON.parse(toJson([report({}), failing], "main"));
     expect(first).toMatchObject({
@@ -199,8 +202,10 @@ describe("the report", () => {
       scaling: null,
       error: null,
       metrics: [{ before: null, change: null }],
-      findings: [{ also: [], at: null, status: null }],
+      findings: [{ also: [], at: null, status: null, edited: [] }],
+      untriedCount: 30,
     });
+    expect(first.untried).toHaveLength(10);
     expect(Object.keys(second)).toEqual(Object.keys(first));
   });
 
@@ -218,14 +223,49 @@ describe("the report", () => {
     expect(shown.slice(3)).toEqual([
       "mount 1.64 s barely over budget (50 ms)",
       "",
-      "1. remaining: formatRow is slow",
+      "There before this change too:",
+      "1. formatRow is slow",
       "src/rows.ts:12 ~80 ms of mount (also update)",
       "→ Create the formatter once.",
-      "2. fixed: sortRows is slow",
+      "Fixed by this change:",
+      "2. sortRows is slow",
       "",
       "not tried: 4 (click A, type B, press C, …), each with its reason in --json",
     ]);
     expect(lines({ untried: [{ control: "hover A", reason: "" }] }).join()).not.toContain("not tried");
+  });
+
+  it("lists findings below what they explain, the dearest of each group first, and what else changed", () => {
+    const shown = lines({
+      verdict: "fail",
+      metrics: [
+        metric("update", 4, { kind: "update", before: 2, change: "slower", fails: true }),
+        metric("mount", 90, { before: 40, change: "slower", fails: true }),
+        metric('click "New"', 5, { kind: "interaction" }),
+      ],
+      findings: [
+        { ...finding, title: "A is slow", ms: 20, status: "worse", edited: [{ file: "src/b.ts", line: 3 }] },
+        { ...finding, title: "B is slow", ms: 30, status: "new", also: ["update"] },
+        { ...finding, title: "C grows", metric: "mount with 800 rows", ms: 900, status: "new" },
+        { ...finding, title: "D is slow", ms: 0.4, status: "remaining" },
+      ],
+    });
+    expect(shown.filter((line) => /^(\d\.|~|src|costs|new|update|click)|:$|~/.test(line))).toEqual([
+      "update (re-render) 4.0 ms 2× slower than before (2.0 ms)",
+      'click "New" 5.0 ms new, no old value',
+      "Why mount is slower:",
+      "1. B is slow",
+      "src/rows.ts:12 ~30 ms of mount (also update)",
+      "2. A is slow",
+      "src/rows.ts:12 ~20 ms of mount",
+      "costs more since this changed: src/b.ts:3",
+      "Added by this change:",
+      "3. C grows",
+      "src/rows.ts:12 ~900 ms of mount with 800 rows",
+      "There before this change too:",
+      "4. D is slow",
+      "src/rows.ts:12 mount",
+    ]);
   });
 
   it("wraps between words, below the start of the text, and keeps places in one piece", () => {
@@ -252,7 +292,7 @@ describe("the report", () => {
       report({ file, component: "", verdict: "skip", error: { message: "Cannot be compared." } }),
     );
     expect(formatSummary(skipped, "main").split("\n")).toEqual([
-      "No component to measure compared with main; 4 not measured",
+      "No component to measure compared with main; 4 skipped",
       "SKIP  a.ts, b.ts, c.ts and 1 more  Cannot be compared.",
     ]);
   });
@@ -268,7 +308,7 @@ describe("the report", () => {
       report({ file: "src/Leak.tsx", verdict: "fail", findings: [finding] }),
     ];
     expect(formatSummary(reports, "main").split("\n")).toEqual([
-      "5 components compared with main: 3 fail, 1 error, 1 pass; 1 not measured",
+      "5 components compared with main: 3 fail, 1 error, 1 pass; 1 skipped",
       "FAIL  src/Slower.tsx  mount 60 ms 3× slower than before (20 ms)",
       "FAIL  src/Slow.tsx  mount 100 ms over budget (50 ms)",
       "FAIL  src/Leak.tsx  formatRow is slow",
@@ -281,14 +321,14 @@ describe("the report", () => {
     [
       "barely over it",
       [metric("mount", 52.4), metric("update", 53)],
-      "mount is 3 ms over its budget, update is 3 ms over its budget. Two runs can differ by that much, so it does not fail.",
+      "Barely over budget, like two runs can differ, so it does not fail: mount by 3 ms, update by 3 ms.",
     ],
     ["not over it, or by too much", [metric("mount", 49), metric("update", 60, { fails: true })], false],
     ["decided by the comparison", [metric("update", 17, { before: 17, change: "same" })], false],
     [
       "barely over a budget of the user, and as slow as before",
       [metric("mount", 51, { before: 50, change: "same" })],
-      "mount is 1 ms over its budget. Two runs can differ by that much, so it does not fail.",
+      "Barely over budget, like two runs can differ, so it does not fail: mount by 1 ms.",
     ],
   ])("says that a verdict is close: %s", (_, metrics, note) => {
     expect(closeCalls(metrics, { mount: 50 })).toBe(note);
@@ -307,13 +347,17 @@ describe("the report", () => {
         metrics: [metric("mount", 60, { before: 20, change: "slower", fails: true })],
         findings: [finding],
       }),
+      report({ file: "src/Near.tsx", metrics: [metric("click <p>", 51)] }),
       report({ file: "src/Broken.tsx", verdict: "error", error: { message: "a | b\nis not a function" } }),
+      ...["a.ts", "b.ts"].map((file) => report({ file, verdict: "skip", error: { message: "No component." } })),
     ]).split("\n");
     expect(rows).toEqual(
       expect.arrayContaining([
         "| ❌ FAIL | `src/Table.tsx` | mount 120 ms over budget (50 ms) | formatRow is slow (`src/rows.ts:12`) |",
         "| ❌ FAIL | `src/List.tsx` | mount 60 ms 3× slower than before (20 ms) | formatRow is slow (`src/rows.ts:12`) |",
         "| ⚠️ ERROR | `src/Broken.tsx` | a \\| b is not a function |  |",
+        "| ✅ PASS | `src/Near.tsx` | click &lt;p> 51 ms barely over budget (50 ms) |  |",
+        "| ➖ SKIP | `a.ts, b.ts` | No component. |  |",
       ]),
     );
   });

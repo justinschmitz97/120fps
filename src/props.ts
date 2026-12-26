@@ -51,7 +51,7 @@ export function synthesizeProps(
   file: string,
   requested: string | undefined,
   project: Project,
-  { hasScenes, overlay }: { hasScenes?: boolean; overlay?: Overlay } = {},
+  { hasScenes, overlay, known }: { hasScenes?: boolean; overlay?: Overlay; known?: string[] } = {},
 ): Synthesized {
   const isVue = file.endsWith(".vue");
   const entry = posix(isVue ? `${file}.ts` : file);
@@ -66,7 +66,7 @@ export function synthesizeProps(
   const picked = pickComponent(source, checker, isVue ? VUE_PROPS : requested, hasScenes);
   if (!picked) return { exportName: path.basename(file).replace(/\..*$/, ""), source: "[]", props: [], fallbacks: 0 };
   const { name, type, code, parts } = picked;
-  const made = new ValueWriter(checker, type, path.dirname(file), code).scenes();
+  const made = new ValueWriter(checker, type, path.dirname(file), code, known).scenes();
   return { exportName: isVue ? "default" : name, parts, ...made };
 }
 
@@ -288,6 +288,8 @@ class ValueWriter {
     component: ts.Type,
     private readonly directory: string,
     code?: ts.SignatureDeclaration,
+    /** What the old version got: it cannot show what a new optional prop costs. */
+    private readonly known?: string[],
   ) {
     const [parameter] = component.getCallSignatures()[0]?.getParameters() ?? [];
     const instance = component.getConstructSignatures()[0]?.getReturnType();
@@ -351,7 +353,8 @@ class ValueWriter {
       const hasDefault =
         !/^(\(\) => )?\(?(\[\]|\{\}|""|''|null|undefined)( as [^)]+)?\)?$/.test(fallback) &&
         (!checker.isArrayType(type) || /^(\(\) => )?\(?\[\s*[^\]\s]/.test(fallback));
-      const isSet = !canMiss || OPEN.test(name) || !(isBoolean || isChoice || hasDefault);
+      const isKnown = !this.known || this.known.includes(name);
+      const isSet = !canMiss || (isKnown && (OPEN.test(name) || !(isBoolean || isChoice || hasDefault)));
       if (!canMiss) required.push([name, value]);
       if (isSet) full.push([name, value]);
       if (!own) continue;

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, median, Stage, type Device, type Sample } from "./browser.js";
 import { bundle, type BundleInput } from "./bundle.js";
-import { compareSamples, isSame, isSamePlace, looksSlower, withStatus, type Overlay } from "./compare.js";
+import { compareSamples, isSame, isSamePlace, looksChanged, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
 import { discover, inOrder, lookAt, perform, prepare, type Interaction } from "./interact.js";
@@ -84,8 +84,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     if (device) device.failure = undefined;
     await device?.closePages();
   }
-  for (const entry of [report.error, ...report.findings])
-    if (entry?.at) entry.at = { ...entry.at, file: posix(path.relative(cwd, entry.at.file)) };
+  const places = [report.error?.at, ...report.findings.flatMap(({ at, edited = [] }) => [at, ...edited])];
+  for (const at of new Set(places)) if (at) at.file = posix(path.relative(cwd, at.file));
   return report;
 }
 
@@ -129,7 +129,20 @@ class Run {
     progress("reading props");
     const sidecar = findSidecar(file, "120fps", exportName);
     const stories = sidecar ? undefined : findSidecar(file, "stories", exportName);
-    const made = synthesizeProps(file, exportName, project, { hasScenes: !!(sidecar ?? stories) });
+    const hasScenes = !!(sidecar ?? stories);
+    let made = synthesizeProps(file, exportName, project, { hasScenes });
+    if (typeof options.before?.get(file) === "string")
+      try {
+        const old = synthesizeProps(file, made.exportName, project, { overlay: options.before });
+        const known = old.props.map(([name]) => name);
+        const added = made.props.map(([name]) => name).filter((name) => !known.includes(name));
+        if (added.length) made = synthesizeProps(file, exportName, project, { hasScenes, known });
+        const left = added.filter((name) => !made.props.some(([given]) => given === name));
+        if (left.length) report.notes.push(`Not given, since the old version has no such prop: ${left.join(", ")}.`);
+      } catch (error) {
+        // Building the old version says what is wrong with it.
+        if (!(error instanceof UserError)) throw error;
+      }
     report.component = made.exportName === "default" ? path.basename(file).replace(/\..*$/, "") : made.exportName;
 
     progress("building");
@@ -170,7 +183,7 @@ class Run {
     measured.push(...(await this.sampleInteractions()));
 
     progress("finding causes");
-    const suspects = measured.filter(({ after, before }) => looksSlower(after, before));
+    const suspects = measured.filter(({ after, before }) => looksChanged(after, before));
     await this.confirm(suspects);
     await this.recheck(measured.filter((one) => !suspects.includes(one)));
     report.metrics = measured.map((one) => toMetric(one, budgets));
@@ -237,7 +250,7 @@ class Run {
     }
   }
 
-  /** Two pages with the same code can differ, so a slowdown has to show up again on new ones, whose samples replace the first. */
+  /** Two pages with the same code can differ, so a change has to show up again on new ones, whose samples replace the first. */
   private async confirm(suspects: Measured[]): Promise<void> {
     if (suspects.length) for (const stage of this.sides(0)) await this.replace(stage);
     for (const suspect of suspects) {
@@ -549,10 +562,10 @@ class Run {
     // What was only close to its limit was no cause to fix.
     const oldLimit = isCompared ? limitOf({ ...subject, cost: summarize(before) }) : 0;
     const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
-    const hasNew = causes.some(({ status }) => status === "new");
+
     // Only a number that moved tells a change from what the profiler happened to see this time.
     return causes.flatMap((cause): Finding[] => {
-      if (isFixed(cause)) return cause.ms >= oldLimit && (change === "faster" || (!isSteady && hasNew)) ? [cause] : [];
+      if (isFixed(cause)) return cause.ms >= oldLimit && change === "faster" ? [cause] : [];
       const wasThere = (isSteady && !(isCompared && isCounted(cause))) || (cause.id === "large-dom" && !hasGrown);
       return [wasThere ? { ...cause, status: "remaining" } : cause];
     });
@@ -587,6 +600,13 @@ class Run {
       status === "new" && (ALWAYS_FAILS.includes(id) || (ms > 0 && !metrics.some(({ name }) => name === metric)));
     const fails = failing.length || found.some(this.before ? isAdded : isBug);
     report.verdict = fails ? "fail" : "pass";
+    const { before } = this.options;
+    const edited = current.bundle.files.filter((file) => before?.get(file) !== undefined);
+    for (const finding of report.findings)
+      if (finding.status === "new" && finding.ms && finding.at && !edited.includes(finding.at.file)) {
+        finding.status = "worse";
+        finding.edited = edited.slice(0, 3).map((file) => ({ file, line: before!.editedLine(file) }));
+      }
   }
 }
 

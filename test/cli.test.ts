@@ -1,7 +1,7 @@
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { causes, lineOf, reportsOf, run, tempDir, write } from "./files.js";
+import { causes, lineOf, measure, reportsOf, run, tempDir, write } from "./files.js";
 import { commitAll, git } from "./git.js";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures/cli");
@@ -214,12 +214,13 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       "ui/chart.js/README.md": "",
       "empty/a.md": "",
       ".env/pyvenv.cfg": "",
-      "ui/Total.tsx": 'import { format } from "./[format-id]";\nexport default () => <p>{format}</p>;\n',
+      "ui/Total.tsx": 'import { format } from "./[format-id].ts";\nexport default () => <p>{format}</p>;\n',
     });
     const options = { env: { TEMP: temp, TMP: temp, TMPDIR: temp } };
-    const [folder, single, helper, typo, empty] = await Promise.all([
+    const [folder, single, twice, helper, typo, empty] = await Promise.all([
       run(root, ["ui", "--json"], options),
       run(root, ["ui/Price.tsx"], options),
+      measure(root, "ui/P*.tsx", "ui/Price.tsx"),
       run(root, ["ui/[format-id].ts", "--json"]),
       run(root, ["iu"]),
       run(root, ["empty"]),
@@ -232,6 +233,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     ]);
     expect(folder.stdout).toContain("Not measured: 1 tests, stories and 120fps files.");
     expect(single.stdout).toContain("To measure with real ones: npx 120fps ui/Price.tsx --init");
+    expect(twice.reports.map(({ file }) => file)).toEqual(["ui/Price.tsx"]);
     expect(helper.stdout).toContain("Measure a component that uses it: npx 120fps ui/Total.tsx");
     expect(typo.stderr).toContain("Did you mean ui?");
     expect([empty.code, empty.stderr]).toEqual([2, expect.stringContaining("Name a component: npx 120fps ui/")]);
@@ -265,11 +267,9 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     write(root, { "theme.css": "h2 {\n  color: blue;\n}\n", "label.ts": `export const label = "new";\n` });
     const helpers = await run(root, []);
     expect(helpers.stdout).toContain("note: Measured because it uses code that changed.");
-    expect(helpers.stdout).toContain(
-      "5 components compared with the last commit: 0 fail, 0 error, 5 pass; 2 not measured",
-    );
-    expect(helpers.stdout).toMatch(/SKIP {2}User\d\.tsx {2}Uses code that changed, but only the 5 nearest/);
-    expect(helpers.stdout).toContain("SKIP  theme.css  Changed, but no component imports it by itself.");
+    expect(helpers.stdout).toContain("5 components compared with the last commit: 0 fail, 0 error, 5 pass; 2 skipped");
+    expect(helpers.stdout).toMatch(/SKIP {2}User\d\.tsx {2}Uses code that changed\. Only the 5 nearest/);
+    expect(helpers.stdout).toContain("SKIP  theme.css  Changed, but no component is known to use it.");
     // None of the changed files is a component.
     expect(helpers.code, helpers.output).toBe(0);
     git(root, "commit", "-qam", "helpers");
@@ -300,20 +300,24 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(nothing.code, nothing.output).toBe(0);
   });
 
-  it("starts no further changed component after 4 minutes and lists them", async () => {
-    const root = copyOf("changes");
+  it.each([
+    ["changed component after 4 minutes", 240, "Start.tsx", /^Changed, but no component is started after 4 minutes/],
+    ["user of changed code after 1", 60, "helper.ts", /^Uses code that changed.* none is started after 60 s/],
+  ])("starts no further %s and lists it", async (_, seconds, changed, message) => {
+    const root = write(copyOf("changes"), {
+      "helper.ts": "export const one = 1;\n",
+      "Start.tsx": `import { one } from "./helper";\nexport default () => <p>{one}</p>;\n`,
+    });
     commitAll(root);
-    write(root, { "Start.tsx": `// A change.\n${readFileSync(path.join(root, "Start.tsx"), "utf8")}` });
+    write(root, { [changed]: `// A change.\n${readFileSync(path.join(root, changed), "utf8")}` });
     // As if the run had already taken that long.
-    const late = `const now = performance.now.bind(performance); performance.now = () => now() + 240_000;`;
+    const late = `const now = performance.now.bind(performance); performance.now = () => now() + ${seconds}_000;`;
     const env = { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(late)}` };
     const { code, reports, output } = reportsOf(await run(root, ["--json"], { env }));
     expect(
       reports.map(({ file, verdict, error }) => [file, verdict, error?.message]),
       output,
-    ).toEqual([
-      ["Start.tsx", "skip", "No component is started after 4 minutes. Measure it with: npx 120fps <file> --vs HEAD"],
-    ]);
+    ).toEqual([["Start.tsx", "skip", expect.stringMatching(message)]]);
     expect(code, output).toBe(0);
   });
 

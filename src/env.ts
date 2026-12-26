@@ -43,6 +43,8 @@ export const relative = (file: string) => path.relative(STARTED_IN, file).replac
 
 export function argument(file: string, exportName?: string): string {
   const target = exportName ? `${relative(file)}#${exportName}` : relative(file);
+  // Between double quotes, shells would put in the value of `$id`.
+  if (target.includes("$")) return `'${target}'`;
   return /[\s()[\]&]/.test(target) ? `"${target}"` : target;
 }
 

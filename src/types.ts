@@ -51,8 +51,10 @@ export interface Finding {
   at?: Location;
   /** The function or package it is about, when its place is a line in there; only until findings are merged. */
   subject?: string;
-  /** Next to an old version only. */
-  status?: "new" | "remaining" | "fixed";
+  /** Next to an old version only; `worse`: new or dearer, in a file that did not change. */
+  status?: "new" | "worse" | "remaining" | "fixed";
+  /** For `worse`: what did change of the code it runs. */
+  edited?: Location[];
 }
 
 export interface Scaling {

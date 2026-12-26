@@ -107,11 +107,11 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
         const place = URL.canParse(url) ? placeOf(new URL(url).pathname, lineNumber) : "";
         const name = functionName.replace(/\$\d+$/, "");
         const head = locate(url, lineNumber, columnNumber);
-        // Vue starts what it makes of <script setup> with one or two lines of its own.
+        // Vue starts what it makes of <script setup> with one or two lines of its own, which pass for the component before it.
         const isOwnVue = (at: Frame["at"]) => !!at && !at.external && at.file.endsWith(".vue");
-        const lines = name === "setup" && !isOwnVue(head) ? [1, 2] : [];
+        const lines = name === "setup" ? [1, 2] : [];
         const body = lines.map((line) => locate(url, lineNumber + line)).find(isOwnVue);
-        stack.push({ name, place, at: body ?? head });
+        stack.push({ name, place, at: body && body.file !== head?.file ? body : head });
       }
       const ours = stack.filter((frame) => frame.at && !isFramework(frame));
       for (const place of new Set(ours.map(({ place }) => place))) add(inclusive, place, time);
