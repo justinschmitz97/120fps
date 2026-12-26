@@ -29,7 +29,7 @@
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc && vite build --config vendor.config.js",
     "prepack": "npm run build",
     "test": "vitest run",
-    "test:fast": "vitest run --exclude \"test/{cli,e2e}.test.ts\" -t \"^(?!the browser|what affects the numbers|building|what changed)\"",
+    "test:fast": "vitest run advice chunk compare props",
     "test:frameworks": "vitest run --mode frameworks",
     "lint": "prettier --check src test && tsc --noEmit && tsc -p test"
   },
