@@ -33,6 +33,11 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
     wrap: `(node) => React.createElement(__Session, { session: { user: { name: "Jane Doe", email: "jane@example.com" }, expires: "2099-01-01" } }, node)`,
     without: "a real user",
   },
+  ...["@clerk/nextjs", "@clerk/react", "@clerk/clerk-react"].map((name) => ({
+    when: /within the <ClerkProvider/,
+    imports: `import { ClerkProvider as __Clerk } from "${name}";`,
+    wrap: `(node) => React.createElement(__Clerk, null, node)`,
+  })),
   {
     when: /nuqs requires an adapter/,
     imports: `import { NuqsAdapter as __Nuqs } from "nuqs/adapters/react";`,

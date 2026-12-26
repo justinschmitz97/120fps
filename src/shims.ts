@@ -16,11 +16,25 @@ const inertia = (name: string) => `export * from "${name}"; import { anyValue } 
 const page = anyValue("page"); const props = new Proxy({ errors: {}, flash: {} }, { get: (own, key) => own[key] ?? page[key] });
 export const usePage = () => ({ props, url: PATH, component: "", version: "" }); export const Head = () => null;`;
 
-/** Signed in with a made-up user, since Clerk answers only for a real key. */
-const clerk = (name: string) => `export * from "${name}";
-const user = { id: "user_1", firstName: "Jane", lastName: "Doe", fullName: "Jane Doe", username: "jane", imageUrl: "data:,", primaryEmailAddress: { emailAddress: "jane@example.com" }, emailAddresses: [], publicMetadata: {}, organizationMemberships: [] }; const state = { isLoaded: true, isSignedIn: true, userId: user.id, user, session: { id: "session_1", user }, getToken: async () => null, signOut: async () => {}, openSignIn() {}, openUserProfile() {} }; export const useUser = () => state; export const useAuth = useUser; export const useSession = useUser; export const useClerk = useUser; export const ClerkProvider = ({ children }) => children; export const SignedIn = ClerkProvider; export const ClerkLoaded = ClerkProvider; export const SignInButton = ClerkProvider; export const SignUpButton = ClerkProvider; export const SignOutButton = ClerkProvider;
-export const SignedOut = () => null; export const ClerkLoading = SignedOut; export const Show = ({ when, fallback, children }) => (when === "signed-out" ? fallback : children);
-export const UserButton = () => null; UserButton.MenuItems = UserButton.Link = UserButton.Action = UserButton;`;
+/** Its own hooks and components, signed in with a made-up user in place of the script they load from the network. */
+const clerk = (
+  name: string,
+) => `export * from "${name}"; import { ClerkProvider as Provider } from "${name}"; import { createElement as h } from "react"; import { anyValue } from ${VALUES};
+const done = new Proxy(async () => ({ error: null }), { get: (_, key) => (key === Symbol.toPrimitive ? () => "" : typeof key === "symbol" || key === "then" ? undefined : done) });
+const made = (name, own) => { const any = anyValue(name); return new Proxy(own, { get: (_, key) => (key in own ? own[key] : /^(add|attempt|create|delete|disable|get|prepare|remove|set|update)[A-Z]/.test(String(key)) ? done : any[key]) }); };
+const actions = (own) => new Proxy(own, { get: (_, key) => (key in own ? own[key] : done[key]) });
+const time = new Date(1.7e12); const resource = { createdAt: time, updatedAt: time, update: done, reload: done, delete: done, destroy: done };
+const organization = made("organization", { ...resource, id: "org_1", name: "Acme", slug: "acme", publicMetadata: {}, membersCount: 1, pendingInvitationsCount: 0 });
+const email = made("email", { ...resource, id: "email_1", emailAddress: "jane@example.com", verification: { status: "verified" } });
+const user = made("user", { ...resource, id: "user_1", firstName: "Jane", lastName: "Doe", fullName: "Jane Doe", username: "jane", imageUrl: "data:,", primaryEmailAddress: email, primaryEmailAddressId: email.id, emailAddresses: [email], lastSignInAt: time, getSessions: async () => [session], publicMetadata: {}, unsafeMetadata: {}, organizationMemberships: [{ id: "member_1", role: "org:admin", permissions: [], organization }] });
+const sessionClaims = { sub: user.id }; const session = made("session", { ...resource, id: "session_1", status: "active", user, lastActiveAt: time, expireAt: time, factorVerificationAge: null, actor: null, currentTask: null, lastActiveToken: { jwt: { claims: sessionClaims } }, getToken: async () => "token" });
+const flow = (own) => actions({ errors: { fields: {}, raw: null, global: null }, ...own });
+const signIn = flow({ status: "needs_identifier", identifier: null, supportedFirstFactors: [], supportedSecondFactors: [] }); const signUp = flow({ status: "missing_requirements", emailAddress: null, missingFields: [], unverifiedFields: [] });
+const signal = (own) => () => own; const idle = { errors: signIn.errors, fetchStatus: "idle" };
+globalThis.Clerk = actions({ loaded: true, user, session, organization, isSignedIn: true, client: { sessions: [session], signedInSessions: [session], activeSessions: [session], signIn, signUp }, addListener: () => () => {},
+  status: undefined, telemetry: undefined, __internal_queryClient: undefined, __internal_environment: undefined, __internal_lastEmittedResources: undefined, __internal_state: { signInSignal: signal({ ...idle, signIn }), signUpSignal: signal({ ...idle, signUp }), waitlistSignal: signal({ ...idle, waitlist: done }), __internal_effect: () => () => {} } });
+const state = { userId: user.id, user, sessionId: session.id, session, sessionClaims, organization, orgId: organization.id, orgRole: "org:admin", orgSlug: organization.slug, orgPermissions: [] };
+export const ClerkProvider = (props) => h(Provider, { initialState: state, ...props, publishableKey: "pk_test_" + btoa("clerk.example.com$"), clerkJSUrl: "data:,", __internal_clerkJSUrl: "data:,", prefetchUI: false });`;
 
 const SESSIONS: Record<string, string> = {
   ...Object.fromEntries(["@inertiajs/react", "@inertiajs/vue3"].map((name) => [name, inertia(name)])),

@@ -1101,11 +1101,28 @@ export default function Fonts() {
 }
 `,
       "clerk/package.json": manifest({ "@clerk/nextjs": "*", "@inertiajs/react": "*", react: "*" }),
-      ...at("clerk", installed("@clerk/nextjs", 'export const kept = "kept";\n')),
+      // Its hooks need its provider, and that waits for the script from the network.
+      ...at(
+        "clerk",
+        installed(
+          "@clerk/nextjs",
+          `import { createContext, createElement, useContext } from "react";
+const Loaded = createContext(null);
+export const ClerkProvider = ({ publishableKey, children }) => createElement(Loaded.Provider, { value: publishableKey && window.Clerk }, children);
+const useClerk = () => { const clerk = useContext(Loaded); if (!clerk) throw new Error("useClerk can only be used within the <ClerkProvider /> component"); return clerk; };
+export const useUser = () => ({ user: useClerk().user });
+export const useOrganization = () => ({ organization: useClerk().organization });
+export const useSignIn = () => useClerk().__internal_state.signInSignal();
+`,
+        ),
+      ),
       ...at("clerk", installed("@inertiajs/react", 'export const Link = "a";\n')),
       // Clerk loads after Inertia, and is still the first in the report.
-      "clerk/Name.tsx": `import { kept, useUser } from "@clerk/nextjs";
-export default () => <b>{useUser().user.firstName} {kept.toUpperCase()}</b>;
+      "clerk/Name.tsx": `import { useOrganization, useSignIn, useUser } from "@clerk/nextjs";
+export default () => {
+  const { user } = useUser();
+  return <b title={useSignIn().signIn.status}>{user.firstName} {user.createdAt.getFullYear()} {useOrganization().organization.name}</b>;
+};
 `,
       "clerk/Account.tsx": `import { Link, usePage } from "@inertiajs/react";
 import Name from "./Name";
@@ -1134,7 +1151,12 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
     expect(reports.map(shown), output).toEqual([
       ["actions/Actions.tsx pass", expect.stringMatching(/^Server actions are stubbed: /)],
       ["next/Fonts.tsx pass", expect.stringMatching(/show in a fallback font: Source Sans 3\./)],
-      ["clerk/Account.tsx pass", madeUp("@clerk/nextjs"), madeUp("@inertiajs/react")],
+      [
+        "clerk/Account.tsx pass",
+        madeUp("@clerk/nextjs"),
+        madeUp("@inertiajs/react"),
+        "Wrapped in providers from @clerk/nextjs.",
+      ],
       ["gatsby/Hero.tsx pass", "The data of Gatsby's static queries is made up."],
       ["docs/Go.tsx pass", onlyApp("docusaurus")],
       ["electron/Ping.vue pass", onlyApp("api")],

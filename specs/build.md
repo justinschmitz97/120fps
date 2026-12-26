@@ -116,7 +116,8 @@
   `exposeInMainWorld` (Electron), Tauri's internals: one object that
   answers nothing, with note
 - `dotenv/config`: empty
-- Clerk (React), Inertia `usePage` + `Head`: made-up user and page, with note
+- Clerk (React): own hooks and components, made-up user and organization, note
+- Inertia `usePage` + `Head`: made-up user and page, with note
   - the rest of the package stays
 - Nuxt's `#app` + auto-imports, also in `.vue` files of its modules
   - `.nuxt` in project root | one folder below
