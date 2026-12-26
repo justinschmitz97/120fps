@@ -32,10 +32,7 @@ const TEXTS = [
 ];
 
 /** What opens a popup draws more than the rest. */
-const ORDER = [
-  ...[/^click opens/, /^click submit/, /^type/, /^click/, /^(choose|press Arrow)/, /^drag/, /^press/, /^scroll/],
-  ...[/^late/, /^/],
-];
+const ORDER = "click opens|click submit|type|click|choose|press Arrow|drag|press|scroll|late|hover".split("|");
 const NEVER: Record<string, string> = {
   upload: "no file is picked",
   drop: "only a drop target, so it is not dragged itself",
@@ -172,17 +169,16 @@ async function findControls(NEVER: Record<string, string>) {
 
 /** The main one first. What looks like an earlier one comes late, and so do all but 5 buttons: others get their turn. */
 export function inOrder<T extends { look: string }>(controls: T[]): T[] {
-  const rankOf = (look: string) => ORDER.findIndex((pattern) => pattern.test(look));
+  const rankOf = (look: string) => ORDER.findIndex((start) => look.startsWith(start));
   const seen = new Set<string>();
   let buttons = 0;
   const ranked = controls
     .toSorted((a, b) => rankOf(a.look) - rankOf(b.look))
     .map((control) => {
-      // Each form has one that sends it.
-      const isLate =
-        !/^click submit/.test(control.look) &&
-        (seen.has(control.look) || (/^click/.test(control.look) && ++buttons > 5));
-      seen.add(control.look);
+      const isSubmit = control.look.startsWith("click submit");
+      const isLate = seen.has(control.look) || (!isSubmit && /^click/.test(control.look) && ++buttons > 5);
+      // Each form has its own.
+      if (!isSubmit) seen.add(control.look);
       return { control, rank: rankOf(isLate ? "late" : control.look) };
     });
   return ranked.sort((a, b) => a.rank - b.rank).map(({ control }) => control);

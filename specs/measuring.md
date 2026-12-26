@@ -85,8 +85,8 @@
 ## interactions
 
 - choice depends on page only: same page → same controls, every run
-- order: clicks that open a popup, submit, typing, other clicks, arrow keys and
-  `<select>`, drag, Enter and Escape, scrolling, late ones, hovers
+- order: clicks that open a popup, submit, typing, other clicks,
+  `<select>`, arrow keys, drag, Enter and Escape, scrolling, late ones, hovers
   - late: every button after the 5th, not submit
   - late: same action, code, element, input type and tags around as an earlier
     one, such as days of calendar, text fields of form

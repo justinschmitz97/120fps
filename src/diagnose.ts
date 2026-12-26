@@ -155,17 +155,14 @@ export function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: 
   });
 }
 
-/** The innermost component that is much of the page and that the project writes. */
+/** The innermost component that is much of the page and that the project writes; Vue's own ones only hold what others render. */
 function findMainPart(bundle: Stage["bundle"], { parts, size }: Overview) {
-  return (
-    Object.entries(parts)
-      // Vue's own ones only hold what others render.
-      .filter(([name]) => /^(?!Teleport$|Suspense$|KeepAlive$|Transition)[A-Z]\w*$/.test(name))
-      .filter(([, weight]) => weight >= size * CLEAR_SHARE && weight <= size)
-      .sort(([, a], [, b]) => a - b)
-      .map(([name, weight]) => ({ tag: `<${name}>`, share: weight / size, at: findTags(bundle, name)[0]?.at }))
-      .find(({ at }) => at)
-  );
+  return Object.entries(parts)
+    .filter(([name]) => /^(?!Teleport$|Suspense$|KeepAlive$|Transition)[A-Z]\w*$/.test(name))
+    .filter(([, weight]) => weight >= size * CLEAR_SHARE && weight <= size)
+    .sort(([, a], [, b]) => a - b)
+    .map(([name, weight]) => ({ tag: `<${name}>`, share: weight / size, at: findTags(bundle, name)[0]?.at }))
+    .find(({ at }) => at);
 }
 
 /** Where the time goes that no function of the project explains: packages, or else the component that is most of it. */

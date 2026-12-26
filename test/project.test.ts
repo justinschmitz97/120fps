@@ -364,7 +364,8 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const root = tempDir({
       "package.json": react(),
       "node_modules/wrap/package.json": "{}",
-      "node_modules/wrap/index.js": "module.exports = (config) => ({ ...config, images: {}, compiler: { emotion: true } });",
+      "node_modules/wrap/index.js":
+        "module.exports = (config) => ({ ...config, images: {}, compiler: { emotion: true } });",
       "next.config.js": `module.exports = require("wrap")({ env: { DIR: require("path").basename(__dirname) } });`,
       "src/Card.jsx": `export default () => <p>{process.env.DIR}</p>;`,
     });
