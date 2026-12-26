@@ -244,7 +244,7 @@ function shownMetrics({ metrics, verdict }: Report): Metric[] {
 function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, string][] {
   const found: [Style, string][] = [];
   if (change !== "slower" && (fails || total > budget))
-    found.push([fails ? "red" : "bold", `${fails ? "" : "still "}over budget (${budget} ms)`]);
+    found.push([fails ? "red" : "bold", `${fails ? "" : change ? "still " : "barely "}over budget (${budget} ms)`]);
   if (change === "same") found.push(["dim", `same as before (${ms(before)})`]);
   else if (change) {
     const ratio = Math.max(total, before) / Math.max(Math.min(total, before), 0.1);
@@ -255,12 +255,12 @@ function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, 
   return found;
 }
 
-/** A verdict this close to the budget may flip in the next run; next to an older version the comparison decides. */
+/** Over the budget, but too close to it to fail; next to an older version the comparison decides. */
 export function closeCalls(metrics: Metric[]): string | false {
   const texts = metrics
-    .filter(({ total, budget, spread, change }) => !change && Math.abs(total - budget) <= spread)
-    .map(({ name, total, budget }) => `${name} is within ${Math.ceil(Math.abs(total - budget)) || 1} ms of its budget`);
-  return texts.length > 0 && `${texts.join(", ")}, so another run may decide otherwise.`;
+    .filter(({ total, budget, fails, change }) => !change && !fails && total > budget)
+    .map(({ name, total, budget }) => `${name} is ${Math.ceil(total - budget)} ms over its budget`);
+  return texts.length > 0 && `${texts.join(", ")}. Two runs can differ by that much, so it does not fail.`;
 }
 
 function scalingText({ prop, points, growth }: Scaling): string {

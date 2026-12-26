@@ -132,16 +132,34 @@ const PAGE_BYTES = 1.5e9;
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
 const REFERENCE_MS = 13;
 
+/** Runs in the page. JSON or sums in its place are slowed down by a busy machine much less than components are. */
+function drawList(): void {
+  const list = document.createElement("div");
+  for (let index = 0; index < 270; index++) {
+    const row = document.createElement("p");
+    const name = document.createElement("b");
+    row.style.color = `rgb(${index % 255} 0 0)`;
+    name.textContent = `row ${index}`;
+    row.append(name, ` value ${index * 1.7}`);
+    list.append(row);
+  }
+  document.body.append(list);
+  list.getBoundingClientRect();
+  list.remove();
+}
+
 /** A browser and how fast this machine is at the moment, compared with the reference device. */
 export class Device {
   private readonly paces: number[] = [];
   browser!: Browser;
-  private pacer!: Page;
+  private pacer!: BrowserContext;
   private cdp!: CDPSession;
   note?: string;
   /** Why the last page is gone; what was cut off by it only says that it is. */
   failure?: UserError;
   private pages = 0;
+  /** The first runs are slower, since nothing is compiled yet. Pages can load meanwhile. */
+  isWarm!: Promise<boolean>;
 
   private constructor(private readonly frames: string[]) {}
 
@@ -151,12 +169,18 @@ export class Device {
 
   private async renew(): Promise<Device> {
     Object.assign(this, await launch(this.frames), { pages: 0 });
-    this.pacer = await this.browser.newPage();
-    this.cdp = await this.pacer.context().newCDPSession(this.pacer);
-    await countCpuTime(this.cdp);
-    // The first runs are slower, since nothing is compiled yet.
-    for (let run = 0; run < 12; run++) await this.pace();
+    this.pacer = await this.browser.newContext();
+    this.isWarm = this.warmUp();
+    // Whoever measures waits for it; a run may end before that.
+    this.isWarm.catch(() => {});
     return this;
+  }
+
+  private async warmUp(): Promise<boolean> {
+    this.cdp = await this.pacer.newCDPSession(await this.pacer.newPage());
+    await countCpuTime(this.cdp);
+    for (let run = 0; run < 12; run++) await this.pace();
+    return true;
   }
 
   /** A browser that died takes the others down, and one that opened pages for some twenty files has grown. */
@@ -167,34 +191,22 @@ export class Device {
     return this.browser.newContext(options);
   }
 
-  /** Repeated next to every sample: a machine under load slows down both, so that it cancels out. */
+  /** Repeated after every sample: a busy machine slows down both alike, so that it cancels out. */
   async pace(): Promise<void> {
     const before = await counters(this.cdp);
-    await this.pacer.evaluate(() => {
-      const byName = new Map<string, { value: number }>();
-      let size = 0;
-      for (let index = 0; index < 20_000; index++) {
-        const row = { id: index, name: `row ${index % 977}`, value: index * 1.7 };
-        byName.set(row.name, row);
-        size += JSON.stringify(row).length;
-      }
-      [...byName.values()].sort((a, b) => a.value - b.value);
-      return size;
-    });
+    await this.cdp.send("Runtime.evaluate", { expression: `(${drawList})()` });
     this.paces.push(((await counters(this.cdp)).TaskDuration! - before.TaskDuration!) * 1000);
   }
 
+  /** The mean, since short bursts of other programs reach the samples in between as well. */
   get factor(): number {
-    return REFERENCE_MS / median(this.paces.slice(-5));
+    const recent = this.paces.slice(-8);
+    return (REFERENCE_MS * recent.length) / recent.reduce((sum, ms) => sum + ms, 0);
   }
 
   async closePages(): Promise<void> {
-    await Promise.all(
-      this.browser
-        .contexts()
-        .filter((context) => context !== this.pacer.context())
-        .map(close),
-    );
+    const pages = this.browser.contexts().filter((context) => context !== this.pacer);
+    await Promise.all(pages.map(close));
   }
 }
 
@@ -237,6 +249,8 @@ const listed = (what: string, names: string[]) => {
   return names.length ? [`${what}: ${names.slice(0, 3).join(", ")}${more}.`] : [];
 };
 
+type Soon<Result> = Result | Promise<Result>;
+
 /** One loaded bundle. All costs it returns are scaled to the reference device. */
 export class Stage {
   private idle = 0;
@@ -268,13 +282,18 @@ export class Stage {
     this.crash.catch(() => {});
   }
 
-  static async open(device: Device, bundle: Bundle, maxBytes = PAGE_BYTES): Promise<Stage> {
-    const context = await device.newContext({
-      viewport: { width: 1280, height: 800 },
-      permissions: ["clipboard-read", "clipboard-write"],
-    });
-    const page = await context.newPage();
-    const cdp = await context.newCDPSession(page);
+  /** Browser, page and bundle get ready side by side. */
+  static async open(starting: Soon<Device>, building: Soon<Bundle>, maxBytes = PAGE_BYTES): Promise<Stage> {
+    const newPage = async () => {
+      const device = await starting;
+      const context = await device.newContext({
+        viewport: { width: 1280, height: 800 },
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+      const page = await context.newPage();
+      return { device, context, page, cdp: await context.newCDPSession(page) };
+    };
+    const [bundle, { device, context, page, cdp }] = await Promise.all([building, newPage()]);
     const stage = new Stage(page, cdp, bundle, device);
     await page.addInitScript(pageScript());
     // For the whole context, so that a new tab stays offline as well; it may be gone before `close`.
@@ -324,6 +343,7 @@ export class Stage {
   }
 
   private async watchMemory(maxBytes: number): Promise<void> {
+    let isCollected = false;
     while (!this.page.isClosed()) {
       const heap = this.cdp.send("Runtime.getHeapUsage");
       // While a script runs, the page itself does not answer.
@@ -331,7 +351,11 @@ export class Stage {
       const size = answer ?? (await Promise.race([heap, largestProcess(this.device.browser)]));
       const bytes =
         typeof size === "number" ? size : size.usedSize + size.embedderHeapUsedSize + size.backingStorageSize;
-      if (bytes > maxBytes) {
+      // Until somebody collects it, what earlier mounts left behind counts as well.
+      const mayShrink = !isCollected && bytes < maxBytes * 1.5;
+      isCollected = bytes > maxBytes;
+      if (isCollected && mayShrink) await Promise.race([this.cdp.send("HeapProfiler.collectGarbage"), sleep(1000)]);
+      else if (isCollected) {
         this.fail(new UserError(`It takes more than ${maxBytes / 1e9} GB of memory.`, { kind: "render", fix: GROWS }));
         // A page in a loop would not close.
         await this.cdp.send("Runtime.terminateExecution");
@@ -363,10 +387,11 @@ export class Stage {
     // Playwright's own evaluate would count as a click for the next seconds.
     const fonts = this.run(() => document.fonts.ready.then(() => {}));
     await withLimit(fonts, "loading fonts", 2000).catch(() => void (this.hasFallbackFonts = true));
-    const idle = [];
-    for (let round = 0; round < 7; round++)
+    const idle: number[] = [];
+    // On Windows the clock of a new process stands still at first, which would count the measuring as work.
+    for (let round = 0; round < 60 && idle.filter(Boolean).length < 7; round++)
       idle.push((await this.busy(() => this.run(() => window.__fps.settle()))).task);
-    this.idle = median(idle);
+    this.idle = median(idle.slice(-7));
     await this.animate(false);
     return true;
   }
@@ -398,11 +423,12 @@ export class Stage {
   }
 
   async cost(work: () => Promise<unknown>): Promise<Sample> {
-    await this.device.pace();
+    await this.device.isWarm;
     // Nobody clicks into a running animation, and without a frame limit it would draw hundreds of frames meanwhile.
     await this.run(() => window.__fps.finishAnimations());
-    const { factor } = this.device;
     const { task, script, layout, layouts } = await this.busy(work);
+    await this.device.pace();
+    const { factor } = this.device;
     // Paint and commit only show up in the task total, next to a constant for the measuring itself.
     const total = Math.max(script + layout, task - this.idle);
     return { total: total * factor, script: script * factor, layout: layout * factor, layouts };

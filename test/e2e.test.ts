@@ -78,7 +78,8 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   describe("the one of several that costs the time", () => {
     const BURN = "let sum = 0;\n  for (let i = 0; i < 400_000; i++) sum += Math.sqrt((i * sum) % 7);\n";
     const packages = {
-      "package.json": '{ "dependencies": { "react": "*", "loop": "*", "tick": "*", "chart": "*", "map": "*" } }',
+      "package.json":
+        '{ "dependencies": { "react": "*", "loop": "*", "tick": "*", "chart": "*", "map": "*", "starved": "*" } }',
       "node_modules/loop/package.json": '{ "name": "loop", "type": "module", "exports": "./index.js" }',
       "node_modules/loop/index.js": `export function start(box) {
   let id;
@@ -90,6 +91,9 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   return () => cancelAnimationFrame(id);
 }
 `,
+      /** About ten frames per second. */
+      "node_modules/starved/index.js":
+        "const { requestAnimationFrame: draw, setTimeout: wait } = window;\nwindow.requestAnimationFrame = (callback) => draw(() => wait(() => draw(callback), 90));\n",
       "node_modules/tick/package.json": '{ "name": "tick", "type": "module", "exports": "./index.js" }',
       "node_modules/tick/index.js":
         "export const tasks = new Set();\nconst next = () => {\n  for (const task of tasks) task();\n  requestAnimationFrame(next);\n};\nnext();\n",
@@ -123,6 +127,41 @@ export default function Example() {
 `,
         ["idle-work start(box"],
         ["idle-work setNow(", "wasted-renders function Example"],
+      ],
+      [
+        "a loop on a machine that draws few frames",
+        `import "starved";
+import { useEffect, useState } from "react";
+export default function Example() {
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const next = () => {
+      setNow(Date.now());
+      requestAnimationFrame(next);
+    };
+    next();
+  }, []);
+  return <p>{now}</p>;
+}
+`,
+        ["idle-work requestAnimationFrame(next)"],
+        [],
+      ],
+      [
+        "no clock on a machine that draws few frames",
+        `import "starved";
+import { useEffect, useState } from "react";
+export default function Example() {
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, []);
+  return <p>{now}</p>;
+}
+`,
+        [],
+        ["idle-work setInterval("],
       ],
       [
         "a function that the only loop of a package calls",

@@ -49,6 +49,7 @@ export const CLEAR_SHARE = 0.4;
 export const REACTIVITY = "@vue/reactivity";
 const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;
+const SAMPLE_MICROSECONDS = 100;
 const MAX_GAP = 5000;
 
 /** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. */
@@ -72,11 +73,12 @@ export async function profile(
   let total = 0;
   let rendering = 0;
   let rounds = 0;
-  /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time. */
-  const patience = () =>
-    rounds < 3 || [...hot.values()].some(({ time }) => time > (total * limit) / 2 && time < total * limit * 2) ? 4 : 1;
+  /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time: within three standard deviations of what so many samples see. */
+  const isUnclear = ({ time }: { time: number }) =>
+    Math.abs(time - total * limit) < 3 * Math.sqrt(total * limit * SAMPLE_MICROSECONDS);
+  const patience = () => (rounds < 3 || [...hot.values()].some(isUnclear) ? 4 : 1);
   await cdp.send("Profiler.enable");
-  await cdp.send("Profiler.setSamplingInterval", { interval: 100 });
+  await cdp.send("Profiler.setSamplingInterval", { interval: SAMPLE_MICROSECONDS });
   for (; rounds < MAX_ROUNDS * patience() && total < ENOUGH_MICROSECONDS * patience(); rounds++) {
     await prepare(stage);
     // Coverage throws optimized code away. The profiler blames the caller for code that was optimized before it started.

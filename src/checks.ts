@@ -37,8 +37,10 @@ type Point = Scaling["points"][number];
 export async function runChecks(stage: Stage, strictness = 1): Promise<Checks> {
   const findings: Finding[] = [];
   try {
-    for (const check of [findBadKeys, findIdleWork, findHeavyImports])
-      findings.push(...(await check(stage, strictness)));
+    findings.push(...(await findBadKeys(stage)));
+    // On two pages, so that one does not have to wait for the other.
+    const checks = [findIdleWork(stage, strictness), findHeavyImports(stage, strictness)];
+    findings.push(...(await Promise.all(checks)).flat());
     const scaled = await measureScaling(stage, strictness);
     // Last, since what it leaves running and how it looks at timers would disturb the others.
     findings.push(...(scaled?.findings ?? []), ...(await findLeaks(stage)));
@@ -211,12 +213,24 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   /** Waits and counts the tasks that changed the page meanwhile. */
   const wait = (stage: Stage) =>
     stage.run(async (duration) => {
-      let changes = 0;
+      let [changes, place, asked, drawn] = [0, 0, 0, 0];
+      const { requestAnimationFrame: start } = window;
+      window.requestAnimationFrame = (callback) => {
+        const next = place + 1;
+        asked = Math.max(asked, next);
+        return start((time) => {
+          place = drawn = next;
+          callback(time);
+          place = 0;
+        });
+      };
       const observer = new MutationObserver(() => changes++);
       observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
       await new Promise((done) => setTimeout(done, duration));
       observer.disconnect();
-      return changes;
+      window.requestAnimationFrame = start;
+      // A loop that changes every frame it gets: a starved machine draws few, any other one 60 per second.
+      return drawn && asked > drawn && changes > drawn * 0.9 ? Math.max(changes, duration * 0.06) : changes;
     }, IDLE_WINDOW_MS);
   /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
   const measure = async (stage: Stage, windows: number) => {

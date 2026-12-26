@@ -75,7 +75,7 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     process.chdir(cwd);
     // After an early error the browser may still be starting, and nobody should wait for that.
     const device = await Promise.race([options.device, undefined]);
-    if (device) {
+    if (device && (await Promise.race([device.isWarm, false]))) {
       const rounds = { mount: ROUNDS, update: ROUNDS, interaction: INTERACTION_ROUNDS };
       const browserVersion = device.browser.version();
       report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds };
@@ -116,6 +116,7 @@ class Run {
     private readonly report: Report,
   ) {}
 
+  private readonly budgetOf = (kind: MetricKind) => this.options.budgets[kind] ?? DEFAULT_BUDGETS[kind];
   /** Where the old version had a file that is somewhere else by now. */
   private readonly origin = (file: string) => this.options.before!.origin(file);
 
@@ -133,11 +134,10 @@ class Run {
     report.component = made.exportName === "default" ? path.basename(file).replace(/\..*$/, "") : made.exportName;
 
     progress("building");
-    const open = async (input: BundleInput) => {
+    const open = (input: BundleInput) => {
       this.buildNotes = [];
       const providers = [...outerProviders(input), ...input.providers];
-      const built = await bundle({ ...input, providers }, this.buildNotes);
-      return Stage.open(await device, built);
+      return Stage.open(device, bundle({ ...input, providers }, this.buildNotes));
     };
     const loader = new Loader(open, made, report);
     const setup = findSetup(file, project);
@@ -198,12 +198,21 @@ class Run {
   private async sample(one: Measured): Promise<void> {
     const deadline = Date.now() + PHASE_LIMIT_MS;
     const needed = this.before ? 5 : 3;
-    for (let round = -WARMUP_ROUNDS; round < ROUNDS && (round < needed || Date.now() < deadline); round++)
+    const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS);
+    for (let round = -WARMUP_ROUNDS; isGoing(round) && !this.isClear(one); round++)
       for (const stage of this.sides(round)) {
         if ((await one.prepare(stage)) === false) continue;
         const cost = await stage.cost(() => one.work(stage));
         if (round >= 0) one[stage === this.current ? "after" : "before"].push(cost);
       }
+  }
+
+  /** So far from its budget that another round would change nothing. */
+  private isClear({ kind, after }: Measured): boolean {
+    if (this.before || after.length < 3) return false;
+    const budget = this.budgetOf(kind);
+    const { total } = summarize(after);
+    return total < relevantMs(budget) / 2 || (total > budget * 2 && spreadOf(after) < total / 10);
   }
 
   /** The samples of another try, none when the page hangs. */
@@ -222,8 +231,8 @@ class Run {
   /** A busy moment of the machine only ever adds time, so the lower one of two numbers over the limit is the better one. */
   private async recheck(measured: Measured[]): Promise<void> {
     for (const one of measured) {
-      const { total, budget, fails } = toMetric(one, this.options.budgets);
-      if (!fails || total > budget * 2) continue;
+      const { total, budget } = toMetric(one, this.options.budgets);
+      if (total <= budget || total > budget * 2) continue;
       const { after } = await this.resample(one);
       if (after.length && summarize(after).total < total) one.after = after;
     }
@@ -316,7 +325,7 @@ class Run {
     const { name, kind, other } = interaction;
     const revealed: Interaction[] = [];
     let isUnchanged = false;
-    for (let round = 0, rounds = INTERACTION_ROUNDS; round < rounds; round++)
+    for (let round = 0, rounds = INTERACTION_ROUNDS; round < rounds && !this.isClear(result); round++)
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
         try {
@@ -349,7 +358,7 @@ class Run {
             return this.interact(result, interaction);
           }
           result[stage === this.current ? "after" : "before"].push(cost);
-          const isFast = cost.total < relevantMs(this.options.budgets.interaction ?? DEFAULT_BUDGETS.interaction);
+          const isFast = cost.total < relevantMs(this.budgetOf("interaction"));
           // The first one ran cold. When the second is far below the budget, a hover needs no others.
           if (kind === "hover" && round === 1 && isFast && !this.before) [rounds, result.after] = [round, [cost]];
           if (round) continue;
@@ -475,7 +484,11 @@ class Run {
     if (checks.failure) throw checks.failure;
     if (!this.before) return;
     const known = (await runChecks(this.before, 0.6)).findings;
-    findings.push(...(await this.compare(checks.findings, known, () => runChecks(this.current, 0.6))));
+    const compared = await this.compare(checks.findings, known, () => runChecks(this.current, 0.6));
+    // The first look at the old version may have missed it, or timed it too low.
+    const isNew = ({ status, ms }: Finding) => status === "new" && ms > 0;
+    const old = compared.some(isNew) ? (await runChecks(this.before, 0.6)).findings : [];
+    findings.push(...compared.flatMap((one) => (isNew(one) ? withStatus([one], old, this.origin).slice(0, 1) : one)));
     // What one metric lost and another still has is not fixed, and what is new in one of them is new.
     const has = (status: Finding["status"], cause: Finding) =>
       findings.some((one) => one.status === status && isSame(one, cause, this.origin));
@@ -571,21 +584,24 @@ function spreadOf(samples: Sample[]): number {
   return sorted[Math.ceil(sorted.length * 0.75) - 1]! - sorted[Math.floor(sorted.length * 0.25)]!;
 }
 
-function toMetric({ name, kind, after, before }: Measured, budgets: Partial<Budgets>): Metric {
+export function toMetric({ name, kind, after, before }: Measured, budgets: Partial<Budgets>): Metric {
   const { total, layout } = summarize(after);
   const comparison = before.length > 2 ? compareSamples(after, before) : undefined;
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
   // Next to an older version the default budgets do not count, so a slow legacy component does not block every change.
   const hasBudget = !comparison || budgets[kind] !== undefined;
+  const spread = spreadOf(after);
+  // Two runs on a quiet machine can differ by a tenth, and nobody should have to look into that.
+  const isOver = total - budget > (comparison ? 0 : Math.max(spread, budget / 10));
   return {
     name,
     kind,
     total,
     layout,
-    spread: spreadOf(after),
+    spread,
     budget,
     ...comparison,
-    fails: comparison?.change === "slower" || (hasBudget && total > budget),
+    fails: comparison?.change === "slower" || (hasBudget && isOver),
   };
 }
 

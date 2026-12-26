@@ -293,7 +293,9 @@ export function compareSamples(
   const totals = (samples: Sample[]) => samples.map(({ total }) => total);
   const [now, then] = [totals(after), totals(before)];
   const difference = median(now) - median(then);
-  const isRelevant = Math.abs(difference) > Math.max(2, median(then) * 0.1);
+  // Below 5 ms, 2 ms would be a multiple.
+  const enough = Math.min(2, Math.max(1, median(then) * 0.4));
+  const isRelevant = Math.abs(difference) > Math.max(enough, median(then) * 0.1);
   const isReal = Math.abs(separation(now, then)) > threshold || jumped(now, then);
   return { before: median(then), change: isRelevant && isReal ? (difference > 0 ? "slower" : "faster") : "same" };
 }

@@ -132,7 +132,7 @@ async function main(): Promise<number> {
     const name = argument(target.file, target.exportName);
     if (!index && tests.length) report.notes.push(`Not measured: ${tests.length} tests, stories and 120fps files.`);
     if (users.includes(target.file)) report.notes.unshift("Measured because it uses code that changed.");
-    if (report.metrics.some(({ fails, total, budget }) => !fails && total > budget))
+    if (report.metrics.some(({ fails, total, budget, change }) => change && !fails && total > budget))
       report.notes.push(
         `Not slower, but still over budget.${report.findings.some(({ status }) => status !== "fixed") ? "" : ` To see why: ${COMMAND} ${name}`}`,
       );

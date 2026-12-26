@@ -12,6 +12,7 @@ import {
   wrap,
 } from "../src/report.js";
 import { bytesOf } from "../src/browser.js";
+import type { Bundle } from "../src/bundle.js";
 import { UserError, type Finding, type Metric, type Report } from "../src/types.js";
 import { reportsOf, run, tempDir } from "./files.js";
 
@@ -213,7 +214,7 @@ describe("the report", () => {
       ),
     });
     expect(shown.slice(3)).toEqual([
-      "mount 1.64 s still over budget (50 ms)",
+      "mount 1.64 s barely over budget (50 ms)",
       "",
       "1. remaining: formatRow is slow",
       "src/rows.ts:12 ~80 ms of mount (also update)",
@@ -276,12 +277,12 @@ describe("the report", () => {
 
   it.each([
     [
-      "below and above it",
-      [metric("mount", 47.4, { spread: 3 }), metric("update", 52, { spread: 2 })],
-      "mount is within 3 ms of its budget, update is within 2 ms of its budget, so another run may decide otherwise.",
+      "barely over it",
+      [metric("mount", 52.4), metric("update", 53)],
+      "mount is 3 ms over its budget, update is 3 ms over its budget. Two runs can differ by that much, so it does not fail.",
     ],
-    ["clearly away from it", [metric("mount", 46, { spread: 3 }), metric("update", 54, { spread: 3 })], false],
-    ["decided by the comparison", [metric("mount", 49, { spread: 3, before: 30, change: "slower" })], false],
+    ["not over it, or by too much", [metric("mount", 49), metric("update", 60, { fails: true })], false],
+    ["decided by the comparison", [metric("mount", 51, { before: 50, change: "same" })], false],
   ])("says that a verdict is close: %s", (_, metrics, note) => {
     expect(closeCalls(metrics)).toBe(note);
   });
@@ -327,6 +328,25 @@ describe("the browser", () => {
     expect(bytesOf(123, rows)).toBe(1368 * 1024);
   });
 
+  it("does not count the measuring itself as work", async () => {
+    const { Device, Stage } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
+    const api = "{ ready: true, errors: [], settle: async () => {}, finishAnimations() {}, animate() {} }";
+    const html = `<body><script>window.__fps = ${api};</script></body>`;
+    const device = await Device.start();
+    try {
+      const stage = await Stage.open(device, { html, assets: new Map(), publicDir: "" } as unknown as Bundle);
+      await stage.ready();
+      const empty = [];
+      for (let round = 0; round < 9; round++)
+        empty.push((await stage.cost(() => stage.run(() => window.__fps.settle()))).total);
+      const work = await stage.cost(() => stage.run(() => void Array.from({ length: 3e5 }, String).sort()));
+      expect(empty.sort((a, b) => a - b)[4]).toBeLessThan(0.3);
+      expect(work.total).toBeGreaterThan(5);
+    } finally {
+      await device.browser.close();
+    }
+  });
+
   /** At most 300 MB, against a limit of 150 MB. */
   it.each([
     ["one timer at a time", "let left = 30; const add = () => { keep(); if (--left) setTimeout(add, 20); }; add();"],
@@ -335,7 +355,7 @@ describe("the browser", () => {
     const { Device, Stage } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
     const keep = "const keep = () => (window.kept ??= []).push(new Uint8Array(1e7).fill(1));";
     const html = `<body><script>${keep} window.start = () => { ${work} };</script></body>`;
-    const bundle = { html, assets: new Map(), publicDir: "" } as unknown as Parameters<typeof Stage.open>[1];
+    const bundle = { html, assets: new Map(), publicDir: "" } as unknown as Bundle;
     const device = await Device.start();
     try {
       const stage = await Stage.open(device, bundle, 1.5e8);
@@ -353,6 +373,21 @@ describe("the browser", () => {
       });
       await device.browser.close();
       expect(await (await Stage.open(device, bundle)).run(() => 1)).toBe(1);
+    } finally {
+      await device.browser.close();
+    }
+  });
+
+  it("goes on when most of the memory is only garbage", async () => {
+    const { Device, Stage } = (await import("../dist/browser.js" as string)) as typeof import("../src/browser.js");
+    const device = await Device.start();
+    try {
+      const bundle = { html: "<body></body>", assets: new Map(), publicDir: "" } as unknown as Bundle;
+      const stage = await Stage.open(device, bundle, 1.5e8);
+      const work = () => Array.from({ length: 25 }, () => new Array(1e6).fill(0.5)).length;
+      expect(await stage.run(work)).toBe(25);
+      await new Promise((done) => setTimeout(done, 1500));
+      expect(await stage.run(() => 1)).toBe(1);
     } finally {
       await device.browser.close();
     }
