@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -366,6 +366,14 @@ describe("what changed since a ref", () => {
     const { overlay } = changesSince("HEAD");
     const moved = path.join(root, "cards/Card.tsx");
     expect([overlay.origin(moved), overlay.get(moved)]).toEqual([path.join(root, "Card.tsx"), view("card")]);
+  });
+
+  it("finds the old version of a project that is open through a link", () => {
+    const root = repository({ "View.tsx": view("old") });
+    write(root, { "View.tsx": view("new") });
+    const link = path.join(tempDir({}), "link");
+    symlinkSync(root, link, "junction");
+    expect(changesSince("HEAD").overlay.get(path.join(link, "View.tsx"))).toBe(view("old"));
   });
 
   it("counts commits on the branch and falls back to origin/<ref> when there is no local branch", () => {

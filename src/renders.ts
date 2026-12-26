@@ -3,7 +3,7 @@ import type { Sample, Stage } from "./browser.js";
 import type { Candidate } from "./diagnose.js";
 import type { Overview } from "./runtime/fibers.js";
 import type { Commit, RenderRecord } from "./runtime/page.js";
-import { findTags, lineIn, locateCode } from "./locate.js";
+import { findTags, functionAt, lineIn, locateCode } from "./locate.js";
 import { captured } from "./project.js";
 import { elementsOf, lineOf, loopsAround, runsAlways } from "./syntax.js";
 import type { Location } from "./types.js";
@@ -13,6 +13,9 @@ export interface Component {
   at?: Location;
   scriptShare?: number;
 }
+
+/** With what React took itself, and the share of the elements that are not those from before. */
+type Cost = Sample & { reactMs: number; rebuilt: number };
 
 /** Goes with every memo(): it compares the props and not what is in them. */
 export const IN_PLACE = "What it shows has to be replaced by a new object then, never changed in place.";
@@ -25,11 +28,11 @@ const CREATES_CONTEXT = /(?:const|let|var) (\w+)[^=\n]*= *(?:React\.)?createCont
 // None of this is there yet while the component renders for the first time.
 const READS_PAGE = new RegExp(`\\.current\\b|querySelector|getElementById|${READS_LAYOUT.source}`);
 
-/** What React did that it did not have to. It took `ms` itself: functions belong to their components, the rest to nobody. */
-export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Sample, ms: number) {
+/** What React did that it did not have to. Of the time functions belong to their components, the rest to nobody. */
+export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Cost) {
   const weigh = (records: { weight: number }[]) => records.reduce((sum, { weight }) => sum + weight, 0);
   const all = commits.flatMap((commit) => commit.renders);
-  const msPerWeight = ms / Math.max(1, weigh(commits));
+  const msPerWeight = cost.reactMs / Math.max(1, weigh(commits));
   // Together with the first render of each component, which has no record.
   const timesAll = commits[0]?.rerendered ? 1 : 1 + 1 / Math.max(1, commits.length - 1);
   const ownMs = (records: { type: number }[]) =>
@@ -51,12 +54,20 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
     if (cause) found.push({ id: "wasted-renders", ms: weigh(renders) * msPerWeight + ownMs(below) * part, ...cause });
   }
 
-  for (const [name, remounts] of byName(commits.flatMap((commit) => commit.remounted))) {
+  const remounted = commits.flatMap((commit) => commit.remounted);
+  for (const [name, remounts] of byName(remounted)) {
     const rebuilds = remounts.length > 1 ? `all ${remounts.length} of them` : "it";
-    const title = `${name} is defined while rendering, so every render rebuilds ${rebuilds} and loses their state`;
-    const fix = `Move ${name} to the top level of the file and pass it what it needs as props.`;
     const { at } = component(remounts[0]!.type);
-    found.push({ id: "remount", ms: weigh(remounts) * msPerWeight + ownMs(remounts), title, fix, at });
+    // One of a library, like styled(), is what the component around it makes there.
+    const maker = component(remounts[0]!.parents[0]!).at;
+    const source = !at && maker ? functionAt(stage, maker) : "";
+    const styled = maker && /\bstyled[.(]/.test(source) && lineIn(maker, source, source.search(/\bstyled[.(]/));
+    const title = `${styled ? "A styled component" : name} is defined while rendering, so every render rebuilds ${rebuilds} and loses their state`;
+    const fix = `Move ${styled ? "this call" : name} to the top level of the file and pass it what it needs as props.`;
+    // The browser takes the elements away and shows new ones, which all look the same.
+    const browserMs = ((cost.total - cost.script) * cost.rebuilt * remounts.length) / remounted.length;
+    const ms = weigh(remounts) * msPerWeight + browserMs + (at ? ownMs(remounts) : 0);
+    found.push({ id: "remount", ms, title, fix, at: at ?? (styled || undefined) });
   }
 
   for (const [name, rekeyed] of byName(commits.flatMap((commit) => commit.rekeyed))) {
@@ -78,13 +89,14 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
 }
 
 export const STABLE_KEY = "Use a key that belongs to the item, like its id, and not its index.";
-/** Keys that are new each time, so that Vue builds all items anew. */
+/** Keys that are new each time, so that all items are built anew. */
 export function findNewKeys({ bundle: { files, sourceOf } }: Stage, ms: number): Candidate[] {
-  const pattern = / :key="[^"]*(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
+  const pattern =
+    /\s(:key="[^"]*|key=\{([^{}]|\$\{[^}]*\})*(\$\{[^}]*)?)\b(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
   const title = "Every render rebuilds all items, because their keys are new each time";
   return files.flatMap((file): Candidate[] => {
     const index = sourceOf(file).search(pattern);
-    const at = lineIn({ file, line: 1 }, sourceOf(file), index);
+    const at = lineIn({ file, line: 1 }, sourceOf(file), index + 1);
     return index < 0 ? [] : [{ id: "remount", ms, title, fix: STABLE_KEY, at }];
   });
 }

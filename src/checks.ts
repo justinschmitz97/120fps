@@ -79,9 +79,9 @@ async function measureScaling(stage: Stage, strictness: number): Promise<Checks 
   });
   if (!grown) return { scaling, findings: [] };
   const [previous, last] = grown.slice(-2) as [Point, Point];
-  const { functions, ms } = await profile(stage, render(last.count), () => stage.step("unmount"));
+  const { functions } = await profile(stage, render(last.count), () => stage.step("unmount"));
   const unexpected = last.ms - (previous.ms * last.count) / previous.count;
-  const hot = functions.find(({ share }) => share * ms >= unexpected / 2);
+  const hot = functions.find(({ share }) => share * scripts.at(-1)!.ms >= unexpected / 2);
   // JavaScript that no function of the project explains is React or garbage collection.
   if (grown === scripts && !hot) return { scaling, findings: [] };
   const advice = hot && adviseOn(stage, hot);
@@ -313,6 +313,8 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
     // A file of the project is often data, which costs its size and not time.
     if (ms < HEAVY_MS * strictness && !path.isAbsolute(name)) return [];
     const statement = findImport(bundle, through);
+    // Nobody can load later what the build brings in by itself.
+    if (!statement && !path.isAbsolute(name)) return [];
     const label = path.isAbsolute(name) ? path.basename(name) : name;
     const via = path.isAbsolute(name) || through === name ? "" : ` through ${through}`;
     const title = `Pulls in ${Math.round(bytes / 1000)} kB of ${label} (unminified)${via}`;

@@ -655,10 +655,14 @@ export function mergeFindings(findings: Finding[], failing: string[]): Finding[]
   const about = ({ at, title, subject }: Finding) => subject ?? (at ? `${at.file}:${at.line}` : title);
   // By status too, so that a cause that is gone does not hide the one that took its place on the same line.
   const groups = Map.groupBy(findings, (finding) => `${finding.status} ${finding.id} ${about(finding)}`);
+  // Only numbers of one metric can be compared, so an almost equal one from where the most is lost comes first.
+  const lost = (metric: string) => findings.reduce((sum, one) => sum + (one.metric === metric ? one.ms : 0), 0);
   const place = ({ finding }: { finding: Finding }) => STATUS.indexOf(finding.status);
   return [...groups.values()]
     .map((group) => {
-      const { subject, ...worst } = group.reduce((a, b) => (b.ms > a.ms ? b : a));
+      const { ms } = group.reduce((a, b) => (b.ms > a.ms ? b : a));
+      const near = group.filter((one) => one.ms >= ms * 0.75);
+      const { subject, ...worst } = near.reduce((a, b) => (lost(b.metric) > lost(a.metric) ? b : a));
       const also = [...new Set(group.map(({ metric }) => metric))].filter((metric) => metric !== worst.metric);
       return { finding: { ...worst, also }, rank: Math.max(...group.map(rank)) };
     })

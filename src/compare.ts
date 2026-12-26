@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { median, type Sample } from "./browser.js";
 import { COMMAND, isFile } from "./env.js";
@@ -100,7 +100,8 @@ export function changesSince(ref: string, example: () => string | undefined = ()
   for (const name of linesOf(top, "ls-files", "--others", "--exclude-standard", "--exclude=node_modules/"))
     oldNames.set(name, null);
 
-  const nameOf = (file: string) => posix(path.relative(top, file));
+  // Git knows the real path, and the project may be open through a link.
+  const nameOf = (file: string) => posix(path.relative(top, existsSync(file) ? realpathSync.native(file) : file));
   const contents = new Map<string, string>();
   const overlay: Overlay = {
     get(file) {

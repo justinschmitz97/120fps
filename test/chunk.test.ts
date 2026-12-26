@@ -35,3 +35,9 @@ it("gives every line of the source lines of its own, without changing what the c
     (await import(`data:text/javascript,${encodeURIComponent(code.replace(/\/\/# source.*/, ""))}`)).prices({ by: 1 });
   expect(await run(chunk.code)).toEqual(await run(code));
 });
+
+it("splits a line that ends in brackets from nowhere", () => {
+  // The second argument is from line 2 of the source, the bracket after it from none.
+  const chunk = new Chunk("f(a, b)", { version: 3, sources: ["a.vue"], names: [], mappings: "AAAA,EAAE,GACF,C" });
+  expect(chunk.code).toBe("f(a, \nb)");
+});

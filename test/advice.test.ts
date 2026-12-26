@@ -4,7 +4,7 @@ import { adviseOn, findSlowFunctions } from "../src/diagnose.js";
 import { findImport, findTags, loadLess } from "../src/locate.js";
 import { mergeFindings } from "../src/measure.js";
 import { profile, REACTIVITY, type HotFunction } from "../src/profile.js";
-import { findRenderProblems } from "../src/renders.js";
+import { findNewKeys, findRenderProblems } from "../src/renders.js";
 import type { Commit, RenderRecord } from "../src/runtime/page.js";
 
 const FILE = "src/rows.tsx";
@@ -109,9 +109,14 @@ describe("the advice for a slow function", () => {
   it.each([
     ["Stock.render", {}, /on the instance/],
     ["Filter", {}, /^Move the slow part of Filter into a useMemo that depends on/],
-    ["matches", {}, /^Call matches once for the same input/],
+    [
+      "Field",
+      { lines: [[2, 1]] as [number, number][] },
+      /^The time is in useInput\(\), and a useMemo cannot hold a hook/,
+    ],
   ])("fits %s during an interaction", (name, overrides, fix) => {
-    expect(adviseOn(stageOf("function toRows() {}"), hot({ name, ...overrides }), "click").fix).toMatch(fix);
+    const stage = stageOf(`function ${name.split(".")[0]}() {\n  const { form } = useInput();\n  return form.rows;\n}`);
+    expect(adviseOn(stage, hot({ name, ...overrides }), "click").fix).toMatch(fix);
   });
 
   it("does not tell to sort in a useMemo that is there", () => {
@@ -141,7 +146,48 @@ describe("the advice for a slow function", () => {
     ["effect", "mount", /right after rendering/],
     ["callback", "mount", /^Call toRows once for the same input/],
   ])("does not suggest a useMemo inside of a %s on %s", (hook, metric, fix) => {
-    expect(adviseOn(stageOf("function toRows() {}"), hot({ hook }), metric).fix).toMatch(fix);
+    expect(adviseOn(stageOf("function toRows() { return 1; }"), hot({ hook }), metric).fix).toMatch(fix);
+  });
+
+  it.each([
+    [
+      "keeps the result of one that only calculates",
+      "const out = [];\nrows.forEach((row) => out.push(row));\nreturn out;",
+      true,
+    ],
+    ["gives nothing back", "total(rows);"],
+    ["sets state", "setRows(rows);\nreturn rows;"],
+    ["writes to a field", "total.value = sum(rows);\nreturn rows;"],
+    ["calls something for what it does", "  view.show(rows);\nreturn rows;"],
+    ["waits for an answer", "return (await load(rows)).rows;"],
+  ])("asks to call a function once only when that changes nothing: %s", (_, body, isKept = false) => {
+    const { fix } = adviseOn(stageOf(`function toRows(rows) {\n${body}\n}`), hot({}), "click");
+    expect(/^Call toRows once for the same input/.test(fix)).toBe(isKept);
+  });
+
+  it.each([
+    [
+      "a formatter",
+      "  const text = new Intl.DateTimeFormat('de', {\n    style: 'full',\n  });\n",
+      "  return text.format(day);",
+      2,
+    ],
+    ["a clone", "  const own = structuredClone(rows);\n", "  return own.filter((row) => row.id);", 2],
+    [
+      "no formatter that a loop follows",
+      "  const text = new Intl.NumberFormat();\n",
+      "  for (const row of rows) total += row;",
+      3,
+    ],
+  ])("finds the call that Chrome counts for the next line: %s", (_, call, next, line) => {
+    const source = `function toRows() {\n${call}${next}\n}`;
+    const hotLine = source.split("\n").indexOf(next) + 1;
+    expect(adviseOn(stageOf(source), hot({ lines: [[hotLine, 1]] })).at.line).toBe(line);
+  });
+
+  it("points at the function of the browser that takes the time", () => {
+    const stage = stageOf("function toRows() {\n  const board = make();\n  return board.getContext('webgl');\n}");
+    expect(adviseOn(stage, hot({ via: "getContext" })).at.line).toBe(3);
   });
 });
 
@@ -181,7 +227,7 @@ describe("the advice for Vue", () => {
     ["a watcher", { hook: "watcher" }, /^It runs for every change it watches/],
     ["reads of reactive data", { hook: "computed", via: REACTIVITY }, /shallowRef\(\)/],
   ])("fits %s", (_, overrides, fix) => {
-    expect(adviseOn(stageOf("function toRows() {}", [], "vue"), hot(overrides)).fix).toMatch(fix);
+    expect(adviseOn(stageOf("function toRows() { return 1; }", [], "vue"), hot(overrides)).fix).toMatch(fix);
   });
 });
 
@@ -198,15 +244,26 @@ describe("the place of an import", () => {
   });
 });
 
-it("asks for named imports only when the whole package is handed on", () => {
-  const advise = (body: string) => {
-    const { bundle } = stageOf(`import * as z from "big";\n${body}`);
-    return loadLess(findImport(bundle, "big"), bundle);
-  };
-  expect(advise("export const schema = z.object({});")).toMatch(
+it.each([
+  [
+    "used in a handler",
+    "export const save = async () => {\n  z.object({});\n};",
     /^Load z once it is needed: with await import\("big"\)/,
-  );
-  expect(advise("export const all = pick(z);")).toMatch(/^Import what you use from "big" by name/);
+  ],
+  [
+    "needed while the file loads",
+    "export const schema = z.object({});",
+    /^This needs z to show up, so move the part with it/,
+  ],
+  ["handed on as a whole", "export const all = pick(z);", /^Import what you use from "big" by name/],
+  [
+    "looked up by a variable",
+    "export const one = (name) => z[name];",
+    /^Import the ones you show from "big" by name into an object/,
+  ],
+])("fits the way to load less to a package that is %s", (_, body, fix) => {
+  const { bundle } = stageOf(`import * as z from "big";\n${body}`);
+  expect(loadLess(findImport(bundle, "big"), bundle)).toMatch(fix);
 });
 
 describe("the place of an element", () => {
@@ -249,6 +306,18 @@ it("shows each function once, with the metric it costs the most, wherever its sl
   ]);
 });
 
+it("takes the numbers of causes from the same metric when they are close", () => {
+  const found = (metric: string, ms: number, title: string) =>
+    ({ id: "hot-function", metric, ms, title, fix: "" }) as const;
+  const findings = [
+    found("mount", 90, "a"),
+    found("mount", 40, "b"),
+    found("update", 95, "a"),
+    found("update", 20, "b"),
+  ];
+  expect(mergeFindings(findings, []).map(({ metric, ms }) => [metric, ms])).toEqual([["mount", 90], ["mount", 40]]); // prettier-ignore
+});
+
 it("keeps looking when a busy machine takes no samples, and then leaves the time to React", async () => {
   const asked: string[] = [];
   const send = async (method: string) => (asked.push(method), { profile: { nodes: [], timeDeltas: [] } });
@@ -259,7 +328,7 @@ it("keeps looking when a busy machine takes no samples, and then leaves the time
 });
 
 describe("render problems", () => {
-  const cost = { total: 100, script: 100, layout: 0, layouts: 1 };
+  const cost = { total: 100, script: 100, layout: 0, layouts: 1, reactMs: 100, rebuilt: 0 };
   const commit = (overrides: Partial<Commit>): Commit => ({
     renders: [],
     setState: [],
@@ -284,11 +353,36 @@ describe("render problems", () => {
 
   it("finds who passes the new prop, past the wrappers of a package", () => {
     const components = [row, { name: "Box" }, { name: "List", at: { file: FILE, line: 1 } }];
-    const [found] = findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost, 100);
+    const [found] = findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost);
     expect(found).toMatchObject({
       at: { file: FILE, line: 4 },
       title: expect.stringContaining("List passes a new `onPick`"),
     });
+  });
+
+  it("points at the call that makes a styled component in every render", () => {
+    const source = "function List() {\n  const Row = styled.li`color: red`;\n  return <Row />;\n}";
+    const components = [{ name: "" }, { name: "List", at: { file: FILE, line: 1 } }];
+    const remounted = [{ type: 0, parents: [1], weight: 5 }];
+    const layout = { ...cost, total: 180, layout: 80, rebuilt: 0.5 };
+    // Half of the time in React, and half of what the browser does for the half of the page that is new.
+    const [found] = findRenderProblems(stageOf(source), [commit({ remounted })], components, layout);
+    expect(found).toMatchObject({
+      id: "remount",
+      ms: 90,
+      at: { line: 2 },
+      fix: expect.stringMatching(/^Move this call/),
+    });
+  });
+
+  it.each([
+    ["React", FILE, "rows.map((row) => (\n  <li key={`${row.id}-${Math.random()}`} />\n));", 2],
+    ["Vue", "src/Rows.vue", '<li\n  v-for="row in rows"\n  :key="uuid()" />', 3],
+    ["a key that stays", FILE, "rows.map((row) => <li key={row.id}>{Math.random()}</li>);"],
+  ])("finds a key that is new each time: %s", (_, file, source, line?: number) => {
+    const stage = stageOf(source);
+    Object.assign(stage.bundle, { files: [file] });
+    expect(findNewKeys(stage, 9).map(({ at }) => at)).toEqual(line ? [{ file, line }] : []);
   });
 
   it("charges a slow function to the component that calls it, and not to what renders beside it", () => {
@@ -296,7 +390,7 @@ describe("render problems", () => {
     const parent: RenderRecord = { ...render, type: 1, name: "List", wasted: undefined, keys: [], parents: [] };
     const commits = [commit({ rerendered: 2, weight: 20, renders: [parent, { ...render, parents: [1] }] })];
     // Half of what React itself took; the rest of the 100 ms belongs to nobody here.
-    expect(findRenderProblems(stageOf(list), commits, components, cost, 10)[0]!.ms).toBeCloseTo(5);
+    expect(findRenderProblems(stageOf(list), commits, components, { ...cost, reactMs: 10 })[0]!.ms).toBeCloseTo(5);
   });
 
   it.each([
@@ -307,20 +401,20 @@ describe("render problems", () => {
     const stage = stageOf(`function App() {\n${body.replace("\n", ";\n")}\n}\nconst Money = createContext(null);`);
     const components = [row, { name: "App", at: { file: FILE, line: 1 } }];
     const wasted: RenderRecord = { ...render, wasted: "context", keys: [], parents: [1] };
-    const [found] = findRenderProblems(stage, [commit({ renders: [wasted] })], components, cost, 100);
+    const [found] = findRenderProblems(stage, [commit({ renders: [wasted] })], components, cost);
     expect(found).toMatchObject({ title: expect.stringContaining(`: ${context} gets a new value`), at: { line } });
   });
 
   it("asks for one handler above the loop, and for state that is set from the old one", () => {
     const source = "function List() {\n  return ids.map((id) => <Row onPick={() => pick(id)} />);\n}";
     const components = [row, { name: "Box" }, { name: "List", at: { file: FILE, line: 1 } }];
-    const [found] = findRenderProblems(stageOf(source), [commit({ renders: [render] })], components, cost, 100);
+    const [found] = findRenderProblems(stageOf(source), [commit({ renders: [render] })], components, cost);
     expect(found!.fix).toMatch(/^Make one `onPick` for all of them above the loop.*setX\(\(old\) => …\)/);
   });
 
   it("does not ask for memo() around a component of a package", () => {
     const components = [{ name: "Row" }, { name: "List", at: { file: FILE, line: 1 } }];
-    expect(findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost, 100)).toEqual([]);
+    expect(findRenderProblems(stageOf(list), [commit({ renders: [render] })], components, cost)).toEqual([]);
   });
 
   it.each([
@@ -334,7 +428,7 @@ describe("render problems", () => {
     ];
     const stage = stageOf("");
     Object.assign(stage.bundle, { assets: new Map([["/entry.js", effect]]), locate: () => ({ file: FILE, line: 7 }) });
-    expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
+    expect(findRenderProblems(stage, commits, [row], cost)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
   });
 
   it.each([
@@ -349,7 +443,7 @@ describe("render problems", () => {
     ];
     const stage = stageOf(`${hook}(${effect}${list});`);
     Object.assign(stage.bundle, { assets: new Map([["/entry.js", effect]]), locate: () => ({ file: FILE, line: 1 }) });
-    expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
+    expect(findRenderProblems(stage, commits, [row], cost)).toMatchObject([{ fix: expect.stringMatching(fix) }]);
   });
 
   it("ignores state that a package sets in its own effect", () => {
@@ -362,10 +456,8 @@ describe("render problems", () => {
       assets: new Map([["/entry.js", "() => setOpen(true)"]]),
       locate: () => ({ external: "big" }),
     });
-    expect(findRenderProblems(stage, commits, [row], cost, 100)).toEqual([]);
+    expect(findRenderProblems(stage, commits, [row], cost)).toEqual([]);
     Object.assign(stage.bundle, { locate: () => ({ file: FILE, line: 7 }) });
-    expect(findRenderProblems(stage, commits, [row], cost, 100)).toMatchObject([
-      { id: "cascade", ms: 25, at: { line: 7 } },
-    ]);
+    expect(findRenderProblems(stage, commits, [row], cost)).toMatchObject([{ id: "cascade", ms: 25, at: { line: 7 } }]);
   });
 });

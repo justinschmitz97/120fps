@@ -107,9 +107,10 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
         const place = URL.canParse(url) ? placeOf(new URL(url).pathname, lineNumber) : "";
         const name = functionName.replace(/\$\d+$/, "");
         const head = locate(url, lineNumber, columnNumber);
-        // Vue starts what it makes of <script setup> with one or two lines of its own, which pass for the component before it.
+        // Vue starts what it makes of <script setup> and of a template with one or two lines of its own.
         const isOwnVue = (at: Frame["at"]) => !!at && !at.external && at.file.endsWith(".vue");
-        const lines = name === "setup" ? [1, 2] : [];
+        // Those of a setup can pass for the component before it.
+        const lines = name === "setup" || (!name && !isOwnVue(head)) ? [1, 2] : [];
         const body = lines.map((line) => locate(url, lineNumber + line)).find(isOwnVue);
         stack.push({ name, place, at: body && body.file !== head?.file ? body : head });
       }
@@ -207,6 +208,7 @@ function describe(bundle: Stage["bundle"], name: string, at: Location): { name: 
     const line = lines.findIndex((text) => text.startsWith("<template")) + 1;
     return { name: `The template of ${base}`, at: { ...at, line } };
   }
+  if (name.includes("._cache.")) return { name: `A handler in the template of ${base}`, at, kind: CALLBACK };
   const node = functionNode(bundle, at, name);
   const roles = node ? rolesOf(node) : [];
   const known = KINDS.slice(bundle.framework === "vue" ? 0 : ONLY_VUE).find(([pattern]) =>
@@ -219,7 +221,7 @@ function describe(bundle: Stage["bundle"], name: string, at: Location): { name: 
   const [, , variable] = (!known && node && KEPT_IN.exec(textBefore(node))) || [];
   if (variable) return { name: variable, at, kind: known };
   const kind = known ?? CALLBACK;
-  return { name: `${/^[aeiou]/.test(kind) ? "An" : "A"} ${kind} in ${base}`, at, kind };
+  return { name: `${/^(?!use)[aeiou]/.test(kind) ? "An" : "A"} ${kind} in ${base}`, at, kind };
 }
 
 const KEPT_IN = /^(export )?const (\w+(?=[^=]* =$)|[A-Z]\w*(?=[^=]* = [\w.<>(]+\($))/;
