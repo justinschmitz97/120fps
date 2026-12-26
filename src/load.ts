@@ -185,7 +185,6 @@ export class Loader {
     return new UserError(error.message, { kind: "render", at, fix });
   }
 
-  /** What was measured, with which props, and what is around it. */
   private async describe(input: BundleInput, stage: Stage, { names, given }: Scenes, scene: Tried): Promise<void> {
     const { report, made } = this;
     const relative = (file: string) => posix(path.relative(input.project.root, file));

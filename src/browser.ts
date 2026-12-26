@@ -222,7 +222,6 @@ export interface Sample {
   total: number;
   script: number;
   layout: number;
-  /** How often the browser laid out the page. */
   layouts: number;
 }
 
@@ -230,10 +229,8 @@ export class HangError extends Error {}
 
 /** A component can loop forever, and then the page never answers again. */
 export async function withLimit<Result>(work: Promise<Result>, what: string, limit = 15_000): Promise<Result> {
-  let timer: NodeJS.Timeout;
-  const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
-  });
+  const { promise: expired, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
   return Promise.race([work, expired]).finally(() => clearTimeout(timer));
 }
 
@@ -252,7 +249,6 @@ type Soon<Result> = Result | Promise<Result>;
 /** One loaded bundle. All costs it returns are scaled to the reference device. */
 export class Stage {
   private idle = 0;
-  /** The one that is measured. */
   scene = 0;
   private made: [source: string, fallbacks: number] = ["[]", 0];
   readonly requests = new Set<string>();
@@ -512,7 +508,6 @@ export class Stage {
   }
 }
 
-/** Memory of the browser's largest process, as the system sees it. */
 async function largestProcess(browser: Browser): Promise<number> {
   const session = await browser.newBrowserCDPSession();
   const { processInfo } = await session.send("SystemInfo.getProcessInfo");

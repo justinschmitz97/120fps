@@ -92,7 +92,6 @@ export function findImport({ files, sourceOf }: Stage["bundle"], target: string)
   return found.find(({ takesAll }) => takesAll) ?? found[0];
 }
 
-/** How to get rid of an import that costs more than it should. */
 export function loadLess(statement: ReturnType<typeof findImport>, bundle: Stage["bundle"]): string {
   const { at, names = [], from = "", takesAll } = statement ?? {};
   if (!at) return "Load it only when it is needed, with import().";

@@ -33,7 +33,6 @@ export type Candidate = Omit<Finding, "metric">;
 export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
   Math.max(fails ? 1 : 5, relevantMs, cost.total * MIN_SHARE);
 
-/** Explains where the time of one metric goes. */
 export async function diagnose(
   stage: Stage,
   subject: Subject,

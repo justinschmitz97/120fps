@@ -72,11 +72,12 @@ interface State {
   adapter: Adapter;
   types: Function[];
   commits: Commit[] | null;
-  /** Reports what an error boundary has caught. */
   reportCaught(): void;
   longestList(): Overview;
   /** Intervals and global listeners that were not taken back yet, each with its kind and the stack that started it. */
   handles: Map<unknown, string> | null;
+  /** What is due and how often it ran, by what started it; only while looking for what keeps running. */
+  timers?: { runs: Record<string, number>; stopped: string[]; due: Record<string, string> };
 }
 
 export type Page = State & typeof api;
@@ -101,7 +102,6 @@ function quote(text: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .replaceAll('"', "'");
-  // Short enough that nobody who cuts messages at 200 cuts off the closing mark.
   return line && `"${line.length > 196 ? `${line.slice(0, 195)}…` : line}"`;
 }
 
@@ -308,7 +308,6 @@ function unknownTags(): string[] {
 }
 
 const CONTAINERS = "dialog,[role$=dialog],[role=listbox],[role=menu],[role=tablist],ul,ol,table";
-/** What a user would call this control. */
 function labelOf(element: Element): string {
   const field = element as HTMLInputElement;
   const ids = element.getAttribute("aria-labelledby")?.split(" ") ?? [];
@@ -363,7 +362,6 @@ EventTarget.prototype.removeEventListener = function (type, listener, options) {
   unlisten.call(target, type, listener, options);
 };
 
-/** Everything that listens here, by event name. */
 function handlersOf(target: EventTarget): [name: string, handler: unknown][] {
   const react = Object.keys(target).find((name) => /^__react(Props|EventHandlers)\$/.test(name));
   const props = Object.entries((react && Reflect.get(target, react)) || {});

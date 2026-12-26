@@ -185,7 +185,6 @@ class Run {
     return round % 2 ? [this.before, this.current] : [this.current, this.before];
   }
 
-  /** A new page in place of one that is stuck or worn out. */
   private async replace(stage: Stage): Promise<Stage> {
     const fresh = await stage.reopen();
     if (stage === this.before) this.before = fresh;
@@ -213,7 +212,6 @@ class Run {
     return total < relevantMs(budget) / 2 || (total > budget * 2 && spreadOf(after) < total / 10);
   }
 
-  /** The samples of another try, none when the page hangs. */
   private async resample(one: Measured): Promise<Pick<Measured, "after" | "before">> {
     const again: Measured = { ...one, after: [], before: [] };
     try {
@@ -424,8 +422,7 @@ class Run {
       known.some((old) => old.message === one.message && isSamePlace(one, old, this.origin));
     const error = (await thrownBy(this.current)).find((one) => !isKnown(one));
     if (!error) return;
-    // Validators throw their findings as formatted JSON.
-    const message = error.message.length > 200 ? `${error.message.slice(0, 199)}…` : error.message;
+    const { message, at } = error;
     if (missingParent(message).name)
       return void notes.push(`${metric} needs what the app has around it, so its number is not usable: ${message}`);
     // Forms and clients check what they get, and that was made up.
@@ -433,7 +430,6 @@ class Run {
       return void notes.push(
         `${metric} does not accept the made-up values, so its number is not usable. Give it real ones with --init: ${message}`,
       );
-    const { at } = error;
     if (!at)
       return void notes.push(
         `${metric} throws inside a library, maybe since the app around it is missing, so its number is not usable: ${message}`,
@@ -503,7 +499,6 @@ class Run {
     return [...compared.filter((one) => !isFixed(one)), ...near.filter(isFixed)];
   }
 
-  /** Next to an older version each cause is new, remaining or fixed. */
   private async findCauses(measured: Measured, { total, budget, fails, change }: Metric): Promise<Finding[]> {
     const { after, before } = measured;
     const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };

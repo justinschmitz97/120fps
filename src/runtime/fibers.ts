@@ -159,7 +159,6 @@ function contextChange(prev: Fiber, next: Fiber): number | "value" | undefined {
   return provider;
 }
 
-/** The source of the effects that ran after the last render. */
 function effectsOf(prev: Fiber): string[] {
   const HAS_RUN = 1;
   const effects: string[] = [];

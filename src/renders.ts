@@ -104,7 +104,6 @@ export function findRowProblems(stage: Stage, { shared }: Overview, script: numb
   return [...found, ...findNewKeys(stage, rebuiltMs)];
 }
 
-/** An effect that sets state, so that everything renders once more. */
 function findCascade(stage: Stage, commits: Commit[], component: (type: number) => Component) {
   const causeOf = ({ setState }: Commit) =>
     setState.flatMap(({ type, effects }) =>

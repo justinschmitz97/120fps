@@ -6,6 +6,7 @@ import { findImport, findTags, loadLess, locateCode, locateStack } from "./locat
 import { CLEAR_SHARE, FRAMEWORK, profile } from "./profile.js";
 import { posix } from "./project.js";
 import { findNewKeys, STABLE_KEY } from "./renders.js";
+import type { Page } from "./runtime/page.js";
 import type { Finding, Location, Scaling } from "./types.js";
 
 const SCALE_COUNTS = [50, 200, 800];
@@ -117,8 +118,8 @@ async function findLeaks(stage: Stage): Promise<Finding[]> {
     [...Map.groupBy(starts, String)].filter(([, { length }]) => length >= mounts).map(([start]) => start);
   /** What is due for so many mounts, by what started it, except what was due at the last look. */
   const findDue = async (mounts: number) => {
-    const due = await stage.run(() => Object.values(window.__fpsTimers.due));
-    await stage.run(() => void (window.__fpsTimers.due = {}));
+    const due = await stage.run(() => Object.values(window.__fps.timers!.due));
+    await stage.run(() => void (window.__fps.timers!.due = {}));
     return findFrequent(due, mounts);
   };
   await stage.run(traceTimers);
@@ -161,7 +162,8 @@ const startsHere = ({ bundle }: Stage, { file, line }: Location) =>
 
 /** Runs in the page: keeps what is due and counts how often it runs, by the stack that started it first, and can stop it. */
 function traceTimers(): void {
-  const timers: Timers = { runs: {}, stopped: [], due: {} };
+  const timers: NonNullable<Page["timers"]> = { runs: {}, stopped: [], due: {} };
+  window.__fps.timers = timers;
   let running: string | undefined;
   Error.stackTraceLimit = 50;
   for (const name of ["setTimeout", "setInterval", "requestAnimationFrame"] as const) {
@@ -186,14 +188,7 @@ function traceTimers(): void {
       return id;
     };
     const ended = (id: number) => (delete timers.due[name + id], stop(id));
-    Object.assign(window, { [name]: traced, [end]: ended, __fpsTimers: timers });
-  }
-}
-
-type Timers = { runs: Record<string, number>; stopped: string[]; due: Record<string, string> };
-declare global {
-  interface Window {
-    __fpsTimers: Timers;
+    Object.assign(window, { [name]: traced, [end]: ended });
   }
 }
 
@@ -248,15 +243,15 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   const deadline = Date.now() + LONGEST_ANIMATION_MS;
   let idle = await measure(calm, 1);
   while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
-  await calm.run(() => void (window.__fpsTimers.runs = {}));
+  await calm.run(() => void (window.__fps.timers!.runs = {}));
   if (idle.isBusy) idle = await measure(calm, 3);
   let at = idle.isBusy ? (await profile(calm, wait)).functions.find(({ share }) => share > CLEAR_SHARE)?.at : undefined;
-  const runs = Object.entries(await calm.run(() => window.__fpsTimers.runs)).sort(([, a], [, b]) => b - a);
+  const runs = Object.entries(await calm.run(() => window.__fps.timers!.runs)).sort(([, a], [, b]) => b - a);
   const starts = Map.groupBy(runs, ([stack]) => JSON.stringify(locateStack(calm, stack)));
   // The page gets quiet once the culprit no longer runs, even when all of its cost is in React.
   for (const group of idle.isBusy ? [...starts.values()].slice(0, MAX_STOPPED) : []) {
     const stacks = group.map(([stack]) => stack);
-    await calm.run((stacks) => void window.__fpsTimers.stopped.push(...stacks), stacks);
+    await calm.run((stacks) => void window.__fps.timers!.stopped.push(...stacks), stacks);
     const rest = await measure(calm, 1);
     if (idle.ms > limit ? rest.ms > idle.ms / 2 : rest.perSecond > idle.perSecond / 2) continue;
     at = locateStack(calm, stacks[0]!) ?? at;
