@@ -69,6 +69,7 @@ function overview() {
   /** One for all that the same component renders of the same tag with the same props. */
   const lists: Record<string, typeof NO_LIST> = {};
   const parts: Record<string, number> = {};
+  const counts: Record<string, number> = {};
   const shared: ReturnType<typeof sharedProps> = [];
   const visit = (node: Fiber, owner?: Function): number => {
     owner = componentOf(node) ?? owner;
@@ -84,6 +85,7 @@ function overview() {
       shared.push(...sharedProps(tag, children));
     }
     parts[nameOf(node)] = (parts[nameOf(node)] ?? 0) + weight;
+    counts[nameOf(node)] = (counts[nameOf(node)] ?? 0) + 1;
     return weight;
   };
   const root = lastRoot?.current ?? Reflect.get(document.getElementById("root")!, "_vnode");
@@ -92,7 +94,7 @@ function overview() {
   const byWeight = Object.values(lists).sort((a, b) => b.weight - a.weight);
   const heavy = byWeight.filter(({ weight }) => weight >= byWeight[0]!.weight / 2).sort((a, b) => b.count - a.count);
   const longest = heavy.find(({ isKeyless }) => !isKeyless) ?? heavy[0] ?? NO_LIST;
-  return { ...longest, lists: byWeight, shared, size, parts, nodes: fps.domNodes() };
+  return { ...longest, lists: byWeight, shared, size, parts, counts, nodes: fps.domNodes() };
 }
 fps.longestList = overview;
 export type Overview = ReturnType<typeof overview>;
@@ -224,7 +226,9 @@ const textsIn = (props: object) => JSON.stringify(Object.values(props).filter((v
 
 /** Adds components to the commit that were mounted anew although they were there: defined while rendering, or under a new key. */
 function rebuildFinder(commit: Commit) {
-  const removed = new Map(deleted.map(({ type }) => [type.name, type]));
+  /** All that one library makes, like styled components, are alike and have no name. */
+  const nameIn = (type: Function) => type.name || String(type);
+  const removed = new Map(deleted.map(({ type }) => [nameIn(type), type]));
   const keys = new Set(deleted.map(({ key }) => key));
   const objects = new Set(deleted.flatMap(({ props }) => objectsIn(props)));
   const texts = new Set(deleted.map(({ props }) => textsIn(props)));
@@ -234,14 +238,14 @@ function rebuildFinder(commit: Commit) {
     return texts.size > 1 && textsIn(props) !== "[]" && texts.has(textsIn(props));
   };
   return ({ key, memoizedProps }: Fiber, type: Function, parents: number[]): Rebuilt | undefined => {
-    const old = removed.get(type.name);
+    const old = removed.get(nameIn(type));
     const rebuilt = { type: typeId(type), parents, weight: 1 };
     // After a change of state it may also be another component that one function made, like the next of several tabs.
     const own = parents.slice(0, parents.indexOf(fps.types.indexOf(fps.measured!)) + 1 || undefined);
     const isMadeHere =
       own.some((one) => String(fps.types[one]).includes(String(type))) ||
       !commit.setState.some((one) => own.includes(one.type));
-    if (type.name && isMadeHere && old && old !== type && String(old) === String(type)) commit.remounted.push(rebuilt);
+    if (isMadeHere && old && old !== type && String(old) === String(type)) commit.remounted.push(rebuilt);
     else if (old === type && key && !keys.has(key) && showedSameData(memoizedProps)) commit.rekeyed.push(rebuilt);
     else return;
     return rebuilt;
@@ -265,7 +269,8 @@ function record(root: Fiber): Commit {
       }
       const type = componentOf(fiber);
       let topmost = wasted;
-      if (type && !prev) topmost ??= addRebuilt(fiber, type, parents);
+      // Within a wasted render it is a cause of its own, which goes on when something else asks for the render.
+      if (type && !prev && (!topmost || "isMemo" in topmost)) topmost = addRebuilt(fiber, type, parents) ?? topmost;
       if (type && hasRendered) {
         const render = addRender(commit, fiber, type, parents, isInside);
         // Below a wasted render everything is wasted, but a memo() that does not hold has a cause of its own.

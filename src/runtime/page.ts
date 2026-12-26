@@ -18,7 +18,7 @@ export interface Commit {
   renders: RenderRecord[];
   /** With the code of the component's effects that ran right before. */
   setState: { type: number; effects: string[] }[];
-  remounted: { type: number; weight: number }[];
+  remounted: { type: number; parents: number[]; weight: number }[];
   /** Mounted anew although the same data was on screen: its key changed. */
   rekeyed: { type: number; parents: number[]; weight: number }[];
   /** Its effects set state, so another commit follows right away. */

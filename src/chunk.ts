@@ -34,8 +34,10 @@ export class Chunk {
   }
 
   private breaksIn(text: string, line: number): number[] {
-    if (this.find(line, Infinity)?.originalSource?.includes("node_modules/") !== false) return [];
-    let current = this.find(line, text.search(/\S/))?.originalLine;
+    // The brackets at the end of a line may come from nowhere.
+    const [first, last] = [text.search(/\S/), Infinity].map((column) => this.find(line, column));
+    if ((last?.originalSource ?? first?.originalSource)?.includes("node_modules/") !== false) return [];
+    let current = first?.originalLine;
     return [...text.matchAll(BREAKABLE)].flatMap(({ index, 0: before }) => {
       const column = index + before.length;
       const entry = this.find(line, column);

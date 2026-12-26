@@ -72,20 +72,29 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   });
 
   const reactMs = measured.script * profiled.rendering;
+  const renders = commits.flatMap(({ renders }) => renders);
+  // Whatever renders for nothing is slow for that reason, which is a cause of its own.
+  const isWasted = ({ at }: HotFunction) =>
+    renders.some(
+      ({ type, wasted }) => wasted && String(Object.values(components[type]?.at ?? {})) === `${at.file},${at.line}`,
+    );
+  const functions = profiled.functions.filter((hot) => !isWasted(hot));
+  const again = name === "mount" ? 0 : rebuilt;
   const candidates = [
-    ...findSlowFunctions(stage, profiled.functions, cost, name),
-    ...findRowProblems(stage, page, cost.script, name === "mount" ? 0 : cost.total * rebuilt),
-    ...findRenderProblems(stage, commits, components, cost, reactMs).filter(({ at }) => at),
+    ...findSlowFunctions(stage, functions, cost, name),
+    ...findRowProblems(stage, page, cost.script, cost.total * again),
+    ...findRenderProblems(stage, commits, components, cost, reactMs, again).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
-  if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection"))
-    candidates.push(describeLargeDom(stage, cost, page, [components[page.type]!, components[self]!]));
+  if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection")) {
+    const building = name === "mount" ? (reactMs * page.weight) / page.size : 0;
+    candidates.push(describeLargeDom(stage, cost, page, [components[page.type]!, components[self]!], building));
+  }
   const causes = candidates.filter(({ ms }) => ms >= needed);
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
   const isUnexplained = (found = causes) => fails && unexplained(found) > cost.total / 2;
   const own = components[self];
   // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
-  const renders = commits.flatMap(({ renders }) => renders);
   const isRendered = renders.some(({ type, isMemo }) => type === self && !isMemo);
   if (name === "update" && own?.at && isRendered && isUnexplained()) {
     const title = `${own.name} renders again although its props are the same`;
@@ -94,7 +103,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     const ms = reactMs + shares.reduce((sum, share) => sum + share, 0) * cost.script;
     if (ms >= cost.total / 4) causes.push({ id: "wasted-renders", ms, title, fix, at: own.at });
   }
-  if (isUnexplained()) causes.push(...findLargestParts(stage, page, profiled, { ...cost, total: unexplained() }));
+  if (isUnexplained()) causes.push(...findLargestParts(stage, page, profiled, cost, unexplained()));
   const split = `${causes.length ? "All of" : "No single cause for"} ${name}: ${breakDown(cost)}`;
   return {
     causes: causes.map((candidate) => ({ ...candidate, metric: name })),
@@ -102,7 +111,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   };
 }
 
-function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owners: Component[]): Candidate {
+function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owners: Component[], building: number) {
   const { nodes, tag, count } = page;
   const [owner, measured] = owners;
   const isList = count > LONG_LIST;
@@ -111,15 +120,17 @@ function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owner
   const fix = isList
     ? "Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those."
     : "Render only what is in view or open, and the rest when somebody gets there.";
-  // Painting, and one layout: that much is the price of the nodes themselves.
-  const ms = cost.total - cost.script - cost.layout + cost.layout / Math.max(1, cost.layouts);
+  // Building them, painting, and one layout: that much is the price of the nodes themselves.
+  const ms = building + cost.total - cost.script - cost.layout + cost.layout / Math.max(1, cost.layouts);
   // The code does not tell which of several is the long one.
   const found = isList ? findTags(bundle, tag, owner?.at).filter(({ isItem }) => isItem) : [];
   const props = page.props.split(",");
   const isLongOne = ({ text }: { text: string }) => attributesOf(text).every((name) => props.includes(name));
   const [item, another] = found.length > 1 ? found.filter(isLongOne) : found;
-  const at = [another ? undefined : item, owner, findMainPart(bundle, page), measured].find((part) => part?.at)?.at;
-  return { id: "large-dom", ms, title, fix, at };
+  const at = [another ? undefined : item, owner, findMainPart(bundle, page), findUse(bundle, page), measured].find(
+    (part) => part?.at,
+  )?.at;
+  return { id: "large-dom" as const, ms, title, fix, at };
 }
 
 function breakDown({ total, script, layout }: Sample): string {
@@ -161,49 +172,79 @@ function findMainPart(bundle: Stage["bundle"], { parts, size }: Overview) {
     .filter(([name]) => /^(?!Teleport$|Suspense$|KeepAlive$|Transition)[A-Z]\w*$/.test(name))
     .filter(([, weight]) => weight >= size * CLEAR_SHARE && weight <= size)
     .sort(([, a], [, b]) => a - b)
-    .map(([name, weight]) => ({ tag: `<${name}>`, share: weight / size, at: findTags(bundle, name)[0]?.at }))
+    .map(([name, weight]) => ({ tag: name, share: weight / size, at: findTags(bundle, name)[0]?.at }))
     .find(({ at }) => at);
 }
 
+/** Which of these the page has the most of, or the outermost, and its line: in the measured file, or else in another one. */
+function findUse(
+  bundle: Stage["bundle"],
+  { parts }: Overview,
+  names = Object.keys(parts).filter((name) => /^[A-Z]/.test(name)),
+) {
+  const own = { ...bundle, files: bundle.files.slice(0, 1) };
+  const find = (names: string[] = [], where = own) =>
+    names
+      .flatMap((name) => findTags(where, name).map(({ at }) => ({ name, at })))
+      .sort((a, b) => (parts[b.name] ?? 0) - (parts[a.name] ?? 0) || a.at.line - b.at.line)[0];
+  const use = find(names) ?? find(names, bundle);
+  // A shared button is no place to render fewer of them.
+  return (use && find(findImport(own, use.at.file)?.names)) ?? use;
+}
+
+const renderLess = ({ counts }: Overview, name: string) =>
+  counts[name]! > 1
+    ? `Render fewer than these ${counts[name]} <${name}> at once: only what is in view or open, and the rest when somebody gets there.`
+    : `Render <${name}> only once it is in view or open, or give it less to show at once.`;
+
 /** Where the time goes that no function of the project explains: packages, or else the component that is most of it. */
-function findLargestParts({ bundle }: Stage, page: Overview, profiled: Profiled, cost: Sample): Candidate[] {
+function findLargestParts(stage: Stage, page: Overview, profiled: Profiled, cost: Sample, left: number) {
+  const { bundle } = stage;
   const isPackage = (name: string) => bundle.packages.has(name) && !path.isAbsolute(name) && !FRAMEWORK.test(name);
   // The function that calls it is the better place.
   const isKnown = (name: string) => profiled.functions.slice(0, 3).some(({ via }) => via === name);
   const found = [...profiled.packages]
     .map(([name, ms]) => ({ name, ms: ms * (cost.script / profiled.ms), ...findImport(bundle, name) }))
-    .filter(({ name, ms }) => ms >= cost.total / 4 && isPackage(name) && !isKnown(name))
-    .map(({ name, ms, at, names = [] }): Candidate => {
+    .filter(({ name, ms }) => ms >= left / 4 && isPackage(name) && !isKnown(name))
+    .flatMap(({ name, ms, at, names }): Candidate[] => {
       const title = `${name} and what it loads take the time, not your own code`;
-      const fix = `Have ${names.join(", ") || "it"} show or do less at once, and what is closed or out of view later.`;
-      const [use] = names.length === 1 ? findTags(bundle, names[0]!) : [];
-      return { id: "hot-function", ms, title, fix, at: use?.at ?? at, subject: name };
+      // Without an import it is a component that the build makes known everywhere.
+      const use = findUse(bundle, page, names);
+      const fix = use ? renderLess(page, use.name) : `Call ${names?.join(", ")} less often, or with less to work on.`;
+      return use || at ? [{ id: "hot-function", ms, title, fix, at: use?.at ?? at, subject: name }] : [];
     });
-  const { tag, share = 0, at } = findMainPart(bundle, page) ?? {};
-  const title = `${tag} is the largest part: ${Math.round(share * 100)} % of all components and elements`;
-  const fix = `Render less of ${tag} at once, and what is closed or out of view later.`;
-  return found.length || !at ? found : [{ id: "hot-function", ms: cost.total * share, title, fix, at }];
+  const { tag = "", share = 0, at } = findMainPart(bundle, page) ?? {};
+  const title = `<${tag}> is the largest part: ${Math.round(share * 100)} % of all components and elements`;
+  // What functions of the project or of packages take does not grow with the number of elements.
+  const ms = share * (cost.script * profiled.rendering + cost.total - cost.script);
+  if (found.length || !at || ms < left / 4) return found;
+  return [{ id: "hot-function" as const, ms, title, fix: renderLess(page, tag), at }];
 }
 
 /** What makes this function slow, judging by its code, and the line where to change it. */
 export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   const { at, name, lines, calls, via = "", hook, hookAt } = hot;
-  if (hook === "effect" && hookAt && runsAlways(stage.bundle, hookAt))
-    return { isKnown: true, fix: RUNS_ALWAYS, at: hookAt };
   const source = functionAt(stage, at, name);
+  if (hook === "effect" && hookAt && runsAlways(stage.bundle, hookAt) && source.search(ADDS_STYLES) < 0)
+    return { isKnown: true, fix: RUNS_ALWAYS, at: hookAt };
   const isLibrary = stage.bundle.packages.has(via);
   const patterns = PATTERNS.flatMap(([pattern, advise]) =>
     [...source.matchAll(pattern)].map((match) => {
-      return { line: lineIn(at, source, match.index).line, text: match[0], fix: advise(match) };
+      const { line } = lineIn(at, source, match.index);
+      // Chrome counts most of a call into its own code for the statement after it.
+      const [, call = "", next = ""] = /^(.*?[;)]\n\s*)(\w[^\n]*)/s.exec(source.slice(match.index)) ?? [];
+      const isFast = /clone|JSON/i.test(match[0]) || !/\b(for|while)\b|=>/.test(next);
+      return { line, text: match[0], fix: advise(match), after: isFast ? line + call.split("\n").length - 1 : 0 };
     }),
   );
   // The time in a package says nothing about the code around the call, unless that asks for something costly.
   const known = isLibrary
     ? patterns.filter(({ text }) => text === "cloneDeep")
     : [...patterns, ...findListWork(stage, hot)];
-  const timeOf = ({ line: first, text }: { line: number; text: string }) => {
-    const inLines = lines.filter(([line]) => first <= line && line < first + text.split("\n").length);
-    const inCalls = calls.filter(([call]) => (isLibrary ? call === via : text.split(/[^\w$]+/).includes(call)));
+  const timeOf = (one: { line: number; text: string; after?: number }) => {
+    const inText = (line: number) => one.line <= line && line < one.line + one.text.split("\n").length;
+    const inLines = lines.filter(([line]) => inText(line) || line === one.after);
+    const inCalls = calls.filter(([call]) => (isLibrary ? call === via : one.text.split(/[^\w$]+/).includes(call)));
     return [...inLines, ...inCalls].reduce((sum, [, share]) => sum + share, 0);
   };
   // A loop and the search inside of it share the time, and which of them is ahead changes from run to run.
@@ -212,10 +253,10 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
     .filter((one) => one.fix === STYLE_ADVICE || timeOf(one) > CLEAR_SHARE / 2)
     .sort((a, b) => timeOf(b) - timeOf(a))[0];
   const [[slowest, share] = [at.line, 0]] = lines;
-  const names = [...(findImport(stage.bundle, via)?.names ?? []), via.split("/").at(-1)];
-  const call = isLibrary ? source.search(new RegExp(`\\b(${names.join("|")})\\b`)) : -1;
+  const names = [...(findImport(stage.bundle, via)?.names ?? []), /\w*$/.exec(via)![0]].filter(Boolean);
+  const call = names.length ? source.search(new RegExp(`\\b(${names.join("|")})\\b`)) : -1;
   const line = share > CLEAR_SHARE ? slowest : call >= 0 ? lineIn(at, source, call).line : at.line;
-  const fix = best?.fix ?? fallbackAdvice(stage, hot, metric);
+  const fix = best?.fix ?? fallbackAdvice(stage, hot, metric, source.split("\n")[line - at.line] ?? "");
   return {
     isKnown: !!best,
     fix: stage.bundle.framework === "vue" ? fix.replace(MEMO, "computed") : fix,
@@ -223,9 +264,11 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   };
 }
 
-function fallbackAdvice(stage: Stage, { name, at, hook, via }: HotFunction, metric: string): string {
+function fallbackAdvice(stage: Stage, hot: HotFunction, metric: string, line: string): string {
+  const { name, at, hook, via } = hot;
+  const source = functionAt(stage, at, name);
   const it = /^An? /.test(name) ? "it" : name;
-  if (functionAt(stage, at, name).includes(`requestAnimationFrame(${name})`))
+  if (source.includes(`requestAnimationFrame(${name})`))
     return "It runs for every frame: draw less each time, and only when something has changed.";
   if (/^\w+$/.test(name) && new RegExp(`\\.(sort|toSorted)\\(.*\\b${name}\\b`).test(stage.bundle.sourceOf(at.file)))
     return `It compares two items for a sort, so sort once: in a ${MEMO}, or where the data is loaded.`;
@@ -244,7 +287,13 @@ function fallbackAdvice(stage: Stage, { name, at, hook, via }: HotFunction, metr
     return `Keep its last result with the input on the instance and do this again only for another input, or move it out of the class if it never changes.`;
   const isComponent = IS_COMPONENT.test(name) && !hook && stage.bundle.framework !== "vue";
   const isStep = metric !== "mount" && metric !== "update";
-  if (hook === "callback" || (!hook && !isComponent && isStep))
+  const [, called] = /\b(use(?!Memo\b|Callback\b)[A-Z]\w*)\(/.exec(line) ?? [];
+  if (isComponent && called)
+    return `The time is in ${called}(), and a useMemo cannot hold a hook: have fewer ${name} on the page at once, or give it less to work on.`;
+  const isStepCode = hook === "callback" || (!hook && !isComponent && isStep);
+  if (!isComponent && (isStepCode || !hook) && !(GIVES_BACK.test(source) && !HAS_EFFECT.test(source)))
+    return `${via ? `Give ${via.split(" ")[0]} less to do here` : "Do less on this line, or move the calculation to a worker"}: ${it} also changes something or waits for it, so it has to run each time.`;
+  if (isStepCode)
     return `Call ${it} once for the same input and keep the result, give it less to do, or move it to a worker.`;
   if (hook && metric === "update")
     return `Its ${hook} runs again although nothing changed: keep what it depends on the same between renders.`;
@@ -259,6 +308,11 @@ function fallbackAdvice(stage: Stage, { name, at, hook, via }: HotFunction, metr
 }
 
 const MEMO = "useMemo that depends on all it reads";
+const ADDS_STYLES = /insertRule|createElement\(["']style/g;
+const GIVES_BACK = /\breturn\s+[^;\s]|=>\s*[^\s{]/;
+/** It waits, calls a hook, or changes something: sets state, writes to a field or calls something without taking its answer. */
+const HAS_EFFECT =
+  /\bawait\b|(?<!\.)\b(use|set)[A-Z]\w*\(|\w\.\w+ [-+*/]?= |^\s+(?!.*\.(push|forEach)\()[\w.?]+\(.*\);?$/m;
 const IS_COMPONENT = /^(use)?[A-Z]\w*$/;
 const STYLE_ADVICE =
   "Reuse one class per distinct style (cache it by its declarations), or use static CSS with variables for what changes.";
@@ -276,7 +330,7 @@ const PATTERNS: [RegExp, advise: (match: RegExpMatchArray) => string][] = [
     ([, type, method]) =>
       `Create ${method ? `one Intl formatter that gives the same text as ${method}()` : type ? `the ${type}` : "one Intl.Collator to compare with"} at the top level of the module, one per locale and options, and reuse it.`,
   ],
-  [/insertRule|createElement\(["']style/g, () => STYLE_ADVICE],
+  [ADDS_STYLES, () => STYLE_ADVICE],
 ];
 
 /** Sorts, and searches in a list that is the same for all items of a loop. */
