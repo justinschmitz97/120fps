@@ -97,8 +97,8 @@
   - over budget, but not slower than old version: passes, says so, lists causes
 - finding: `new`/`remaining`/`fixed` before title, other metrics after cost
   - `fixed`: title only
-- controls not tried: count and 3 names, without hovers, drags and scrolling;
-  reasons in JSON
+- controls not tried: by reason, count per kind; one alone by name; all names
+  in JSON
 - one named component that was measured: last line names `--vs HEAD`
   - `pass` with made-up props: also `--init`
 - ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits

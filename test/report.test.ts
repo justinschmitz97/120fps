@@ -211,9 +211,12 @@ describe("the report", () => {
         { ...finding, status: "remaining", also: ["update"] },
         { ...finding, title: "sortRows is slow", status: "fixed" },
       ],
-      untried: ["click A", "hover A", "type B", "press C", "click A → scroll D", "click A → click D"].map(
-        (control) => ({ control, reason: "covered" }),
-      ),
+      untried: [
+        { control: "click A", reason: "no value fits, so it is not sent" },
+        { control: "hover A", reason: "the same in another row (2 alike)" },
+        { control: "click B → hover C", reason: "the same in another row" },
+        { control: "click B → drag D", reason: "the same in another row" },
+      ],
     });
     expect(shown.slice(3)).toEqual([
       "mount 1.64 s barely over budget (50 ms)",
@@ -225,7 +228,6 @@ describe("the report", () => {
       "",
       "not tried: 4 (click A, type B, press C, …), each with its reason in --json",
     ]);
-    expect(lines({ untried: [{ control: "hover A", reason: "" }] }).join()).not.toContain("not tried");
   });
 
   it("wraps between words, below the start of the text, and keeps places in one piece", () => {

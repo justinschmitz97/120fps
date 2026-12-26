@@ -126,10 +126,13 @@ const labelled = ({ title, metric, also, ...finding }: Finding): Finding => ({
 });
 
 function untriedLines({ untried }: Report): string[] {
-  // Nobody waits for the rest.
-  const names = untried.map(({ control }) => control).filter((name) => !/(^|→ )(hover|drop|drag|scroll) /.test(name));
-  const list = `${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}`;
-  return names.length ? ["", `  not tried: ${names.length} (${list}), each with its reason in --json`] : [];
+  const groups = Map.groupBy(untried, ({ reason }) => reason.replace(/, so .*| \(\d+ alike\)$/g, ""));
+  const texts = [...groups].map(([reason, many]) => {
+    const kinds = Map.groupBy(many, ({ control }) => control.replace(/^.* → /, "").split(" ")[0]);
+    const counts = Array.from(kinds, ([kind, { length }]) => `${length} ${kind}`).join(", ");
+    return `${many.length > 1 ? counts : short(many[0]!.control)} (${reason})`;
+  });
+  return texts.length ? ["", `  not tried: ${texts.join("; ")}`] : [];
 }
 
 function measured(report: Report): string[] {
