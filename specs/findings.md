@@ -39,8 +39,6 @@
       another one, else its import
     - element inside a shared wrapper: the wrapper in the measured file
     - no element, no import: not reported
-  - no such package: component that is ≥ 40 % of all components and elements,
-    at its JSX; cost: that share of time in framework and browser, ≥ 25 %
   - note with split into script, layout, painting and what to try for the
     largest; node count alone explains nothing
 

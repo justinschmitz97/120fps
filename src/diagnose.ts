@@ -72,6 +72,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   });
 
   const reactMs = measured.script * profiled.rendering;
+  const again = name === "mount" ? 0 : rebuilt;
   const renders = commits.flatMap(({ renders }) => renders);
   // Whatever renders for nothing is slow for that reason, which is a cause of its own.
   const isWasted = ({ at }: HotFunction) =>
@@ -79,16 +80,16 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
       ({ type, wasted }) => wasted && String(Object.values(components[type]?.at ?? {})) === `${at.file},${at.line}`,
     );
   const functions = profiled.functions.filter((hot) => !isWasted(hot));
-  const again = name === "mount" ? 0 : rebuilt;
   const candidates = [
     ...findSlowFunctions(stage, functions, cost, name),
     ...findRowProblems(stage, page, cost.script, cost.total * again),
-    ...findRenderProblems(stage, commits, components, cost, reactMs, again).filter(({ at }) => at),
+    ...findRenderProblems(stage, commits, components, { ...cost, reactMs, rebuilt: again }).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
   if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection")) {
     const building = name === "mount" ? (reactMs * page.weight) / page.size : 0;
-    candidates.push(describeLargeDom(stage, cost, page, [components[page.type]!, components[self]!], building));
+    const drawing = { ...cost, total: cost.total + building };
+    candidates.push(describeLargeDom(stage, drawing, page, [components[page.type]!, components[self]!]));
   }
   const causes = candidates.filter(({ ms }) => ms >= needed);
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
@@ -103,7 +104,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     const ms = reactMs + shares.reduce((sum, share) => sum + share, 0) * cost.script;
     if (ms >= cost.total / 4) causes.push({ id: "wasted-renders", ms, title, fix, at: own.at });
   }
-  if (isUnexplained()) causes.push(...findLargestParts(stage, page, profiled, cost, unexplained()));
+  if (isUnexplained()) causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }));
   const split = `${causes.length ? "All of" : "No single cause for"} ${name}: ${breakDown(cost)}`;
   return {
     causes: causes.map((candidate) => ({ ...candidate, metric: name })),
@@ -111,7 +112,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   };
 }
 
-function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owners: Component[], building: number) {
+function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owners: Component[]): Candidate {
   const { nodes, tag, count } = page;
   const [owner, measured] = owners;
   const isList = count > LONG_LIST;
@@ -121,16 +122,14 @@ function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owner
     ? "Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those."
     : "Render only what is in view or open, and the rest when somebody gets there.";
   // Building them, painting, and one layout: that much is the price of the nodes themselves.
-  const ms = building + cost.total - cost.script - cost.layout + cost.layout / Math.max(1, cost.layouts);
+  const ms = cost.total - cost.script - cost.layout + cost.layout / Math.max(1, cost.layouts);
   // The code does not tell which of several is the long one.
   const found = isList ? findTags(bundle, tag, owner?.at).filter(({ isItem }) => isItem) : [];
   const props = page.props.split(",");
   const isLongOne = ({ text }: { text: string }) => attributesOf(text).every((name) => props.includes(name));
   const [item, another] = found.length > 1 ? found.filter(isLongOne) : found;
-  const at = [another ? undefined : item, owner, findMainPart(bundle, page), findUse(bundle, page), measured].find(
-    (part) => part?.at,
-  )?.at;
-  return { id: "large-dom" as const, ms, title, fix, at };
+  const at = [another ? undefined : item, owner, findUse(bundle, page), measured].find((part) => part?.at)?.at;
+  return { id: "large-dom", ms, title, fix, at };
 }
 
 function breakDown({ total, script, layout }: Sample): string {
@@ -166,62 +165,48 @@ export function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: 
   });
 }
 
-/** Vue's own components only hold what others render. */
-const IS_VISIBLE = /^(?!Teleport$|Suspense$|KeepAlive$|Transition)[A-Z]\w*$/;
-
-/** The innermost component that is much of the page and that the project writes. */
+/** The innermost component that is much of the page and that the project writes; Vue's own ones only hold what others render. */
 function findMainPart(bundle: Stage["bundle"], { parts, size }: Overview) {
-  return Object.entries(parts)
-    .filter(([name]) => IS_VISIBLE.test(name))
-    .filter(([, weight]) => weight >= size * CLEAR_SHARE && weight <= size)
-    .sort(([, a], [, b]) => a - b)
-    .map(([name, weight]) => ({ tag: name, share: weight / size, at: findTags(bundle, name)[0]?.at }))
-    .find(({ at }) => at);
+  return Object.keys(parts)
+    .filter((name) => /^(?!Teleport$|Suspense$|KeepAlive$|Transition)[A-Z]\w*$/.test(name))
+    .filter((name) => parts[name]! >= size * CLEAR_SHARE && parts[name]! <= size)
+    .sort((a, b) => parts[a]! - parts[b]!)
+    .find((name) => findTags(bundle, name).length);
 }
 
 /** Which of these the page has the most of, or the outermost, and its line: in the measured file, or else in another one. */
-function findUse(
-  bundle: Stage["bundle"],
-  { parts }: Overview,
-  names = Object.keys(parts).filter((name) => IS_VISIBLE.test(name)),
-) {
+function findUse(bundle: Stage["bundle"], page: Overview, names = [findMainPart(bundle, page) ?? ""]) {
   const own = { ...bundle, files: bundle.files.slice(0, 1) };
+  const weigh = ({ name }: { name: string }) => page.parts[name] ?? 0;
   const find = (names: string[] = [], where = own) =>
     names
       .flatMap((name) => findTags(where, name).map(({ at }) => ({ name, at })))
-      .sort((a, b) => (parts[b.name] ?? 0) - (parts[a.name] ?? 0) || a.at.line - b.at.line)[0];
+      .sort((a, b) => weigh(b) - weigh(a) || a.at.line - b.at.line)[0];
   const use = find(names) ?? find(names, bundle);
   // A shared button is no place to render fewer of them.
   return (use && find(findImport(own, use.at.file)?.names)) ?? use;
 }
 
-const renderLess = ({ counts }: Overview, name: string) =>
-  counts[name]! > 1
-    ? `Render fewer than these ${counts[name]} <${name}> at once: only what is in view or open, and the rest when somebody gets there.`
-    : `Render <${name}> only once it is in view or open, or give it less to show at once.`;
-
-/** Where the time goes that no function of the project explains: packages, or else the component that is most of it. */
-function findLargestParts(stage: Stage, page: Overview, profiled: Profiled, cost: Sample, left: number) {
-  const { bundle } = stage;
+/** The packages that take what no function of the project explains. */
+function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cost: Sample): Candidate[] {
   const isPackage = (name: string) => bundle.packages.has(name) && !path.isAbsolute(name) && !FRAMEWORK.test(name);
   // The function that calls it is the better place.
   const isKnown = (name: string) => profiled.functions.slice(0, 3).some(({ via }) => via === name);
-  const found = [...profiled.packages]
+  return [...profiled.packages]
     .map(([name, ms]) => ({ name, ms: ms * (cost.script / profiled.ms), ...findImport(bundle, name) }))
-    .filter(({ name, ms }) => ms >= left / 4 && isPackage(name) && !isKnown(name))
+    .filter(({ name, ms }) => ms >= cost.total / 4 && isPackage(name) && !isKnown(name))
     .flatMap(({ name, ms, at, names }): Candidate[] => {
       const title = `${name} and what it loads take the time, not your own code`;
       // Without an import it is a component that the build makes known everywhere.
       const use = findUse(bundle, page, names);
-      const fix = use ? renderLess(page, use.name) : `Call ${names?.join(", ")} less often, or with less to work on.`;
+      const count = page.counts[use?.name ?? ""] ?? 0;
+      const fix = !use
+        ? `Call ${names?.join(", ")} less often, or with less to work on.`
+        : count > 1
+          ? `Render fewer than these ${count} <${use.name}> at once: only what is in view or open, and the rest when somebody gets there.`
+          : `Render <${use.name}> only once it is in view or open, or give it less to show at once.`;
       return use || at ? [{ id: "hot-function", ms, title, fix, at: use?.at ?? at, subject: name }] : [];
     });
-  const { tag = "", share = 0, at } = findMainPart(bundle, page) ?? {};
-  const title = `<${tag}> is the largest part: ${Math.round(share * 100)} % of all components and elements`;
-  // What functions of the project or of packages take does not grow with the number of elements.
-  const ms = share * (cost.script * profiled.rendering + cost.total - cost.script);
-  if (found.length || !at || ms < left / 4) return found;
-  return [{ id: "hot-function" as const, ms, title, fix: renderLess(page, tag), at }];
 }
 
 /** What makes this function slow, judging by its code, and the line where to change it. */
@@ -259,7 +244,7 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   const names = [...(findImport(stage.bundle, via)?.names ?? []), /\w*$/.exec(via)![0]].filter(Boolean);
   const call = names.length ? source.search(new RegExp(`\\b(${names.join("|")})\\b`)) : -1;
   const line = share > CLEAR_SHARE ? slowest : call >= 0 ? lineIn(at, source, call).line : at.line;
-  const fix = best?.fix ?? fallbackAdvice(stage, hot, metric, source.split("\n")[line - at.line] ?? "");
+  const fix = best?.fix ?? fallbackAdvice(stage, hot, metric, source, source.split("\n")[line - at.line] ?? "");
   return {
     isKnown: !!best,
     fix: stage.bundle.framework === "vue" ? fix.replace(MEMO, "computed") : fix,
@@ -267,9 +252,13 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   };
 }
 
-function fallbackAdvice(stage: Stage, hot: HotFunction, metric: string, line: string): string {
-  const { name, at, hook, via } = hot;
-  const source = functionAt(stage, at, name);
+function fallbackAdvice(
+  stage: Stage,
+  { name, at, hook, via }: HotFunction,
+  metric: string,
+  source: string,
+  line: string,
+) {
   const it = /^An? /.test(name) ? "it" : name;
   if (source.includes(`requestAnimationFrame(${name})`))
     return "It runs for every frame: draw less each time, and only when something has changed.";
