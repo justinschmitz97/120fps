@@ -208,7 +208,7 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         return `${SILENT_GLOBAL} for (const key of ${JSON.stringify(globals)}) globalThis[key] = silent;`;
       if (id.startsWith("\0@generated/")) return generatedByDocusaurus(id.slice(12), project.root);
       const name = id.startsWith("\0") ? id.slice(1) : "";
-      if (name in SESSIONS) notes.push(`The signed-in user and page data of ${name} are made up.`);
+      if (name in SESSIONS) notes.push(`The signed-in user and other data of ${name} are made up.`);
       const shim = { ...SHIMS, ...LEGACY }[name];
       if (shim !== undefined)
         return `const BASE = process.env.__NEXT_ROUTER_BASEPATH ?? "", PATH = ${JSON.stringify(route.path)}, PARAMS = ${JSON.stringify(route.params)};\n${shim}`;

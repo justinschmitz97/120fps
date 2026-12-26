@@ -53,7 +53,7 @@
     `sassOptions` (`additionalData`, include + load paths),
     `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
   - `reactCompiler`: off unless set, options passed on
-  - named in note: `images`, `compiler.styledComponents` | `emotion`
+  - named in note: `compiler.styledComponents` | `emotion`
     | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code

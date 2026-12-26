@@ -1217,7 +1217,7 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
     });
     const files = ["actions/Actions.tsx", "next/Fonts.tsx", "clerk/Account.tsx", "gatsby/Hero.tsx"];
     const { reports, output } = await measure(root, ...files, "docs/Go.tsx", "electron/Ping.vue");
-    const madeUp = (name: string) => `The signed-in user and page data of ${name} are made up.`;
+    const madeUp = (name: string) => `The signed-in user and other data of ${name} are made up.`;
     const onlyApp = (name: string) =>
       `Only the real app has ${name}. Here a stand-in that answers nothing replaces it.`;
     expect(reports.map(shown), output).toEqual([

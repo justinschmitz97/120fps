@@ -364,13 +364,13 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const root = tempDir({
       "package.json": react(),
       "node_modules/wrap/package.json": "{}",
-      "node_modules/wrap/index.js": "module.exports = (config) => ({ ...config, images: {} });",
+      "node_modules/wrap/index.js": "module.exports = (config) => ({ ...config, images: {}, compiler: { emotion: true } });",
       "next.config.js": `module.exports = require("wrap")({ env: { DIR: require("path").basename(__dirname) } });`,
       "src/Card.jsx": `export default () => <p>{process.env.DIR}</p>;`,
     });
     const { assets, notes } = await build(root, "src/Card.jsx");
     expect(String(assets.get("/entry.js"))).toContain(path.basename(root));
-    expect(notes).toEqual(["Built without images of next.config.js."]);
+    expect(notes).toEqual(["Built without emotion of next.config.js."]);
   });
 
   it("reads Parcel's aliases, and names loaders and Babel plugins it leaves out", async () => {

@@ -69,7 +69,6 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
     const turbopack = config.turbopack ?? config.experimental?.turbo;
     const leftOut = [
       ...(webpack ? [] : ["webpack()"]),
-      ...(config.images ? ["images"] : []),
       ...["styledComponents", "emotion", "define"].filter((name) => config.compiler?.[name]),
       ...(config.experimental?.swcPlugins ? ["swcPlugins"] : []),
       ...(webpack?.plugins.length ? ["webpack plugins"] : []),
