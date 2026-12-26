@@ -13,7 +13,7 @@ const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}
 
 /** The page data comes from Laravel or Rails; the rest of the library works without them. */
 const inertia = (name: string) => `export * from "${name}"; import { anyValue } from ${VALUES};
-const page = anyValue("page"); const props = new Proxy({ errors: {}, flash: {} }, { get: (own, key) => own[key] ?? page[key] });
+const page = anyValue("inertia"); const props = new Proxy({ errors: {}, flash: {} }, { get: (own, key) => own[key] ?? page[key] });
 export const usePage = () => ({ props, url: PATH, component: "", version: "" }); export const Head = () => null;`;
 
 /** Its own hooks and components, signed in with a made-up user in place of the script they load from the network. */
