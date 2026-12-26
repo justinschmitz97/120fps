@@ -11,6 +11,8 @@ export interface Overlay {
   get(file: string): string | null | undefined;
   /** Where a moved file was, since that is what its old imports start from. */
   origin(file: string): string;
+  /** Where most of it is new. */
+  editedLine(file: string): number;
 }
 
 /** Tests, stories and files for 120fps, which sit next to a component. */
@@ -42,7 +44,7 @@ export function isComponent(file: string, root: string): boolean {
 function git(...args: string[]): string {
   return execFileSync("git", ["-c", "core.quotepath=off", ...args], {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: "pipe",
     maxBuffer: 1 << 28,
   });
 }
@@ -68,18 +70,32 @@ function attempt(...args: string[]): string | undefined {
   }
 }
 
+/** Not installed, no repository, or one that belongs to another user. */
+function refusal(): string {
+  try {
+    return git("rev-parse", "HEAD");
+  } catch (error) {
+    const { code, stderr } = error as NodeJS.ErrnoException & { stderr: string };
+    return code === "ENOENT" ? "Git is not installed or not on the PATH." : `Git says: ${stderr.split("\n")[0]}`;
+  }
+}
+
+/** A pull request checkout only has the remote branches. */
+const baseOf = (ref: string) => attempt("merge-base", ref, "HEAD") ?? attempt("merge-base", `origin/${ref}`, "HEAD");
+
+export const mainBranch = () => ["main", "master"].find(baseOf);
+
 /** Everything that differs from the point where this branch left `ref`, uncommitted and new files included. */
 export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {
   const top = attempt("rev-parse", "--show-toplevel");
   if (!top || !attempt("rev-parse", "HEAD"))
-    throw new UserError("To find the components that changed, 120fps needs a git repository with a commit.", {
+    throw new UserError(`To compare, 120fps needs git and a repository with a commit. ${refusal()}`, {
       fix: `Name a component to measure: ${COMMAND} ${example() ?? "<file>"}`,
     });
-  // A pull request checkout only has the remote branches.
-  const base = attempt("merge-base", ref, "HEAD") ?? attempt("merge-base", `origin/${ref}`, "HEAD");
+  const base = baseOf(ref);
   if (!base)
     throw new UserError(
-      `Git finds no common commit with "${ref}". Is it spelled right? In CI, check out the full history (actions/checkout with fetch-depth: 0).`,
+      `Git finds no common commit with "${ref}". Is it spelled right? In CI, check out the full history (GitHub: actions/checkout with fetch-depth: 0, GitLab: GIT_DEPTH: 0).`,
       { fix: `Compare with the last commit: ${COMMAND} --vs HEAD` },
     );
 
@@ -104,6 +120,11 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     origin(file) {
       const oldName = oldNames.get(nameOf(file));
       return oldName && oldName !== nameOf(file) ? path.join(top, oldName) : file;
+    },
+    editedLine(file) {
+      const blocks = git("-C", top, "diff", "-U0", base, "--", file).matchAll(/^@@ .*\+(\d+)(?:,(\d+))? @@/gm);
+      const [largest] = [...blocks].sort(([, , a = 1], [, , b = 1]) => Number(b) - Number(a));
+      return Number(largest?.[1]) || 1;
     },
   };
   const present = [...oldNames.keys()].map((name) => path.join(top, name)).filter((file) => existsSync(file));
@@ -197,7 +218,11 @@ function keysOf(file: string): string[] {
   const isEntry = manifest?.name && (name === "index" || JSON.stringify(manifest).includes(`/${name}.`));
   // Vue files are imported with and without their extension.
   const keys = [file, ...(file.endsWith(".vue") ? [file.slice(0, -4)] : [])].map((own) => keyOf(own));
-  return [...keys, ...keys.map((key) => `/${path.basename(key)}`), ...(isEntry ? [manifest.name] : [])];
+  const published = Object.entries(manifest?.exports ?? {})
+    .filter(([, target]) => JSON.stringify(target).includes(`/${name}.`))
+    .map(([subpath]) => keyOf(subpath));
+  const names = [...keys, ...published].map((key) => `/${path.basename(key)}`);
+  return [...keys, ...names, ...(isEntry ? [manifest.name] : [])];
 }
 
 /** Reads every source file once, whatever the number of changes. */
@@ -281,6 +306,8 @@ function addAutoImports(sources: Map<string, string>, add: (key: string, importe
   };
 }
 
+/** Less is noise, or nothing that anyone feels. README and specs/comparing.md name the same numbers. */
+const MIN_CHANGE = { ms: 2, share: 0.1 };
 const CERTAIN = 2.57;
 const SUSPICIOUS = 1.3;
 
@@ -293,16 +320,14 @@ export function compareSamples(
   const totals = (samples: Sample[]) => samples.map(({ total }) => total);
   const [now, then] = [totals(after), totals(before)];
   const difference = median(now) - median(then);
-  // 2 ms are a multiple of a small number, but a few elements more in a tiny component cost 1 ms.
-  const enough = Math.max(median(now), median(then)) < 3 ? 2 : Math.min(2, Math.max(1, median(then) * 0.4));
-  const isRelevant = Math.abs(difference) > Math.max(enough, median(then) * 0.1);
+  const isRelevant = Math.abs(difference) >= Math.max(MIN_CHANGE.ms, median(then) * MIN_CHANGE.share);
   const isReal = Math.abs(separation(now, then)) > threshold || jumped(now, then);
   return { before: median(then), change: isRelevant && isReal ? (difference > 0 ? "slower" : "faster") : "same" };
 }
 
 /** Worth a closer look, which is cheaper than many rounds for everything. */
-export function looksSlower(after: Sample[], before: Sample[]): boolean {
-  return before.length > 2 && compareSamples(after, before, SUSPICIOUS).change === "slower";
+export function looksChanged(after: Sample[], before: Sample[]): boolean {
+  return before.length > 2 && compareSamples(after, before, SUSPICIOUS).change !== "same";
 }
 
 /** Mann-Whitney U test: standard deviations between the two sides, 2.57 is p < 0.01. */

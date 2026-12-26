@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { IMAGE, isDate, PIXEL } from "./runtime/values.js";
@@ -50,7 +51,7 @@ export function synthesizeProps(
   file: string,
   requested: string | undefined,
   project: Project,
-  { hasScenes, overlay }: { hasScenes?: boolean; overlay?: Overlay } = {},
+  { hasScenes, overlay, known }: { hasScenes?: boolean; overlay?: Overlay; known?: string[] } = {},
 ): Synthesized {
   const isVue = file.endsWith(".vue");
   const entry = posix(isVue ? `${file}.ts` : file);
@@ -62,10 +63,16 @@ export function synthesizeProps(
   const [broken] = /\.[mc]?jsx?$/.test(file) || isVue ? [] : program.getSyntacticDiagnostics(source);
   if (broken) throw syntaxError(file, broken);
 
-  const picked = pickComponent(source, checker, isVue ? VUE_PROPS : requested, hasScenes);
+  const picked = pickComponent(
+    source,
+    checker,
+    isVue ? VUE_PROPS : requested,
+    hasScenes,
+    overlay && readFileSync(file, "utf8"),
+  );
   if (!picked) return { exportName: path.basename(file).replace(/\..*$/, ""), source: "[]", props: [], fallbacks: 0 };
   const { name, type, code, parts } = picked;
-  const made = new ValueWriter(checker, type, path.dirname(file), code).scenes();
+  const made = new ValueWriter(checker, type, path.dirname(file), code, known).scenes();
   return { exportName: isVue ? "default" : name, parts, ...made };
 }
 
@@ -212,7 +219,13 @@ function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.Typ
   return isCallable || type.getProperty("$$typeof") || type.flags & ts.TypeFlags.Any ? type : undefined;
 }
 
-function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, requested?: string, hasScenes = false) {
+function pickComponent(
+  source: ts.SourceFile,
+  checker: ts.TypeChecker,
+  requested?: string,
+  hasScenes = false,
+  newText?: string,
+) {
   const base = path.basename(source.fileName);
   const module = checker.getSymbolAtLocation(source);
   const exports = module ? checker.getExportsOfModule(module) : [];
@@ -223,8 +236,10 @@ function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, requested
   }
   const names = [...components.keys()];
   const stem = simplified(base.replace(/\..*$/, ""));
+  // The only component of the old version has another name now when the new one does not know its name.
+  const isRenamed = newText !== undefined && names.length === 1 && !newText.includes(names[0]!);
   const name =
-    requested ??
+    (isRenamed ? names[0] : requested) ??
     names.find((name) => name === "default") ??
     names.find((name) => simplified(name) === stem) ??
     names.find((name) => !name.endsWith("Provider")) ??
@@ -286,6 +301,8 @@ class ValueWriter {
     component: ts.Type,
     private readonly directory: string,
     code?: ts.SignatureDeclaration,
+    /** What the old version got: it cannot show what a new optional prop costs. */
+    private readonly known?: string[],
   ) {
     const [parameter] = component.getCallSignatures()[0]?.getParameters() ?? [];
     const instance = component.getConstructSignatures()[0]?.getReturnType();
@@ -349,7 +366,8 @@ class ValueWriter {
       const hasDefault =
         !/^(\(\) => )?\(?(\[\]|\{\}|""|''|null|undefined)( as [^)]+)?\)?$/.test(fallback) &&
         (!checker.isArrayType(type) || /^(\(\) => )?\(?\[\s*[^\]\s]/.test(fallback));
-      const isSet = !canMiss || OPEN.test(name) || !(isBoolean || isChoice || hasDefault);
+      const isKnown = !this.known || this.known.includes(name);
+      const isSet = !canMiss || (isKnown && (OPEN.test(name) || !(isBoolean || isChoice || hasDefault)));
       if (!canMiss) required.push([name, value]);
       if (isSet) full.push([name, value]);
       if (!own) continue;

@@ -2,13 +2,13 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, median, Stage, type Device, type Sample } from "./browser.js";
 import { bundle, type BundleInput } from "./bundle.js";
-import { compareSamples, isSame, isSamePlace, looksSlower, withStatus, type Overlay } from "./compare.js";
+import { compareSamples, isSame, isSamePlace, looksChanged, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
 import { discover, inOrder, lookAt, perform, prepare, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
-import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
+import { checkInstalled, findProject, findSetup, findSidecar, posix, type Project } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
 import { missingParent, outerProviders } from "./providers.js";
 import { closeCalls, describeError, emptyReport, hasBudget } from "./report.js";
@@ -84,8 +84,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     if (device) device.failure = undefined;
     await device?.closePages();
   }
-  for (const entry of [report.error, ...report.findings])
-    if (entry?.at) entry.at = { ...entry.at, file: posix(path.relative(cwd, entry.at.file)) };
+  const places = [report.error?.at, ...report.findings.flatMap(({ at, edited = [] }) => [at, ...edited])];
+  for (const at of new Set(places)) if (at) at.file = posix(path.relative(cwd, at.file));
   return report;
 }
 
@@ -129,7 +129,11 @@ class Run {
     progress("reading props");
     const sidecar = findSidecar(file, "120fps", exportName);
     const stories = sidecar ? undefined : findSidecar(file, "stories", exportName);
-    const made = synthesizeProps(file, exportName, project, { hasScenes: !!(sidecar ?? stories) });
+    const hasScenes = !!(sidecar ?? stories);
+    let made = synthesizeProps(file, exportName, project, { hasScenes });
+    const old = options.before && this.oldProps(made.exportName, project);
+    if (old && made.props.some(([name]) => !old.includes(name)))
+      made = synthesizeProps(file, exportName, project, { hasScenes, known: old });
     report.component = made.exportName === "default" ? path.basename(file).replace(/\..*$/, "") : made.exportName;
 
     progress("building");
@@ -170,7 +174,7 @@ class Run {
     measured.push(...(await this.sampleInteractions()));
 
     progress("finding causes");
-    const suspects = measured.filter(({ after, before }) => looksSlower(after, before));
+    const suspects = measured.filter(({ after, before }) => looksChanged(after, before));
     await this.confirm(suspects);
     await this.recheck(measured.filter((one) => !suspects.includes(one)));
     report.metrics = measured.map((one) => toMetric(one, budgets));
@@ -179,6 +183,19 @@ class Run {
       report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
     });
     this.finish(measured);
+  }
+
+  /** The names of what the old version gets when nobody gives it props; none when its types cannot be read. */
+  private oldProps(exportName: string, project: Project): string[] | undefined {
+    const { file, options } = this;
+    // The types it uses may have changed as well, but seldom do.
+    if (typeof options.before!.get(file) !== "string") return;
+    try {
+      return synthesizeProps(file, exportName, project, { overlay: options.before }).props.map(([name]) => name);
+    } catch (error) {
+      if (error instanceof UserError) return;
+      throw error;
+    }
   }
 
   /** Both versions in turns, so that a busy moment of the machine hits both. */
@@ -237,7 +254,7 @@ class Run {
     }
   }
 
-  /** Two pages with the same code can differ, so a slowdown has to show up again on new ones, whose samples replace the first. */
+  /** Two pages with the same code can differ, so a change has to show up again on new ones, whose samples replace the first. */
   private async confirm(suspects: Measured[]): Promise<void> {
     if (suspects.length) for (const stage of this.sides(0)) await this.replace(stage);
     for (const suspect of suspects) {
@@ -549,10 +566,10 @@ class Run {
     // What was only close to its limit was no cause to fix.
     const oldLimit = isCompared ? limitOf({ ...subject, cost: summarize(before) }) : 0;
     const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
-    const hasNew = causes.some(({ status }) => status === "new");
+
     // Only a number that moved tells a change from what the profiler happened to see this time.
     return causes.flatMap((cause): Finding[] => {
-      if (isFixed(cause)) return cause.ms >= oldLimit && (change === "faster" || (!isSteady && hasNew)) ? [cause] : [];
+      if (isFixed(cause)) return cause.ms >= oldLimit && change === "faster" ? [cause] : [];
       const wasThere = (isSteady && !(isCompared && isCounted(cause))) || (cause.id === "large-dom" && !hasGrown);
       return [wasThere ? { ...cause, status: "remaining" } : cause];
     });
@@ -587,6 +604,13 @@ class Run {
       status === "new" && (ALWAYS_FAILS.includes(id) || (ms > 0 && !metrics.some(({ name }) => name === metric)));
     const fails = failing.length || found.some(this.before ? isAdded : isBug);
     report.verdict = fails ? "fail" : "pass";
+    const { before } = this.options;
+    const edited = current.bundle.files.filter((file) => before?.get(file) !== undefined);
+    for (const finding of report.findings)
+      if (finding.status === "new" && finding.ms && finding.at && !edited.includes(finding.at.file)) {
+        finding.status = "worse";
+        finding.edited = edited.slice(0, 3).map((file) => ({ file, line: before!.editedLine(file) }));
+      }
   }
 }
 

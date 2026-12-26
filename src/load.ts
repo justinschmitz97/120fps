@@ -304,8 +304,8 @@ export class Loader {
       ...changes,
       get: (file) => (file === input.stories || file === input.sidecar ? undefined : changes.get(file)),
     };
-    const attempt = async ({ source, fallbacks }: Synthesized) => {
-      const stage = await this.open({ ...input, overlay, libraries: librariesOf(source) });
+    const attempt = async ({ source, fallbacks }: Synthesized, exportName: string) => {
+      const stage = await this.open({ ...input, exportName, overlay, libraries: librariesOf(source) });
       try {
         if (!(await stage.ready())) throw new UserError((await stage.takeErrors())[0]!.message);
         const { names } = await stage.addScenes(source, fallbacks);
@@ -322,10 +322,10 @@ export class Loader {
       }
     };
     try {
-      let old = await attempt(this.made);
       const own = synthesizeProps(input.file, input.exportName, input.project, { overlay });
+      let old = await attempt(this.made, own.exportName);
       if (own.source !== this.made.source && (old.problem || old.nodes < nodes / 2)) {
-        const second = await attempt(own);
+        const second = await attempt(own, own.exportName);
         const isBetter = !second.problem && second.nodes > old.nodes;
         await (isBetter ? old : second).stage.close();
         if (isBetter) old = second;

@@ -1562,6 +1562,40 @@ export default function Timers() {
       expect(code, output).toBe(1);
     });
 
+    it("names the edit that makes code cost more which did not change itself", async () => {
+      const list = (steps: number) =>
+        `import { Row } from "./Row";\n\nexport default function List() {\n  return <Row steps={${steps}} />;\n}\n`;
+      const root = tempDir({
+        "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+        "List.tsx": list(1),
+        "Row.tsx": `export function Row({ steps }: { steps: number }) {\n  let sum = 0;\n  for (let step = 0; step < steps; step++) sum += Math.sqrt(step);\n  return <p>{String(sum > 0)}</p>;\n}\n`,
+      });
+      commitAll(root);
+      write(root, { "List.tsx": list(4e7) });
+      const { code, reports, output } = await measure(root, "List.tsx", "--vs", "HEAD");
+      const [finding] = reports[0]!.findings;
+      expect(finding, output).toMatchObject({ status: "worse", edited: [{ file: "List.tsx", line: 4 }] });
+      expect(finding!.at!.file).toBe("Row.tsx");
+      expect(code, output).toBe(1);
+    });
+
+    it("gives both versions the props of the old one, apart from what the new one cannot do without", async () => {
+      const list = (props: string, text: string, rest = "", name = "List") =>
+        `export function ${name}({ ${props} }: { ${text}: string; tags?: string[] }) {\n${rest}  return <h2>{${text}}</h2>;\n}\n`;
+      const slow = "  if (tags) for (const end = performance.now() + 50; performance.now() < end; );\n";
+      const root = tempDir({
+        "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+        "List.tsx": list("title", "title").replace("; tags?: string[]", ""),
+      });
+      commitAll(root);
+      // Under another name it is still the only component of its file.
+      write(root, { "List.tsx": list("heading, tags", "heading", slow, "Titles") });
+      const { code, reports, output } = await measure(root, "List.tsx", "--vs", "HEAD");
+      expect(Object.keys(reports[0]!.given!), output).toEqual(["heading"]);
+      expect(reports[0]!.metrics.map(({ change }) => change)).toEqual(["same", "same"]);
+      expect(code, output).toBe(0);
+    });
+
     it("does not ask a server component for keys, since nothing there renders again", async () => {
       const root = tempDir({
         "package.json": '{ "dependencies": { "next": "15", "react": "19" } }',
