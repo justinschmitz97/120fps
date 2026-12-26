@@ -85,13 +85,17 @@
 ## interactions
 
 - choice depends on page only: same page → same controls, every run
-- order: submit, typing, 5 clicks, arrow keys and `<select>`, drag, Enter and
-  Escape, scrolling, other clicks, hovers
+- order: clicks that open a popup, submit, typing, other clicks, arrow keys and
+  `<select>`, drag, Enter and Escape, scrolling, late ones, hovers
+  - late: every button after the 5th, not submit
+  - late: same action, code, element, input type and tags around as an earlier
+    one, such as days of calendar, text fields of form
   - `<select>`: next option, `input` + `change` event; no key, same on every system
   - arrow keys: `listbox`, `menu`, `tablist`, `combobox`, `tab`, `menuitem` with
     key handler
   - dialog: Escape; `listbox`, `menu`, `tablist`: Escape too
-- first 8 measured; + ≤ 3 new ones per action that reveals them, ≤ 12 in all
+- first 8 measured, then ≤ 3 new ones per action that reveals them, ≤ 12 in all
+  - what action opened before what only got other text; one per action in turn
 - after 60 s: rest not tried
 - same control in every row of list counts once, before any limit; so do > 8
   equal siblings

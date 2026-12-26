@@ -5,7 +5,7 @@ import { bundle, type BundleInput } from "./bundle.js";
 import { compareSamples, isSame, isSamePlace, looksSlower, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
-import { discover, lookAt, perform, prepare, type Interaction } from "./interact.js";
+import { discover, inOrder, lookAt, perform, prepare, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
@@ -268,43 +268,62 @@ class Run {
   private async sampleInteractions(): Promise<Measured[]> {
     await remount(this.current);
     const { controls, untried } = await discover(this.current);
-    const queue = controls.slice(0, MAX_CONTROLS);
+    const firsts = controls.slice(0, MAX_CONTROLS);
     this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} controls are measured`);
     this.untried.push(...untried);
     this.atStart = [...controls.map(({ name }) => name), ...untried.map(({ control }) => control)];
-    const keysOf = ({ id, label, path }: Interaction) => [`${id} ${label || path}`, `${id} ${path}`];
+    const keysOf = ({ look, label, path }: Interaction) => [`${look} ${label || path}`, `${look} ${path}`];
     const known = new Set(controls.flatMap(keysOf));
+    // "Next" can turn into "Finish" at the same place, while a click on "Sort" only gives a row another text.
+    const isKnown = (one: Interaction) => keysOf(one).some((key, at) => (!at || one.isInRow) && known.has(key));
     if (this.before) {
       await remount(this.before);
       for (const control of (await discover(this.before)).controls) this.oldControls.set(control.name, control);
     }
     const measured: Measured[] = [];
     const deadline = Date.now() + INTERACTIONS_LIMIT_MS;
-    for (const interaction of queue) {
-      if (Date.now() > deadline) {
-        this.leaveOut([interaction], "the interactions took over a minute; run this file on its own");
-        continue;
+    const tryEach = async (interactions: Interaction[]) => {
+      const revealed: Interaction[] = [];
+      for (const interaction of interactions) {
+        if (Date.now() > deadline) {
+          this.leaveOut([interaction], "the interactions took over a minute; run this file on its own");
+          continue;
+        }
+        const result = unmeasured(
+          "interaction",
+          interaction.name,
+          async (stage) => {
+            // Where the last round left it, it would hover over the new element before anything is timed.
+            if (interaction.kind === "hover") await stage.page.mouse.move(-1, -1);
+            const control = this.controlOn(stage, interaction);
+            return control ? remount(stage).then(() => prepare(stage, control)) : false;
+          },
+          (stage) => perform(stage, this.controlOn(stage, interaction)!),
+        );
+        const fresh = (await this.interact(result, interaction)).filter((one) => !isKnown(one));
+        revealed.push(...inOrder(fresh));
+        if (result.after.length) measured.push(result);
       }
-      const result = unmeasured(
-        "interaction",
-        interaction.name,
-        async (stage) => {
-          // Where the last round left it, it would hover over the new element before anything is timed.
-          if (interaction.kind === "hover") await stage.page.mouse.move(-1, -1);
-          const control = this.controlOn(stage, interaction);
-          return control ? remount(stage).then(() => prepare(stage, control)) : false;
-        },
-        (stage) => perform(stage, this.controlOn(stage, interaction)!),
-      );
-      const revealed = await this.interact(result, interaction);
-      // "Next" can turn into "Finish" at the same place, while a click on "Sort" only gives a row another text.
-      const fresh = revealed.filter((one) => !keysOf(one).some((key, at) => (!at || one.isInRow) && known.has(key)));
-      const added = fresh.splice(0, Math.min(MAX_REVEALED, MAX_TRIED - queue.length));
-      for (const key of added.flatMap(keysOf)) known.add(key);
-      queue.push(...added);
-      this.leaveOut(fresh, `only ${MAX_REVEALED} controls that an action reveals and ${MAX_TRIED} in all are measured`);
-      if (result.after.length) measured.push(result);
+      return revealed;
+    };
+    const revealed = await tryEach(firsts);
+    const seconds: Interaction[] = [];
+    while (firsts.length + seconds.length < MAX_TRIED) {
+      const takenFrom = ({ after }: Interaction) => seconds.filter((one) => one.after === after).length;
+      // What a click opened, before what only changed; and from each first step one in turn.
+      const rankOf = (one: Interaction) => Number(known.has(keysOf(one)[1]!)) * MAX_TRIED + takenFrom(one);
+      const [next] = revealed
+        .filter((one) => !isKnown(one) && takenFrom(one) < MAX_REVEALED)
+        .sort((a, b) => rankOf(a) - rankOf(b));
+      if (!next) break;
+      seconds.push(next);
+      for (const key of keysOf(next)) known.add(key);
     }
+    this.leaveOut(
+      revealed.filter((one) => !isKnown(one)),
+      `only ${MAX_REVEALED} controls that an action reveals and ${MAX_TRIED} in all are measured`,
+    );
+    await tryEach(seconds);
     this.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
     await this.current.takeErrors();
     return measured;

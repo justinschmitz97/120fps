@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Report } from "../src/types.js";
-import { causes, lineOf, measure, reasons, tempDir, write } from "./files.js";
+import { causes, lineOf, measure, reasons, tempDir, VUE_SCRATCH, write } from "./files.js";
 import { commitAll, git } from "./git.js";
 
 const REACT = path.join(import.meta.dirname, "fixtures/react");
@@ -56,6 +56,29 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     expect(reports[0]!.verdict, output).toBe("fail");
     expect(causes(reports[0]!), output).toContain(`${id} ${file}:${lineOf(path.join(cwd, file), text)}`);
     expect(code, output).toBe(1);
+  });
+
+  it("does not blame the project's <Teleport> for what some other one shows", async () => {
+    const tables = `import { Teleport, h } from "vue";
+export const Table = () => h(Teleport, { to: "body" }, Array.from({ length: 700 }, (_, i) => h("p", { key: i }, Array.from({ length: 9 }, () => h("b", i)))));
+`;
+    const root = tempDir(
+      {
+        "package.json": manifest({ vue: "*", tables: "*" }),
+        ...installed("tables", tables),
+        "Page.vue": `<script setup>
+import * as tables from "tables";
+</script>
+<template>
+  <Teleport to="body"><p>Menu</p></Teleport>
+  <component :is="tables.Table" />
+</template>
+`,
+      },
+      VUE_SCRATCH,
+    );
+    const { reports, output } = await measure(root, "Page.vue");
+    expect(causes(reports[0]!), output).toEqual(["large-dom null"]);
   });
 
   it("does not ask for a cleanup that only a package could do", async () => {
@@ -545,16 +568,16 @@ const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id
     expect([...budgets]).toEqual(["mount 50", "update 16", "interaction 100"]);
   });
 
-  it("tries the main button first and every field, and times nothing that has no effect", async () => {
+  it("tries the main button first and look-alikes last, and times nothing that has no effect", async () => {
     const { reports } = await measure(REACT, "Form.tsx");
     expect(reports[0]!.metrics.slice(2).map(({ name }) => name)).toEqual([
       'click "Create account"',
       'type "Mail"',
-      'type "Name"',
-      'type "City"',
       'click "Close"',
       'drag "Card"',
       'press Enter in "Mail"',
+      'type "Name"',
+      'type "City"',
     ]);
     expect(listed(reports[0]!)).toEqual([
       'press Enter in "Name": only the first 8 controls are measured',
@@ -687,8 +710,8 @@ export default function Wizard() {
         'type "City"',
         'type "Name"',
         'type "City" → click "Paris"',
-        'type "City" → click "Accra"',
         'type "Name" → click "Hannah"',
+        'type "City" → click "Accra"',
       ],
       ["Shadow.tsx", 'click "Go"'],
       [
@@ -696,10 +719,10 @@ export default function Wizard() {
         'click "Buy"',
         'type "Seats"',
         'type "Code"',
-        'type "Coupon"',
         'click "Terms"',
         'click "Free"',
         'choose in "Country"',
+        'press Enter in "Seats"',
       ],
       ["Texts.tsx", 'click "Order …"'],
       ["Wizard.tsx", 'click "Next"', 'click "Next" → click "Finish"'],
@@ -714,6 +737,45 @@ export default function Wizard() {
     expect(byFile[1]!.notes).toContain(
       "Measured without what app/layout.tsx writes on <html> and <body>, since that does not run in a browser.",
     );
+  });
+
+  it("tries one day of a calendar, what opens a menu, and what is in the menu, before more of the same", async () => {
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Calendar.tsx": `import { useState } from "react";
+export default function Calendar() {
+  const [month, setMonth] = useState("December");
+  const [isOpen, open] = useState(false);
+  const [picked, pick] = useState("");
+  const week = (from: number) => (
+    <div>
+      {Array.from({ length: 7 }, (_, day) => <button key={day} onClick={() => pick(\`\${from + day}\`)}>Day {from + day}</button>)}
+    </div>
+  );
+  return (
+    <div>
+      <button onClick={() => setMonth("November")}>Previous</button>
+      <h2><button onClick={() => pick(month)}>{month}</button></h2>
+      {week(1)}
+      {week(8)}
+      <footer><button aria-haspopup="menu" onClick={() => open(true)}>View</button></footer>
+      {isOpen && ["Year", "Week"].map((view) => <button key={view} onClick={() => pick(view)}>{view}</button>)}
+      <p>{picked}</p>
+    </div>
+  );
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Calendar.tsx");
+    expect(
+      reports[0]!.metrics.slice(2).map(({ name }) => name),
+      output,
+    ).toEqual([
+      ...["View", "Previous", "December", "Day 1", "Day 2", "Day 3", "Day 4", "Day 5"].map((name) => `click "${name}"`),
+      ...['"View" → click "Year"', '"View" → click "Week"', '"Previous" → click "November"'].map(
+        (name) => `click ${name}`,
+      ),
+    ]);
   });
 
   it("takes the next row when the first is chosen already, and hovers last, in the old version too", async () => {
@@ -760,8 +822,9 @@ export const Tip = () => createElement("i", { onMouseEnter: () => console.log("n
     const { metrics } = reports[0]!;
     expect(metrics.slice(2).map(({ name }) => name)).toEqual([
       'click "Bob"',
+      'click "D"',
       'click "Bob" (2)',
-      ...["D", "E", "F", "G", "H"].map((name) => `click "${name}"`),
+      ...["E", "F", "G", "H"].map((name) => `click "${name}"`),
       'hover "Ada"',
     ]);
     expect(metrics.filter(({ before }) => before === null)).toEqual([]);

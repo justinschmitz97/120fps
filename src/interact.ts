@@ -15,8 +15,8 @@ export interface Interaction {
   text?: string;
   /** The control's own text without what a counter or a random id changes, to notice when another one is in its place. */
   label: string;
-  /** What it does: its action and the code behind it. */
-  id: string;
+  /** Its action, the code behind it and the tags around it: the same for all days of a calendar and most fields of a form. */
+  look: string;
   /** In a list, and where the pointer only passes, the text is what it holds, not which control it is. */
   isInRow: boolean;
   /** The same control in the next row, for when the first row is the one already chosen. */
@@ -31,7 +31,11 @@ const TEXTS = [
   ...Array.from({ length: 60 }, (_, index) => "1aA"[index % 3]!.repeat(index / 3 + 1)),
 ];
 
-const ORDER = [/^click submit/, /^type/, /^click/, /^(choose|press Arrow)/, /^drag/, /^press/, /^scroll/, /^late/, /^/];
+/** What opens a popup draws more than the rest. */
+const ORDER = [
+  ...[/^click opens/, /^click submit/, /^type/, /^click/, /^(choose|press Arrow)/, /^drag/, /^press/, /^scroll/],
+  ...[/^late/, /^/],
+];
 const NEVER: Record<string, string> = {
   upload: "no file is picked",
   drop: "only a drop target, so it is not dragged itself",
@@ -111,14 +115,16 @@ async function findControls(NEVER: Record<string, string>) {
       element.matches("button,a[href],input") ||
       /^(button|tab|menuitem.*|option|checkbox|switch|radio|combobox|link|treeitem|gridcell)$/.test(role);
     const isSubmit = submits && type === "submit";
-    const click = [isSubmit ? "click submit" : "click", ...arrows, ...scrollsOn(element)];
+    const opens = role === "combobox" || element.matches("[aria-haspopup]:not([aria-haspopup=false])");
+    const click = [isSubmit ? "click submit" : opens ? "click opens" : "click", ...arrows, ...scrollsOn(element)];
     if (isSubmit || (isControl && reactsToClick(element))) return click;
     if (element.matches("summary,input[type=checkbox],input[type=radio]")) return click;
     // What lies around a dialog only watches for clicks next to it, and a label passes them on.
     if (!element.matches("[role=presentation],[tabindex='-1'],form,label") && handlerOf(element, POINTER)) return click;
     return scrollsOn(element);
   };
-  type Found = { id: string; action: string; label: string; tag: string; code: string; path: number[]; place: string };
+  type Found = Pick<Interaction, "label" | "path" | "look"> &
+    Record<"id" | "action" | "tag" | "code" | "place", string>;
   /** By place and action, so that the rows of a list count once. */
   const found = new Map<string, Found & { reason?: string; count: number }>();
   for (const element of document.body.querySelectorAll("*")) {
@@ -150,30 +156,47 @@ async function findControls(NEVER: Record<string, string>) {
         const events = action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/;
         const handler = action === "hover" ? handlerOf(element, HOVER) : handlerOf(target, events);
         const [label, code] = [labelOf(element), String(handler ?? "")];
-        found.set(key, { id, action, label, tag, code, path: pathOf(element), place, reason, count: 1 });
+        const look = `${action} ${code} ${tag} ${type} ${place.replace(/[\d*]/g, "")}`;
+        found.set(key, { id, action, label, tag, code, look, path: pathOf(element), place, reason, count: 1 });
       }
     }
   }
   const { scrollHeight, clientHeight } = document.documentElement;
   const globals = [window, document].flatMap((target) => handlersOf(target));
+  const page = { action: "scroll y", look: "scroll y", tag: "the page" };
   if (scrollHeight > clientHeight && globals.some(([name]) => name === "scroll"))
-    found.set("", { id: "", action: "scroll y", label: "", tag: "the page", code: "", path: [], place: "", count: 1 });
+    found.set("", { ...page, id: "", label: "", code: "", path: [], place: "", count: 1 });
   const shortcuts = globals.flatMap(([name, handler]) => (name.startsWith("key") ? [String(handler)] : []));
   return { found: [...found.values()], shortcuts };
+}
+
+/** The main one first. What looks like an earlier one comes late, and so do all but 5 buttons: others get their turn. */
+export function inOrder<T extends { look: string }>(controls: T[]): T[] {
+  const rankOf = (look: string) => ORDER.findIndex((pattern) => pattern.test(look));
+  const seen = new Set<string>();
+  let buttons = 0;
+  const ranked = controls
+    .toSorted((a, b) => rankOf(a.look) - rankOf(b.look))
+    .map((control) => {
+      // Each form has one that sends it.
+      const isLate =
+        !/^click submit/.test(control.look) &&
+        (seen.has(control.look) || (/^click/.test(control.look) && ++buttons > 5));
+      seen.add(control.look);
+      return { control, rank: rankOf(isLate ? "late" : control.look) };
+    });
+  return ranked.sort((a, b) => a.rank - b.rank).map(({ control }) => control);
 }
 
 /** The controls a user can reach right now, the main one first, and those that are left out. */
 export async function discover(stage: Stage): Promise<{ controls: Interaction[]; untried: Report["untried"] }> {
   const { found, shortcuts } = await stage.run(findControls, NEVER);
-  // Of many buttons the first ones, so that keys and scrolling get their turn.
-  const lateClicks = found.filter(({ action, reason }) => action === "click" && !reason).slice(5);
-  const rankOf = (control: (typeof found)[number]) =>
-    ORDER.findIndex((pattern) => pattern.test(lateClicks.includes(control) ? "late" : control.action));
-  found.sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || rankOf(a) - rankOf(b));
+  const usable = inOrder(found.filter(({ reason }) => !reason));
+  const listed = [...usable, ...found.filter(({ reason }) => reason)].slice(0, 200);
   const timesUsed = new Map<string, number>();
   const controls = new Map<string, Interaction>();
   const untried: Report["untried"] = [];
-  for (const { id, action, label, tag, code, path: indexes, place, reason, count } of found.slice(0, 200)) {
+  for (const { id, action, label, tag, code, path: indexes, place, reason, count, look } of listed) {
     const [kind, key] = action.split(" ") as [Interaction["kind"], string?];
     // The text of whatever scrolls says nothing about it.
     const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
@@ -190,7 +213,7 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
       untried.push({ control: name, reason: count > 1 ? `${why} (${count} alike)` : why });
       continue;
     }
-    controls.set(id, { ...spot, kind, key, id: `${action} ${code}`, isInRow: place.includes("*") || kind === "hover" });
+    controls.set(id, { ...spot, kind, key, look, isInRow: place.includes("*") || kind === "hover" });
   }
   // Those of a library are no shortcuts: it notices how the user moves the focus.
   if (shortcuts.some((code) => locateCode(stage, code)))
@@ -286,7 +309,7 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
       const clear = free.find((at) => [element, null].includes(topmost(at)!.closest("a,button,input,select,textarea")));
       return clear ?? free[0] ?? `${topmost(spots[0]!)?.localName ?? "something"} covers it`;
     },
-    { ...interaction, after: undefined, id: undefined, TEXTS },
+    { ...interaction, after: undefined, look: undefined, TEXTS },
   );
   if (typeof point !== "object") return point ?? false;
   if (interaction.kind === "hover") hoverPoints.set(stage, [point.x, point.y]);
