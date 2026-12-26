@@ -100,7 +100,7 @@ export function findProject(file: string): Project {
   const library = libraryOf(file, dependencies);
   if (!/^(React|Preact|Vue)$/.test(library))
     throw new NothingToMeasure(
-      `${path.basename(file)} is a ${library} component. 120fps measures React, Preact and Vue components.`,
+      `${path.basename(file)} is written for ${library}. 120fps measures React, Preact and Vue components.`,
     );
   const vue = library === "Vue" && packageDirectory("vue", root);
   const version = vue ? readPackage(vue).version : (dependencies.vue ?? "");
@@ -117,8 +117,11 @@ export function findProject(file: string): Project {
 }
 
 export function checkInstalled(project: Project): void {
-  const name = project.isPreact ? "preact" : project.framework;
-  if (packageDirectory(name, project.root)) return;
+  const needed = [project.isPreact ? "preact" : project.framework];
+  // Every build for it takes files from there.
+  if ("@docusaurus/core" in project.dependencies) needed.push("@docusaurus/core");
+  const name = needed.find((one) => !packageDirectory(one, project.root));
+  if (!name) return;
   if (firstExisting(project.workspace, [".pnp.cjs"]))
     throw new UserError("120fps needs a node_modules folder, but this project uses Yarn Plug'n'Play.", {
       kind: "setup",

@@ -111,6 +111,16 @@ it.each([
   expect(() => checkInstalled({ ...project, root: tmpdir(), workspace: project.root })).toThrow(message);
 });
 
+it("asks for Docusaurus, whose files every build needs, when package.json has it", () => {
+  const root = tempDir({ "package.json": '{ "dependencies": { "react": "*", "@docusaurus/core": "3" } }' });
+  expect(() => checkInstalled(findProject(path.join(root, "Go.tsx")))).toThrow(
+    expect.objectContaining({
+      message: "@docusaurus/core is not installed in this project.",
+      details: { kind: "setup", fix: "Run: pnpm install" },
+    }),
+  );
+});
+
 describe("telling which library a file is written for", () => {
   const app = tempDir({
     "package.json": JSON.stringify({ dependencies: { react: "*", preact: "*" } }),
