@@ -8,7 +8,7 @@ import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, typ
 import { routeOf } from "./shims.js";
 
 /** Browser stand-ins for the parts of Nuxt that need a running Nuxt app. Anything else from `#app` does nothing. */
-const APP = `import { ref, h, reactive } from "vue";
+const APP = `import { ref, h, reactive, unref } from "vue";
 const states = new Map([["color-mode", ref({ preference: "system", value: "light", unknown: false, forced: false })]]);
 export const useState = (key, init) => { const id = typeof key === "string" ? key : String(init ?? key); if (!states.has(id)) states.set(id, ref((typeof key === "function" ? key : init)?.())); return states.get(id); };
 const route = { path: "/", fullPath: "/", name: "index", params: PARAMS, query: {}, hash: "", meta: {}, matched: [] };
@@ -20,8 +20,14 @@ export const useAppConfig = () => reactive(appConfig);
 // Hoisted, because the app config that calls it is loaded by this very module.
 export function defineAppConfig(config) { return config; }
 export const useNuxtApp = () => ({ provide() {}, hook() {}, callHook: async () => {}, hooks: { hook() {}, hookOnce() {}, callHook: async () => {} }, payload: { data: {} }, isHydrating: false, runWithContext: (f) => f() });
-const request = () => { const result = { data: ref(null), error: ref(null), pending: ref(false), status: ref("success"), refresh: async () => {}, execute: async () => {}, clear() {} }; return Object.assign(Promise.resolve(result), result); };
-export const useFetch = request, useLazyFetch = request, useAsyncData = request, useLazyAsyncData = request;
+const NO_DATA = "useFetch or useAsyncData got no data, so what shows it is empty. To give it some, set globalThis.$fetch in 120fps.setup.ts.";
+const request = (handler, options) => {
+  const result = { data: ref(options?.default?.() ?? null), error: ref(null), pending: ref(false), status: ref("success"), refresh: async () => {}, execute: async () => {}, clear() {} };
+  const answer = Promise.resolve().then(handler).then((value) => { if (value != null) result.data.value = options?.transform?.(value) ?? value; else if (!__fps.notes.includes(NO_DATA)) __fps.notes.push(NO_DATA); }, (error) => { result.error.value = error; });
+  return Object.assign(answer.then(() => result), result);
+};
+export const useAsyncData = (...args) => request(...(typeof args[0] === "function" ? args : args.slice(1))), useLazyAsyncData = useAsyncData;
+export const useFetch = (url, options) => request(() => globalThis.$fetch(typeof url === "function" ? url() : unref(url), options), options), useLazyFetch = useFetch;
 export const useNuxtData = () => ({ data: ref(null) });
 export const useCookie = (_, options) => ref(options?.default?.());
 export const useError = () => ref(null);

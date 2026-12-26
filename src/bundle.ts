@@ -505,7 +505,7 @@ function entrySource(input: BundleInput, styleCount: number): string {
     isVue
       ? `import * as vue from "vue";
 import { start } from ${from(path.join(RUNTIME, "vue.js"))};
-await start({ vue, ${given}, install: [${wraps}] });`
+await start({ vue, ${given}, isNuxt: ${"nuxt" in project.dependencies}, install: [${wraps}] });`
       : `import * as React from "react";
 import { anyValue as any } from ${from(path.join(RUNTIME, "values.js"))};
 import { flushSync } from "react-dom";
