@@ -5,17 +5,21 @@ const LIST =
 const TEXT =
   /^(name|title|label|text|value|content|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
 const NUMBER =
-  /(count|total|price|amount|quantity|index|size|progress|percent|score|rating|average|(percent|us|cover|(?<![a-z]))age|width|height|length|page|pages|step|max|min|duration|delay)$/i;
+  /(count|total|price|amount|balance|quantity|qty|index|size|progress|percent|score|rating|average|(percent|us|cover|(?<![a-z]))age|width|height|length|page|pages|step|max|min|duration|delay)$/i;
 const DATE_WORD =
   /(date|time|timestamp|deadline|birthday|since|until|updated|created|joined|expires|expiry|due|modified|published|_at|_on)$|^(date|start$|end$|day$|month$)/i;
 export const IMAGE =
   /^(src|srcset)$|(image|avatar|photo|picture|logo|poster|thumbnail|cover)(url|src|uri)?$|[a-z]Src$/i;
+/** `currency_code` reads like `currencyCode`. */
+export const camelCase = (name: string) => name.replace(/(?<=[a-z0-9])_([a-z])/g, (_, next: string) => next.toUpperCase());
+/** What narrows a list down, where any made-up text would hide every row. */
+export const QUERY = /(query|search|filter|keyword)(Text|Term|String)?$|^q$/i;
 export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const FLAG =
   /^(is|has|can|should|show|hide)[A-Z]|^(disabled|loading|active|checked|selected|open|error|completed|done)$/;
 /** Calls the harness, React and Vue make to find out what an object is. */
 const PROBED =
-  /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|key|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
+  /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
 
 export function isDate(name: string): boolean {
   return (
@@ -28,16 +32,18 @@ export function isDate(name: string): boolean {
 type Compared = Record<string, string[]>;
 
 /** What `name` says about a value; `list` when the code calls a list method on it; `depth` counts the values around it. */
-export function anyValue(name: string, index = 0, list = LIST.test(name), depth = 0, compared: Compared = {}): unknown {
+export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 0, compared: Compared = {}): unknown {
+  const name = camelCase(key);
   if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
   if (name === "children") return "Text";
-  if (!list && Object.hasOwn(compared, name)) return compared[name]![index % compared[name]!.length];
+  if (!list && Object.hasOwn(compared, key)) return compared[key]![index % compared[key]!.length];
   // Code that walks a tree would never get to the end of one that grows while it is read.
   const length = depth ? (depth < 3 ? 3 : 0) : 20;
   const itemName = name.replace(/s$/, "") || name;
   if (list) return Array.from({ length }, (_, item) => itemValue(itemName, item, depth + 1, compared));
   if (/^[A-Z]\w*$|[iI]con$|[cC]omponent$/.test(name)) return () => null;
   if (FLAG.test(name)) return false;
+  if (QUERY.test(name)) return unknownValue("", name, index, depth, compared);
   if (isDate(name)) return new Date(1.7e12 + index * 864e5).toISOString().slice(0, /^month$/i.test(name) ? 7 : 24);
   if (NUMBER.test(name)) return index + 1;
   if (IMAGE.test(name)) return PIXEL;
