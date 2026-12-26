@@ -23,8 +23,9 @@ First match wins:
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
 - `Card` shows no text and nothing painted, file has ≥ 2 more exports
   `Card…`: `skip`, names parts + file to write
-- same for ≤ 5 nodes around a lone `ReactNode` child, when parts are named
+- same when a lone made-up `ReactNode` text is all it shows and parts are named
   `…Content`, `…Item`, `…Header`, `…Title`, `…Trigger`, `…Fallback`
+  - file has a hook, handler or `this.state`: measured
 
 ## made up values
 

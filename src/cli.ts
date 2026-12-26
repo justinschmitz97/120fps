@@ -145,8 +145,8 @@ async function main(): Promise<number> {
       );
     if (positionals.length && targets.length === 1 && !changes && report.metrics.length) {
       if (report.verdict === "pass" && report.props.startsWith("made up"))
-        report.notes.push(`The props were made up. To measure with real ones: ${COMMAND} ${name} --init`);
-      report.notes.push(`After a change: ${COMMAND} ${name} --vs HEAD`);
+        report.next.push(`The props were made up. To measure with real ones: ${COMMAND} ${name} --init`);
+      report.next.push(`After a change: ${COMMAND} ${name} --vs HEAD`);
     }
     const { base: fileName, name: stem } = path.parse(target.file);
     const imports = [stem, fileName].flatMap((end) => [`/${end}"`, `/${end}'`]);
@@ -272,8 +272,7 @@ function expand(target: string, { isBeside, isComponent }: Compare, example: () 
   // A name without an extension was meant to be a folder.
   const candidates = sourcesIn(".").map((file) => (path.extname(name) ? file : path.dirname(file)));
   // The same path in several packages: each of them may be the one.
-  const tail = path.normalize(`/${name}`);
-  const same = candidates.filter((file) => path.normalize(`/${file}`).endsWith(tail));
+  const same = candidates.filter((file) => path.normalize(`/${file}`).endsWith(path.normalize(`/${name}`)));
   const similar = same.length ? [...new Set(same)].slice(0, 5) : [closest(name, candidates) ?? []].flat();
   const names = similar.map((file) => argument(file, exportName)).join(" or ");
   const fix = names ? `Did you mean ${names}?` : "Give the path from this folder.";
@@ -342,7 +341,6 @@ main()
   .catch((thrown) => {
     status("");
     const file = (thrown instanceof UserError && thrown.file) || "";
-
     // What reaches this place without a kind of its own is about the command.
     const usage = { kind: "usage" as const, fix: `All options: ${COMMAND} --help` };
     const report = format.tidy({ ...format.emptyReport(file), error: { ...usage, ...format.describeError(thrown) } });

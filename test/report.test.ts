@@ -28,6 +28,7 @@ const report = (overrides: Partial<Report>): Report => ({
   findings: [],
   untried: [],
   notes: [],
+  next: [],
   ...overrides,
 });
 const metric = (name: string, total: number, overrides: Partial<Metric> = {}): Metric => ({
@@ -60,6 +61,7 @@ describe("the report", () => {
     const shown = lines({ metrics: [metric("mount", 8)], notes: ["Wrapped in providers from main.tsx."] });
     expect(shown[0]).toBe("PASS src/Table.tsx");
     expect(shown).toEqual(expect.arrayContaining(["mount 8.0 ms", "note: Wrapped in providers from main.tsx."]));
+    expect(lines({ next: ["After a change: npx 120fps"] })).toContain("note: After a change: npx 120fps");
   });
 
   it("shows a failure with the budget, the cause, its place and the fix", () => {
@@ -161,6 +163,8 @@ describe("the report", () => {
 
   it.each([
     ["what the system refuses", { code: "ENOSPC" }, "setup", "The disk is full"],
+    ["a file in place of a folder", { code: "ENOTDIR" }, "setup", "One of its folders is a file"],
+    ["a disk that cannot be written", { code: "EROFS" }, "setup", "The disk is read-only"],
     ["a browser that does not start", new UserError("No browser.", { kind: "setup" }), "setup", "No browser."],
   ])("calls %s a fault of the machine and says where to report it", (_, thrown, kind, message) => {
     const error = describeError(thrown);

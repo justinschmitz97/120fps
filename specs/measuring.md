@@ -39,9 +39,9 @@
     - nothing around the fallback: `skip`
   - unless path says so, such as `Skeleton.tsx`: only a loading state, login or
     message that data is missing or failed to load
-  - list that component itself writes has no rows
 - navigation, new tabs and iframes blocked; no `document.startViewTransition`
-- `location.reload()`, `window.close()` or other page without a click: exception
+- `location.reload()`, `window.close()`, other page without an action: exception
+  with line and state to set up; by an action: that one not timed, with address
 - exception with "undefined" after a stubbed server action: note with line
 - exception from package alone, after component was removed: ignored
 - `120fps.setup.tsx`: exported `setup()` runs before first render
@@ -130,8 +130,11 @@
   one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
-- all but scrolling: no change on page, no error, within budget and 100 ms,
-  not slower than old version: not timed; one round is enough, not with `--vs`
+- all but scrolling: no change on page and no code of the project that handles
+  it, on control or around, within budget and 100 ms, not slower than old version:
+  not timed; one round is enough, not with `--vs`
+  - handler with an empty body: no code
+  - so canvas, request or storage of the project: timed
   - counts: text or elements drawn, even if back at once; attributes, values
   - does not: what changes without it, ripple, focus or page scroll of a click
 - every control left out: in `untried` with name and reason

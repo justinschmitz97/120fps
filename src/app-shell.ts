@@ -135,6 +135,8 @@ function reactShell(
 ): string | undefined {
   const chain = nestedProviders(tree)
     .map(({ openingElement }) => openingElement)
+    // On the server it finds out the locale itself; here a made-up one takes its place.
+    .filter((element) => !/^<NextIntlClientProvider(?![^]*\slocale=)/.test(element.getText()))
     .filter((element) => !present.has(element.tagName.getText()));
   const sheets = globalStyles(tree).filter((element) => !present.has(element.tagName.getText()));
   const [first] = [...chain, ...sheets];

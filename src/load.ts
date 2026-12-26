@@ -43,17 +43,15 @@ const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z
 const PREVIEW_SETUP = /decorators|initialGlobals|loaders/;
 
 export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
-/** Hooks and handlers only work in client components. */
+/** Hooks, handlers and state only work in client components. */
+const ACTS = /\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=|\bthis\.state\b/;
 const isServerOnly = ({ file, project }: BundleInput) =>
   "next" in project.dependencies &&
   /^(src\/)?app\//.test(posix(path.relative(project.root, file))) &&
-  !/^\s*["']use client["']|\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=/m.test(readFileSync(file, "utf8"));
+  !RegExp(`^\\s*["']use client["']|${ACTS.source}`, "m").test(readFileSync(file, "utf8"));
 
 const onlyOnServer = ({ file, project }: BundleInput, why: string) =>
   new NothingToMeasure(`${why}, so this component cannot run in a browser. ${measureInstead(file, project)}`);
-
-const linesUpTo = ({ file, line }: Location, count: number) =>
-  readFileSync(file, "utf8").split("\n", line).slice(-count).join("\n");
 
 const LEADS_AWAY = /^(<Navigate\b|([\w$]+\??\.)*\$?(redirect|navigate(To)?|router\??\.(push|replace))\()/;
 const RUNS_AT_ONCE = /(Effect|[Mm]emo|Mount(ed)?|forwardRef|then)$/;
@@ -117,13 +115,12 @@ export class Loader {
       // The first scene is the typical one; a clearly slower one is where the problem is.
       const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
       const chosen = slowest.cost > typical.cost * 1.25 + 4 ? slowest : typical;
-      // `<Card>` or `<Tabs>` around a made-up text is no scene of its parts.
+      // `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts.
       const { parts = [], props } = this.made;
       const hasSlots =
         parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
-      const isFrame =
-        hasSlots && chosen.nodes <= 5 && props.every(([name, value]) => name === "children" && value === '"Text"');
-      if (isFrame && !input.sidecar && !input.stories) {
+      const isText = chosen.isBare && props.every(([name, value]) => name === "children" && value === '"Text"');
+      if (hasSlots && isText && !input.sidecar && !input.stories && !ACTS.test(readFileSync(input.file, "utf8"))) {
         await stage.close();
         throw this.explain(input, stage);
       }
@@ -178,7 +175,7 @@ export class Loader {
     const init = `${COMMAND} ${this.report.file} --init`;
     if (!error && sidecar) return new UserError(`It renders nothing with the props in ${sidecar}.`, { kind: "render" });
     const { parts = [] } = this.made;
-    if (!error && parts.length > 1) {
+    if (!error && parts.length > 1 && madeUp.includes("children")) {
       const { name, ext } = path.parse(input.file);
       const { component } = this.report;
       const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: export default () => <${component}>…</${component}>;`;
@@ -208,14 +205,16 @@ export class Loader {
       });
     // With none of the props near the failing line, other values for them would change nothing.
     const names = ["props", ...this.made.props.map(([name]) => name)].join("|");
-    const near = at && linesUpTo(at, 5);
-    const props = sidecar
-      ? `Check the props in ${sidecar}.`
-      : !this.made.props.length
-        ? `It takes no props, so this comes from its own code or ${read ? `from what ${read} gives it. ${elsewhere}` : "a package it imports."}`
-        : near !== undefined && !new RegExp(`\\b(${names})\\b`).test(near)
-          ? `No prop is used there, so the value comes from a module, a context or a store. ${elsewhere}`
-          : `Give it real props${values && ` instead of ${values}`}: ${init}`;
+    const near = at && contentOf(at.file)?.split("\n", at.line).slice(-5).join("\n");
+    const props = /^It .* by itself, so/.test(error.message)
+      ? `Without the state that line checks, like a signed-in user, it does the same for everybody. ${elsewhere}`
+      : sidecar
+        ? `Check the props in ${sidecar}.`
+        : !this.made.props.length
+          ? `It takes no props, so this comes from its own code or ${read ? `from what ${read} gives it. ${elsewhere}` : "a package it imports."}`
+          : near !== undefined && !new RegExp(`\\b(${names})\\b`).test(near)
+            ? `No prop is used there, so the value comes from a module, a context or a store. ${elsewhere}`
+            : `Give it real props${values && ` instead of ${values}`}: ${init}`;
     const fix = explainError(error.message, input, at) ?? props;
     return new UserError(error.message, { kind: "render", at, fix });
   }
@@ -234,11 +233,10 @@ export class Loader {
     if (preview && !input.shell?.has(preview) && PREVIEW_SETUP.test(readFileSync(preview, "utf8")))
       report.notes.push(`The story renders without the decorators, loaders and globals of ${relative(preview)}.`);
 
-    const { lacks, waitsFor, hasOthers, hasEmptyList } = scene;
+    const { lacks, waitsFor, hasOthers } = scene;
     const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
     if (parts && !hasOthers) throw onlyOnServer(input, `It only shows the fallback of ${parts}, an async component`);
-    let missing = hasEmptyList && "A list in it is empty, so what a row costs was not measured.";
-    if (waitsFor.length) missing = `Of ${parts || "what a <Suspense> holds"}, only the fallback was measured.`;
+    let missing = waitsFor.length && `Of ${parts || "what a <Suspense> holds"}, only the fallback was measured.`;
     if (lacks && !parts && !IS_MEANT.test(relative(input.file))) missing = `Only ${lacks} was measured.`;
     // Requests that nobody answers have a remedy in a note of their own.
     const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
@@ -398,7 +396,8 @@ const lookAt = (stage: Stage, isPatient: boolean) =>
     const deadline = performance.now() + (isPatient ? 1500 : 0);
     while (/^(nothing|a loading state)$/.test(lacks() ?? "") && performance.now() < deadline)
       await new Promise((done) => setTimeout(done, 50));
-    return { nodes: domNodes(), unknown: unknownTags(), lacks: lacks(), ...window.__fps.adapter.gaps() };
+    const isBare = document.body.textContent === "Text" && !document.querySelector("body :is(img,svg,canvas,input)");
+    return { nodes: domNodes(), isBare, unknown: unknownTags(), lacks: lacks(), ...window.__fps.adapter.gaps() };
   }, isPatient);
 
 /** The providers' own markup is not the component's. */

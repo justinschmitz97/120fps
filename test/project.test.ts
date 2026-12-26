@@ -645,6 +645,10 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const load = (plugin: string) => loadPostcss(findProject(path.join(app(plugin), "Card.jsx")));
     expect(await load("css-tools/nesting")).toEqual({ plugins: [{ postcssPlugin: "nesting" }] });
     await expect(load("css-tools/gone")).rejects.toThrow('"css-tools/gone" from postcss.config.cjs is not installed');
+    const broken = tempDir({ "package.json": react(), "postcss.config.mjs": `throw new Error("no colors");` });
+    await expect(loadPostcss(findProject(path.join(broken, "Card.jsx")))).rejects.toThrow(
+      "postcss.config.mjs fails: no colors",
+    );
   });
 
   it("asks to build a workspace package whose sources have only a folder of that name", async () => {
@@ -1141,6 +1145,20 @@ it("says which attribute of <html> it could not work out in the page", () => {
   expect(page.notes).toEqual([
     expect.stringMatching(/^Measured without what app\/layout\.jsx writes on <html> as className, .*\.setup\.tsx\. /),
   ]);
+});
+
+it.each([
+  ["", false],
+  [' locale="de"', true],
+])("takes next-intl's provider from the layout only with its locale: <NextIntlClientProvider%s>", (locale, isTaken) => {
+  const root = tempDir({
+    "package.json": `{ "dependencies": { "next": "*", "react": "*" } }`,
+    "app/layout.jsx": `import { NextIntlClientProvider } from "next-intl";
+import { ThemeProvider } from "./theme";
+export default ({ children }) => <NextIntlClientProvider${locale}><ThemeProvider>{children}</ThemeProvider></NextIntlClientProvider>;`,
+  });
+  const [source] = findAppShell(findProject(path.join(root, "src/Card.jsx"))).shell!.values();
+  expect([source!.includes("<ThemeProvider>"), source!.includes("<NextIntl")]).toEqual([true, isTaken]);
 });
 
 it("sets up each plugin of a Vue app on its own, and keeps the condition around one", () => {

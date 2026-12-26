@@ -18,8 +18,9 @@ const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.$
 export async function loadPostcss(project: Project): Promise<{ plugins: any[] } | undefined> {
   const file = nearest(project.root, CONFIGS, project);
   if (!file) return;
-  const exported = await importFile(file);
-  const config = typeof exported === "function" ? await exported({ env: "production" }) : exported;
+  const config = await importFile(file)
+    .then((exported) => (typeof exported === "function" ? exported({ env: "production" }) : exported))
+    .catch((error) => Promise.reject(new Error(`${path.basename(file)} fails: ${error.message}`)));
   const entries: unknown[] = Array.isArray(config.plugins)
     ? config.plugins
     : Object.entries(config.plugins ?? {}).filter(([, options]) => options !== false);

@@ -84,6 +84,8 @@ export interface Report {
   /** Controls that were found, but not measured. */
   untried: { control: string; reason: string }[];
   notes: string[];
+  /** What to run after this. */
+  next: string[];
   error?: { kind?: ErrorKind; message: string; at?: Location; fix?: string };
 }
 
