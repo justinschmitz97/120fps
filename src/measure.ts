@@ -352,8 +352,8 @@ class Run {
         if (!this.controlOn(stage, interaction)) continue;
         try {
           let state = await result.prepare(stage);
-          // An earlier control left something behind that outlives the component, like a dismissed banner.
-          if (!state) state = await result.prepare((stage = await this.replace(stage)));
+          // A lazy part had yet to load, or an earlier control left something behind, like a dismissed banner.
+          state ||= (await result.prepare(stage)) || (await result.prepare((stage = await this.replace(stage))));
           if (state !== true && stage === this.before) {
             this.oldControls.delete(name);
             continue;
