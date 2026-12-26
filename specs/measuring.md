@@ -115,6 +115,7 @@
 - one control may get several actions: click, scroll and hover
 - hover: elements with a `mouseenter`, `mouseover` or `mousemove` handler, or its
   pointer event, of project; what it reveals is not tried
+  - second round < 10 ms and < 1/4 of budget, no `--vs`: only that one counts
   - at a point where nothing covers it, like a click
 - clicks: only where control or something around it listens; at point where
   nothing covers it
