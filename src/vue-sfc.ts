@@ -60,14 +60,19 @@ function wrappersIn(node: TemplateNode | undefined): TemplateNode[] {
   return node && /provider$|^[uv]-?app$/i.test(tag) ? [node, ...inner] : inner;
 }
 
-function parse(source: string, root: string): { code: string; template?: TemplateNode } {
-  type Block = { content: string; ast?: TemplateNode } | null;
-  let compiler: { parse(source: string): { descriptor: Record<"script" | "scriptSetup" | "template", Block> } };
+/** Of the project's Vue, also the one that pnpm keeps out of sight because only Nuxt depends on it. */
+export function compilerSfc(root: string) {
   try {
-    compiler = createRequire(import.meta.url)(`${packageDirectory("vue", root)}/compiler-sfc`);
+    return createRequire(import.meta.url)(`${packageDirectory("vue", root)}/compiler-sfc`);
   } catch {
     throw new UserError("Vue 3 is not installed in this project. Install its dependencies first.");
   }
+}
+
+function parse(source: string, root: string): { code: string; template?: TemplateNode } {
+  type Block = { content: string; ast?: TemplateNode } | null;
+  const compiler: { parse(source: string): { descriptor: Record<"script" | "scriptSetup" | "template", Block> } } =
+    compilerSfc(root);
   const { script, scriptSetup, template } = compiler.parse(source).descriptor;
   return { code: [script?.content, scriptSetup?.content].filter(Boolean).join("\n"), template: template?.ast };
 }

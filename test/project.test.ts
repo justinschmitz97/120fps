@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vite from "vite";
@@ -235,6 +236,18 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       "src/Card.jsx": `export default () => <p />;`,
     });
     expect(await scriptOf(root, "src/Card.jsx")).toContain("by React 16");
+  });
+
+  it("compiles with the Vue that pnpm hides from a Nuxt project's root", async () => {
+    const compiler = JSON.stringify(createRequire(import.meta.url).resolve("vue/compiler-sfc"));
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "node_modules/.pnpm/node_modules/vue/package.json": '{ "version": "3.5.0" }',
+      // Says who compiled; the Vue above the root would leave the template as it is.
+      "node_modules/.pnpm/node_modules/vue/compiler-sfc.js": `const vue = require(${compiler}); module.exports = { ...vue, parse: (source, options) => vue.parse(source.replace("by the root", "by the project"), options) };`,
+      "src/Card.vue": "<template><p>compiled by the root</p></template>",
+    });
+    expect(await scriptOf(root, "src/Card.vue")).toContain("compiled by the project");
   });
 
   it("gives a static image its size as Next does, to require() too", async () => {

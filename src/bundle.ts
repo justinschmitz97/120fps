@@ -30,6 +30,7 @@ import {
 import { allProviders, shellId } from "./providers.js";
 import { shimPlugin, webpackStyleImports } from "./shims.js";
 import { NothingToMeasure, UserError, type Location } from "./types.js";
+import { compilerSfc } from "./vue-sfc.js";
 
 export interface BundleInput {
   file: string;
@@ -288,7 +289,9 @@ async function bundlerAliases({ root }: Project, notes: string[]): Promise<Alias
 async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promise<Plugin[]> {
   if (project.framework !== "vue") return [];
   // Projects on webpack, Rspack or the Vue CLI do not have it, and Nuxt has it several packages deep.
-  const plugins = own ? [] : [(await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default()];
+  const vue = own ? undefined : (await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default;
+  // Left to itself it looks the compiler up from the root, where a Nuxt project has no Vue.
+  const plugins = vue ? [vue({ compiler: compilerSfc(project.root) })] : [];
   if (!/\.[jt]sx$/.test(file) || own?.some(({ name }) => name === "vite:vue-jsx")) return plugins;
   const name = "@vitejs/plugin-vue-jsx";
   const vueJsx = await importPackage(name, project.root);
