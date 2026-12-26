@@ -17,9 +17,8 @@ const page = anyValue("page"); const props = new Proxy({ errors: {}, flash: {} }
 export const usePage = () => ({ props, url: PATH, component: "", version: "" }); export const Head = () => null;`;
 
 /** Its own hooks and components, signed in with a made-up user in place of the script they load from the network. */
-const clerk = (
-  name: string,
-) => `export * from "${name}"; import { ClerkProvider as Provider } from "${name}"; import { createElement as h } from "react"; import { anyValue } from ${VALUES};
+const clerk = (name: string) => `export * from "${name}";
+import { ClerkProvider as Provider } from "${name}"; import { createElement as h } from "react"; import { anyValue } from ${VALUES};
 const done = new Proxy(async () => ({ error: null }), { get: (_, key) => (key === Symbol.toPrimitive ? () => "" : typeof key === "symbol" || key === "then" ? undefined : done) });
 const made = (name, own) => { const any = anyValue(name); return new Proxy(own, { get: (_, key) => (key in own ? own[key] : /^(add|attempt|create|delete|disable|get|prepare|remove|set|update)[A-Z]/.test(String(key)) ? done : any[key]) }); };
 const actions = (own) => new Proxy(own, { get: (_, key) => (key in own ? own[key] : done[key]) });

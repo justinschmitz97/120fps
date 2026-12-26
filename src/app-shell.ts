@@ -50,7 +50,7 @@ export function findDocumentAttributes(project: Project, notes: string[], compon
   const files = [page ?? [], layouts, findEntry(project) ?? []].flat();
   const hidden = /<!--[^]*?-->|<script\b[^>]*[^/]>[^]*?<\/script>/g;
   const texts = new Map(files.map((file) => [file, readFileSync(file, "utf8").replace(hidden, "")]));
-  const sheet = /<link\b(?=[^>]*(?:stylesheet|fonts\.googleapis))[^>]*?href=["']((?:https?:)?\/\/[^"'?]+)/g;
+  const sheet = /<link\b(?=[^>]*(?:stylesheet|fonts\.googleapis\.com\/\w))[^>]*?href=["']((?:https?:)?\/\/[^"'?]+)/g;
   const remote = [...new Set(captured([...texts.values()].join(), sheet))].join(", ");
   if (remote)
     notes.push(

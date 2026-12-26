@@ -278,7 +278,7 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
   it("takes the classes of index.html and names the stylesheets it links from elsewhere", async () => {
     const root = tempDir({
       "package.json": react(),
-      "index.html": `<html lang=de class="<%= theme %>"><head><link rel="stylesheet" href="//fonts.test/a.css?v=1">
+      "index.html": `<html lang=de class="<%= theme %>"><head><link rel="stylesheet" href="//fonts.test/a.css?v=1"><link rel="preconnect" href="https://fonts.googleapis.com">
 <script>const page = '<body class="other">';</script></head><body class="font-sans [&>p]:m-1" data-side="left" data-mode='{{ mode }}' onload="go()"></body></html>`,
       "src/Card.jsx": `export default () => <p />;`,
     });
@@ -317,6 +317,8 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const root = tempDir({
       "package.json": react({ next: "*", "babel-plugin-react-compiler": "*" }),
       ".env": "ONLY_IN_DOTENV=from-dotenv\nBUN_PUBLIC_A=from-bun\n",
+      // Left from before the move to Next.js.
+      "index.html": `<html><link rel="stylesheet" href="https://fonts.test/a.css"></html>`,
       "next.config.mjs": `console.log("printed by the config");
         globalThis.timesRead = (globalThis.timesRead ?? 0) + 1;
         process.env.NEXT_PUBLIC_VERSION = "version from the config";

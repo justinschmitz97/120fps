@@ -264,7 +264,9 @@ const SHEETS = [
 const firstMatch = (directory: string, patterns: string[]): string | undefined =>
   patterns.flatMap((pattern) => filesIn(directory, pattern))[0];
 
-export const findPage = ({ appRoot }: Project) => firstExisting(appRoot, ["index.html", "public/index.html"]);
+/** Next.js has none, though one may be left from before. */
+export const findPage = ({ appRoot, dependencies }: Project) =>
+  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html"]);
 export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);
 
 /** Files that index.html loads itself. */

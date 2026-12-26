@@ -157,7 +157,7 @@
   - missing font file, remote `@import`: no error
 - `@import` of CSS that does not resolve: names it and stylesheet that has it
 - `<html>` + `<body>`: `class`, `lang`, `dir`, `data-*`
-  - from `index.html` | `public/index.html`, without placeholders
+  - from `index.html` | `public/index.html`, without placeholders; not in Next.js
   - from root layout | `_document` | entry file: values and spreads
     - needs parameter, `await` or a hook: left out
     - `cn(…)`, `[…].filter(…).join(" ")` or template with such a part: the other
