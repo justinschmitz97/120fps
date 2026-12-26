@@ -4,8 +4,9 @@ import type { Plugin, UserConfig } from "vite";
 import { exportsOf } from "./compare.js";
 import { contentOf, filesIn } from "./env.js";
 import { withoutExit } from "./guard.js";
-import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, type Project } from "./project.js";
+import { firstExisting, importPackage, mappedPaths, packageDirectory, posix } from "./project.js";
 import { routeOf } from "./shims.js";
+import type { Project } from "./types.js";
 
 /** Browser stand-ins for the parts of Nuxt that need a running Nuxt app. Anything else from `#app` does nothing. */
 const APP = `import { ref, h, reactive, unref } from "vue";

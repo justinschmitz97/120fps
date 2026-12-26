@@ -5,7 +5,8 @@ import path from "node:path";
 import type { Alias } from "vite";
 import { withLimit } from "./browser.js";
 import { withoutExit } from "./guard.js";
-import { firstExisting, nearest, NEXT_CONFIGS, posix, readPackage, type Project } from "./project.js";
+import { firstExisting, nearest, NEXT_CONFIGS, posix, readPackage } from "./project.js";
+import type { Project } from "./types.js";
 
 export const toAliases = (given: object, root: string): Alias[] =>
   Object.entries(given).flatMap(([find, target]) => {

@@ -1,11 +1,10 @@
 import ts = require("typescript");
-import type { Stage } from "./browser.js";
-import type { Location } from "./types.js";
+import type { Bundle, Location } from "./types.js";
 
-type Bundle = Stage["bundle"];
 type Element = ts.JsxOpeningLikeElement;
 
 const answers = new WeakMap<Bundle, Map<string, unknown>>();
+
 /** Thousands of frames of a profile ask the same about the few files of a bundle. */
 export function once<Answer>(bundle: Bundle, question: string, find: () => Answer): Answer {
   const known = answers.get(bundle) ?? new Map<string, unknown>();

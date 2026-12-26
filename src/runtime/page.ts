@@ -138,7 +138,6 @@ const quiet = { open: () => null, alert() {}, print() {}, confirm: () => true, p
 Object.assign(window, quiet, { close: () => reportEnd("closes the window") }, { process: { env: {}, browser: true } });
 
 // --- timers: those up to half a second that a step sets, such as a debounced search, are part of its cost ---
-
 const timers = new Map<number, { at: number; run: () => void }>();
 /** Instead of waiting for them, the page's clock jumps ahead. A debounce looks at it to see whether its time is up. */
 let skipped = 0;
@@ -181,7 +180,6 @@ async function runTimers(): Promise<void> {
 }
 
 // --- frames ---
-
 const canvas = document.createElement("canvas");
 canvas.width = canvas.height = 1;
 canvas.style.cssText = "position:fixed;top:0;left:0;will-change:transform";
@@ -359,7 +357,6 @@ function labelOf(element: Element): string {
 }
 
 // --- listeners ---
-
 const { addEventListener: listen, removeEventListener: unlisten } = EventTarget.prototype;
 const listeners = new WeakMap<EventTarget, Map<string, unknown>>();
 const listenerIds = new WeakMap<object, number>();

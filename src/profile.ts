@@ -55,6 +55,7 @@ const MAX_GAP = 5000;
 const FEW_SAMPLES = 30;
 
 type Step = (stage: Stage) => Promise<unknown>;
+
 /** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. */
 export async function profile(stage: Stage, work: Step, prepare: Step = async () => {}, limit = 0): Promise<Profiled> {
   const { cdp, bundle } = stage;

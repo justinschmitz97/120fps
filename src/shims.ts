@@ -2,11 +2,11 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Alias, Plugin, Rollup } from "vite";
 import ts = require("typescript");
+import type { Alias, Plugin, Rollup } from "vite";
 import { filesIn } from "./env.js";
-import { mappedPaths, measureInstead, packageDirectory, packageNameOf, posix, type Project } from "./project.js";
-import { NothingToMeasure } from "./types.js";
+import { mappedPaths, measureInstead, packageDirectory, packageNameOf, posix } from "./project.js";
+import { NothingToMeasure, type Project } from "./types.js";
 
 export const VALUES = JSON.stringify(posix(fileURLToPath(new URL("runtime/values.js", import.meta.url))));
 const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}, reload() {}, prefetch: async () => {}, pathname: PATH, route: PATH, asPath: PATH, basePath: BASE, query: PARAMS, isReady: true, events: { on() {}, off() {}, emit() {} } }`;

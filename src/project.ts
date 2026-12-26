@@ -4,26 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts = require("typescript");
 import { argument, COMMAND, filesIn, isFile, managerIn } from "./env.js";
-import { NothingToMeasure, UserError } from "./types.js";
-
-export interface Project {
-  /** The nearest directory with a package.json or a config of its own. */
-  root: string;
-  /** Where index.html lies: Vite's `root`, which bundle() sets once it has loaded the config. */
-  appRoot: string;
-  /** Topmost package.json that still belongs to the same repository. */
-  workspace: string;
-  dependencies: Record<string, string>;
-  framework: "react" | "vue";
-  /** Runs on Preact, which stands in for React. */
-  isPreact: boolean;
-  viteConfig?: string;
-}
-
-export interface Import {
-  specifier: string;
-  importer: string;
-}
+import { NothingToMeasure, UserError, type Import, type Project } from "./types.js";
 
 /** What a component can be written for, by package; one app can mix them. */
 const LIBRARIES: Record<string, string> = {

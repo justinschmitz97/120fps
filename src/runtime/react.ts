@@ -1,5 +1,5 @@
-import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
 import type { Scene } from "./page.js";
+import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
 
 type Any = any;
 type Module = Record<string, Any>;

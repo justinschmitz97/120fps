@@ -1,18 +1,17 @@
-import { existsSync, readFileSync, writeSync } from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync, readFileSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { unescape } from "node:querystring";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page, Route } from "playwright-core";
-import type { Bundle } from "./bundle.js";
 import { isFile } from "./env.js";
 import { locateStack } from "./locate.js";
 import { setupName } from "./project.js";
 import type { Page as Fps } from "./runtime/page.js";
-import { UserError, type Location } from "./types.js";
+import { UserError, type Bundle, type Location } from "./types.js";
 // `import … from` would first scan these megabytes for exports.
 import playwright = require("playwright-core");
 
@@ -56,6 +55,7 @@ const SILENCE = Buffer.concat([
 ]);
 
 type LaunchOptions = Parameters<typeof playwright.chromium.launch>[0];
+
 /** `note`: why another browser than the one in `CHROME_PATH` measures. */
 async function launch(args: string[]): Promise<{ browser: Browser; note?: string }> {
   const own = process.env.CHROME_PATH;

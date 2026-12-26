@@ -109,3 +109,87 @@ export class NothingToMeasure extends UserError {}
 
 export const ENDLESS_LOOP =
   "A loop in it never ends or does far too much: check when it stops and what it goes through.";
+
+export interface Project {
+  /** The nearest directory with a package.json or a config of its own. */
+  root: string;
+  /** Where index.html lies: Vite's `root`, which bundle() sets once it has loaded the config. */
+  appRoot: string;
+  /** Topmost package.json that still belongs to the same repository. */
+  workspace: string;
+  dependencies: Record<string, string>;
+  framework: "react" | "vue";
+  /** Runs on Preact, which stands in for React. */
+  isPreact: boolean;
+  viteConfig?: string;
+}
+
+export interface Import {
+  specifier: string;
+  importer: string;
+}
+
+/** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
+export interface Overlay {
+  get(file: string): string | null | undefined;
+  /** Where a moved file was, since that is what its old imports start from. */
+  origin(file: string): string;
+  /** Where most of it is new. */
+  editedLine(file: string): number;
+}
+
+export interface BundleInput {
+  file: string;
+  exportName: string;
+  project: Project;
+  setup?: string;
+  stories?: string;
+  sidecar?: string;
+  /** What the made-up props take from packages and files of the project. */
+  libraries: string[];
+  providers: Provider[];
+  /** Values for variables nothing sets, used once the component did not load without them. */
+  madeUp?: Record<string, string>;
+  /** The app's own providers. */
+  shell?: Map<string, string>;
+  /** What the page has on `<html>` and `<body>`; null to leave it out. */
+  frame?: Frame | null;
+  /** Readable error messages instead of production's error codes. */
+  development?: boolean;
+  /** The other side of `--vs`: file contents that replace the ones on disk. */
+  overlay?: Overlay;
+}
+
+/** A module that writes on `<html>` and `<body>`; `without` says what is missing when it fails. */
+export interface Frame {
+  id: string;
+  source: string;
+  without?: string;
+}
+
+export interface Provider {
+  from: string;
+  /** What it would have in the app. */
+  without?: string;
+  imports: string;
+  wrap: string;
+}
+
+export interface Bundle {
+  assets: Map<string, string | Uint8Array>;
+  html: string;
+  publicDir: string;
+  /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
+  packages: Map<string, { bytes: number; through: string }>;
+  /** The project's files among it, the measured one first. */
+  files: string[];
+  notes: string[];
+  /** The project file that pulls in Node's own modules. */
+  serverFile?: string;
+  locate(asset: string, line: number, column?: number): (Location & { external?: string }) | undefined;
+  /** The file's text as this build saw it, empty when there is no such file. */
+  sourceOf(file: string): string;
+  framework: Project["framework"];
+}
+/** A finding before it is known whether it matters; without a place it is nothing the reader can change. */
+export type Candidate = Omit<Finding, "metric">;

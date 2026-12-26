@@ -1,12 +1,11 @@
 import ts = require("typescript");
 import type { Sample, Stage } from "./browser.js";
-import type { Candidate } from "./diagnose.js";
-import type { Overview } from "./runtime/fibers.js";
-import type { Commit, RenderRecord } from "./runtime/page.js";
 import { findTags, functionAt, lineIn, locateCode } from "./locate.js";
 import { captured } from "./project.js";
+import type { Overview } from "./runtime/fibers.js";
+import type { Commit, RenderRecord } from "./runtime/page.js";
 import { elementsOf, lineOf, loopsAround, runsAlways } from "./syntax.js";
-import type { Location } from "./types.js";
+import type { Candidate, Location } from "./types.js";
 
 export interface Component {
   name: string;

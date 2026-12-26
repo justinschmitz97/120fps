@@ -13,7 +13,7 @@ import {
   wrap,
 } from "../src/report.js";
 import { bytesOf, type Device } from "../src/browser.js";
-import type { Bundle } from "../src/bundle.js";
+import type { Bundle } from "../src/types.js";
 import { UserError, type Finding, type Metric, type Report } from "../src/types.js";
 import { reportsOf, run, tempDir } from "./files.js";
 

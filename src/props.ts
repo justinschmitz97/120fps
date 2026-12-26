@@ -1,10 +1,9 @@
 import path from "node:path";
 import ts = require("typescript");
+import { captured, measureInstead, packageDirectory, packageEntry, posix } from "./project.js";
 import { camelCase, IMAGE, isDate, PIXEL, QUERY } from "./runtime/values.js";
+import { NothingToMeasure, UserError, type Overlay, type Project } from "./types.js";
 import { virtualScript, VUE_PROPS } from "./vue-sfc.js";
-import type { Overlay } from "./compare.js";
-import { captured, measureInstead, packageDirectory, packageEntry, posix, type Project } from "./project.js";
-import { NothingToMeasure, UserError } from "./types.js";
 
 export interface Synthesized {
   exportName: string;

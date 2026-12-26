@@ -1,5 +1,4 @@
 /** Stand-ins for props that have no type: guesses from the name, and otherwise an object that copes with most uses. */
-
 const LIST =
   /(items|options|data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
 const TEXT =

@@ -3,15 +3,22 @@ import path from "node:path";
 import ts = require("typescript");
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
-import type { BundleInput } from "./bundle.js";
-import type { Overlay } from "./compare.js";
 import { argument, COMMAND, contentOf, madeUpEnv, sourceFiles } from "./env.js";
 import { locateStack } from "./locate.js";
-import { findPreview, measureInstead, posix, setupName, type Project } from "./project.js";
+import { findPreview, measureInstead, posix, setupName } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider, explainError, isProvider, ownProvider } from "./providers.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
-import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report } from "./types.js";
+import {
+  ENDLESS_LOOP,
+  NothingToMeasure,
+  UserError,
+  type BundleInput,
+  type Location,
+  type Overlay,
+  type Project,
+  type Report,
+} from "./types.js";
 
 /** What the harness draws for it is nothing but the providers. */
 const EMPTY_SCENE = -1;

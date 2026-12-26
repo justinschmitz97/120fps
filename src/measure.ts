@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { cpus } from "node:os";
 import path from "node:path";
 import { CRASHED, HangError, median, Stage, type Device, type Sample } from "./browser.js";
-import { bundle, type BundleInput } from "./bundle.js";
-import { compareSamples, isSame, isSamePlace, looksChanged, withStatus, type Overlay } from "./compare.js";
+import { bundle } from "./bundle.js";
 import { runChecks } from "./checks.js";
+import { compareSamples, isSame, isSamePlace, looksChanged, withStatus } from "./compare.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
 import { discover, fileOld, perform, prepare, watch, type Interaction } from "./interact.js";
 import { FAR_TOO_SLOW, Loader, MAX_NODES, SERVER_ONLY } from "./load.js";
@@ -19,9 +19,11 @@ import {
   NothingToMeasure,
   UserError,
   type Budgets,
+  type BundleInput,
   type Finding,
   type Metric,
   type MetricKind,
+  type Overlay,
   type Report,
 } from "./types.js";
 

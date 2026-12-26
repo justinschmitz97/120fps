@@ -1,13 +1,12 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { stripVTControlCharacters } from "node:util";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import type { InlineConfig, Plugin, Rollup, UserConfig } from "vite";
 import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
-import type { Overlay } from "./compare.js";
-import { keepFiles, withoutExit } from "./guard.js";
 import { contentOf, environment, filesIn, isFile } from "./env.js";
+import { keepFiles, withoutExit } from "./guard.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin, nuxtStyleOptions } from "./nuxt.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
@@ -16,6 +15,7 @@ import {
   firstExisting,
   importFile,
   importPackage,
+  installing,
   mappedPaths,
   modulesAt,
   packageDirectory,
@@ -23,61 +23,19 @@ import {
   posix,
   readPackage,
   setupName,
-  type Import,
-  type Project,
-  installing,
 } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
 import { shimPlugin, webpackStyleImports } from "./shims.js";
-import { NothingToMeasure, UserError, type Location } from "./types.js";
+import {
+  NothingToMeasure,
+  UserError,
+  type Bundle,
+  type BundleInput,
+  type Import,
+  type Overlay,
+  type Project,
+} from "./types.js";
 import { compilerSfc } from "./vue-sfc.js";
-
-export interface BundleInput {
-  file: string;
-  exportName: string;
-  project: Project;
-  setup?: string;
-  stories?: string;
-  sidecar?: string;
-  /** What the made-up props take from packages and files of the project. */
-  libraries: string[];
-  providers: Provider[];
-  /** Values for variables nothing sets, used once the component did not load without them. */
-  madeUp?: Record<string, string>;
-  /** The app's own providers. */
-  shell?: Map<string, string>;
-  /** What the page has on `<html>` and `<body>`; null to leave it out. */
-  frame?: ReturnType<typeof findDocumentAttributes> | null;
-  /** Readable error messages instead of production's error codes. */
-  development?: boolean;
-  /** The other side of `--vs`: file contents that replace the ones on disk. */
-  overlay?: Overlay;
-}
-
-export interface Provider {
-  from: string;
-  /** What it would have in the app. */
-  without?: string;
-  imports: string;
-  wrap: string;
-}
-
-export interface Bundle {
-  assets: Map<string, string | Uint8Array>;
-  html: string;
-  publicDir: string;
-  /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
-  packages: Map<string, { bytes: number; through: string }>;
-  /** The project's files among it, the measured one first. */
-  files: string[];
-  notes: string[];
-  /** The project file that pulls in Node's own modules. */
-  serverFile?: string;
-  locate(asset: string, line: number, column?: number): (Location & { external?: string }) | undefined;
-  /** The file's text as this build saw it, empty when there is no such file. */
-  sourceOf(file: string): string;
-  framework: Project["framework"];
-}
 
 /** For each module the project file that leads to it and what that file imports for it. */
 type Reachable = Map<string, { importer: string; through: string }>;

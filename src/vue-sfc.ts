@@ -4,6 +4,7 @@ import { captured, packageDirectory } from "./project.js";
 import { UserError } from "./types.js";
 
 type Text = { content: string };
+
 interface TemplateNode {
   tag?: string;
   /** Without a value: `<slot v-if="…">` or `<slot :name="…">`, which say `arg` and `exp` instead. */

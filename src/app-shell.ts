@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { filesIn } from "./env.js";
-import { captured, findEntry, findPage, findPreview, localImports, posix, setupName, type Project } from "./project.js";
+import { captured, findEntry, findPage, findPreview, localImports, posix, setupName } from "./project.js";
+import type { Project } from "./types.js";
 import { vueWrapper } from "./vue-sfc.js";
 
 /** The app's theme providers, and whether they need nothing that only the running app knows. */

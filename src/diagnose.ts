@@ -6,7 +6,7 @@ import { CLEAR_SHARE, FRAMEWORK, placeOf, profile, REACTIVITY, type HotFunction,
 import { findRenderProblems, findRowProblems, IN_PLACE, READS_LAYOUT, RUNS_ALWAYS, type Component } from "./renders.js";
 import type { Overview } from "./runtime/fibers.js";
 import { declares, functionNode, lineOf, loopsAround, nodesIn, parse, runsAlways } from "./syntax.js";
-import type { Finding } from "./types.js";
+import type { Candidate } from "./types.js";
 
 const MIN_SHARE = 0.05;
 const LARGE_DOM = 1500;
@@ -25,9 +25,6 @@ interface Subject extends Work {
   /** Below this a fix would not be noticeable. */
   relevantMs: number;
 }
-
-/** A finding before it is known whether it matters; without a place it is nothing the reader can change. */
-export type Candidate = Omit<Finding, "metric">;
 
 /** What a cause has to cost to be listed: nobody goes after less than 5 ms in a metric that passes. */
 export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>

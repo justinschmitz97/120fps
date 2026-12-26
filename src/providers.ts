@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import type { BundleInput, Provider } from "./bundle.js";
 import { filesIn, sourceFiles } from "./env.js";
-import type { Location } from "./types.js";
-import { captured, nearest, packageDirectory, packageEntry, posix, setupName, type Project } from "./project.js";
+import { captured, nearest, packageDirectory, packageEntry, posix, setupName } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps, targetOf } from "./props.js";
 import { routeOf } from "./shims.js";
+import type { BundleInput, Location, Project, Provider } from "./types.js";
 
 /** Providers that need nothing from the app, so they can be added without asking. */
 const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [

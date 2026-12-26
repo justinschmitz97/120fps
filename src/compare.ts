@@ -4,16 +4,7 @@ import path from "node:path";
 import { median, type Sample } from "./browser.js";
 import { COMMAND, isFile } from "./env.js";
 import { captured, findEntry, findProject, localImports, posix, readPackage } from "./project.js";
-import { UserError, type Finding, type Metric } from "./types.js";
-
-/** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
-export interface Overlay {
-  get(file: string): string | null | undefined;
-  /** Where a moved file was, since that is what its old imports start from. */
-  origin(file: string): string;
-  /** Where most of it is new. */
-  editedLine(file: string): number;
-}
+import { UserError, type Finding, type Metric, type Overlay } from "./types.js";
 
 /** Tests, stories and files for 120fps, which sit next to a component. */
 export const isBeside = (file: string) => /\.(test|spec|stories|120fps)\.|120fps\.setup/.test(path.basename(file));

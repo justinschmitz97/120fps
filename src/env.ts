@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
-import type { Project } from "./project.js";
+import type { Project } from "./types.js";
 
 export const isFile = (name: string) => existsSync(name) && statSync(name).isFile();
 export const contentOf = (file: string) => (isFile(file) ? readFileSync(file, "utf8") : undefined);

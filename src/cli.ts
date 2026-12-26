@@ -3,10 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs, styleText } from "node:util";
-import * as format from "./report.js";
-import { argument, COMMAND, isFile, relative, secretsAbove } from "./env.js";
 import type { Device } from "./browser.js";
-
+import { argument, COMMAND, isFile, relative, secretsAbove } from "./env.js";
+import * as format from "./report.js";
 import { DEFAULT_BUDGETS, UserError, type Budgets, type Report } from "./types.js";
 
 const HELP = `120fps finds out why a UI component is slow: it mounts and uses it in a real
