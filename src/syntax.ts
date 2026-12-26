@@ -15,12 +15,12 @@ export function once<Answer>(bundle: Bundle, question: string, find: () => Answe
 }
 
 /** Of a .vue file only the scripts, on their own lines. */
-export const parse = (bundle: Bundle, file: string): ts.SourceFile =>
-  once(bundle, file, () => {
-    const outside = file.endsWith(".vue") ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
-    const code = bundle.sourceOf(file).replace(outside, (text) => text.replace(/./g, " "));
-    return ts.createSourceFile(file.replace(/vue$/, "ts"), code, ts.ScriptTarget.Latest, true);
-  });
+export function parseText(file: string, text: string): ts.SourceFile {
+  const outside = file.endsWith(".vue") ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
+  const code = text.replace(outside, (part) => part.replace(/./g, " "));
+  return ts.createSourceFile(file.replace(/vue$/, "ts"), code, ts.ScriptTarget.Latest, true);
+}
+export const parse = (bundle: Bundle, file: string) => once(bundle, file, () => parseText(file, bundle.sourceOf(file)));
 
 /** A node and all below it of this kind, in the order of the code. */
 export function nodesIn<Kind extends ts.Node>(node: ts.Node, is: (node: ts.Node) => node is Kind): Kind[] {
@@ -86,9 +86,6 @@ export function elementsOf(bundle: Bundle, owner: Location, isTag: (tag: string)
   const scope = functionNode(bundle, owner) ?? parse(bundle, owner.file);
   return nodesIn(scope, ts.isJsxOpeningLikeElement).filter(({ tagName }) => isTag(tagName.getText()));
 }
-
-export const propsOf = ({ attributes }: Element, name: string) =>
-  attributes.properties.filter((one) => ts.isJsxAttribute(one) && one.name.getText() === name);
 
 /** Whether a loop makes this element, and not one that holds it. */
 export function isItem(element: Element): boolean {

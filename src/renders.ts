@@ -1,10 +1,11 @@
+import ts = require("typescript");
 import type { Sample, Stage } from "./browser.js";
 import type { Candidate } from "./diagnose.js";
 import type { Overview } from "./runtime/fibers.js";
 import type { Commit, RenderRecord } from "./runtime/page.js";
 import { findTags, lineIn, locateCode } from "./locate.js";
 import { captured } from "./project.js";
-import { elementsOf, lineOf, loopsAround, propsOf, runsAlways } from "./syntax.js";
+import { elementsOf, lineOf, loopsAround, runsAlways } from "./syntax.js";
 import type { Location } from "./types.js";
 
 export interface Component {
@@ -81,16 +82,11 @@ export const STABLE_KEY = "Use a key that belongs to the item, like its id, and 
 export function findNewKeys({ bundle: { files, sourceOf } }: Stage, ms: number): Candidate[] {
   const pattern = / :key="[^"]*(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
   const title = "Every render rebuilds all items, because their keys are new each time";
-  return files
-    .map((file) => ({ file, code: sourceOf(file), index: sourceOf(file).search(pattern) }))
-    .filter(({ index }) => index >= 0)
-    .map(({ file, code, index }) => ({
-      id: "remount",
-      ms,
-      title,
-      fix: STABLE_KEY,
-      at: lineIn({ file, line: 1 }, code, index),
-    }));
+  return files.flatMap((file): Candidate[] => {
+    const index = sourceOf(file).search(pattern);
+    const at = lineIn({ file, line: 1 }, sourceOf(file), index);
+    return index < 0 ? [] : [{ id: "remount", ms, title, fix: STABLE_KEY, at }];
+  });
 }
 
 /** What makes Vue render or build all rows of a list although only some of them show something else. */
@@ -184,8 +180,10 @@ function describeWaste(stage: Stage, renders: RenderRecord[], component: (type: 
 /** Where the nearest of the components around it writes `prop` on such a tag; one that is made on the spot comes first. */
 function lineOfProp({ bundle }: Stage, parents: Component[], prop: string, isTag: (tag: string) => boolean) {
   for (const by of parents) {
-    const found = (by.at ? elementsOf(bundle, by.at, isTag) : []).flatMap((element) =>
-      propsOf(element, prop).map((one) => ({ by, tag: element.tagName.getText(), one })),
+    const found = (by.at ? elementsOf(bundle, by.at, isTag) : []).flatMap(({ tagName, attributes }) =>
+      attributes.properties.flatMap((one) =>
+        ts.isJsxAttribute(one) && one.name.getText() === prop ? [{ by, tag: tagName.getText(), one }] : [],
+      ),
     );
     const passed = found.find(({ one }) => !/=\{[\w.]+\}$/.test(one.getText())) ?? found[0];
     if (passed) return { ...passed, at: { file: by.at!.file, line: lineOf(passed.one) } };
