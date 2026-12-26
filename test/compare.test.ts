@@ -66,13 +66,9 @@ describe("comparing timings", () => {
     expect(toMetric({ name: "mount", kind: "mount", after, before } as never, { mount: 50 }).fails).toBe(fails);
   });
 
-  it("reports the median of the old version", () => {
-    expect(compareSamples(samples(1), samples(30, 10, 20)).before).toBe(20);
-  });
-
   it("asks for a closer look before it is certain, but not on two samples", () => {
     const [after, before] = [samples(13, 14, 15), samples(10, 11, 12)];
-    expect(compareSamples(after, before).change).toBe("same");
+    expect(compareSamples(after, before)).toEqual({ before: 11, change: "same" });
     expect(looksSlower(after, before)).toBe(true);
     expect(looksSlower(samples(40, 41), samples(10, 11))).toBe(false);
   });
@@ -90,6 +86,7 @@ describe("the status of a cause", () => {
   it.each([
     ["the same function", "remaining", nested("findRow"), nested("findRow")],
     ["another function", "new", nested("sortRows"), nested("findRow")],
+    ["the same one at twice its cost", "new", { ...nested("findRow"), ms: 90 }, nested("findRow")],
     ["another component in the same file", "new", wasted("Cell"), wasted("Row")],
     ["another part of the same .vue file", "new", nested("The setup of A.vue"), nested("The template of A.vue")],
     ["a component that renders less often", "remaining", wasted("Row", 80), wasted("Row")],
@@ -106,7 +103,10 @@ describe("the status of a cause", () => {
   ])("of %s is %s", (_, status, now, before) => {
     const origin = (file: string) => (file === "new/size.ts" ? "size.ts" : file);
     const found = withStatus([now], [before], origin).map(({ status, title }) => [status, title]);
-    expect(found).toEqual([[status, now.title], ...(status === "new" ? [["fixed", before.title]] : [])]);
+    expect(found).toEqual([
+      [status, now.title],
+      ...(status === "new" && now.ms === before.ms ? [["fixed", before.title]] : []),
+    ]);
   });
 });
 

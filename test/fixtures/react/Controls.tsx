@@ -1,9 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const ROWS = Array.from({ length: 9 }, (_, index) => index);
 
 export default function Controls({ title }: { title: string }) {
   const [log, setLog] = useState(title);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "k" && setLog("shortcut");
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div>
       <input

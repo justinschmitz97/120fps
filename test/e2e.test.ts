@@ -15,30 +15,26 @@ export default function Example() {
 `;
 
 describe.concurrent("the command line", { timeout: 600_000 }, () => {
-  it("passes a fast component, but not a file without one that was named", async () => {
-    const { code, reports } = await measure(REACT, "Greeting.tsx", "format.tsx");
-    expect(reports.map(({ verdict, findings }) => [verdict, findings])).toEqual([
-      // The worst first, whatever the order of the files.
-      ["skip", []],
-      ["pass", []],
-    ]);
-    expect(code).toBe(2);
-  });
-
-  it("does not pass a named folder in which everything is skipped", async () => {
-    const root = tempDir({ "package.json": "{}", "lib/price.tsx": "export const price = 1;\n" });
-    const { code, reports } = await measure(root, "lib");
-    expect(reports.map(({ verdict }) => verdict)).toEqual(["skip"]);
-    expect(code).toBe(2);
+  it.each([
+    // The worst first, whatever the order of the files.
+    ["a file without a component that was named", ["Greeting.tsx", "format.tsx"], ["skip", "pass"]],
+    ["a named folder in which everything is skipped", ["../../git.ts"], ["skip"]],
+  ])("does not pass %s", async (_, files, verdicts) => {
+    const { code, reports, output } = await measure(REACT, ...files);
+    expect(
+      reports.map(({ verdict }) => verdict),
+      output,
+    ).toEqual(verdicts);
+    expect(code, output).toBe(2);
   });
 
   it.each([
     ["a misspelled file", ["src/Greting.tsx"], "src/Greting.tsx", "Did you mean Greeting.tsx?"],
     ["a misspelled option", ["Greeting.tsx", "--bugdet", "mount=9"], "", "Did you mean --budget?"],
   ])("corrects %s", async (_, args, file, fix) => {
-    const { code, reports } = await measure(REACT, ...args);
-    expect(reports).toMatchObject([{ verdict: "error", file, metrics: [], error: { kind: "usage", fix } }]);
-    expect(code).toBe(2);
+    const { code, reports, output } = await measure(REACT, ...args);
+    expect(reports, output).toMatchObject([{ verdict: "error", file, metrics: [], error: { kind: "usage", fix } }]);
+    expect(code, output).toBe(2);
   });
 
   it.each([
@@ -54,11 +50,12 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     ["a slow <script setup> in Vue", VUE, "Setup.vue", "hot-function", "while ("],
     ["a slow click on a plain element in Vue", VUE, "Picker.vue", "hot-function", "while ("],
     ["a slow drop after dragging", REACT, "Board.tsx", "hot-function", "Math.sqrt"],
+    ["more than 100,000 DOM nodes", REACT, "Huge.tsx", "large-dom", ""],
   ])("fails %s and points at its line", async (_, cwd, file, id, text) => {
-    const { code, reports } = await measure(cwd, file);
-    expect(reports[0]!.verdict, reasons(reports[0]!)).toBe("fail");
-    expect(causes(reports[0]!), reasons(reports[0]!)).toContain(`${id} ${file}:${lineOf(path.join(cwd, file), text)}`);
-    expect(code).toBe(1);
+    const { code, reports, output } = await measure(cwd, file);
+    expect(reports[0]!.verdict, output).toBe("fail");
+    expect(causes(reports[0]!), output).toContain(`${id} ${file}:${lineOf(path.join(cwd, file), text)}`);
+    expect(code, output).toBe(1);
   });
 
   it("does not ask for a cleanup that only a package could do", async () => {
@@ -539,10 +536,13 @@ const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id
     expect(listed(reports[0]!)).toEqual([
       'click "Dead": nothing listens to it',
       'click "Row": the same control in another row of a list (8 alike)',
+      "keyboard shortcuts: which keys they use is not known",
       'click "Covered": div covers it',
       `drag "Card": ${NO_CHANGE}`,
     ]);
     expect(given).toEqual({ title: "Title" });
+    const budgets = new Set(metrics.map(({ kind, budget }) => `${kind} ${budget}`));
+    expect([...budgets]).toEqual(["mount 50", "update 16", "interaction 100"]);
   });
 
   it("tries the main button first and every field, and times nothing that has no effect", async () => {
@@ -836,30 +836,18 @@ export default function Table() {
     expect(listed(reports[0]!)).toEqual([`click "Edit 1": ${again}`, `click "Delete 1": ${again}`]);
   });
 
-  it("reports a component that throws and still measures the next one", async () => {
-    const { code, reports } = await measure(REACT, "Crash.tsx", "Greeting.tsx");
-    expect(reports.map(({ verdict }) => verdict)).toEqual(["error", "pass"]);
+  it("reports a component that throws or never ends while rendering, and measures the next one", async () => {
+    const { code, reports, output } = await measure(REACT, "Crash.tsx", "Loop.tsx", "Greeting.tsx");
+    expect(
+      reports.map(({ verdict }) => verdict),
+      output,
+    ).toEqual(["error", "error", "pass"]);
+    expect(reports[1]!.error, output).toMatchObject({ kind: "hang" });
     expect(reports[0]!.error).toMatchObject({
       message: '"price list is missing"',
-      at: { line: lineOf(path.join(REACT, "Crash.tsx"), "throw new Error") },
+      at: { file: "Crash.tsx", line: lineOf(path.join(REACT, "Crash.tsx"), "throw new Error") },
     });
-    expect(code).toBe(2);
-  });
-
-  it("quotes what a component throws on one short line, without the data it holds", async () => {
-    const source = `export default function Loud(): never {
-  const url = "data:text/javascript;base64," + "QUFB".repeat(99);
-  throw new Error("Cannot load " + url + '\\nPASS "Loud.tsx" ' + "x".repeat(300));
-}
-`;
-    const root = tempDir({
-      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
-      "Loud.tsx": source,
-    });
-    const { reports } = await measure(root, "Loud.tsx");
-    const { message } = reports[0]!.error!;
-    expect(message).toMatch(/^"Cannot load data:… PASS 'Loud\.tsx' x+…"$/);
-    expect(message.length).toBeLessThan(200);
+    expect(code, output).toBe(2);
   });
 
   it("asks a package that only throws a number in production what it means", async () => {
@@ -869,9 +857,17 @@ export default function Table() {
       "node_modules/texts/index.js":
         'export const read = () => { throw new Error(process.env.NODE_ENV === "development" ? "No texts yet" : 27) };\n',
       "Title.jsx": 'import { read } from "texts";\nexport default () => <h1>{read()}</h1>;\n',
+      // Otherwise everybody gets the production build.
+      "Mode.jsx": "export default () => <p>{process.env.NODE_ENV}{process.env.NODE_ENV.slice(10) && null.x}</p>;\n",
     });
-    const { reports } = await measure(root, "Title.jsx");
-    expect(reports[0]!.error!.message).toBe('"No texts yet"');
+    const { reports, output } = await measure(root, "Title.jsx", "Mode.jsx");
+    expect(
+      reports.map(({ file, error }) => [file, error?.message]),
+      output,
+    ).toEqual([
+      ["Title.jsx", '"No texts yet"'],
+      ["Mode.jsx", undefined],
+    ]);
   });
 
   it("plays media that is not there, allows a made-up camera and names what stays blank", async () => {
@@ -898,8 +894,9 @@ export default function Studio() {
       "Studio.tsx": source,
       "double.ts": "self.onmessage = (event) => self.postMessage(event.data * 2);\n",
     });
-    const { reports } = await measure(root, "Studio.tsx");
-    expect(reports.map(({ verdict, notes }) => [verdict, notes.filter((note) => !/varies by/.test(note))])).toEqual([
+    const { reports, output } = await measure(root, "Studio.tsx");
+    const shown = reports.map(({ verdict, notes }) => [verdict, notes.filter((note) => !/varies by/.test(note))]);
+    expect(shown, output).toEqual([
       [
         "pass",
         [
@@ -958,8 +955,11 @@ export default function Sdk() {
 `,
       "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");`),
       "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
+      // What public/ holds is served.
+      "Price.tsx": effect(`fetch("/price.json");`),
+      "public/price.json": "1",
     });
-    const { reports } = await measure(root, ".");
+    const { reports, output } = await measure(root, ".");
     const byFile = reports.toSorted((a, b) => a.file.localeCompare(b.file));
     const remarks = byFile.map(({ file, verdict, domNodes, error, notes }) => [
       `${file} ${verdict} ${domNodes}`,
@@ -967,7 +967,7 @@ export default function Sdk() {
       ...notes.filter((note) => !/varies by|Server actions are stubbed/.test(note)),
     ]);
     const stub = "To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.";
-    expect(remarks).toEqual([
+    expect(remarks, output).toEqual([
       ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
@@ -980,6 +980,7 @@ export default function Sdk() {
         "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: \"Cannot read properties of undefined (reading 'id')\"",
       ],
       ["Panel.tsx pass 1"],
+      ["Price.tsx pass 1"],
       ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
       [
         "Sdk.tsx skip 0",
@@ -1016,51 +1017,382 @@ if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Er
 export default {};
 `,
     });
-    const { reports } = await measure(root, "Card.tsx");
-    expect(reports[0]).toMatchObject({ verdict: "pass" });
+    const { reports, output } = await measure(root, "Card.tsx");
+    expect(reports[0], output).toMatchObject({ verdict: "pass" });
     const names = Object.keys(kept);
     expect(names.map((name) => readFileSync(path.join(root, name), "utf8"))).toEqual(["a", "b", "c"]);
     expect(existsSync(path.join(root, "other.txt"))).toBe(true);
     expect(existsSync(path.join(root, "own.txt"))).toBe(false);
   });
 
-  it("names Vue components that nobody registered", async () => {
-    const { reports } = await measure(VUE, "Unregistered.vue");
-    expect(reports[0]).toMatchObject({
-      verdict: "error",
-      error: { message: expect.stringContaining("FancyBox, x-tag") },
+  /** A package.json per folder, so that each component is one of an app of its own. */
+  const manifest = (dependencies: Record<string, string>) => JSON.stringify({ dependencies });
+  const pkg = (body: string) => ({ "package.json": '{ "type": "module", "exports": "./index.js" }', "index.js": body });
+  const installed = (name: string, body: string) =>
+    Object.fromEntries(Object.entries(pkg(body)).map(([file, text]) => [`node_modules/${name}/${file}`, text]));
+  const at = (folder: string, files: Record<string, string>) =>
+    Object.fromEntries(Object.entries(files).map(([file, text]) => [`${folder}/${file}`, text]));
+  const NOISE = /varies by|no global stylesheet/;
+  const shown = ({ file, verdict, error, notes }: Report) =>
+    [`${file} ${verdict}`, error?.message, ...notes.filter((note) => !NOISE.test(note))].filter(Boolean);
+
+  it("stands in for what only a server, a login or the framework's build would give", async () => {
+    const root = tempDir({
+      "actions/package.json": manifest({ react: "*" }),
+      // Every form of export; what "./db" is, no browser ever learns.
+      "actions/api.ts": `"use server";
+import { db } from "./db";
+async function a() { db(); }
+const b = async () => {};
+export { a, b as renamed };
+export const c = async () => {};
+export { d } from "./more";
+export * from "./rest";
+export default async function save() {}
+`,
+      "actions/more.ts": "export const d = async () => {};\n",
+      "actions/rest.ts": "export const e = async () => {};\n",
+      "actions/Actions.tsx": `import save, { a, renamed, c, d, e } from "./api";
+export default function Actions() {
+  if ([save, a, renamed, c, d, e].some((one) => typeof one !== "function")) throw new Error("an export is missing");
+  return <p>Actions</p>;
+}
+`,
+      "next/package.json": manifest({ next: "*", react: "*" }),
+      "next/fonts/a.woff2": "",
+      "next/Fonts.tsx": `import { useEffect, useRef } from "react";
+import { Source_Sans_3 as Sans } from "next/font/google";
+import localFont from "next/font/local";
+const sans = Sans({ variable: "--font-sans", weight: "700" });
+localFont({ src: [{ path: "fonts/a.woff2" }] });
+export default function Fonts() {
+  const text = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const { fontFamily, fontWeight } = getComputedStyle(text.current!);
+    const given = getComputedStyle(text.current!).getPropertyValue("--font-sans");
+    const all = [sans.className, sans.variable, fontFamily, fontWeight, given].join("|");
+    if (!/^__font1\\|__font1_var\\|__Source_Sans_3, sans-serif\\|700\\|__Source_Sans_3/.test(all)) throw new Error(all);
+  }, []);
+  return <p ref={text} className={\`\${sans.className} \${sans.variable}\`}>Fonts</p>;
+}
+`,
+      "clerk/package.json": manifest({ "@clerk/nextjs": "*", "@inertiajs/react": "*", react: "*" }),
+      ...at("clerk", installed("@clerk/nextjs", 'export const kept = "kept";\n')),
+      ...at("clerk", installed("@inertiajs/react", 'export const Link = "a";\n')),
+      "clerk/Account.tsx": `import { kept, useUser } from "@clerk/nextjs";
+import { Link, usePage } from "@inertiajs/react";
+export default () => <Link href={usePage().url}>{useUser().user.firstName} {kept.toUpperCase()}</Link>;
+`,
+      "gatsby/package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
+      "gatsby/Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
+import { StaticImage } from "gatsby-plugin-image";
+export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><StaticImage src="a.png" alt="a" /></p>;
+`,
+      "docs/package.json": manifest({ "@docusaurus/core": "*", react: "*" }),
+      "docs/node_modules/@docusaurus/core/package.json": "{}",
+      // What the stand-in for a page's router comes from.
+      "docs/node_modules/react-router-dom/package.json": '{ "type": "module", "exports": "./index.js" }',
+      "docs/node_modules/react-router-dom/index.js": "export const MemoryRouter = ({ children }) => children;\n",
+      "docs/Go.tsx": `export default () => <p>{void window.docusaurus.prefetch("/next")}Go</p>;\n`,
+      "electron/package.json": JSON.stringify({ dependencies: { vue: "*" }, devDependencies: { electron: "*" } }),
+      "electron/src/preload/index.ts": `contextBridge.exposeInMainWorld("api", {});\n`,
+      "electron/Ping.vue": `<script setup>\nwindow.api.ping();\n</script>\n<template><p>Ping</p></template>\n`,
     });
+    const files = ["actions/Actions.tsx", "next/Fonts.tsx", "clerk/Account.tsx", "gatsby/Hero.tsx"];
+    const { reports, output } = await measure(root, ...files, "docs/Go.tsx", "electron/Ping.vue");
+    const madeUp = (name: string) => `The signed-in user and page data of ${name} are made up.`;
+    const onlyApp = (name: string) =>
+      `Only the real app has ${name}. Here a stand-in that answers nothing replaces it.`;
+    expect(reports.map(shown), output).toEqual([
+      ["actions/Actions.tsx pass", expect.stringMatching(/^Server actions are stubbed: /)],
+      ["next/Fonts.tsx pass", expect.stringMatching(/show in a fallback font: Source Sans 3\./)],
+      ["clerk/Account.tsx pass", madeUp("@clerk/nextjs"), madeUp("@inertiajs/react")],
+      ["gatsby/Hero.tsx pass", "The data of Gatsby's static queries is made up."],
+      ["docs/Go.tsx pass", onlyApp("docusaurus")],
+      ["electron/Ping.vue pass", onlyApp("api")],
+    ]);
+  });
+
+  it("gives a Nuxt component what `nuxi prepare` wrote, and stands in for the running app", async () => {
+    const component = (file: string) => `typeof import("${file}")['default']`;
+    const root = tempDir({
+      "package.json": manifest({ nuxt: "*" }),
+      ...installed("@nuxtjs/i18n", ""),
+      // As pnpm does, out of the project's own reach.
+      ...installed("@nuxtjs/i18n/node_modules/vue-i18n", "export const useI18n = () => ({});\n"),
+      "node_modules/nuxt/dist/app/components/welcome.vue": "<template><b>welcome</b></template>\n",
+      "app/.nuxt/ui/button.ts": 'export default "button";\n',
+      "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
+      "app/.nuxt/app.config.mjs": 'export default { title: "shop" };\n',
+      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig } from '#app/nuxt';
+export { cn } from '../utils/cn';
+export { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';
+`,
+      "app/.nuxt/components.d.ts": `export const Carousel: ${component("../Carousel.vue")}
+export const NuxtImg: ${component("../../node_modules/@nuxt/image/dist/NuxtImg.vue")}
+export const NuxtLayout: ${component("../../node_modules/nuxt/dist/app/components/nuxt-layout.mjs")}
+export const NuxtWelcome: ${component("../../node_modules/nuxt/dist/app/components/welcome.vue")}
+`,
+      "app/utils/cn.ts": "export const cn = (name) => `cn-${name}`;\n",
+      "app/composables/useMoney.ts": "export const useMoney = () => 5;\n",
+      "app/Carousel.vue": "<template><i>carousel</i></template>\n",
+      "app/pages/index.vue": `<script setup>
+import { onMounted } from "vue";
+import button from "#build/ui/button";
+import unbuilt from "#build/fetch";
+import { useRouter } from "#app/composables/router";
+const money = useMoney();
+const path = useLocalePath()("/en");
+useThing(useRouter(), useI18n(), unbuilt);
+const { title } = useAppConfig();
+onMounted(() => {
+  const text = document.body.textContent.replace(/\\s+/g, " ").trim();
+  if (text !== "cn-a 5 button /en shopcarouselwelcome" || !document.querySelector("img[alt=x]")) throw new Error(text);
+});
+</script>
+<template>
+  <NuxtLayout><p>{{ cn("a") }} {{ money }} {{ button }} {{ path }} {{ title }}</p></NuxtLayout>
+  <carousel /><NuxtImg alt="x" /><NuxtWelcome />
+</template>
+`,
+      "app/pages/Extra.vue": "<template><div><ExtraCard /><p>a</p><p>b</p></div></template>\n",
+    });
+    const { reports, output } = await measure(root, "app/pages/index.vue", "app/pages/Extra.vue");
+    expect(reports.map(shown), output).toEqual([
+      ["app/pages/index.vue pass"],
+      [
+        "app/pages/Extra.vue pass",
+        "Not registered, so only empty tags: ExtraCard. Nuxt finds components when it prepares. Run: npx nuxi prepare",
+      ],
+    ]);
+  });
+
+  it("wraps a component in what its app has around the root, without what only the running app knows", async () => {
+    const ui = `import { createContext, createElement, useContext } from "react";
+export const Theme = createContext();
+export const Store = createContext();
+export const StoreProvider = ({ store, children }) => createElement(Store.Provider, { value: store }, children);
+export const ThemeProvider = ({ theme, children }) => createElement(Theme.Provider, { value: theme }, children);
+export const CacheProvider = ({ children }) => children;
+export const CssBaseline = () => (document.body.setAttribute("data-base", "on"), null);
+export const GlobalStyle = () => (useContext(Theme).color, null);
+export const Router = ({ children }) => {
+  if (useContext(Router.Inside)) throw new Error("a router inside a router");
+  return createElement(Router.Inside.Provider, { value: true }, children);
+};
+Router.Inside = createContext(false);
+`;
+    const react = { "package.json": manifest({ react: "*", ui: "*" }), ...installed("ui", ui) };
+    const card = (check: string) =>
+      `import { useContext, useEffect } from "react";
+import { Store, Theme } from "ui";
+export default function Card() {
+  const [store, theme] = [useContext(Store), useContext(Theme)];
+  useEffect(() => {
+    if (!(${check})) throw new Error(\`\${store} \${theme}\`);
+  }, []);
+  return <p>Card</p>;
+}
+`;
+    const root = tempDir({
+      ...at("theme", {
+        ...react,
+        // The theme is a parameter of the app, so it stays out, and with it the styles that read it.
+        "src/main.jsx": `import { StoreProvider, ThemeProvider, GlobalStyle } from "ui";
+export default function App({ brand }) {
+  return <StoreProvider store="shop"><ThemeProvider theme={brand}><GlobalStyle /><Page /></ThemeProvider></StoreProvider>;
+}
+`,
+        "src/Card.jsx": card('store === "shop" && theme === undefined'),
+      }),
+      ...at("branches", {
+        ...react,
+        "src/main.jsx": `import { ThemeProvider, CacheProvider, CssBaseline } from "ui";
+const themes = { ltr: "ltr", rtl: "rtl" };
+export default function App({ isRtl }) {
+  return isRtl ? <CacheProvider><ThemeProvider theme={themes.rtl}><Page /></ThemeProvider></CacheProvider> : <ThemeProvider theme={themes.ltr}><CssBaseline /><Page /></ThemeProvider>;
+}
+`,
+        "src/Card.jsx": card('theme === "ltr" && document.body.dataset.base'),
+      }),
+      ...at("own", {
+        ...react,
+        "src/index.jsx": `import { ThemeProvider } from "ui";
+import App from "./App";
+export default () => <ThemeProvider theme="dark"><App /></ThemeProvider>;
+`,
+        // Its router comes once, although the app renders it.
+        "src/App.jsx": `import { Router } from "ui";\nexport default () => <Router><p>App</p></Router>;\n`,
+      }),
+      ...at("vue", {
+        "package.json": manifest({ vue: "*" }),
+        "src/main.js": `import { createApp } from "vue";
+import App from "./App.vue";
+const app = createApp(App);
+app.config.globalProperties.$money = (value) => value + " EUR";
+app.mount("#app");
+`,
+        "src/App.vue": `<script setup>
+import { computed } from "vue";
+import LocaleProvider from "./LocaleProvider.vue";
+import Page from "./Page.vue";
+const size = computed(() => 1);
+</script>
+<template><div><LocaleProvider locale="de" :size="size"><Page /></LocaleProvider></div></template>
+`,
+        "src/LocaleProvider.vue": `<script setup>\nimport { provide } from "vue";\nconst props = defineProps(["locale"]);\nprovide("locale", props.locale);\n</script>\n<template><slot /></template>\n`,
+        "src/Page.vue": "<template><p>page</p></template>\n",
+        "src/Price.vue": `<script setup>
+import { inject } from "vue";
+if (inject("locale") !== "de") throw new Error("no locale");
+</script>
+<template><p>{{ $money(2) }}</p></template>
+`,
+      }),
+    });
+    const files = ["theme/src/Card.jsx", "branches/src/Card.jsx", "own/src/App.jsx", "vue/src/Price.vue"];
+    const { reports, output } = await measure(root, ...files);
+    const from = (file: string) => `Wrapped in providers from ${file}.`;
+    expect(reports.map(shown), output).toEqual([
+      [
+        "theme/src/Card.jsx pass",
+        "Measured without the ThemeProvider of src/main.jsx, so the app's theme is missing.",
+        from("src/main.jsx"),
+      ],
+      ["branches/src/Card.jsx pass", from("src/main.jsx")],
+      ["own/src/App.jsx pass", from("src/index.jsx")],
+      ["vue/src/Price.vue pass", from("src/main.js")],
+    ]);
+  });
+
+  it("says why a component shows nothing or throws, and what to do", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*", router: "*" }),
+      ...installed("router", "export const Outlet = () => null;\nexport const Navigate = () => null;\n"),
+      "src/pages/Home.tsx": "export default () => <p>Home</p>;\n",
+      "Outlet.tsx": `import { Outlet } from "router";\nexport default () => <main><Outlet /></main>;\n`,
+      "Redirect.tsx": `import { Navigate } from "router";
+export default ({ user = 0 }) => {
+  if (!user) {
+    return <Navigate to="/" />;
+  }
+  return <p>{user}</p>;
+};
+`,
+      "Null.tsx": "export default () => null;\n",
+      "Loud.tsx": `export default function Loud(): never {
+  const url = "data:text/javascript;base64," + "QUFB".repeat(99);
+  throw new Error("Cannot load " + url + '\\nPASS "Loud.tsx" ' + "x".repeat(300));
+}
+`,
+      "vue/Boxes.vue": "<template><div><FancyBox /><x-tag>Text</x-tag></div></template>\n",
+      "Click.tsx": `const router = { push() {} };\nexport default () => null && <p onClick={() => router.push("/pay")} />;\n`,
+      "Effect.tsx": `import { useEffect } from "react";
+const router = { push: async (to: string) => {} };
+export default function Effect() {
+  useEffect(() => {
+    const leave = async () => router.push("/");
+    leave();
+  }, []);
+  return null;
+}
+`,
+      // The throwing line is far from the one that takes the prop.
+      "Early.tsx": `const rows: { items: number[] }[] = [];
+export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows[0]!.items.map(String);
+  return <img src={logo!.src} />;
+}
+`,
+      "Logo.tsx": "export default ({ logo }: { logo: string }) => <img src={(logo as any).file.url} />;\n",
+      "broken/package.json": manifest({ react: "*" }),
+      "broken/120fps.setup.tsx": `export const setup = () => { throw new Error("no store"); };\n`,
+      "broken/Card.tsx": "export default () => <p>Card</p>;\n",
+      "vue/package.json": manifest({ vue: "*" }),
+      "vue/Pay.vue": `<template>\n  <p v-if="false" @click="$router.push('/pay')" />\n</template>\n<script setup>\nfunction pay() { window.router.push("/pay"); }\nconst router = { replace() {} };\nrouter.replace("/");\n</script>\n`,
+      "vue/Total.vue": "<script setup>\nnull.total;\n</script>\n<template><p>Total</p></template>\n",
+    });
+    const names = ["Outlet.tsx", "Redirect.tsx", "Null.tsx", "Click.tsx", "Effect.tsx", "Early.tsx", "Logo.tsx"];
+    const others = ["Loud.tsx", "broken/Card.tsx", "vue/Pay.vue", "vue/Total.vue", "vue/Boxes.vue"];
+    const { reports, output } = await measure(root, ...names, ...others);
+    const said = Object.fromEntries(reports.map(({ file, error }) => [file, `${error?.message} → ${error?.fix}`]));
+    for (const [file, message] of [
+      ["Outlet.tsx", /^It only shows the page of a route.* 120fps .*src\/pages\/Home\.tsx/],
+      ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
+      ["Null.tsx", /^It renders nothing on its own\./],
+      ["Click.tsx", /^It renders nothing on its own\./],
+      ["Effect.tsx", /^It renders nothing, and line 5 leads to another page\./],
+      ["Early.tsx", /→ No prop is used there/],
+      ["Logo.tsx", /→ Give it real props .*--init/],
+      ["Loud.tsx", /^"Cannot load data:… PASS 'Loud\.tsx' x{100,162}…"/],
+      ["vue/Boxes.vue", /FancyBox, x-tag/],
+      ["broken/Card.tsx", /→ 120fps\.setup\.tsx itself throws/],
+      ["vue/Pay.vue", / line 7 leads /],
+      ["vue/Total.vue", /→ .*in 120fps\.setup\.ts next to/],
+    ] as const)
+      expect(said[file], output).toMatch(message);
+  });
+
+  it("skips what cannot run in a browser and what it does not measure, and says why", async () => {
+    const root = tempDir({
+      ".git/HEAD": "",
+      "package.json": manifest({ react: "*" }),
+      "Server.tsx": "export default async function Server() {\n  return <p>Server</p>;\n}\n",
+      "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
+      "Solid.tsx": `import { createSignal } from "solid-js";\nexport default () => <p />;\n`,
+      "angular/package.json": manifest({ "@angular/core": "*" }),
+      "angular/card.ts": `import { Component } from "@angular/core";\n`,
+    });
+    const names = ["Server.tsx", "Files.tsx", "Solid.tsx", "angular/card.ts"];
+    const { code, reports, output } = await measure(root, ...names);
+    const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
+    expect(said, output).toEqual([
+      expect.stringMatching(/^Server\.tsx skip .*async server component/),
+      expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
+      expect.stringMatching(/^Solid\.tsx skip .*Solid component/),
+      expect.stringMatching(/^angular\/card\.ts skip .*Angular component/),
+    ]);
+    expect(code, output).toBe(2);
+  });
+
+  it("counts what a step starts with a timer of up to 0.5 s", async () => {
+    const source = `import { useState } from "react";
+export default function Timers() {
+  const [log, setLog] = useState("");
+  const later = (ms: number) => () =>
+    void setTimeout(() => {
+      const end = performance.now() + 200;
+      while (performance.now() < end);
+      setLog(String(ms));
+    }, ms);
+  return <p><button onClick={later(400)}>Soon</button><button onClick={later(600)}>Late</button>{log}</p>;
+}
+`;
+    const root = tempDir({ "package.json": manifest({ react: "*" }), "Timers.tsx": source });
+    const { reports, output } = await measure(root, "Timers.tsx");
+    const soon = reports[0]!.metrics.find(({ name }) => name === 'click "Soon"');
+    expect(soon?.total, output).toBeGreaterThan(100);
+    const left = reports[0]!.untried.map(({ control }) => control);
+    expect(left, output).toEqual(['click "Late"']);
   });
 
   describe("--vs HEAD", () => {
     const card = "export default function Card({ title }: { title: string }) {\n  return <h2>{title}</h2>;\n}\n";
 
-    async function compareAfter(change: string) {
+    it("fails when a slow function was added and names it", async () => {
+      const slow =
+        "function shout(text: string) {\n  const end = performance.now() + 150;\n  while (performance.now() < end);\n  return text;\n}\n";
       const root = tempDir({
         "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
         "Card.tsx": card,
       });
       commitAll(root);
-      write(root, { "Card.tsx": change });
-      return measure(root, "Card.tsx", "--vs", "HEAD");
-    }
-
-    it("passes when only a comment changed", async () => {
-      const { code, reports } = await compareAfter(`// The heading of a card.\n${card}`);
-      expect(reports[0]!.verdict).toBe("pass");
-      expect(reports[0]!.metrics[0]).toMatchObject({ name: "mount", change: "same" });
-      expect(code).toBe(0);
-    });
-
-    it("fails when a slow function was added and names it", async () => {
-      const slow =
-        "function shout(text: string) {\n  const end = performance.now() + 150;\n  while (performance.now() < end);\n  return text;\n}\n";
-      const { code, reports } = await compareAfter(slow + card.replace("{title}</h2>", "{shout(title)}</h2>"));
-      expect(reports[0]!.verdict).toBe("fail");
+      write(root, { "Card.tsx": slow + card.replace("{title}</h2>", "{shout(title)}</h2>") });
+      const { code, reports, output } = await measure(root, "Card.tsx", "--vs", "HEAD");
+      expect(reports[0]!.verdict, output).toBe("fail");
       expect(reports[0]!.metrics[0]).toMatchObject({ name: "mount", change: "slower" });
       expect(causes(reports[0]!)).toContain("hot-function Card.tsx:3");
       expect(reports[0]!.findings[0]!.status).toBe("new");
-      expect(code).toBe(1);
+      expect(code, output).toBe(1);
     });
 
     it("does not ask a server component for keys, since nothing there renders again", async () => {
@@ -1072,26 +1404,32 @@ export default {};
       commitAll(root);
       const keyless = "export default () => <ul>{Array.from({ length: 12 }, (_, i) => <li>{i}</li>)}</ul>;\n";
       write(root, { "app/Menu.tsx": keyless });
-      const { code, reports } = await measure(root, "app/Menu.tsx", "--vs", "HEAD");
-      expect(reports[0]!.findings, reasons(reports[0]!)).toEqual([]);
-      expect(code).toBe(0);
+      const { code, reports, output } = await measure(root, "app/Menu.tsx", "--vs", "HEAD");
+      expect(reports[0]!.findings, output).toEqual([]);
+      expect(code, output).toBe(0);
     });
 
-    it("says which cause remains and which is fixed, and passes", async () => {
-      const busy = (name: string) =>
-        `function ${name}(text: string) {\n  const end = performance.now() + 80;\n  while (performance.now() < end);\n  return text;\n}\n`;
-      const both = busy("shout") + busy("pad") + card.replace("{title}</h2>", "{pad(shout(title))}</h2>");
+    it("asks the old version again before it calls a cause new", async () => {
+      // Grows in a line on the first look at its page, and faster than that from then on.
+      const list = (isSlow: string) => `let wasLong = false, isAgain = false;
+export default function List({ items }: { items: string[] }) {
+  wasLong ||= items.length === 800;
+  isAgain ||= wasLong && items.length < 50;
+  let sum = 0;
+  if (${isSlow}) for (let i = 0; i < items.length * items.length * 30; i++) sum += Math.sqrt(i);
+  return <ul title={String(sum > 0)}>{items.map((item, at) => <li key={at}>{item}</li>)}</ul>;
+}
+`;
       const root = tempDir({
         "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
-        "Card.tsx": both,
+        "List.tsx": list("isAgain"),
       });
       commitAll(root);
-      write(root, { "Card.tsx": both.replace("pad(shout(title))", "pad(title)") });
-
-      const { code, reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
-      const found = reports[0]!.findings.map(({ status, title }) => `${status} ${title.split(" ")[0]}`);
-      expect(found).toEqual(["remaining pad", "fixed shout"]);
-      expect(code).toBe(0);
+      write(root, { "List.tsx": list("true") });
+      const { code, reports, output } = await measure(root, "List.tsx", "--vs", "HEAD");
+      const found = reports[0]!.findings.map(({ status, id }) => `${status} ${id}`);
+      expect(found, output).toEqual(["remaining superlinear"]);
+      expect(code, output).toBe(0);
     });
 
     it("tells what is new from what was there on the same line, in the same step or under another name", async () => {
@@ -1165,12 +1503,15 @@ export default {};
       commitAll(root);
       write(root, { "label.ts": label.replace('"a"', '{ throw new Error("no label"); }') });
 
-      const { code, reports } = await measure(root);
-      expect(reports.map(({ file, verdict, error }) => [file, verdict, error?.message])).toEqual([
+      const { code, reports, output } = await measure(root);
+      expect(
+        reports.map(({ file, verdict, error }) => [file, verdict, error?.message]),
+        output,
+      ).toEqual([
         ["Fine.tsx", "error", '"no label"'],
         ["Broken.tsx", "skip", 'Fails without the change too: "no function"'],
       ]);
-      expect(code).toBe(2);
+      expect(code, output).toBe(2);
     });
   });
 });

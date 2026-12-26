@@ -30,31 +30,32 @@ interface Result {
   code: unknown;
   stdout: string;
   stderr: string;
+  output: string;
 }
 
 /** The built command line as a user starts it. */
 export function run(cwd: string, args: string[], { env = {}, timeout = 500_000 } = {}): Promise<Result> {
-  const { GITHUB_STEP_SUMMARY: _, ...inherited } = process.env;
+  // Vitest sets NODE_ENV, which no user's shell does.
+  const { GITHUB_STEP_SUMMARY: _, NODE_ENV: __, ...inherited } = process.env;
   return new Promise((resolve) =>
     execFile(
       process.execPath,
       [CLI, ...args],
       { cwd, env: { ...inherited, ...env }, timeout },
-      (error, stdout, stderr) =>
-        resolve({
-          code: error?.code ?? 0,
-          stdout,
-          stderr: error?.killed ? `${stderr}Killed: still running after ${timeout / 1000} s.` : stderr,
-        }),
+      (error, stdout, stderr) => {
+        if (error?.killed) stderr += `Killed: still running after ${timeout / 1000} s.`;
+        resolve({ code: error?.code ?? 0, stdout, stderr, output: `exit ${error?.code ?? 0}\n${stderr}${stdout}` });
+      },
     ),
   );
 }
 
-export function reportsOf({ code, stdout, stderr }: Result): { code: unknown; reports: Report[] } {
+export function reportsOf({ code, stdout, stderr }: Omit<Result, "output">) {
+  const output = `exit ${code}\n${stderr}${stdout}`;
   try {
-    return { code, reports: JSON.parse(stdout) };
+    return { code, output, reports: JSON.parse(stdout) as Report[] };
   } catch {
-    throw new Error(`no report, exit ${code}: ${stderr}${stdout}`);
+    throw new Error(`no report, ${output}`);
   }
 }
 

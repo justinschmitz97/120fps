@@ -113,6 +113,8 @@ describe("the report", () => {
     });
     expect(shown.filter((line) => line.startsWith("click "))).toHaveLength(8);
     expect(shown).toContain("… 2 smaller findings in --json");
+    const quick = lines({ verdict: "fail", metrics: clicks.map((click) => ({ ...click, fails: false })) });
+    expect(quick.filter((line) => line.startsWith("click "))).toHaveLength(5);
   });
 
   it.each([
@@ -167,8 +169,8 @@ describe("the report", () => {
   it("keeps a message on one line and hides what a .env file holds, however it is written", () => {
     const secret = "s3cr3t key";
     const forms = [secret, encodeURIComponent(secret), Buffer.from(secret).toString("base64")];
-    const { error } = tidy(report({ error: { message: `a ${forms.join(" ")}\nPASS` } }), [secret, ...forms]);
-    expect(error!.message).toBe("a *** *** *** PASS");
+    const { error } = tidy(report({ error: { message: `a ${forms.join(" ")} ${secret}\nPASS` } }), forms);
+    expect(error!.message).toBe("a *** *** *** *** PASS");
   });
 
   it.each([
@@ -339,9 +341,11 @@ describe("the browser", () => {
       const empty = [];
       for (let round = 0; round < 9; round++)
         empty.push((await stage.cost(() => stage.run(() => window.__fps.settle()))).total);
+      // Times are those of the reference device: this one is now a thousand times slower than that.
+      Object.defineProperty(device, "factor", { get: () => 1000 });
       const work = await stage.cost(() => stage.run(() => void Array.from({ length: 3e5 }, String).sort()));
       expect(empty.sort((a, b) => a - b)[4]).toBeLessThan(0.3);
-      expect(work.total).toBeGreaterThan(5);
+      expect(work.total).toBeGreaterThan(5000);
     } finally {
       await device.browser.close();
     }

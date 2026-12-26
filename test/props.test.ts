@@ -86,13 +86,10 @@ describe("props made up from types", () => {
     [`"loading" | "error" | "success"`, "success"],
     [`"" | "none" | "Pending" | "wide"`, "wide"],
     [`"idle" | "hidden"`, "idle"],
+    ["State", "r"],
   ])("shows of %s the member %j, which has something to show", (union, shown) => {
-    expect(scenesOf(component(`{ mode: ${union} }`)).props.mode).toBe(shown);
-  });
-
-  it("passes over an enum member called Empty", () => {
-    const source = `enum State { Empty = "e", Ready = "r" }\n${component("{ state: State }")}`;
-    expect(scenesOf(source).props.state).toBe("r");
+    const source = `enum State { Empty = "e", Ready = "r" }\n${component(`{ mode: ${union} }`)}`;
+    expect(scenesOf(source).props.mode).toBe(shown);
   });
 
   it.each([

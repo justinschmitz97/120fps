@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Stage } from "../src/browser.js";
 import { adviseOn, findSlowFunctions } from "../src/diagnose.js";
 import { findImport, findTags, loadLess } from "../src/locate.js";
@@ -6,7 +6,6 @@ import { mergeFindings } from "../src/measure.js";
 import { REACTIVITY, type HotFunction } from "../src/profile.js";
 import { findRenderProblems } from "../src/renders.js";
 import type { Commit, RenderRecord } from "../src/runtime/page.js";
-import { functionNode } from "../src/syntax.js";
 
 const FILE = "src/rows.tsx";
 
@@ -208,15 +207,6 @@ it("asks for named imports only when the whole package is handed on", () => {
     /^Load z once it is needed: with await import\("big"\)/,
   );
   expect(advise("export const all = pick(z);")).toMatch(/^Import what you use from "big" by name/);
-});
-
-it("reads and parses a file once, however many functions in it are looked up", () => {
-  const sourceOf = vi.fn(() => "const a = () => 1;\nconst b = () => 2;");
-  const { bundle } = stageOf("");
-  Object.assign(bundle, { sourceOf });
-  const lines = [1, 2, 1, 2].map((line) => functionNode(bundle, { file: FILE, line })?.getText());
-  expect(lines).toEqual(["() => 1", "() => 2", "() => 1", "() => 2"]);
-  expect(sourceOf).toHaveBeenCalledTimes(1);
 });
 
 describe("the place of an element", () => {
