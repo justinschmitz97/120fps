@@ -149,9 +149,15 @@ export function environment(
   const set = { ...load(directory, ""), ...load(project.root, "") };
   const shared = load(project.root, PUBLIC);
   const client: Record<string, string> = { ...load(directory, prefixes), ...shared };
-  const examples = exampleEnv(project).filter(([name]) => !(name in set));
-  const added = { ...madeUp, ...Object.fromEntries(examples) };
+  const inDevelopment = { ...vite.loadEnv("development", directory, [...prefixes, ...PUBLIC]) };
+  const forDevelopment = Object.entries(inDevelopment).filter(([name]) => !(name in set));
+  const examples = exampleEnv(project).filter(([name]) => !(name in set || name in inDevelopment));
+  const added = { ...madeUp, ...Object.fromEntries([...examples, ...forDevelopment]) };
   const notes: string[] = [];
+  if (forDevelopment.length)
+    notes.push(
+      `Only .env.development sets ${forDevelopment.map(([name]) => name).join(", ")}, so its values were taken.`,
+    );
   if (examples.length) notes.push("Took the variables no .env file sets from the .env example.");
   const invented = Object.keys(madeUp).filter((name) => !(name in client) && added[name] === madeUp[name]);
   if (invented.length)
@@ -163,5 +169,9 @@ export function environment(
     .map(([name, value]) => [`import.meta.env.${name}`, JSON.stringify(value)]);
   // Create React App sets it to nothing, and components put it in front of every path.
   const processEnv: Record<string, string> = { ...added, PUBLIC_URL: "", ...shared };
-  return { processEnv, importMeta: Object.fromEntries(importMeta), prefixes, notes };
+  // Parcel and dotenv-webpack put in every variable that the code names.
+  const isWhole = ["parcel", "dotenv-webpack"].some((name) => name in project.dependencies);
+  const named = Object.entries(isWhole ? set : {}).filter(([name]) => /^\w+$/.test(name));
+  const inlined = [...importMeta, ...named.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])];
+  return { processEnv, inlined: Object.fromEntries(inlined), prefixes, notes };
 }

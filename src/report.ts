@@ -40,6 +40,8 @@ const SYSTEM_ERRORS: Record<string, string> = {
   ENAMETOOLONG: "The path is too long for Windows: move the project to a shorter folder.",
   ENOSPC: "The disk is full: free some space, then run it again.",
   EACCES: "No permission: give your user access to that file or folder, then run it again.",
+  ENOTDIR: "That is no folder: if it is the temp folder, set TEMP (TMPDIR on macOS and Linux) to another one.",
+  EROFS: "That disk is read-only: if it holds the temp folder, set TMPDIR to another one.",
   EPERM: "The system refused: close what holds that file, then run it again.",
 };
 

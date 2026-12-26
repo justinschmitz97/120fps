@@ -38,33 +38,43 @@
   - build then misses a file: plugin's error shown
 - no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
   - tsconfig `paths` + `baseUrl`
-  - `resolve.alias` + `source.alias` of `webpack.config`, `rspack.config`,
-    `rsbuild.config`, object | function
+  - config: `webpack.config`, `rspack.config`, `rsbuild.config`, `craco.config`,
+    else the one a script names after `--config`; object | function
+  - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco,
+    `resolve.modules`
+  - `DefinePlugin`, `EnvironmentPlugin`, `source.define`: applied; other values
+    than literals, names and objects: named in note
   - `alias` of `package.json` (Parcel)
   - import with nothing but types: dropped, also under `verbatimModuleSyntax`
   - `react-native-web` in dependencies: used for `react-native`
     - `.web.*` files first
-  - React Compiler when `babel-plugin-react-compiler` in dependencies
-  - loaders of webpack config, `plugins` of Babel config: named in note
+    - not in dependencies, file imports `react-native`: `skip`
+  - React Compiler when Babel, bundler or Expo config turns it on
+  - loaders of webpack config, `tools` of `rsbuild.config`, `plugins` of Babel
+    config: named in note
 - `next.config`: run once per root, 10 s limit, output dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
   - applied: `env`, `basePath`, `NEXT_PUBLIC_*` it sets in `process.env`,
     `sassOptions` (`additionalData`, include + load paths),
     `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
-  - `reactCompiler`: off unless set, options passed on
-  - named in note: `compiler.styledComponents` | `emotion`
-    | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
+  - `compiler.define`; `reactCompiler`: off unless set, options passed on
+  - named in note: `compiler.styledComponents` | `emotion`,
+    `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
   - webpack builds that `webpack()` starts by itself: not run
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
+- broken `.json` | `postcss.config`: error with file, `.json` also with line
+- own file lacks an export that is imported, `import()` of a missing package:
+  note
 - `.jsx` + `.tsx` in Vue projects, never React's runtime
   - project's `@vitejs/plugin-vue-jsx`; missing: error with install command
 - `process.exit()` in `next.config` or `vite.config`: counts as failed to load
-- built `.js` of the repository with source map: findings name the source
+- built `.js` of the repository with source map, inline or beside it: findings
+  name the source
   - map is no valid JSON: ignored
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
@@ -78,6 +88,8 @@
     `BUN_PUBLIC_*` too
   - `PUBLIC_URL`: empty unless set
 - example value of `*_URL` that is no address: `https://example.invalid`
+- Parcel, `dotenv-webpack`: every name of the `.env` files the code reads
+- public names only `.env.development` sets: its values, note names them
 - names no `.env` file sets: values of `.env.example` | `.sample` | `.template`
   (app and workspace root), in both; note
 - mount fails: once more with made-up values for variables the sources read;
@@ -85,8 +97,10 @@
   - `*URL`, `*URI`, `*ENDPOINT`: `https://example.invalid`
   - `*_KEY`, `*_SECRET`, `*_TOKEN`, `*_ID`: text
   - `SKIP_ENV_VALIDATION`: `1`
-- value without public prefix in a real `.env` never enters the bundle
-- unbuilt workspace package: sources used, `dist/x.css` | `.mjs` → `src/x`
+- else no value without public prefix in a real `.env` enters the bundle
+- `react-dom`: the copy whose version is that of the package's own `react`
+- unbuilt workspace package: sources used, `dist/x.css` | `.mjs` → `src/x`,
+  `.css` also from `.scss`
   - folder without `index` is no source
 - `@/` + `~/` without config: `src/`, `app/`, root
 - missing package that `node_modules` code requires: throws when required
@@ -97,8 +111,10 @@
   - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step
   - `install` | `add` with the lockfile's package manager
-  - unbuilt workspace package: its `build`, `generate`, `ready`, `prepare` or
-    `build:*` script
+  - unbuilt workspace package: its `build`, `generate`, `ready`, `prepare`,
+    `build:*`, `compile*` or `bundle*` script
+  - never `add` for a package or folder of the repository: names it, says to
+    list, restore or map it
   - tsconfig `paths` to a missing file: names the target
 
 ## stand-ins

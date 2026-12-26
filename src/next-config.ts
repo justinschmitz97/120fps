@@ -9,9 +9,11 @@ import { firstExisting, nearest, NEXT_CONFIGS, posix, readPackage, type Project 
 
 export const toAliases = (given: object, root: string): Alias[] =>
   Object.entries(given).flatMap(([find, target]) => {
-    const value = typeof target === "string" ? target : target?.browser;
+    const value = target?.browser ?? target;
+    // With webpack's `$` at its end, a name stands for itself only.
+    const exact = find.endsWith("$") && new RegExp(`^${find.replace(/[^\w$]/g, "\\$&")}`);
     return typeof value === "string"
-      ? { find, replacement: value.startsWith(".") ? path.resolve(root, value) : value }
+      ? { find: exact || find, replacement: value.startsWith(".") ? path.resolve(root, value) : value }
       : [];
   });
 
@@ -72,7 +74,7 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
     const turbopack = config.turbopack ?? config.experimental?.turbo;
     const leftOut = [
       ...(webpack ? [] : ["webpack()"]),
-      ...["styledComponents", "emotion", "define"].filter((name) => config.compiler?.[name]),
+      ...["styledComponents", "emotion"].filter((name) => config.compiler?.[name]),
       ...(config.experimental?.swcPlugins ? ["swcPlugins"] : []),
       ...(webpack?.plugins.length ? ["webpack plugins"] : []),
       ...otherLoaders([webpack?.module.rules, turbopack?.rules]),
@@ -87,9 +89,14 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
       notes,
       config: {
         resolve: { alias: toAliases({ ...webpack?.resolve.alias, ...turbopack?.resolveAlias }, root) },
-        define: Object.fromEntries(defined.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])),
+        define: Object.fromEntries(
+          [
+            ...defined.map(([name, value]) => [`process.env.${name}`, value] as const),
+            ...Object.entries(config.compiler?.define ?? {}),
+          ].map(([name, value]) => [name, JSON.stringify(value)]),
+        ),
         css: { preprocessorOptions: { scss: sass, sass } },
-        reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler ?? false) as boolean | object,
+        reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler) as boolean | object | undefined,
       },
     };
   } finally {

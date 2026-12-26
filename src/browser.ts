@@ -21,7 +21,6 @@ export const SCREEN_FRAMES = [
   "--js-flags=--max-old-space-size=2048",
   // An installed Chrome or Edge would contact its maker's servers in the background.
   "--host-resolver-rules=MAP * ~NOTFOUND",
-  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
   // Nobody is there to start a video or to allow the camera, and the real one is never used.
   "--autoplay-policy=no-user-gesture-required",
   "--use-fake-device-for-media-stream",
@@ -30,13 +29,9 @@ export const SCREEN_FRAMES = [
 /** A frame starts as soon as there is something to draw: the same work without waiting for the next 1/60 s. */
 const UNLIMITED_FRAMES = [...SCREEN_FRAMES, "--disable-frame-rate-limit", "--disable-gpu-vsync"];
 const ORIGIN = "http://localhost";
-/** Only the headless shell obeys the switch above. An installed browser would ask the servers for this machine's address. */
-const WITHOUT_ICE = `const { RTCPeerConnection: Peer = Object } = window;
-window.RTCPeerConnection = window.webkitRTCPeerConnection = class RTCPeerConnection extends Peer {
-  constructor(config) { super({ ...config, iceServers: [] }); }
-  setConfiguration(config) { super.setConfiguration({ ...config, iceServers: [] }); }
-  async addIceCandidate() {}
-};`;
+/** The switch above does not hold for WebRTC, which would ask these servers for the address of this machine. */
+const WITHOUT_ICE = `RTCPeerConnection = webkitRTCPeerConnection = new Proxy(RTCPeerConnection, { construct: (Peer, [config]) => new Peer({ ...config, iceServers: [] }) });
+RTCPeerConnection.prototype.setConfiguration = () => {};`;
 /** Compiled for Node, so the empty export at the end has to go. */
 const pageScript = () =>
   ["page", "fibers"]

@@ -136,6 +136,7 @@ function hostGlobals({ dependencies, root }: Project): string[] {
     ...(/\b(wxt|plasmo|crxjs|types\/chrome|webextension-polyfill)\b/.test(packages) ? ["chrome", "browser"] : []),
     ...(packages.includes("@docusaurus/core") ? ["docusaurus"] : []),
     ...(packages.includes("@tauri-apps/") ? ["__TAURI_INTERNALS__"] : []),
+    ...(packages.includes("@tauri-apps/plugin-os") ? ["__TAURI_OS_PLUGIN_INTERNALS__"] : []),
     ...[...exposed.matchAll(/exposeInMainWorld\(\s*["'](\w+)/g)].map(([, name]) => name!),
   ];
 }

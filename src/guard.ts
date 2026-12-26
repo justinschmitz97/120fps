@@ -3,7 +3,6 @@ import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import threads, { type WorkerOptions } from "node:worker_threads";
 
 const roots: string[] = [];
 const created: string[] = [];
@@ -52,14 +51,6 @@ export function keepFiles(root: string): void {
   const toNowhere = ([, ...options]: any[], original: any) => original(devNull, ...options);
   for (const name of ["open", "openSync", "createWriteStream"]) guard(fs, name, 0, toNowhere);
   guard(fs.promises, "open", 0, toNowhere);
-  syncBuiltinESMExports();
-  // Given an environment, a worker takes the options of Node from it, too.
-  const { Worker } = threads;
-  threads.Worker = class extends Worker {
-    constructor(file: string | URL, options?: WorkerOptions) {
-      super(file, { env: process.env, ...options });
-    }
-  };
   syncBuiltinESMExports();
   if (kept) return;
   process.env.KEPT_BY_120FPS = root;
