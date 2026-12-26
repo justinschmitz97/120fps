@@ -2,6 +2,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Device, SCREEN_FRAMES, Stage } from "./browser.js";
 import { adviseOn } from "./diagnose.js";
+import { posix } from "./files.js";
 import {
   CLEAR_SHARE,
   FLAT_GROWTH,
@@ -14,7 +15,6 @@ import {
 } from "./limits.js";
 import { findImport, findTags, loadLess, locateCode, locateStack } from "./locate.js";
 import { FRAMEWORK, profile } from "./profile.js";
-import { posix } from "./project.js";
 import { findNewKeys, STABLE_KEY } from "./renders.js";
 import { median } from "./samples.js";
 import type { Finding, Location, Sample, Scaling } from "./types.js";

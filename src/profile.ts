@@ -1,8 +1,8 @@
 import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
+import { posix } from "./files.js";
 import { CLEAR_SHARE } from "./limits.js";
-import { posix } from "./project.js";
 import { functionNode, once, rolesOf } from "./syntax.js";
 import type { Location } from "./types.js";
 

@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { COMMAND, isFile } from "./env.js";
+import { COMMAND } from "./command.js";
+import { findEntry, localImports } from "./entry.js";
+import { captured, isFile, posix } from "./files.js";
 import { CERTAIN, JUMP, MIN_CHANGE, SAME_COST, SUSPICIOUS } from "./limits.js";
-import { captured, findEntry, findProject, localImports, posix, readPackage } from "./project.js";
+import { readPackage } from "./packages.js";
+import { findProject } from "./project.js";
 import { median } from "./samples.js";
 import { UserError, type Finding, type Metric, type Overlay, type Sample } from "./types.js";
 

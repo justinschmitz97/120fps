@@ -1,52 +1,15 @@
-import { existsSync, globSync, readFileSync, statSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
+import { sourceFiles } from "./files.js";
 import type { Project } from "./types.js";
-
-export const isFile = (name: string) => existsSync(name) && statSync(name).isFile();
-export const contentOf = (file: string) => (isFile(file) ? readFileSync(file, "utf8") : undefined);
 
 const PUBLIC = ["NEXT_PUBLIC_", "REACT_APP_", "PUBLIC_", "GATSBY_", "EXPO_PUBLIC_", "BUN_PUBLIC_"];
 
 const ADDRESS: [RegExp, string] = [/(URL|URI|ENDPOINT)$/, "https://example.invalid"];
 /** Forms that any app takes: an address that leads nowhere, some text, and t3's switch for server variables. */
 const MADE_UP: [RegExp, string][] = [ADDRESS, [/_(KEY|SECRET|TOKEN|ID)$/, "made-up"], [/^SKIP_ENV_VALIDATION$/, "1"]];
-
-// Measuring changes into the project, so hints keep the folder the command was started in.
-const STARTED_IN = process.cwd();
-const LOCKS = {
-  pnpm: ["pnpm-lock.yaml"],
-  yarn: ["yarn.lock"],
-  bun: ["bun.lock", "bun.lockb"],
-  npm: ["package-lock.json"],
-};
-const RUNNERS: Record<string, string> = { pnpm: "pnpm", yarn: "yarn", bun: "bunx" };
-
-export function managerIn(directory: string): string | undefined {
-  const manifest = contentOf(path.join(directory, "package.json")) ?? "";
-  const hasLock = ([, locks]: [string, string[]]) => locks.some((lock) => existsSync(path.join(directory, lock)));
-  return /"packageManager":\s*"(\w+)/.exec(manifest)?.[1] ?? Object.entries(LOCKS).find(hasLock)?.[0];
-}
-
-/** How to start 120fps here: `npx` cannot start on Windows what pnpm installed. */
-export function commandIn(directory: string, isInstalled = false): string {
-  const isHere = isInstalled || existsSync(path.join(directory, "node_modules/120fps"));
-  const manager = managerIn(directory);
-  const parent = path.dirname(directory);
-  if (!manager && parent !== directory) return commandIn(parent, isHere);
-  return `${(isHere && RUNNERS[manager ?? ""]) || "npx"} 120fps`;
-}
-
-export const COMMAND = commandIn(STARTED_IN);
-export const relative = (file: string) => path.relative(STARTED_IN, file).replaceAll("\\", "/");
-
-export function argument(file: string, exportName?: string): string {
-  const target = exportName ? `${relative(file)}#${exportName}` : relative(file);
-  // Between double quotes, shells would put in the value of `$id`.
-  if (target.includes("$")) return `'${target}'`;
-  return /[\s()[\]&]/.test(target) ? `"${target}"` : target;
-}
 
 function variablesIn(file: string): [name: string, value?: string][] {
   try {
@@ -73,11 +36,13 @@ function formsOf(value: string): string[] {
 
 /** Variables whose value is a secret even if it is short or a plain word. */
 const SECRET = /(^|_)(PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)/i;
+
 /** Replacing a common word, a port number or what the variable is called would garble the report. */
 const isSecret = (name: string, value: string) =>
   SECRET.test(name)
     ? !/^(true|false|test|root|admin)$/i.test(value) && !name.toLowerCase().includes(value.toLowerCase())
     : value.length >= 6 && !/^([a-z]{1,11}|[\d.]+)$/i.test(value);
+
 /** What `envDir` names. */
 const envFolders = new Set<string>();
 
@@ -94,16 +59,6 @@ export function secretsAbove(file: string): string[] {
   const all = new Set(isTop ? forms : [...forms, ...secretsAbove(directory)]);
   return [...all].sort((a, b) => b.length - a.length);
 }
-
-/** Files only: a folder can be called `pdf.js` too. */
-export const filesIn = (directory: string, pattern: string, exclude = (_name: string) => false): string[] =>
-  globSync(pattern, { cwd: directory, exclude })
-    .map((name) => path.join(directory, name))
-    .filter(isFile);
-
-/** Files of the project itself, by a glob pattern. */
-export const sourceFiles = (pattern: string, directory: string): string[] =>
-  filesIn(directory, pattern, (inner) => /^(node_modules|dist|build|\..+)$/.test(path.basename(inner)));
 
 /** A value for each variable the sources read, for when the component does not load without. */
 export function madeUpEnv({ workspace }: Project): Record<string, string> {

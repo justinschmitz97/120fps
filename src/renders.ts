@@ -1,7 +1,7 @@
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
+import { captured } from "./files.js";
 import { findTags, functionAt, lineIn, locateCode } from "./locate.js";
-import { captured } from "./project.js";
 import type { Overview } from "./runtime/lists.js";
 import type { Commit, RenderRecord } from "./runtime/state.js";
 import { elementsOf, lineOf, loopsAround, runsAlways } from "./syntax.js";

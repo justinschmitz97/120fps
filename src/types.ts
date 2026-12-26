@@ -1,5 +1,8 @@
 import type { DEFAULT_BUDGETS } from "./limits.js";
 
+/** The one of the project, or the one that comes with 120fps. */
+export type Vite = typeof import("vite");
+
 export type Budgets = typeof DEFAULT_BUDGETS;
 
 export type MetricKind = keyof Budgets;

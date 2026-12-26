@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { packageDirectory } from "./project.js";
+import { packageDirectory } from "./packages.js";
 import { elementsOf, functionNode, isItem, lineOf } from "./syntax.js";
 import type { Bundle, Location } from "./types.js";
 

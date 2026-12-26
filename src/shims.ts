@@ -4,8 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts = require("typescript");
 import type { Alias, Plugin, Rollup } from "vite";
-import { filesIn } from "./env.js";
-import { mappedPaths, measureInstead, packageDirectory, packageNameOf, posix } from "./project.js";
+import { measureInstead } from "./entry.js";
+import { filesIn, posix } from "./files.js";
+import { packageDirectory, packageNameOf } from "./packages.js";
+import { mappedPaths } from "./project.js";
 import { NothingToMeasure, type Project } from "./types.js";
 
 export const VALUES = JSON.stringify(posix(fileURLToPath(new URL("runtime/values.js", import.meta.url))));

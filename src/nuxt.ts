@@ -2,9 +2,10 @@ import { existsSync, globSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, UserConfig } from "vite";
 import { exportsOf } from "./compare.js";
-import { contentOf, filesIn } from "./env.js";
+import { contentOf, filesIn, firstExisting, posix } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { firstExisting, importPackage, mappedPaths, packageDirectory, posix } from "./project.js";
+import { importPackage, packageDirectory } from "./packages.js";
+import { mappedPaths } from "./project.js";
 import { routeOf } from "./shims.js";
 import type { Project } from "./types.js";
 

@@ -1,6 +1,8 @@
 import path from "node:path";
 import ts = require("typescript");
-import { captured, measureInstead, packageDirectory, packageEntry, posix } from "./project.js";
+import { measureInstead } from "./entry.js";
+import { captured, posix } from "./files.js";
+import { packageDirectory, packageEntry } from "./packages.js";
 import { camelCase, IMAGE, isDate, PIXEL, QUERY } from "./runtime/values.js";
 import { NothingToMeasure, UserError, type Overlay, type Project } from "./types.js";
 import { virtualScript, VUE_PROPS } from "./vue-sfc.js";

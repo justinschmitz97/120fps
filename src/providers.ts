@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { filesIn, sourceFiles } from "./env.js";
-import { captured, nearest, packageDirectory, packageEntry, posix, setupName } from "./project.js";
+import { captured, filesIn, nearest, posix, sourceFiles } from "./files.js";
+import { packageDirectory, packageEntry } from "./packages.js";
+import { setupName } from "./project.js";
 import { compilerOptions, librariesOf, synthesizeProps, targetOf } from "./props.js";
 import { routeOf } from "./shims.js";
 import type { BundleInput, Location, Project, Provider } from "./types.js";

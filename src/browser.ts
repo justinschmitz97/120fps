@@ -7,7 +7,7 @@ import { unescape } from "node:querystring";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page, Route } from "playwright-core";
-import { isFile } from "./env.js";
+import { isFile } from "./files.js";
 import { HANG_MS, PAGE_BYTES } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { setupName } from "./project.js";

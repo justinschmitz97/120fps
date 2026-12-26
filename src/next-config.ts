@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Alias } from "vite";
 import { withLimit } from "./browser.js";
+import { firstExisting, nearest, posix } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { firstExisting, nearest, NEXT_CONFIGS, posix, readPackage } from "./project.js";
+import { readPackage } from "./packages.js";
+import { NEXT_CONFIGS } from "./project.js";
 import type { Project } from "./types.js";
 
 export const toAliases = (given: object, root: string): Alias[] =>
