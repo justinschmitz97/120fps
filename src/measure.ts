@@ -195,7 +195,7 @@ class Run {
   private async sample(one: Measured): Promise<void> {
     const deadline = Date.now() + PHASE_LIMIT_MS;
     const needed = this.before ? 5 : 3;
-    const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS[one.kind]);
+    const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS.mount);
     for (let round = -WARMUP_ROUNDS; isGoing(round) && !this.isClear(one); round++)
       for (const stage of this.sides(round)) {
         if ((await one.prepare(stage)) === false) continue;
