@@ -121,7 +121,7 @@ export class Loader {
         hasSlots && chosen.nodes <= 5 && props.every(([name, value]) => name === "children" && value === '"Text"');
       if (isFrame && !input.sidecar && !input.stories) {
         await stage.close();
-        throw this.explain(input);
+        throw this.explain(input, stage);
       }
       stage.scene = chosen.index;
       await this.describe(input, stage, scenes, chosen);
