@@ -218,7 +218,9 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         const component = `(props) => h("svg", { ...${JSON.stringify(Object.fromEntries(given))}, ...props, dangerouslySetInnerHTML: { __html: ${JSON.stringify(body)} } })`;
         return `import { createElement as h } from "react";\n${isCreateReactApp ? `${url} export default url; export const ReactComponent = ${component};` : `export default ${component};`}`;
       }
-      if ("next" in project.dependencies && /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/.test(id)) {
+      // Astro, too, imports an image as an object; without a size, the image keeps its own.
+      const isObject = "next" in project.dependencies || "astro" in project.dependencies;
+      if (isObject && /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/.test(id)) {
         const sizes = path.join(packageDirectory("next", project.root) ?? "", "dist/compiled/image-size/index.js");
         let size: { width?: number; height?: number } = {};
         try {

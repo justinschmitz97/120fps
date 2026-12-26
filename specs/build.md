@@ -130,6 +130,7 @@
   - `NuxtImg`, `NuxtPicture` of `@nuxt/image`: plain `<img>`
 - images, links and routers render, but navigate nowhere
 - Next static image import: `src`, `width`, `height`, `blurDataURL`
+- Astro image import: the same object, without a size
   - size cannot be read, like pointer of Git LFS: without it, note names file
 - `next/font`, also from packages like `geist`: `className`, `variable`, `style`
   - local: project's files loaded

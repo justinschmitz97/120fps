@@ -317,6 +317,15 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     expect(notes).toEqual(["src/b.png has no size to read. In Git LFS? Run: git lfs pull"]);
   });
 
+  it("gives an image as the object Astro does", async () => {
+    const root = tempDir({
+      "package.json": react({ astro: "*" }),
+      "src/a.png": "png",
+      "src/Card.jsx": `import a from "./a.png"; export default () => <p title={a.src} />;`,
+    });
+    expect(await scriptOf(root, "src/Card.jsx")).toMatch(/src: a_default/);
+  });
+
   it("builds without the layout's attributes when these need code for a server", async () => {
     const root = tempDir({
       "package.json": react({ next: "*" }),
