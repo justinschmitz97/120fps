@@ -52,13 +52,9 @@ const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
 const MAX_GAP = 5000;
 
+type Step = (stage: Stage) => Promise<unknown>;
 /** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. */
-export async function profile(
-  stage: Stage,
-  work: (stage: Stage) => Promise<unknown>,
-  prepare: (stage: Stage) => Promise<unknown> = async () => {},
-  limit = 0,
-): Promise<Profiled> {
+export async function profile(stage: Stage, work: Step, prepare: Step = async () => {}, limit = 0): Promise<Profiled> {
   const { cdp, bundle } = stage;
   const { factor } = stage.device;
   const hot = new Map<string, Culprit & { time: number; calls: Map<string, number>; lines: Map<number, number> }>();

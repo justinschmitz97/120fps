@@ -33,11 +33,7 @@ export type Candidate = Omit<Finding, "metric">;
 export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
   Math.max(fails ? 1 : 5, relevantMs, cost.total * MIN_SHARE);
 
-export async function diagnose(
-  stage: Stage,
-  subject: Subject,
-  strictness = 1,
-): Promise<{ causes: Finding[]; rest?: string }> {
+export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const { name, cost: measured, fails, prepare, work } = subject;
   const needed = limitOf(subject) * strictness;
   const profiled = await profile(stage, work, prepare, needed / (measured.total - measured.layout));

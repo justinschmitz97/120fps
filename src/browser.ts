@@ -239,7 +239,8 @@ const GROWS = "Look for a list, buffer or cache that grows with every render or 
 /** A part of a path that no person would write. */
 const SECRET = /(?<=\/)(?=[^/]*\d)(?=[^/]*[a-z])[^/.]{20,}(?=\/|$)/gi;
 
-const listed = (what: string, names: string[]) => {
+const listed = (what: string, found: Set<string>) => {
+  const names = [...found];
   const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
   return names.length ? [`${what}: ${names.slice(0, 3).join(", ")}${more}.`] : [];
 };
@@ -280,10 +281,8 @@ export class Stage {
   static async open(starting: Soon<Device>, building: Soon<Bundle>, maxBytes = PAGE_BYTES): Promise<Stage> {
     const newPage = async () => {
       const device = await starting;
-      const context = await device.newContext({
-        viewport: { width: 1280, height: 800 },
-        permissions: ["clipboard-read", "clipboard-write"],
-      });
+      const permissions = ["clipboard-read", "clipboard-write"];
+      const context = await device.newContext({ viewport: { width: 1280, height: 800 }, permissions });
       const page = await context.newPage();
       return { device, context, page, cdp: await context.newCDPSession(page) };
     };
@@ -364,10 +363,8 @@ export class Stage {
   /** What the component asked for and did not get. */
   get gaps(): string[] {
     return [
-      ...listed(`No network here. To measure with data, stub fetch in ${setupName(this.bundle)} for`, [
-        ...this.requests,
-      ]),
-      ...listed("Not in the project and no network here, so what these show or do is missing", [...this.missing]),
+      ...listed(`No network here. To measure with data, stub fetch in ${setupName(this.bundle)} for`, this.requests),
+      ...listed("Not in the project and no network here, so what these show or do is missing", this.missing),
       ...this.fallout,
     ];
   }
