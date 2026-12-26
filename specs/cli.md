@@ -66,7 +66,7 @@
 - `pass`
 - `fail`:
   - no old version: metric over budget, exception, hang, leak, idle work with a
-    line of the project, > 50,000 DOM nodes
+    line of the project, style rules added each time, > 50,000 DOM nodes
   - with old version: metric slower, over explicit `--budget`, or `new` finding
     outside the metrics' causes, see comparing
 - `skip`: no component, set of parts, async server component, server-only code,
@@ -139,4 +139,4 @@
   `packageManager`, if 120fps is installed there
 - browser files go to `TEMP/120f<pid>-…`; removed at end, after a hard kill
   by the next run
-- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied past 20,000 files
+- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied at 20,000 files
