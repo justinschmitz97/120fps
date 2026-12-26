@@ -1130,7 +1130,7 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
-      ["Feed.tsx pass 3", `Of <Posts>, an async server component, only the fallback was measured. ${stub}`],
+      ["Feed.tsx pass 3", `Of <Posts>, only the fallback was measured. ${stub}`],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
