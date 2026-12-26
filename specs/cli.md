@@ -34,7 +34,7 @@
   - nothing changed: one `skip` entry, empty `file`, reason in `error`
   - run aborts (wrong usage, no browser, …): one entry, verdict `error`,
     `file` only for a missing one; message on stderr too
-  - `untried`: first 20, all counted in `untriedCount`
+  - `untried`: first 10, all counted in `untriedCount`
   - `error`: `kind`, `message`, `at`, `fix`; unexpected crash: `internal`
     - `skip`: nothing there to measure
     - `build`: does not compile; `render`: throws or shows nothing; `hang`;

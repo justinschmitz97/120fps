@@ -205,7 +205,7 @@ describe("the report", () => {
       findings: [{ also: [], at: null, status: null, edited: [] }],
       untriedCount: 30,
     });
-    expect(first.untried).toHaveLength(20);
+    expect(first.untried).toHaveLength(10);
     expect(Object.keys(second)).toEqual(Object.keys(first));
   });
 

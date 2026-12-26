@@ -14,7 +14,7 @@ import {
 const MAX_FINDINGS = 6;
 const MAX_LISTED = 40;
 
-const MAX_UNTRIED = 20;
+const MAX_UNTRIED = 10;
 const MAX_NAME = 26;
 const MAX_TEXT = 400;
 

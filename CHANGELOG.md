@@ -62,7 +62,7 @@ and some file names of 0.8 changed.
   record once more
 - new: `--baseline-file <path>`, to keep the baseline out of the repository
 - `--ci`, `--report-md` and `--report-junit` show the verdicts of all components
-- a page that crashes ends the run at once with the cause
+- an error while the page loads ends the run at once with the cause
 - unbuilt packages of a workspace are measured from their sources
 - Vue: components and functions that Nuxt or unplugin import by themselves work,
   as long as they are part of the project
