@@ -29,7 +29,7 @@ Node ≥ 22.12 and installed dependencies.
 | `npx 120fps` | changes since the last commit |
 | `npx 120fps --vs origin/main` | what this branch changed |
 
-A component takes about 4 s on a developer machine, 9 of 10 under 15 s.
+A component takes about 3 s on a developer machine, 9 of 10 under 10 s.
 
 - `--vs <ref>`: compare with a git ref
 - `--json`: full report
@@ -121,7 +121,7 @@ A changed file not measured is listed and leaves the exit code.
 - An unchanged component that already failed the same way is skipped.
 - A page over 1.5 GB is an error.
 - Times are scaled to a mid-range phone. Between two runs, those from 5 ms up
-  usually differ by 10 to 15 %, 1 in 10 by over 30 %.
+  usually differ by about 6 %, 1 in 10 by over 20 %.
 
 More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),
 [numbers](https://github.com/justinschmitz97/120fps/blob/main/specs/measuring.md#cost),

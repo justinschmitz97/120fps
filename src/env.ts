@@ -4,7 +4,7 @@ import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
 import type { Project } from "./project.js";
 
-export const isFile = (name: string) => !!statSync(name, { throwIfNoEntry: false })?.isFile();
+export const isFile = (name: string) => existsSync(name) && statSync(name).isFile();
 export const contentOf = (file: string) => (isFile(file) ? readFileSync(file, "utf8") : undefined);
 
 const PUBLIC = ["NEXT_PUBLIC_", "REACT_APP_", "PUBLIC_", "GATSBY_", "EXPO_PUBLIC_", "BUN_PUBLIC_"];

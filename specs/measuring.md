@@ -49,7 +49,7 @@
   `idle-work` with a line of the project
   - with `--vs`: metric slower, or new finding that no metric stands for
 - JSON `environment.browserVersion`: of the browser that measured
-- over budget by ≤ 10 % of it or ≤ its spread: `pass`, one note
+- over budget by ≤ 10 % of it: `pass`, one note
   - not for metrics compared with an old version
 
 ## cost

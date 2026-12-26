@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, writeSync } from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page, Route } from "playwright-core";
 import type { Bundle } from "./bundle.js";
+import { isFile } from "./env.js";
 import { locateStack } from "./locate.js";
 import { setupName } from "./project.js";
 import type { Page as Fps } from "./runtime/page.js";
@@ -544,5 +545,5 @@ export function median(values: number[]): number {
 function readAsset({ assets, publicDir }: Bundle, pathname: string): string | Uint8Array | undefined {
   const name = unescape(pathname);
   const file = path.join(publicDir, name);
-  return assets.get(name) ?? (existsSync(file) && statSync(file).isFile() ? readFileSync(file) : undefined);
+  return assets.get(name) ?? (isFile(file) ? readFileSync(file) : undefined);
 }

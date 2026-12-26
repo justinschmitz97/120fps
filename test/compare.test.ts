@@ -60,7 +60,7 @@ describe("comparing timings", () => {
   it.each([
     ["a little over the budget", false, around(54), []],
     ["clearly over it", true, around(57), []],
-    ["over it by less than its rounds differ", false, samples(40, 50, 70, 80, 90), []],
+    ["clearly over it, though its rounds differ by more", true, samples(40, 50, 70, 80, 90), []],
     ["a little over it and no slower than before", true, around(54), around(54)],
   ])("judges a metric %s", (_, fails, after, before) => {
     expect(toMetric({ name: "mount", kind: "mount", after, before } as never, { mount: 50 }).fails).toBe(fails);

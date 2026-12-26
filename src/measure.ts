@@ -592,7 +592,7 @@ export function toMetric({ name, kind, after, before }: Measured, budgets: Parti
   const hasBudget = !comparison || budgets[kind] !== undefined;
   const spread = spreadOf(after);
   // Two runs on a quiet machine can differ by a tenth, and nobody should have to look into that.
-  const isOver = total - budget > (comparison ? 0 : Math.max(spread, budget / 10));
+  const isOver = total - budget > (comparison ? 0 : budget / 10);
   return {
     name,
     kind,
