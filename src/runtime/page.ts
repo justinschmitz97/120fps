@@ -68,6 +68,8 @@ interface State {
   types: Function[];
   commits: Commit[] | null;
   reportCaught(): void;
+  /** Whether the last interaction had an effect. */
+  hasChanged(): boolean;
   longestList(): Overview;
   /** Intervals and global listeners that were not taken back yet, each with its kind and the stack that started it. */
   handles: Map<unknown, string> | null;
@@ -303,6 +305,9 @@ function unknownTags(): string[] {
     .flatMap(({ localName }) => (customElements.get(localName) ? [] : [localName]));
 }
 
+/** The names that icon sets give in classes: `lucide-plus`, `fa-solid fa-xmark`, `i-tabler:x`. */
+const ICON =
+  /class="[^"]*\b(?:lucide|tabler(?:-icon)?|anticon|mdi|pi|fa|ri|bi)[-:](?!solid|regular|brands|icon|spinner|loader)([a-z][\w-]+)/;
 const CONTAINERS = "dialog,[role$=dialog],[role=listbox],[role=menu],[role=tablist],ul,ol,table";
 function labelOf(element: Element): string {
   const field = element as HTMLInputElement;
@@ -322,6 +327,7 @@ function labelOf(element: Element): string {
     (!isContainer && (icon?.getAttribute("alt") || icon?.getAttribute("aria-label") || icon?.textContent)) ||
     element.getAttribute("title") ||
     field.name ||
+    (!isContainer && ICON.exec(element.outerHTML)?.[1]) ||
     // Counted up by React, in letters too: `:rq:`, `_r_q_`.
     (/[\d:«]|_r_/.test(element.id) ? "" : element.id);
   // Made-up props leave these behind, and nobody calls a control that.

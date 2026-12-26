@@ -104,8 +104,8 @@
   - over budget, but not slower than old version: passes, says so, lists causes
   - other metrics after cost; `worse`: also places of `edited`; `fixed`: title
     only
-- controls not tried: count and 3 names, without hovers, drags and scrolling;
-  reasons in JSON
+- controls not tried: by reason, count per kind; one alone by name; names in
+  JSON
 - one named component that was measured: note names `--vs HEAD`
   - `pass` with made-up props: also `--init`
 - ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits

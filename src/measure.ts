@@ -5,7 +5,7 @@ import { bundle, type BundleInput } from "./bundle.js";
 import { compareSamples, isSame, isSamePlace, looksChanged, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
-import { discover, inOrder, lookAt, perform, prepare, type Interaction } from "./interact.js";
+import { discover, fileOld, perform, prepare, watch, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
@@ -39,7 +39,7 @@ const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction:
 const WARMUP_ROUNDS = 2;
 const PHASE_LIMIT_MS = 4000;
 const MAX_CONTROLS = 8;
-const MAX_REVEALED = 3;
+const MAX_REVEALED = 6;
 /** Counts, not the clock, decide what is tried, so that every run measures the same. */
 const MAX_TRIED = 12;
 const INTERACTIONS_LIMIT_MS = 60_000;
@@ -282,7 +282,7 @@ class Run {
     let nodes = await this.countAnew();
     const { controls, untried } = await discover(this.current);
     const firsts = controls.slice(0, MAX_CONTROLS);
-    this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} controls are measured`);
+    this.leaveOut(controls.slice(MAX_CONTROLS), `beyond the first ${MAX_CONTROLS}`);
     this.untried.push(...untried);
     this.atStart = [...controls.map(({ name }) => name), ...untried.map(({ control }) => control)];
     const keysOf = ({ look, label, path }: Interaction) => [`${look} ${label || path}`, `${look} ${path}`];
@@ -291,7 +291,7 @@ class Run {
     const isKnown = (one: Interaction) => keysOf(one).some((key, at) => (!at || one.isInRow) && known.has(key));
     if (this.before) {
       await remount(this.before);
-      for (const control of (await discover(this.before)).controls) this.oldControls.set(control.name, control);
+      fileOld(this.oldControls, controls, (await discover(this.before)).controls);
     }
     const measured: Measured[] = [];
     const deadline = Date.now() + INTERACTIONS_LIMIT_MS;
@@ -318,7 +318,7 @@ class Run {
           },
           (stage) => perform(stage, this.controlOn(stage, interaction)!),
         );
-        revealed.push(...inOrder((await this.interact(result, interaction)).filter((one) => !isKnown(one))));
+        revealed.push(...(await this.interact(result, interaction)).filter((one) => !isKnown(one)));
         if (result.after.length) measured.push(result);
       }
       return revealed;
@@ -336,7 +336,7 @@ class Run {
       for (const key of keysOf(next)) known.add(key);
     }
     const rest = revealed.filter((one) => !isKnown(one));
-    this.leaveOut(rest, `only ${MAX_REVEALED} controls that an action reveals and ${MAX_TRIED} in all are measured`);
+    this.leaveOut(rest, `beyond ${MAX_REVEALED} per action and ${MAX_TRIED} in all`);
     await tryEach(seconds);
     this.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
     await this.current.takeErrors();
@@ -372,17 +372,19 @@ class Run {
             continue;
           }
           if (state !== true) {
-            const reason = typeof state === "string" ? state : "its text or its place changes with each page load";
+            const reason =
+              typeof state === "string"
+                ? state
+                : "its text, its place or whether it is disabled changes with each page load";
             this.leaveOut([interaction], reason);
             result.after = [];
             return revealed;
           }
           // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
-          const isDoubtful = !round && stage === this.current && /click|press|drag|hover/.test(kind);
-          const look = () => stage.run(lookAt, kind === "press");
-          const seen = isDoubtful && (await look());
+          const isDoubtful = !round && stage === this.current && kind !== "scroll";
+          if (isDoubtful) await stage.run(watch, kind === "press");
           const cost = await stage.cost(() => result.work(stage));
-          if (seen) isUnchanged = seen === (await look());
+          if (isDoubtful) isUnchanged = !(await stage.run(() => window.__fps.hasChanged()));
           if (isUnchanged && other && !interaction.after) {
             // Maybe this row is the chosen one already, so the next one takes its place, in the old version too.
             for (const one of this.untried) if (one.control === other.name) one.control = name;
@@ -398,7 +400,8 @@ class Run {
           if (kind === "hover" && round === 1 && isFast && !this.before) [rounds, result.after] = [round, [cost]];
           if (round) continue;
           if (stage === this.current && kind === "type") await this.tryMoreText(result, interaction);
-          if (!interaction.after && kind !== "hover") revealed.push(...(await this.findRevealed(stage, interaction)));
+          if (!interaction.after && kind !== "hover")
+            revealed.push(...(await this.findRevealed(stage, interaction, revealed)));
         } catch (error) {
           if (!(error instanceof HangError)) throw error;
           if (stage === this.current) {
@@ -413,8 +416,9 @@ class Run {
       }
     if (!this.oldControls.has(name)) result.before = [];
     await this.reportErrors(name);
-    // One round alone is too noisy to decide this, and work that shows nothing still counts.
-    if (isUnchanged && summarize(result.after).total < DEFAULT_BUDGETS.update) {
+    // Work that shows nothing still counts when it is much or new. Many are close to a lower limit, and chance would decide.
+    const limit = Math.min(this.budgetOf("interaction"), DEFAULT_BUDGETS.interaction);
+    if (isUnchanged && summarize(result.after).total < limit && !looksChanged(result.after, result.before)) {
       result.after = [];
       this.leaveOut([interaction], "nothing in the document changed, so there is nothing to time");
     }
@@ -422,7 +426,7 @@ class Run {
   }
 
   /** Controls to try after this one; the old version only remembers its own. */
-  private async findRevealed(stage: Stage, interaction: Interaction): Promise<Interaction[]> {
+  private async findRevealed(stage: Stage, interaction: Interaction, known: Interaction[]): Promise<Interaction[]> {
     const after = this.controlOn(stage, interaction);
     const { controls, untried } = await discover(stage);
     const revealed = controls.map((next) => ({ ...next, name: `${interaction.name} → ${next.name}`, after }));
@@ -430,7 +434,7 @@ class Run {
       this.untried.push(...untried.filter(({ control }) => !this.atStart.includes(control)));
       return revealed;
     }
-    for (const control of revealed) this.oldControls.set(control.name, control);
+    fileOld(this.oldControls, known, revealed);
     return [];
   }
 
@@ -540,6 +544,8 @@ class Run {
 
   private async findCauses(measured: Measured, { total, budget, fails, change }: Metric): Promise<Finding[]> {
     const { after, before } = measured;
+    // What was tried last may have left something behind here, too.
+    if ((await measured.prepare(this.current)) === false) await this.replace(this.current);
     const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };
     const askCloser = async (stage: Stage, samples: Sample[]) => {
       const { causes } = await diagnose(stage, { ...subject, cost: summarize(samples) }, 0.6);
@@ -594,7 +600,7 @@ class Run {
     const found = report.findings.filter(({ id }) => id !== "remount" || !report.notes.includes(SERVER_ONLY));
     if (this.before) for (const finding of found) finding.status ??= "new";
     report.findings = mergeFindings(found, failing);
-    const isBug = ({ id, at }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at);
+    const isBug = ({ id, at, ms }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at && ms);
     // Next to an older version the causes of a metric fail through its number, the rest when it is new.
     const isAdded = ({ id, metric, ms, status }: Finding) =>
       status === "new" && (ALWAYS_FAILS.includes(id) || (ms > 0 && !metrics.some(({ name }) => name === metric)));

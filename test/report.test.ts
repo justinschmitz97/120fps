@@ -216,9 +216,12 @@ describe("the report", () => {
         { ...finding, status: "remaining", also: ["update"] },
         { ...finding, title: "sortRows is slow", status: "fixed" },
       ],
-      untried: ["click A", "hover A", "type B", "press C", "click A → scroll D", "click A → click D"].map(
-        (control) => ({ control, reason: "covered" }),
-      ),
+      untried: [
+        { control: "click A", reason: "no value fits, so it is not sent" },
+        { control: "hover A", reason: "the same in another row (2 alike)" },
+        { control: "click B → hover C", reason: "the same in another row" },
+        { control: "click B → drag D", reason: "the same in another row" },
+      ],
     });
     expect(shown.slice(3)).toEqual([
       "mount 1.64 s barely over budget (50 ms)",
@@ -230,9 +233,8 @@ describe("the report", () => {
       "Fixed by this change:",
       "2. sortRows is slow",
       "",
-      "not tried: 4 (click A, type B, press C, …), each with its reason in --json",
+      "not tried: click A (no value fits); 2 hover, 1 drag (the same in another row)",
     ]);
-    expect(lines({ untried: [{ control: "hover A", reason: "" }] }).join()).not.toContain("not tried");
   });
 
   it("lists findings below what they explain, the dearest of each group first, and what else changed", () => {

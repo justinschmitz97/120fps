@@ -8,7 +8,7 @@ export default function Ranking() {
     for (;;);
   };
   const print = () => {
-    const end = performance.now() + 60;
+    const end = performance.now() + 150;
     while (performance.now() < end);
   };
   const end = performance.now() + 80;

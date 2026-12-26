@@ -170,7 +170,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
         ["hang", "for (;;)", 0],
         ["hot-function", "+ 80;", 1],
         ["leak", "addEventListener", 0],
-        ["hot-function", "+ 60;", 1],
+        ["hot-function", "+ 150;", 1],
       ],
     ],
   ] as const)("lists %s", async (_, file, expected) => {

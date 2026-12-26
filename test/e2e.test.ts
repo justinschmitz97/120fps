@@ -542,6 +542,32 @@ const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id
     expect(idle, reasons(reports[0]!)).toMatchObject({ fix: expect.stringMatching(/^No JavaScript runs/) });
   });
 
+  it("lets an animation pass that costs little, and says so", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*" }),
+      "Spinner.jsx": `import { useEffect, useRef } from "react";
+export default function Spinner() {
+  const box = useRef(null);
+  useEffect(() => {
+    let id = 0;
+    const turn = (time) => {
+      box.current.style.rotate = \`\${time}deg\`;
+      id = requestAnimationFrame(turn);
+    };
+    turn(0);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return <p ref={box}>Wait</p>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Spinner.jsx");
+    expect(reports[0]!.verdict, output).toBe("pass");
+    expect(reports[0]!.findings).toMatchObject([
+      { id: "idle-work", at: { line: 8 }, fix: expect.stringMatching(/^It costs little/) },
+    ]);
+  });
+
   const NO_CHANGE = "nothing in the document changed, so there is nothing to time";
   const listed = ({ untried }: Report) => untried.map(({ control, reason }) => `${control}: ${reason}`);
 
@@ -558,7 +584,7 @@ const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id
     ]);
     expect(listed(reports[0]!)).toEqual([
       'click "Dead": nothing listens to it',
-      'click "Row": the same control in another row of a list (8 alike)',
+      'click "Row": the same in another row (8 alike)',
       "keyboard shortcuts: which keys they use is not known",
       'click "Covered": div covers it',
       `drag "Card": ${NO_CHANGE}`,
@@ -580,8 +606,8 @@ const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id
       'type "City"',
     ]);
     expect(listed(reports[0]!)).toEqual([
-      'press Enter in "Name": only the first 8 controls are measured',
-      'press Enter in "City": only the first 8 controls are measured',
+      'press Enter in "Name": beyond the first 8',
+      'press Enter in "City": beyond the first 8',
       'click "Delete": disabled',
       'click "Help": nothing listens to it',
       `click "Noop": ${NO_CHANGE}`,
@@ -611,7 +637,7 @@ const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id
       ...first.map((name) => `click "${name}"`),
       'click "File" → click "Delete"',
     ]);
-    expect(listed(reports[0]!)).toEqual(['click "Close": only the first 8 controls are measured']);
+    expect(listed(reports[0]!)).toEqual(['click "Close": beyond the first 8']);
   });
 
   it("finds each control again and says why it leaves one out", async () => {
@@ -728,8 +754,8 @@ export default function Wizard() {
       ["Texts.tsx", 'click "Order …"', "click <button> (Texts.tsx:11)"],
       ["Wizard.tsx", 'click "Next"', 'click "Next" → click "Finish"'],
     ]);
-    const isHere = (text: string) => !text.includes("only the first 8 controls");
-    const CHANGES = "its text or its place changes with each page load";
+    const isHere = (text: string) => !text.includes("beyond the first 8");
+    const CHANGES = "its text, its place or whether it is disabled changes with each page load";
     expect(stable(byFile.flatMap(listed).filter(isHere))).toEqual([
       'click "Redeem": no made-up value fits "Coupon", so the form is not sent',
       `click "……": ${CHANGES}`,
@@ -874,7 +900,7 @@ export const Tip = () => createElement("i", { onMouseEnter: () => console.log("n
     ]);
     expect(metrics.filter(({ before }) => before === null)).toEqual([]);
     expect(metrics.at(-1)!.total).toBeGreaterThan(20);
-    const again = "the same control in another row of a list (2 alike)";
+    const again = "the same in another row (2 alike)";
     expect(listed(reports[0]!)).toEqual([
       'hover "Tip": only a library listens to it',
       `click "Ada": ${again}`,
@@ -915,6 +941,151 @@ export default function Chart() {
     expect(hoverOf(cold!).total, reasons(cold!)).toBeLessThan(30);
     expect(hoverOf(cold!).spread, reasons(cold!)).toBe(0);
     expect(listed(whole!)).toEqual(['hover "Sales": header covers it']);
+  });
+
+  it("takes different buttons in a row for different ones, and names the events that it never makes", async () => {
+    const names = ["Bold", "Italic", "Code", "Link", "Quote", "Table", "Undo", "Redo", "Print", "Publish"];
+    const buttons = names.map((name) => `<button onClick={() => log("${name}")}>${name}</button>`).join("");
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Toolbar.tsx": `import { useState } from "react";
+export default function Toolbar() {
+  const [text, log] = useState("");
+  const [title, rename] = useState("");
+  return (
+    <div>
+      ${buttons}
+      <h2 onDoubleClick={() => log("rename")} onContextMenu={() => log("menu")} onTouchEnd={() => log("swipe")}>Title</h2>
+      <textarea role="textbox" aria-label="Notes" style={{ width: 1, padding: 0, border: 0 }} onInput={() => log("note")} />
+      <p contentEditable="plaintext-only" aria-label="Lead" onInput={() => rename("lead")} />
+      {text} {title}
+    </div>
+  );
+}
+`,
+    });
+    const { reports } = await measure(root, "Toolbar.tsx");
+    expect(reports[0]!.metrics.slice(2).map(({ name }) => name)).toEqual([
+      'type "Notes"',
+      'type "Lead"',
+      ...["Bold", "Italic", "Code", "Link", "Quote", "Publish"].map((name) => `click "${name}"`),
+    ]);
+    const events = "only left clicks, keys, hovers, drags and scrolling are tried";
+    expect(listed(reports[0]!)).toEqual([
+      ...["Table", "Undo", "Redo", "Print"].map((name) => `click "${name}": beyond the first 8`),
+      ...["doubleclick", "contextmenu", "touchend"].map((event) => `${event} "Title": ${events}`),
+    ]);
+  });
+
+  it("times only what took effect, also when its text comes back at once", async () => {
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Effects.tsx": `import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+export default function Effects() {
+  const [text, setText] = useState("Buy");
+  const spinner = useRef<HTMLElement>(null);
+  useEffect(() => {
+    let id = 0;
+    const turn = (time: number) => {
+      spinner.current!.style.rotate = \`\${time}deg\`;
+      id = requestAnimationFrame(turn);
+    };
+    turn(0);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const blink = () => {
+    flushSync(() => setText("Wait"));
+    flushSync(() => setText("Buy"));
+  };
+  const ripple = ({ currentTarget }: React.MouseEvent) => {
+    const wave = document.createElement("i");
+    wave.style.pointerEvents = "none";
+    currentTarget.append(wave);
+  };
+  return (
+    <div>
+      <b ref={spinner} />
+      <button onClick={blink}>{text}</button>
+      <button onClick={ripple}>Ripple</button>
+      <input aria-label="Full" maxLength={2} defaultValue="ab" />
+      <p style={{ height: 2000 }} />
+      <a href="#" onClick={() => {}}>Top</a>
+    </div>
+  );
+}
+`,
+      // Like a store, which outlives the component.
+      "Login.tsx": `import { useState } from "react";
+let isSending = false;
+export default function Login() {
+  const [mail, setMail] = useState("");
+  const [error, setError] = useState("");
+  const [, draw] = useState(0);
+  const send = (event: React.FormEvent) => {
+    event.preventDefault();
+    const { password } = Object.fromEntries(new FormData(event.target as HTMLFormElement));
+    if (!/@.+\\./.test(mail) || String(password).length < 8) return setError("Invalid");
+    isSending = true;
+    draw(1);
+  };
+  return (
+    <form onSubmit={send}>
+      <input name="email" disabled={isSending} value={mail} onChange={(event) => setMail(event.target.value)} />
+      <input name="password" disabled={isSending} />
+      <button>{isSending ? "Sending" : "Sign in"}</button>
+      {error && <button type="button" onClick={() => setError("")}>Dismiss</button>}
+    </form>
+  );
+}
+`,
+      "Tabs.tsx": `import { useState } from "react";
+export default function Tabs() {
+  const [chosen, choose] = useState(0);
+  return (
+    <div role="tablist" aria-label="Views" onKeyDown={({ key }) => key === "ArrowRight" && choose(1)}>
+      <button role="tab" tabIndex={-1}>{chosen ? "Day" : "Today"}</button>
+    </div>
+  );
+}
+`,
+    });
+    const { reports } = await measure(root, ".");
+    const names = reports.map(({ file, metrics }) => [file, ...metrics.slice(2).map(({ name }) => name)]);
+    expect(names.toSorted()).toEqual([
+      ["Effects.tsx", 'click "Buy"'],
+      [
+        "Login.tsx",
+        'click "Sign in"',
+        'type "email"',
+        'type "password"',
+        'press Enter in "email"',
+        'press Enter in "password"',
+      ],
+      ["Tabs.tsx", 'press ArrowRight in "Views"'],
+    ]);
+  });
+
+  it("drags what a library makes draggable only while it is pressed", async () => {
+    const sortable = `<script setup>
+import { onMounted, ref } from "vue";
+const list = ref();
+const moved = ref(0);
+onMounted(() => {
+  list.value.Sortable123 = {};
+  list.value.addEventListener("pointerdown", ({ target }) => (target.draggable = true));
+});
+</script>
+<template>
+  <div><ul ref="list" @drop="moved++" @dragover.prevent><li>Plan</li><li>Build</li></ul>{{ moved }}</div>
+</template>
+`;
+    const root = tempDir({ "package.json": manifest({ vue: "*" }), "Board.vue": sortable }, VUE_SCRATCH);
+    const { reports, output } = await measure(root, "Board.vue");
+    expect(
+      reports[0]!.metrics.map(({ name }) => name),
+      output,
+    ).toContain('drag "Plan"');
   });
 
   it("does not blame random data for a first click that ran cold", async () => {
@@ -964,7 +1135,7 @@ export default function Table() {
     });
     const { reports } = await measure(root, "Table.tsx");
     expect(reports[0]!.metrics.map(({ name }) => name)).toContain('click "Save"');
-    const again = "the same control in another row of a list (5999 alike)";
+    const again = "the same in another row (5999 alike)";
     expect(listed(reports[0]!)).toEqual([`click "Edit 1": ${again}`, `click "Delete 1": ${again}`]);
   });
 
@@ -1605,6 +1776,28 @@ export default function Timers() {
       expect(reports[0]!.metrics.map(({ change }) => change)).toEqual(["same", "same"]);
       expect(reports[0]!.notes).toEqual(["Not given, since the old version has no such prop: tags."]);
       expect(code, output).toBe(0);
+    });
+
+    it("knows a control again whose text counts something else or was reworded", async () => {
+      const list = (count: number, ms: number, name: string) => `import { useState } from "react";
+export default function List() {
+  const [sum, setSum] = useState(0);
+  const wait = (ms: number) => () => {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+    setSum(sum + 1);
+  };
+  return <p><button onClick={wait(${ms})}>Sort ${count} rows</button><button onClick={wait(${ms + 1})}>${name}</button>{sum}</p>;
+}
+`;
+      const root = tempDir({ "package.json": manifest({ react: "*" }), "List.tsx": list(400, 120, "Recalculate") });
+      commitAll(root);
+      write(root, { "List.tsx": list(200, 50, "Compute") });
+      const { reports, output } = await measure(root, "List.tsx", "--vs", "HEAD");
+      expect(reports[0]!.metrics.slice(2), output).toMatchObject([
+        { name: 'click "Sort 200 rows"', change: "faster" },
+        { name: 'click "Compute"', change: "faster" },
+      ]);
     });
 
     it("does not ask a server component for keys, since nothing there renders again", async () => {
