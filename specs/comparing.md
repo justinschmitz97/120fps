@@ -7,7 +7,7 @@
 - changed files read from git while building; no checkout, no baseline file
 - both sides use today's installed packages and build config
 - both sides get same stories, sidecar and made up props
-  - optional prop the old types did not make up: left out on both
+  - optional prop the old version does not get: left out on both, note
 - old side throws or renders < half the nodes with them:
   props from its own types, if those render more
 - renamed or moved file: compared with old name, old imports from old folder

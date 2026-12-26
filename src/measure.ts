@@ -135,8 +135,10 @@ class Run {
       try {
         const old = synthesizeProps(file, made.exportName, project, { overlay: options.before });
         const known = old.props.map(([name]) => name);
-        if (made.props.some(([name]) => !known.includes(name)))
-          made = synthesizeProps(file, exportName, project, { hasScenes, known });
+        const added = made.props.map(([name]) => name).filter((name) => !known.includes(name));
+        if (added.length) made = synthesizeProps(file, exportName, project, { hasScenes, known });
+        const left = added.filter((name) => !made.props.some(([given]) => given === name));
+        if (left.length) report.notes.push(`Not given, since the old version has no such prop: ${left.join(", ")}.`);
       } catch (error) {
         // Building the old version says what is wrong with it.
         if (!(error instanceof UserError)) throw error;

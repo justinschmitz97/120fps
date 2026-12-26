@@ -1036,7 +1036,6 @@ export default function Studio() {
           expect.stringMatching(/missing: (\/song\.mp3, \/map-worker\.mjs|\/map-worker\.mjs, \/song\.mp3)\.$/),
           "After a change: npx 120fps Studio.tsx --vs HEAD",
         ],
-%%%%
       ],
     ]);
   });
@@ -1595,6 +1594,7 @@ export default function Timers() {
       const { code, reports, output } = await measure(root, "List.tsx", "--vs", "HEAD");
       expect(Object.keys(reports[0]!.given!), output).toEqual(["heading"]);
       expect(reports[0]!.metrics.map(({ change }) => change)).toEqual(["same", "same"]);
+      expect(reports[0]!.notes).toEqual(["Not given, since the old version has no such prop: tags."]);
       expect(code, output).toBe(0);
     });
 
