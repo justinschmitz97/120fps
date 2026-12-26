@@ -51,7 +51,7 @@ const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
 const MAX_GAP = 5000;
-/** With fewer samples a share is chance: a starved machine takes three per round in place of hundreds. */
+/** With fewer samples a share is chance: of a small step, a starved machine takes three per round in place of twenty. */
 const FEW_SAMPLES = 30;
 
 type Step = (stage: Stage) => Promise<unknown>;
@@ -138,7 +138,7 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
   const toMs = (time: number) => (time / rounds / 1000) * factor;
   for (const [name, time] of packages) packages.set(name, toMs(time));
   const shares = new Map(ranked(inclusive, total));
-  // Seen in no sample, it is no slow function, and what is left is the framework.
+  // A slow function would have been seen, so what is left is the framework.
   return { functions, ms: toMs(total), packages, shares, rendering: total ? rendering / total : 1 };
 }
 

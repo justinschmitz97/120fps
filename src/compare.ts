@@ -327,7 +327,7 @@ type Origin = Overlay["origin"];
 export const isSamePlace = ({ at }: Pick<Finding, "at">, { at: old }: Pick<Finding, "at">, origin: Origin) =>
   !at || !old || at.file === old.file || origin(at.file) === old.file;
 
-/** The function, component, package or listener that a title is about; the numbers in it differ from run to run. None when the growing cost has no function. */
+/** The function, component, package or listener that a title is about; the numbers in it differ from run to run. */
 const subjectOf = ({ title }: Finding) =>
   /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?(?!Cost grows )((?:(?:An?|The) )?\S+)/.exec(
     title,
@@ -338,7 +338,7 @@ export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
   if (a.id !== b.id || a.id === "large-dom") return a.id === b.id;
   if (!isSamePlace(a, b, origin)) return false;
   const [now, old] = [a, b].map(subjectOf);
-  // The profiler does not see the function each time.
+  // A cost that grows has no function when the profiler did not see one.
   return a.id === "idle-work" || !now || !old || now === old;
 }
 
