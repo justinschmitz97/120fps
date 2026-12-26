@@ -62,7 +62,7 @@ export async function diagnose(
       types: types.map((type) => ({ name: type.name, code: type.toString() })),
       // The scene of a story or sidecar may hand it new props each time.
       self: scenes[scene]?.view ? -1 : types.indexOf(measured!),
-      page: window.__fps.longestList() as Overview,
+      page: window.__fps.longestList(),
     };
   }, stage.scene);
   const components = types.map(({ name, code }) => {

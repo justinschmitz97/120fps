@@ -1,4 +1,5 @@
 // Runs in the page before any other script, sent there as text by browser.ts: only types can be imported.
+import type { Overview } from "./fibers.js";
 
 export interface RenderRecord {
   type: number;
@@ -73,10 +74,9 @@ interface State {
   commits: Commit[] | null;
   /** Reports what an error boundary has caught. */
   reportCaught(): void;
-  /** The component that renders the most siblings, and how many. */
-  longestList(): { type: number; count: number };
-  /** Intervals and global listeners that were not taken back yet. */
-  handles: Map<unknown, { kind: string; stack: string }> | null;
+  longestList(): Overview;
+  /** Intervals and global listeners that were not taken back yet, each with its kind and the stack that started it. */
+  handles: Map<unknown, string> | null;
 }
 
 export type Page = State & typeof api;
@@ -88,8 +88,7 @@ declare global {
   }
 }
 
-const look = { domNodes, lacks, unknownTags, handlersOf, labelOf };
-const api = { ...look, report, takeErrors, settle, finishAnimations, step };
+const api = { domNodes, lacks, unknownTags, handlersOf, labelOf, report, takeErrors, settle, finishAnimations, step };
 const empty = { errors: [], notes: [], scenes: [], types: [], commits: null, handles: null, measured: null };
 const fps = (window.__fps = { ...api, ...empty, ready: false, isLive: true, isLate: false } as unknown as Page);
 
@@ -155,7 +154,7 @@ window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
 }) as typeof setTimeout;
 window.setInterval = ((...args: Parameters<typeof setInterval>) => {
   const id = startInterval(...args);
-  fps.handles?.set(id, { kind: "setInterval", stack: new Error().stack ?? "" });
+  fps.handles?.set(id, `setInterval ${new Error().stack}`);
   return id;
 }) as typeof setInterval;
 // The two are interchangeable.
@@ -212,13 +211,12 @@ function frame(): Promise<void> {
     requestFrame((time) => {
       const due = callbacks;
       callbacks = new Map();
-      for (const callback of due.values()) {
+      for (const callback of due.values())
         try {
           callback(time);
         } catch (error) {
           report(error);
         }
-      }
       draw();
       done();
     }),
@@ -351,10 +349,8 @@ function listenerKey(target: EventTarget, type: string, listener: object, option
 EventTarget.prototype.addEventListener = function (type, listener, options) {
   const target = this ?? window;
   const once = typeof options === "object" && (options?.once || options?.signal);
-  if (fps.handles && listener && !once && isGlobal(target)) {
-    const handle = { kind: `"${type}" listener`, stack: new Error().stack ?? "" };
-    fps.handles.set(listenerKey(target, type, listener, options), handle);
-  }
+  if (fps.handles && listener && !once && isGlobal(target))
+    fps.handles.set(listenerKey(target, type, listener, options), `"${type}" listener ${new Error().stack}`);
   if (!listeners.has(target)) listeners.set(target, new Map());
   // Vue keeps the handler of its template inside of one of its own.
   listeners.get(target)!.set(type, (listener as { value?: unknown } | null)?.value ?? listener);
