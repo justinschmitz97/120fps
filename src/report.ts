@@ -13,7 +13,7 @@ import {
 
 const MAX_FINDINGS = 6;
 const MAX_LISTED = 40;
-/** So many controls keep the JSON of a component short enough to read as a whole. */
+
 const MAX_UNTRIED = 20;
 const MAX_NAME = 26;
 const MAX_TEXT = 400;
@@ -96,7 +96,8 @@ type Style = Parameters<typeof styleText>[0];
 const paint = (style: Style, text: string) => styleText(style, text, { validateStream: false });
 const withoutPaint = (text: string, color: boolean) => (color ? text : stripVTControlCharacters(text));
 
-const COLORS = { fail: "redBright", error: "redBright", skip: "bold", pass: "bold" } as const;
+const BAD = "redBright";
+const COLORS = { fail: BAD, error: BAD, skip: "bold", pass: "bold" } as const;
 const WORST_FIRST: Report["verdict"][] = ["fail", "error", "skip", "pass"];
 
 function nameOf({ file, component }: Report): string {
@@ -122,19 +123,19 @@ export function formatReport(report: Report, color = false): string {
 }
 
 const STATUS = {
-  new: "added by this change",
-  worse: "costs more since this change",
-  remaining: "there before this change too",
-  fixed: "fixed by this change",
+  new: "Added by this change",
+  worse: "Costs more since this change",
+  remaining: "There before this change too",
+  fixed: "Fixed by this change",
 };
-const labelled = ({ title, status }: Finding) => (status ? `${title} (${STATUS[status]})` : title);
+const labelled = ({ title, status }: Finding) => (status ? `${STATUS[status]}: ${title}` : title);
 
 /** What a finding explains; the causes of what fails come first and then, like within each group, what costs most. */
 function groupOf({ status, metric, also = [] }: Finding, metrics: Metric[]): string {
   const failing = metrics.find(({ name, fails }) => fails && [metric, ...also].includes(name));
   if (failing && !/remaining|fixed/.test(status ?? ""))
     return `Why ${failing.name} is ${failing.change === "slower" ? "slower" : "over budget"}`;
-  return status ? STATUS[status].replace(/^./, (letter) => letter.toUpperCase()) : "Also found";
+  return status ? STATUS[status] : "Also found";
 }
 
 function untriedLines({ untried }: Report): string[] {
@@ -158,17 +159,19 @@ function measured(report: Report): string[] {
     lines.push(`  ${name.padEnd(MAX_NAME)} ${ms(metric.total).padStart(9)}${texts.join("")}`);
   }
   if (report.scaling) lines.push(`  ${scalingText(report.scaling)}`);
-  const groups = Map.groupBy(report.findings, (finding) => groupOf(finding, report.metrics));
   // An exception has no cost, but matters more than one.
-  const costOf = (finding: Finding) => finding.ms || Infinity;
-  const ordered = [...groups].flatMap(([group, findings]) =>
-    findings.sort((a, b) => costOf(b) - costOf(a) || 0).map((finding) => ({ group, ...finding })),
-  );
-  const findings = ordered.slice(0, MAX_FINDINGS);
+  const costOf = ({ ms }: Finding) => ms || Infinity;
+  const groups = Map.groupBy(report.findings, (finding) => groupOf(finding, report.metrics));
+  const findings = [...groups]
+    .flatMap(([group, all]) => all.sort((a, b) => costOf(b) - costOf(a) || 0).map((one) => ({ group, ...one })))
+    .slice(0, MAX_FINDINGS);
   if (findings.length) lines.push("");
-  for (const [index, { group, title, at, fix, ms: cost, metric, also, status, edited }] of findings.entries()) {
+  const isFine = report.verdict === "pass" && report.metrics.every(({ total, budget }) => total <= budget);
+  const mountBudget = report.metrics.find(({ name }) => name === "mount")?.budget ?? 0;
+  for (const [index, { group, id, title, at, fix, ms: cost, metric, also, status, edited }] of findings.entries()) {
     if (group !== findings[index - 1]?.group && (status || groups.size > 1)) lines.push(`  ${group}:`);
-    const isMinor = isMinorIn(report, findings[index]!);
+    // With more data than the few made-up rows it would fail.
+    const isMinor = isFine && !(id === "superlinear" && cost > mountBudget);
     lines.push(`  ${paint("bold", `${isMinor ? "minor: " : `${index + 1}. `}${title}`)}`);
     // Its line is one of the old version, and nothing is left to do.
     if (status === "fixed") continue;
@@ -178,14 +181,8 @@ function measured(report: Report): string[] {
     lines.push(`     → ${fix}`);
   }
   if (report.findings.length > findings.length)
-    lines.push(`  … ${report.findings.length - findings.length} smaller findings in --json`);
+    lines.push(`  … ${report.findings.length - findings.length} more findings in --json`);
   return lines;
-}
-
-/** Within the budgets, unless it would fail with more data than the few made-up rows. */
-function isMinorIn({ verdict, metrics }: Report, { id, ms }: Finding): boolean {
-  const isFine = verdict === "pass" && metrics.every(({ total, budget }) => total <= budget);
-  return isFine && !(id === "superlinear" && ms > (metrics.find(({ name }) => name === "mount")?.budget ?? 0));
 }
 
 /** The worst first; files that were skipped for the same reason share a row. */
@@ -225,10 +222,7 @@ export function toJson(reports: Report[], base?: string): string {
     scaling: report.scaling ?? null,
     error: report.error ? { ...missing, ...(report.verdict === "skip" && { kind: "skip" }), ...report.error } : null,
     metrics: report.metrics.map((metric) => ({ before: null, change: null, ...metric })),
-    findings: report.findings.map((finding) => ({
-      ...{ also: [], at: null, status: null, edited: [], minor: isMinorIn(report, finding) },
-      ...finding,
-    })),
+    findings: report.findings.map((finding) => ({ also: [], at: null, status: null, edited: [], ...finding })),
     untried: report.untried.slice(0, MAX_UNTRIED),
     untriedCount: report.untried.length,
   }));
@@ -290,16 +284,13 @@ function shownMetrics({ metrics, verdict }: Report): Metric[] {
 function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, string][] {
   const found: [Style, string][] = [];
   if (change !== "slower" && (fails || total > budget))
-    found.push([
-      fails ? "redBright" : "bold",
-      `${fails ? "" : change ? "still " : "barely "}over budget (${budget} ms)`,
-    ]);
+    found.push([fails ? BAD : "bold", `${fails ? "" : change ? "still " : "barely "}over budget (${budget} ms)`]);
   if (change === "same") found.push(["reset", `same as before (${ms(before)})`]);
   else if (change) {
     const ratio = Math.max(total, before) / Math.max(Math.min(total, before), 0.1);
     const times =
       ratio < 1.95 ? `${Math.round((ratio - 1) * 100)}%` : `${Number(ratio.toFixed(ratio < 9.95 ? 1 : 0))}×`;
-    found.push([change === "slower" ? "redBright" : "bold", `${times} ${change} than before (${ms(before)})`]);
+    found.push([change === "slower" ? BAD : "bold", `${times} ${change} than before (${ms(before)})`]);
   }
   return found;
 }
@@ -313,10 +304,7 @@ export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string
   const texts = metrics
     .filter((metric) => hasBudget(metric, budgets) && !metric.fails && metric.total > metric.budget)
     .map(({ name, total, budget }) => `${name} by ${Math.ceil(total - budget)} ms`);
-  return (
-    texts.length > 0 &&
-    `Barely over budget: ${texts.join(", ")}. Two runs can differ by that much, so it does not fail.`
-  );
+  return texts.length > 0 && `Barely over budget, like two runs can differ, so it does not fail: ${texts.join(", ")}.`;
 }
 
 function scalingText({ prop, points, growth }: Scaling): string {

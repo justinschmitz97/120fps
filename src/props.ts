@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { IMAGE, isDate, PIXEL } from "./runtime/values.js";
@@ -63,13 +62,7 @@ export function synthesizeProps(
   const [broken] = /\.[mc]?jsx?$/.test(file) || isVue ? [] : program.getSyntacticDiagnostics(source);
   if (broken) throw syntaxError(file, broken);
 
-  const picked = pickComponent(
-    source,
-    checker,
-    isVue ? VUE_PROPS : requested,
-    hasScenes,
-    overlay && readFileSync(file, "utf8"),
-  );
+  const picked = pickComponent(source, checker, isVue ? VUE_PROPS : requested, hasScenes);
   if (!picked) return { exportName: path.basename(file).replace(/\..*$/, ""), source: "[]", props: [], fallbacks: 0 };
   const { name, type, code, parts } = picked;
   const made = new ValueWriter(checker, type, path.dirname(file), code, known).scenes();
@@ -219,13 +212,7 @@ function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.Typ
   return isCallable || type.getProperty("$$typeof") || type.flags & ts.TypeFlags.Any ? type : undefined;
 }
 
-function pickComponent(
-  source: ts.SourceFile,
-  checker: ts.TypeChecker,
-  requested?: string,
-  hasScenes = false,
-  newText?: string,
-) {
+function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, requested?: string, hasScenes = false) {
   const base = path.basename(source.fileName);
   const module = checker.getSymbolAtLocation(source);
   const exports = module ? checker.getExportsOfModule(module) : [];
@@ -236,10 +223,8 @@ function pickComponent(
   }
   const names = [...components.keys()];
   const stem = simplified(base.replace(/\..*$/, ""));
-  // The only component of the old version has another name now when the new one does not know its name.
-  const isRenamed = newText !== undefined && names.length === 1 && !newText.includes(names[0]!);
   const name =
-    (isRenamed ? names[0] : requested) ??
+    requested ??
     names.find((name) => name === "default") ??
     names.find((name) => simplified(name) === stem) ??
     names.find((name) => !name.endsWith("Provider")) ??

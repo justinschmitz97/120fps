@@ -8,7 +8,7 @@ import { diagnose, limitOf, type Work } from "./diagnose.js";
 import { discover, inOrder, lookAt, perform, prepare, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
-import { checkInstalled, findProject, findSetup, findSidecar, posix, type Project } from "./project.js";
+import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
 import { missingParent, outerProviders } from "./providers.js";
 import { closeCalls, describeError, emptyReport, hasBudget } from "./report.js";
@@ -131,9 +131,16 @@ class Run {
     const stories = sidecar ? undefined : findSidecar(file, "stories", exportName);
     const hasScenes = !!(sidecar ?? stories);
     let made = synthesizeProps(file, exportName, project, { hasScenes });
-    const old = options.before && this.oldProps(made.exportName, project);
-    if (old && made.props.some(([name]) => !old.includes(name)))
-      made = synthesizeProps(file, exportName, project, { hasScenes, known: old });
+    if (typeof options.before?.get(file) === "string")
+      try {
+        const old = synthesizeProps(file, made.exportName, project, { overlay: options.before });
+        const known = old.props.map(([name]) => name);
+        if (made.props.some(([name]) => !known.includes(name)))
+          made = synthesizeProps(file, exportName, project, { hasScenes, known });
+      } catch (error) {
+        // Building the old version says what is wrong with it.
+        if (!(error instanceof UserError)) throw error;
+      }
     report.component = made.exportName === "default" ? path.basename(file).replace(/\..*$/, "") : made.exportName;
 
     progress("building");
@@ -183,19 +190,6 @@ class Run {
       report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
     });
     this.finish(measured);
-  }
-
-  /** The names of what the old version gets when nobody gives it props; none when its types cannot be read. */
-  private oldProps(exportName: string, project: Project): string[] | undefined {
-    const { file, options } = this;
-    // The types it uses may have changed as well, but seldom do.
-    if (typeof options.before!.get(file) !== "string") return;
-    try {
-      return synthesizeProps(file, exportName, project, { overlay: options.before }).props.map(([name]) => name);
-    } catch (error) {
-      if (error instanceof UserError) return;
-      throw error;
-    }
   }
 
   /** Both versions in turns, so that a busy moment of the machine hits both. */

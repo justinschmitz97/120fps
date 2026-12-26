@@ -44,7 +44,7 @@ export function isComponent(file: string, root: string): boolean {
 function git(...args: string[]): string {
   return execFileSync("git", ["-c", "core.quotepath=off", ...args], {
     encoding: "utf8",
-    stdio: "pipe",
+    stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 1 << 28,
   });
 }
@@ -70,16 +70,6 @@ function attempt(...args: string[]): string | undefined {
   }
 }
 
-/** Not installed, no repository, or one that belongs to another user. */
-function refusal(): string {
-  try {
-    return git("rev-parse", "HEAD");
-  } catch (error) {
-    const { code, stderr } = error as NodeJS.ErrnoException & { stderr: string };
-    return code === "ENOENT" ? "Git is not installed or not on the PATH." : `Git says: ${stderr.split("\n")[0]}`;
-  }
-}
-
 /** A pull request checkout only has the remote branches. */
 const baseOf = (ref: string) => attempt("merge-base", ref, "HEAD") ?? attempt("merge-base", `origin/${ref}`, "HEAD");
 
@@ -89,8 +79,8 @@ export const mainBranch = () => ["main", "master"].find(baseOf);
 export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {
   const top = attempt("rev-parse", "--show-toplevel");
   if (!top || !attempt("rev-parse", "HEAD"))
-    throw new UserError(`To compare, 120fps needs git and a repository with a commit. ${refusal()}`, {
-      fix: `Name a component to measure: ${COMMAND} ${example() ?? "<file>"}`,
+    throw new UserError("To compare, 120fps needs git and a repository with a commit.", {
+      fix: `See what is missing with: git log -1\nTo measure without comparing: ${COMMAND} ${example() ?? "<file>"}`,
     });
   const base = baseOf(ref);
   if (!base)

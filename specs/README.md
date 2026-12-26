@@ -35,11 +35,13 @@ covering it; delete removed behavior from spec.
 - > 100,000 DOM nodes: fail, nothing else measured
 - > 1.5 GB per page: `error`
 - no answer within 15 s: hang
-- no named target: ≤ 5 users of changed code, no new start after 4 min
+- no named target:
+  - changed components: no new start after 4 min
+  - ≤ 5 nearest users of changed code, no new start after 60 s
 - exclude one component: no option; name folders | files to measure
 - budgets: none per component
 - times: modeled on mid-range phone, not measured on one
-- between 2 runs, times ≥ 5 ms: typically 10 to 15 %, 1 in 10 over 30 %
+- between 2 runs, times ≥ 5 ms: usually 5 to 15 %, 1 in 10 over 20 %
 
 ## run time
 

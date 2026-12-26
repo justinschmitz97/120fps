@@ -193,9 +193,8 @@ const beat = setInterval(() => step && toStderr(`${step}\n`), 4500).unref();
 
 /** `isNews`: worth a line of its own where lines cannot be replaced. */
 function status(text: string, isNews = false): void {
-  const { isTTY, columns } = process.stderr;
   // The step at the end tells more than the folders at the start.
-  if (isTTY) return void toStderr(`\r\x1b[K${text.length < columns ? text : `…${text.slice(2 - columns)}`}`);
+  if (process.stderr.isTTY) return void toStderr(`\r\x1b[K${text.slice(1 - process.stderr.columns)}`);
   step = text;
   if (!isNews) return;
   toStderr(`${text}\n`);
@@ -251,9 +250,7 @@ function expand(target: string, { isBeside, isComponent }: Compare, example: () 
   if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
   const isFolder = existsSync(name);
   if (exportName && (isFolder || /[*?{]/.test(name)))
-    throw new UserError(`#${exportName} names an export of one file, but ${name} may hold several.`, {
-      fix: `Name the file: ${COMMAND} <file>#${exportName}`,
-    });
+    throw new UserError(`#${exportName} is an export of one file, so name that file in place of ${name}.`);
   const root = path.resolve(isFolder ? name : ".");
   const found = isFolder ? sourcesIn(name) : matches(name.replaceAll("\\", "/"));
   const files = found

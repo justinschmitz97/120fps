@@ -387,7 +387,7 @@ describe("what changed since a ref", () => {
   it("says that comparing needs git outside a repository", () => {
     const root = tempDir({}, tmpdir());
     process.chdir(root);
-    expect(() => changesSince("HEAD")).toThrow(/needs git and a repository.* Git says: fatal: not a git repository/);
+    expect(() => changesSince("HEAD")).toThrow(/needs git and a repository/);
     process.chdir(start);
     rmSync(root, { recursive: true });
   });

@@ -34,7 +34,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     ["--init next to another option", ["ui", "--init", "--json"], "Leave out the other options."],
     ["an empty ref", ["--vs="], "--vs needs a git ref"],
     ["a glob without a component", ["src/*.ts"], "No component in src/*.ts."],
-    ["an export of a folder", ["ui#Price"], "#Price names an export of one file"],
+    ["an export of a folder", ["ui#Price"], "#Price is an export of one file"],
   ])("refuses %s with exit code 2 and says what is wrong", async (_, args, message) => {
     const { code, stderr, output } = await run(path.join(FIXTURES, "shop"), args);
     expect(stderr, output).toContain(message);

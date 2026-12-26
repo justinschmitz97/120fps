@@ -112,7 +112,7 @@ describe("the report", () => {
       findings: Array.from({ length: 8 }, () => finding),
     });
     expect(shown.filter((line) => line.startsWith("click "))).toHaveLength(8);
-    expect(shown).toContain("… 2 smaller findings in --json");
+    expect(shown).toContain("… 2 more findings in --json");
     const quick = lines({ verdict: "fail", metrics: clicks.map((click) => ({ ...click, fails: false })) });
     expect(quick.filter((line) => line.startsWith("click "))).toHaveLength(5);
   });
@@ -202,7 +202,7 @@ describe("the report", () => {
       scaling: null,
       error: null,
       metrics: [{ before: null, change: null }],
-      findings: [{ also: [], at: null, status: null, edited: [], minor: false }],
+      findings: [{ also: [], at: null, status: null, edited: [] }],
       untriedCount: 30,
     });
     expect(first.untried).toHaveLength(20);
@@ -321,14 +321,14 @@ describe("the report", () => {
     [
       "barely over it",
       [metric("mount", 52.4), metric("update", 53)],
-      "Barely over budget: mount by 3 ms, update by 3 ms. Two runs can differ by that much, so it does not fail.",
+      "Barely over budget, like two runs can differ, so it does not fail: mount by 3 ms, update by 3 ms.",
     ],
     ["not over it, or by too much", [metric("mount", 49), metric("update", 60, { fails: true })], false],
     ["decided by the comparison", [metric("update", 17, { before: 17, change: "same" })], false],
     [
       "barely over a budget of the user, and as slow as before",
       [metric("mount", 51, { before: 50, change: "same" })],
-      "Barely over budget: mount by 1 ms. Two runs can differ by that much, so it does not fail.",
+      "Barely over budget, like two runs can differ, so it does not fail: mount by 1 ms.",
     ],
   ])("says that a verdict is close: %s", (_, metrics, note) => {
     expect(closeCalls(metrics, { mount: 50 })).toBe(note);
