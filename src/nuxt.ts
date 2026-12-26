@@ -21,9 +21,10 @@ export const useAppConfig = () => reactive(appConfig);
 export function defineAppConfig(config) { return config; }
 export const useNuxtApp = () => ({ provide() {}, hook() {}, callHook: async () => {}, hooks: { hook() {}, hookOnce() {}, callHook: async () => {} }, payload: { data: {} }, isHydrating: false, runWithContext: (f) => f() });
 const NO_DATA = "useFetch or useAsyncData got no data, so what shows it is empty. To give it some, set globalThis.$fetch in 120fps.setup.ts.";
+const noData = () => __fps.notes.includes(NO_DATA) || __fps.notes.push(NO_DATA);
 const request = (handler, options) => {
   const result = { data: ref(options?.default?.() ?? null), error: ref(null), pending: ref(false), status: ref("success"), refresh: async () => {}, execute: async () => {}, clear() {} };
-  const answer = Promise.resolve().then(handler).then((value) => { if (value != null) result.data.value = options?.transform?.(value) ?? value; else if (!__fps.notes.includes(NO_DATA)) __fps.notes.push(NO_DATA); }, (error) => { result.error.value = error; });
+  const answer = Promise.resolve().then(() => handler(useNuxtApp())).then((value) => { if (value == null) noData(); else result.data.value = options?.transform?.(value) ?? value; }, (error) => { result.error.value = error; noData(); });
   return Object.assign(answer.then(() => result), result);
 };
 export const useAsyncData = (...args) => request(...(typeof args[0] === "function" ? args : args.slice(1))), useLazyAsyncData = useAsyncData;

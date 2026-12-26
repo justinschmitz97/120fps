@@ -160,6 +160,10 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     notes.push("Found no global stylesheet that loads Tailwind, so its utilities are missing here.");
   else if (isBare && /^(?![^]*(<style|\.(css|s[ac]ss|less)\b))[^]*\bclass(Name)?=/.test(contentOf(input.file) ?? ""))
     notes.push(`This package loads no global stylesheet. Import the one of your app in ${setupName(project)}.`);
+  if ("@nuxt/fonts" in project.dependencies)
+    notes.push(
+      "Measured without the web fonts that @nuxt/fonts adds, so text has fallback fonts and may wrap differently.",
+    );
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
   const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;

@@ -123,6 +123,10 @@
   - `.nuxt` in project root | one folder below
   - `#build/…`: file in `.nuxt`; not on disk → `#app` stand-in
   - `useAppConfig`: app's own config
+  - `useAsyncData`: runs its handler; `useFetch`: asks `globalThis.$fetch`
+    - no data: note names the way to give some
+  - every component inside `<Suspense>`, as Nuxt has around pages
+  - `@nuxt/fonts`: note, fallback fonts
   - color mode: light
   - `@nuxtjs/i18n`: `useI18n` of vue-i18n with one locale, paths as they are
   - Nuxt UI: colors of app config; UnoCSS module: its Vite plugin
