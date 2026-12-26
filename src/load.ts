@@ -32,6 +32,8 @@ type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT = /load|progress|skeleton|spinner|sign|log-?(in|out)|auth|alert|error|empty|found|toast|offline/i;
 
+const PREVIEW_SETUP = /decorators|initialGlobals|loaders/;
+
 export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
 /** Hooks and handlers only work in client components. */
 const isServerOnly = ({ file, project }: BundleInput) =>
@@ -208,8 +210,8 @@ export class Loader {
     const source = /\.[mc]?jsx?$/.test(input.file) ? "how its code uses them" : "its types";
     report.props = made.props.length ? `made up from ${source}` : "none";
     if (given) report.props = path.basename((input.sidecar ?? input.stories)!);
-    const preview = given && input.stories && !input.shell && findPreview(input.project);
-    if (preview && /\b(decorators|initialGlobals|loaders)\b/.test(readFileSync(preview, "utf8")))
+    const preview = given && input.stories ? findPreview(input.project) : undefined;
+    if (preview && !input.shell?.has(preview) && PREVIEW_SETUP.test(readFileSync(preview, "utf8")))
       report.notes.push(`The story renders without the decorators, loaders and globals of ${relative(preview)}.`);
 
     // Requests that nobody answers are the reason then, and named in a note of their own.

@@ -14,7 +14,7 @@ export const IMAGE =
 export const camelCase = (name: string) =>
   name.replace(/(?<=[a-z0-9])_([a-z])/g, (_, next: string) => next.toUpperCase());
 /** What narrows a list down, where any made-up text would hide every row. */
-export const QUERY = /(query|search|filter|keyword)(Text|Term|String)?$|^q$/i;
+export const QUERY = /^(query|search|filter|keyword|q)(Text|Term|String)?$|(Query|Search|Filter|Keyword)(Text|Term)?$/;
 export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const FLAG =
   /^(is|has|can|should|show|hide)[A-Z]|^(disabled|loading|active|checked|selected|open|error|completed|done)$/;
