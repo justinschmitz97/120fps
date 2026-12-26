@@ -5,33 +5,28 @@ import type { BundleInput, Provider } from "./bundle.js";
 import { filesIn, sourceFiles } from "./env.js";
 import type { Location } from "./types.js";
 import { captured, nearest, packageDirectory, packageEntry, posix, setupName, type Project } from "./project.js";
-import { compilerOptions, librariesOf, synthesizeProps } from "./props.js";
-import { routeOf, VALUES } from "./shims.js";
+import { compilerOptions, librariesOf, synthesizeProps, targetOf } from "./props.js";
+import { routeOf } from "./shims.js";
 
 /** Providers that need nothing from the app, so they can be added without asking. */
 const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
   ...["react-router-dom", "react-router"].map((name) => ({
     when: /may be used only in the context of a <Router>|within a data router|Cannot destructure property 'basename'|\buse(Route)?LoaderData\b/,
-    imports: `import { createMemoryRouter as __router, RouterProvider as __Router } from "${name}"; import { anyValue as __any } from ${VALUES};`,
-    wrap: `(node) => React.createElement(__Router, { router: __router([{ id: "root", path: "*", element: node }], { hydrationData: { loaderData: { root: __any("loader") } } }) })`,
+    imports: `import { createMemoryRouter as __router, RouterProvider as __Router } from "${name}";`,
+    // Every click that leads anywhere loads again.
+    wrap: `(node) => { const data = any("loader"); return React.createElement(__Router, { router: __router([{ id: "root", path: "*", loader: () => data, element: node }], { hydrationData: { loaderData: { root: data } } }) }); }`,
   })),
   {
     // Hooks of TanStack Router want a route that matched.
     when: /Invariant failed|Could not find an active match/,
-    imports: `import { createMemoryHistory as __pageHistory, createRootRoute as __pageRoot, createRoute as __pageRoute, createRouter as __pageRouter, RouterProvider as __PageRouter } from "@tanstack/react-router"; import { anyValue as __pageData } from ${VALUES};`,
-    wrap: `(node) => { const root = __pageRoot(); const page = __pageRoute({ getParentRoute: () => root, path: PATH, loader: () => __pageData("loader"), component: () => node }); return React.createElement(__PageRouter, { router: __pageRouter({ routeTree: root.addChildren([page]), history: __pageHistory({ initialEntries: [PATH.replace(/\\$\\w*/g, "1")] }) }) }); }`,
+    imports: `import { createMemoryHistory as __pageHistory, createRootRoute as __pageRoot, createRoute as __pageRoute, createRouter as __pageRouter, RouterProvider as __PageRouter } from "@tanstack/react-router";`,
+    wrap: `(node) => { const root = __pageRoot(); const page = __pageRoute({ getParentRoute: () => root, path: PATH, loader: () => any("loader"), component: () => node }); return React.createElement(__PageRouter, { router: __pageRouter({ routeTree: root.addChildren([page]), history: __pageHistory({ initialEntries: [PATH.replace(/\\$\\w*/g, "1")] }) }) }); }`,
     without: "your loader's data",
   },
   {
     when: /No QueryClient set/,
     imports: `import { QueryClient as __Client, QueryClientProvider as __Query } from "@tanstack/react-query"; const __client = new __Client({ defaultOptions: { queries: { retry: false } } });`,
     wrap: `(node) => React.createElement(__Query, { client: __client }, node)`,
-  },
-  {
-    when: /useSession\b.*as it is undefined|wrapped in a <SessionProvider/,
-    imports: `import { SessionProvider as __Session } from "next-auth/react";`,
-    wrap: `(node) => React.createElement(__Session, { session: { user: { name: "Jane Doe", email: "jane@example.com" }, expires: "2099-01-01" } }, node)`,
-    without: "a real user",
   },
   ...["@clerk/nextjs", "@clerk/react", "@clerk/clerk-react"].map((name) => ({
     when: /within the <ClerkProvider/,
@@ -239,7 +234,9 @@ function parentInReach(parent: string, part: string, file: string, project: Proj
   for (const source of sources.reverse())
     for (const node of [source, ...source.statements.filter(ts.isImportDeclaration).map((it) => it.moduleSpecifier)]) {
       const module = checker.getSymbolAtLocation(node);
-      const names = module ? checker.getExportsOfModule(module).map((symbol) => symbol.name) : [];
+      // React also has a type `Provider`.
+      const isValue = (symbol: ts.Symbol) => targetOf(symbol, checker).flags & ts.SymbolFlags.Value;
+      const names = module ? checker.getExportsOfModule(module).flatMap((it) => (isValue(it) ? it.name : [])) : [];
       // react-redux has `Provider` beside `useSelector`, a menu has `DropdownMenu` beside `DropdownMenuItem`.
       const beside = (name: string) => (/^use/.test(part) ? "" : name.slice(0, -parent.length)) + part;
       const name = names.find((name) => name.endsWith(parent) && names.includes(beside(name)));

@@ -179,7 +179,7 @@ function returnsData(type: ts.Type): boolean {
   return result.getCallSignatures().length > 0 || (result.symbol?.name === "__object" && !result.getProperty("props"));
 }
 
-const targetOf = (symbol: ts.Symbol, checker: ts.TypeChecker) =>
+export const targetOf = (symbol: ts.Symbol, checker: ts.TypeChecker) =>
   symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 
 /** `memo(forwardRef(Card))` → the function of `Card`, whose code says what it does with its props. */

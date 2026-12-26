@@ -540,7 +540,10 @@ function entrySource(input: BundleInput, styleCount: number): string {
     `libraries: { ${libraries.map((library, index) => `${from(library)}: library${index}`).join(", ")} }`,
   ].join(", ");
   const wraps = providers.map(({ wrap }) => wrap).join();
+  // Packages compiled for old browsers count on it as a global, and Babel adds it to them in the app's build.
+  const regenerator = !project.viteConfig && packageDirectory("regenerator-runtime", project.root);
   return [
+    regenerator ? `import ${from(path.join(regenerator, "runtime.js"))};` : "",
     ...Array.from({ length: styleCount }, (_, index) => `import "${STYLE}${index}";`),
     ...parts.map(({ name, target }) => `import * as ${name} from ${from(target)};`),
     ...providers.map(({ imports }) => imports),

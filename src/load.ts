@@ -5,11 +5,11 @@ import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import type { BundleInput } from "./bundle.js";
 import type { Overlay } from "./compare.js";
-import { argument, COMMAND, madeUpEnv, sourceFiles } from "./env.js";
+import { argument, COMMAND, contentOf, madeUpEnv, sourceFiles } from "./env.js";
 import { locateStack } from "./locate.js";
 import { findPreview, measureInstead, posix, setupName, type Project } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
-import { explainError, isProvider, ownProvider, addKnownProvider } from "./providers.js";
+import { addKnownProvider, explainError, isProvider, ownProvider } from "./providers.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
 import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report } from "./types.js";
 
@@ -30,7 +30,11 @@ type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>>;
 
 /** Files whose job it is to show what others only show until their data is there. */
-const IS_MEANT = /load|progress|skeleton|spinner|sign|log-?(in|out)|auth|alert|error|empty|found|toast|offline/i;
+const IS_MEANT =
+  /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
+
+/** Hooks that bring something from outside: a context, a store, data. */
+const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/g;
 
 const PREVIEW_SETUP = /decorators|initialGlobals|loaders/;
 
@@ -40,6 +44,9 @@ const isServerOnly = ({ file, project }: BundleInput) =>
   "next" in project.dependencies &&
   /^(src\/)?app\//.test(posix(path.relative(project.root, file))) &&
   !/^\s*["']use client["']|\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=/m.test(readFileSync(file, "utf8"));
+
+const onlyOnServer = ({ file, project }: BundleInput, why: string) =>
+  new NothingToMeasure(`${why}, so this component cannot run in a browser. ${measureInstead(file, project)}`);
 
 const linesUpTo = ({ file, line }: Location, count: number) =>
   readFileSync(file, "utf8").split("\n", line).slice(-count).join("\n");
@@ -126,16 +133,17 @@ export class Loader {
     const isForServer = /is not (defined|a function|a constructor)|undefined|Cannot find module/;
     // While rendering, only a message with the stand-in's name is surely about that.
     const reason = scenes ? /__vite_browser_external/ : isForServer;
+    const umi = "@umijs/max" in input.project.dependencies ? ", and only the build of Umi replaces @umijs/max" : "";
     if (serverFile && error && reason.test(error.message))
-      throw new NothingToMeasure(
-        `${posix(path.relative(input.project.root, serverFile))} needs Node.js (${error.message}), so this component cannot run in a browser. ${measureInstead(input.file, input.project)}`,
-      );
+      throw onlyOnServer(input, `${path.basename(serverFile)} needs Node.js (${error.message})${umi}`);
+    if (error && /async Client Component/.test(error.message))
+      throw onlyOnServer(input, "It waits for an async component or a promise like that of cookies()");
     const found = error && locateStack(stage, error.stack);
     // The lines of the app's shell are not those of a file.
     const at = found && existsSync(found.file) ? found : undefined;
     const changes = this.nextAttempt(input, !!scenes, error, at);
     if (changes) return this.load({ ...input, ...changes });
-    throw this.explain(input, error, at);
+    throw this.explain(input, stage, error, at);
   }
 
   /** What to change about an attempt that failed; undefined when nothing is left to try. */
@@ -159,7 +167,7 @@ export class Loader {
     return { stories: undefined };
   }
 
-  private explain(input: BundleInput, error?: Thrown, at?: Location): UserError {
+  private explain(input: BundleInput, stage: Stage, error?: Thrown, at?: Location): UserError {
     const sidecar = input.sidecar && path.basename(input.sidecar);
     const madeUp = this.made.props.slice(0, 6).map(([name]) => name);
     const values = madeUp.length ? `made-up values for ${madeUp.join(", ")}` : "";
@@ -174,10 +182,19 @@ export class Loader {
     }
     const reason = error ? undefined : emptyBecause(input.file, input.project);
     if (reason) return new NothingToMeasure(reason);
-    if (!error)
+    const elsewhere = `Set that up in ${setupName(input.project)} next to your package.json.`;
+    const hooks = [input.file, at?.file ?? ""].flatMap((file) => contentOf(file)?.match(OUTER_HOOK) ?? []);
+    const read = [...new Set(hooks)].slice(0, 3).join(", ");
+    if (!error) {
+      const [host] = /(?<=^Only the real app has ).+(?=\. Here)/m.exec(stage.bundle.notes.join("\n")) ?? [];
+      const source = host ?? (stage.requests.size ? "an unanswered request" : !values && read);
+      const why = source
+        ? `with what ${source} gives it here. ${elsewhere}`
+        : `${values ? `with ${values}` : "on its own"}.`;
       return new NothingToMeasure(
-        `It renders nothing ${values ? `with ${values}` : "on its own"}. Measure a component that uses it, or give it props that show something: ${init}`,
+        `It renders nothing ${why} Measure a component that uses it${values ? `, or give it props that show something: ${init}` : "."}`,
       );
+    }
     if (this.emptyInApp) return this.emptyInApp;
     if (at && input.setup && path.resolve(at.file) === path.resolve(input.setup))
       return new UserError(error.message, {
@@ -185,14 +202,13 @@ export class Loader {
         at,
         fix: `${path.basename(input.setup)} itself throws this: fix line ${at.line} there.`,
       });
-    const elsewhere = `Set that up in ${setupName(input.project)} next to your package.json.`;
     // With none of the props near the failing line, other values for them would change nothing.
     const names = ["props", ...this.made.props.map(([name]) => name)].join("|");
     const near = at && linesUpTo(at, 5);
     const props = sidecar
       ? `Check the props in ${sidecar}.`
       : !this.made.props.length
-        ? `It takes no props, so this comes from what it reads elsewhere: a context, a store or data. ${elsewhere}`
+        ? `It takes no props, so this comes from its own code or ${read ? `from what ${read} gives it. ${elsewhere}` : "a package it imports."}`
         : near !== undefined && !new RegExp(`\\b(${names})\\b`).test(near)
           ? `No prop is used there, so the value comes from a module, a context or a store. ${elsewhere}`
           : `Give it real props${values && ` instead of ${values}`}: ${init}`;
@@ -214,11 +230,15 @@ export class Loader {
     if (preview && !input.shell?.has(preview) && PREVIEW_SETUP.test(readFileSync(preview, "utf8")))
       report.notes.push(`The story renders without the decorators, loaders and globals of ${relative(preview)}.`);
 
-    // Requests that nobody answers are the reason then, and named in a note of their own.
-    if (scene.lacks && !IS_MEANT.test(input.file) && !stage.requests.size)
-      report.notes.push(
-        `Only ${scene.lacks} was measured. To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`,
-      );
+    const { lacks, waitsFor, hasOthers, hasEmptyList } = scene;
+    const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
+    if (parts && !hasOthers) throw onlyOnServer(input, `It only shows the fallback of ${parts}, an async component`);
+    let missing = hasEmptyList && "A list in it is empty, so what a row costs was not measured.";
+    if (waitsFor.length) missing = `Of ${parts || "what a <Suspense> holds"}, only the fallback was measured.`;
+    if (lacks && !parts && !IS_MEANT.test(relative(input.file))) missing = `Only ${lacks} was measured.`;
+    // Requests that nobody answers have a remedy in a note of their own.
+    const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
+    if (missing) report.notes.push(stage.requests.size ? missing : missing + remedy);
     for (const [theme, isInShell] of input.setup ? [] : this.themes)
       if (!input.shell || !isInShell)
         report.notes.push(
@@ -227,7 +247,7 @@ export class Loader {
     const [shell] = input.shell?.keys() ?? [];
     const wrappers = [
       ...[shell, input.setup].filter((file) => file !== undefined).map(relative),
-      ...input.providers.map(({ from, without }) => (without ? `${from}, without ${without}` : from)),
+      ...input.providers.flatMap(({ from, without }) => (from && without ? `${from}, without ${without}` : from || [])),
     ];
     report.notes.push(...(await stage.run(() => window.__fps.notes)));
     report.notes.push(...stage.bundle.notes, ...wrappers.map((from) => `Wrapped in providers from ${from}.`));
@@ -364,7 +384,7 @@ const lookAt = (stage: Stage, isPatient: boolean) =>
     const deadline = performance.now() + (isPatient ? 1500 : 0);
     while (/^(nothing|a loading state)$/.test(lacks() ?? "") && performance.now() < deadline)
       await new Promise((done) => setTimeout(done, 50));
-    return { nodes: domNodes(), unknown: unknownTags(), lacks: lacks() };
+    return { nodes: domNodes(), unknown: unknownTags(), lacks: lacks(), ...window.__fps.adapter.gaps() };
   }, isPatient);
 
 /** The providers' own markup is not the component's. */

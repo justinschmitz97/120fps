@@ -906,6 +906,16 @@ export const useOrg = () => {
   return items.map((item) => {
     if (!item.id) throw new Error("no organisation"); });
 }`,
+    "node_modules/hooks/package.json": `{ "name": "hooks", "types": "index.d.ts" }`,
+    "node_modules/hooks/index.d.ts": "export declare function useState(): any;\nexport type Provider = object;",
+    "shop.tsx": `import { useState } from "hooks";
+const Shop = createContext(null);
+export function ShopProvider({ children }) { useState(); return <Shop value={{}}>{children}</Shop>; }
+export const useShop = () => {
+  const shop = useContext(Shop);
+  if (!shop) throw new Error("no shop");
+};
+export function Sign() { useState(); const shop = useContext(Shop); if (!shop) throw new Error("no shop"); }`,
     "Subject.tsx": `import { Menu } from "icons";\nimport { useSession } from "auth";\nimport { DropdownMenuItem } from "./ui/menu";`,
   });
   const file = path.join(root, "Subject.tsx");
@@ -940,6 +950,10 @@ export const useOrg = () => {
     const at = { file: path.join(root, "org.jsx"), line: 6 };
     expect(ownProvider("no organisation", input, at)).toMatchObject({ from: "OrgProvider" });
     expect(ownProvider("no organisation", input, { ...at, line: 9 })).toBeUndefined();
+    const shop = path.join(root, "shop.tsx");
+    expect(ownProvider("no shop", input, { file: shop, line: 6 })).toMatchObject({ from: "ShopProvider" });
+    // The `Provider` beside `useState` is only a type.
+    expect(ownProvider("no shop", input, { file: shop, line: 8 })).toBeUndefined();
   });
 
   it("is left alone when the project has no such parent", () => {
@@ -1027,7 +1041,7 @@ describe("what is added when an error asks for a library", () => {
 
   it.each([
     ["the app's texts", "No intl context found", `messages: {"Cart":{"title":"YOUR PATH"}}`, undefined],
-    ["loader data", "useLoaderData must be used within a data router.", `__any("loader")`, "your loader's data"],
+    ["loader data", "useLoaderData must be used within a data router.", `data = any("loader")`, "your loader's data"],
     ["the route the component names", "Invariant failed", `path: "/posts/$postId"`, "your loader's data"],
   ])("comes with %s", (_, message, part, without) => {
     const [provider] = addKnownProvider(message, input)!;

@@ -42,6 +42,8 @@ export interface Adapter {
   scaleKey(scene: number): string | undefined;
   /** An excerpt of the scene's props. */
   given(scene: number): Record<string, unknown> | undefined;
+  /** What is missing next to the rest of the component. */
+  gaps(): { waitsFor: string[]; hasOthers: boolean; hasEmptyList: boolean };
   /** `size`: with this list prop (or count) at another size. */
   render(scene: number, size?: { key: string; count: number }): void;
   update(): void;
@@ -119,12 +121,15 @@ function takeErrors(): State["errors"] {
   return fps.errors.splice(0);
 }
 
+type Navigation = { navigationType: string; destination: { url: string; sameDocument: boolean } };
 /** Without a click the component itself ends the page, over and over for a user. */
 function reportEnd(what: string): void {
   if (!navigator.userActivation.isActive) report(new Error(`It ${what} by itself, so nobody could use it.`), String);
 }
 (window as unknown as { navigation: EventTarget }).navigation.addEventListener("navigate", (event) => {
-  if ((event as Event & { navigationType: string }).navigationType === "reload") reportEnd("reloads the page");
+  const { navigationType, destination } = event as Event & Navigation;
+  if (navigationType === "reload") reportEnd("reloads the page");
+  else if (!destination.sameDocument) reportEnd(`leads to ${destination.url.replace(origin, "")}`);
 });
 const quiet = { open: () => null, alert() {}, print() {}, confirm: () => true, prompt: () => "" };
 Object.assign(window, quiet, { close: () => reportEnd("closes the window") }, { process: { env: {}, browser: true } });
@@ -276,15 +281,16 @@ function domNodes(): number {
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
 function lacks(): string | undefined {
   const text = document.body.innerText.trim();
-  const has = (selector: string) => !!document.querySelector(selector);
+  const has = (css: string) =>
+    [...document.querySelectorAll(css)].some((it) => it.checkVisibility({ checkOpacity: true }));
   const signs = `[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])`;
   const isPulsing = !text && has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]');
   if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(signs) || isPulsing)) return "a loading state";
   if (!text && ![...document.querySelectorAll("body *")].some(isPainted)) return "nothing";
-  // A form that asks for the password is what it wants to show.
-  if (text.length > 120 || has("input, select, textarea")) return;
-  if (/^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|access|use)\b|\bnot (signed|logged) in\b/i.test(text))
-    return "what it shows without a signed-in user";
+  const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
+  if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
+  const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
+  if (isLogin || isGate.test(text)) return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
   if (noData.test(text)) return "its message for missing data";
 }
