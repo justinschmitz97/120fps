@@ -72,11 +72,11 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
   /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time: within three standard deviations of what so many samples see. */
   const isUnclear = ({ time }: { time: number }) =>
     Math.abs(time - total * limit) < 3 * Math.sqrt(total * limit * SAMPLE_MICROSECONDS);
-  const patience = () => {
-    const found = [...hot.values()];
-    if (rounds < 3 || (limit && seen < FEW_SAMPLES) || found.some(isUnclear)) return 4;
-    return found.some(({ time }) => time >= total * limit) ? 1 : 0;
-  };
+  const isAny = (test: (one: { time: number }) => boolean) => [...hot.values()].some(test);
+  const patience = () =>
+    rounds < 3 || (limit && seen < FEW_SAMPLES) || isAny(isUnclear)
+      ? 4
+      : Number(isAny(({ time }) => time >= total * limit));
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: SAMPLE_MICROSECONDS });
   for (; rounds < MAX_ROUNDS * patience() && total < ENOUGH_MICROSECONDS * patience(); rounds++) {

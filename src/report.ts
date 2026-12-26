@@ -307,17 +307,13 @@ function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, 
 export const hasBudget = ({ kind, change }: Pick<Metric, "kind" | "change">, budgets: Partial<Budgets>) =>
   !change || budgets[kind] !== undefined;
 
-/** So close to the budget that nobody should have to look into why a run fails and the next one does not. */
+/** So little over the budget that one run may fail and the next one pass. */
 export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string | false {
   const texts = metrics
     .filter((metric) => hasBudget(metric, budgets) && metric.change !== "slower")
     .filter(({ total, budget }) => total > budget && total <= budget * 1.25)
-    .map(({ name, total, budget, fails }) =>
-      fails
-        ? `${name} fails by ${Math.ceil(total - budget)} ms`
-        : `${name} passes with ${Math.ceil(total - budget)} ms over`,
-    );
-  return texts.length > 0 && `Close to its budget, so another run may decide otherwise: ${texts.join(", ")}.`;
+    .map(({ name, total, budget }) => `${name} by ${Math.ceil(total - budget)} ms`);
+  return texts.length > 0 && `Only a little over budget, so another run may decide otherwise: ${texts.join(", ")}.`;
 }
 
 /** Only the main thread's own time counts, but without a free processor even that grows, by up to a half. */

@@ -217,7 +217,8 @@ class Run {
       for (const stage of this.sides(round)) {
         if ((await one.prepare(stage)) === false) continue;
         const cost = await stage.cost(() => one.work(stage));
-        if (round >= 0 || cost.total > FAR_TOO_SLOW) one[stage === this.current ? "after" : "before"].push(cost);
+        if (round >= 0 || (!this.before && cost.total > FAR_TOO_SLOW))
+          one[stage === this.current ? "after" : "before"].push(cost);
       }
   }
 
@@ -404,9 +405,6 @@ class Run {
             return this.interact(result, interaction);
           }
           result[stage === this.current ? "after" : "before"].push(cost);
-          const isFast = cost.total < relevantMs(this.budgetOf("interaction"));
-          // The first one ran cold. When the second is far below the budget, a hover needs no others.
-          if (kind === "hover" && round === 1 && isFast && !this.before) [rounds, result.after] = [round, [cost]];
           if (round) continue;
           // Without a body a handler does nothing.
           const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(stage, code));
