@@ -194,7 +194,7 @@ function traceTimers(): void {
 
 async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]> {
   const limit = IDLE_LIMIT_MS * strictness;
-  /** Waits and counts the tasks that changed the page meanwhile. */
+  /** Waits for some frames, which a starved machine draws late, and counts the tasks that changed the page meanwhile. */
   const wait = (stage: Stage) =>
     stage.run(async (duration) => {
       let [changes, place, asked, drawn] = [0, 0, 0, 0];
@@ -210,20 +210,30 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
       };
       const observer = new MutationObserver(() => changes++);
       observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-      await new Promise((done) => setTimeout(done, duration));
+      const from = performance.now();
+      const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+      const drawFrames = async () => {
+        for (let frame = 0; frame < 3; frame++) await new Promise(start);
+      };
+      await Promise.all([pause(duration), Promise.race([drawFrames(), pause(duration * 10)])]);
+      const seconds = (performance.now() - from) / 1000;
       observer.disconnect();
       window.requestAnimationFrame = start;
       // A loop that changes every frame it gets: a starved machine draws few, any other one 60 per second.
-      return drawn && asked > drawn && changes > drawn * 0.9 ? Math.max(changes, duration * 0.06) : changes;
+      const isLoop = drawn && asked > drawn && changes > drawn * 0.9;
+      return { seconds, perSecond: Math.max(changes / seconds, isLoop ? 60 : 0) };
     }, IDLE_WINDOW_MS);
   /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
   const measure = async (stage: Stage, windows: number) => {
-    const totals: number[] = [];
-    let changes = 0;
-    for (let window = 0; window < windows; window++)
-      totals.push((await stage.cost(async () => (changes += await wait(stage)))).total);
-    const ms = (median(totals) * 1000) / IDLE_WINDOW_MS;
-    const perSecond = (changes * 1000) / IDLE_WINDOW_MS / windows;
+    const costs: number[] = [];
+    let perSecond = 0;
+    for (let window = 0; window < windows; window++) {
+      let seen = { seconds: 1, perSecond: 0 };
+      const { total } = await stage.cost(async () => (seen = await wait(stage)));
+      costs.push(total / seen.seconds);
+      perSecond += seen.perSecond / windows;
+    }
+    const ms = median(costs);
     return { ms, perSecond, isBusy: ms > limit || perSecond > IDLE_CHANGES * strictness };
   };
   await stage.step("render", stage.scene);
