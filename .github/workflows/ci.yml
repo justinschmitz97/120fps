@@ -59,3 +59,30 @@ jobs:
       - run: pnpm test:frameworks
         env:
           PROJECT: ${{ matrix.project }}
+
+  # The CI job of the README, on the images people run it in.
+  gate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { manager: npm }
+          - { manager: pnpm }
+          - { manager: npm, image: "node:24" }
+          - { manager: npm, image: "node:24-slim", git: "apt-get update && apt-get install -y git" }
+          - { manager: npm, image: "node:24-alpine", git: "apk add git" }
+          - { manager: npm, image: "mcr.microsoft.com/playwright:v1.66.1-noble" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm pack
+      - run: sh test/gate.sh ${{ matrix.manager }}
+        if: ${{ !matrix.image }}
+      - run: docker run --rm -v "$PWD:/120fps:ro" ${{ matrix.image }} sh -c "${{ matrix.git || 'true' }} && sh /120fps/test/gate.sh npm"
+        if: ${{ matrix.image }}
