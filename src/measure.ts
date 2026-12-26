@@ -11,7 +11,7 @@ import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
 import { missingParent, outerProviders } from "./providers.js";
-import { closeCalls, describeError, emptyReport } from "./report.js";
+import { closeCalls, describeError, emptyReport, hasBudget } from "./report.js";
 import {
   DEFAULT_BUDGETS,
   ENDLESS_LOOP,
@@ -74,7 +74,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     process.chdir(cwd);
     // After an early error the browser may still be starting, and nobody should wait for that.
     const device = await Promise.race([options.device, undefined]);
-    if (device && (await Promise.race([device.isWarm, false]))) {
+    // It may have died while warming up.
+    if (device && (await Promise.race([device.isWarm, false]).catch(() => false))) {
       const browserVersion = device.browser.version();
       report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds: ROUNDS };
     }
@@ -169,14 +170,15 @@ class Run {
     measured.push(...(await this.sampleInteractions()));
 
     progress("finding causes");
-    if (this.before) await this.confirm(measured.filter(({ after, before }) => looksSlower(after, before)));
-    else await this.recheck(measured);
+    const suspects = measured.filter(({ after, before }) => looksSlower(after, before));
+    await this.confirm(suspects);
+    await this.recheck(measured.filter((one) => !suspects.includes(one)));
     report.metrics = measured.map((one) => toMetric(one, budgets));
     await this.explain(measured).catch(async (error: Error) => {
       const { message } = (await device).failure ?? error;
       report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
     });
-    this.finish();
+    this.finish(measured);
   }
 
   /** Both versions in turns, so that a busy moment of the machine hits both. */
@@ -227,10 +229,11 @@ class Run {
   /** A busy moment of the machine only ever adds time, so the lower one of two numbers over the limit is the better one. */
   private async recheck(measured: Measured[]): Promise<void> {
     for (const one of measured) {
-      const { total, budget } = toMetric(one, this.options.budgets);
-      if (total <= budget || total > budget * 2) continue;
-      const { after } = await this.resample(one);
-      if (after.length && summarize(after).total < total) one.after = after;
+      const metric = toMetric(one, this.options.budgets);
+      const { total, budget } = metric;
+      if (!hasBudget(metric, this.options.budgets) || total <= budget || total > budget * 2) continue;
+      const again = await this.resample(one);
+      if (again.after.length && summarize(again.after).total < total) Object.assign(one, again);
     }
   }
 
@@ -288,7 +291,8 @@ class Run {
         async (stage) => {
           // Where the last round left it, it would hover over the new element before anything is timed.
           if (interaction.kind === "hover") await stage.page.mouse.move(-1, -1);
-          return remount(stage).then(() => prepare(stage, this.controlOn(stage, interaction)!));
+          const control = this.controlOn(stage, interaction);
+          return control ? remount(stage).then(() => prepare(stage, control)) : false;
         },
         (stage) => perform(stage, this.controlOn(stage, interaction)!),
       );
@@ -532,16 +536,18 @@ class Run {
     });
   }
 
-  private finish(): void {
+  private finish(measured: Measured[]): void {
     const { report, current } = this;
     const { metrics } = report;
     const notes = [
       ...report.notes,
       (current.hasFallbackFonts || this.before?.hasFallbackFonts) &&
         "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
-      closeCalls(metrics),
+      closeCalls(metrics, this.options.budgets),
       ...metrics.map(
-        ({ name, total, spread }) =>
+        ({ name, total, spread }, index) =>
+          // The middle half of fewer rounds has the cold first one in it.
+          measured[index]!.after.length > 4 &&
           spread > Math.max(4, total * 0.4) &&
           `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
       ),
@@ -575,11 +581,9 @@ export function toMetric({ name, kind, after, before }: Measured, budgets: Parti
   const { total, layout } = summarize(after);
   const comparison = before.length > 2 ? compareSamples(after, before) : undefined;
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
-  // Next to an older version the default budgets do not count, so a slow legacy component does not block every change.
-  const hasBudget = !comparison || budgets[kind] !== undefined;
   // Two runs on a quiet machine can differ by a tenth, and nobody should have to look into that.
-  const isOver = total - budget > (comparison ? 0 : budget / 10);
-  const fails = comparison?.change === "slower" || (hasBudget && isOver);
+  const isOver = hasBudget({ kind, ...comparison }, budgets) && total > budget * 1.1;
+  const fails = comparison?.change === "slower" || isOver;
   return { name, kind, total, layout, spread: spreadOf(after), budget, ...comparison, fails };
 }
 

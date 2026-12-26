@@ -11,7 +11,7 @@ import {
   toJson,
   wrap,
 } from "../src/report.js";
-import { bytesOf } from "../src/browser.js";
+import { bytesOf, type Device } from "../src/browser.js";
 import type { Bundle } from "../src/bundle.js";
 import { UserError, type Finding, type Metric, type Report } from "../src/types.js";
 import { reportsOf, run, tempDir } from "./files.js";
@@ -284,9 +284,14 @@ describe("the report", () => {
       "mount is 3 ms over its budget, update is 3 ms over its budget. Two runs can differ by that much, so it does not fail.",
     ],
     ["not over it, or by too much", [metric("mount", 49), metric("update", 60, { fails: true })], false],
-    ["decided by the comparison", [metric("mount", 51, { before: 50, change: "same" })], false],
+    ["decided by the comparison", [metric("update", 17, { before: 17, change: "same" })], false],
+    [
+      "barely over a budget of the user, and as slow as before",
+      [metric("mount", 51, { before: 50, change: "same" })],
+      "mount is 1 ms over its budget. Two runs can differ by that much, so it does not fail.",
+    ],
   ])("says that a verdict is close: %s", (_, metrics, note) => {
-    expect(closeCalls(metrics)).toBe(note);
+    expect(closeCalls(metrics, { mount: 50 })).toBe(note);
   });
 
   it("writes one markdown row per component with the verdict, slow metric and cause", () => {
@@ -448,6 +453,20 @@ describe("the browser", () => {
     }
   });
 
+  it("reports a component whose browser died twice, so that the next one gets its turn", async () => {
+    const { measure } = (await import("../dist/measure.js" as string)) as typeof import("../src/measure.js");
+    const newContext = () => Promise.reject(new Error("the browser is gone"));
+    const isWarm = newContext();
+    isWarm.catch(() => {});
+    const device = { isWarm, newContext, closePages: async () => {} } as unknown as Device;
+    const file = path.join(import.meta.dirname, "fixtures/react/Greeting.tsx");
+    const report = await measure(file, { device: Promise.resolve(device), budgets: {} });
+    expect(report).toMatchObject({
+      verdict: "error",
+      error: { message: expect.stringContaining("the browser is gone") },
+    });
+  });
+
   it("says what a build that fails did without", async () => {
     const manifest = JSON.stringify({ babel: { plugins: ["macros"] } });
     const root = tempDir({ "package.json": manifest, "Card.jsx": "export default () => <p>{</p>;\n" });
@@ -466,10 +485,10 @@ describe("the browser", () => {
     const programs = ["PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"];
     const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", ...programs];
     const env = { ...Object.fromEntries(places.map((name) => [name, root])), HTTPS_PROXY: "http://127.0.0.1:9" };
-    const { code, stdout, stderr } = await run(root, ["Card.jsx"], { env });
+    const { code, stdout, stderr } = await run(root, ["Card.jsx"], { env: { ...env, CHROME_PATH: "C:/none.exe" } });
     const said = `${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "");
-    expect(said.replace(/\(120fps .*\)/, "(…)")).toBe(
-      "Could not start a browser: connect ECONNREFUSED 127.0.0.1:9\n→ Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.\nThis is about this machine or installation, not your component. If 120fps is wrong, report it: https://github.com/justinschmitz97/120fps/issues (…)\n",
+    expect(said.replace(/(?<=start )\(.+?\)(?=\. connect)|\(120fps .*\)/g, "(…)")).toBe(
+      "Could not start a browser: CHROME_PATH C:/none.exe did not start (…). connect ECONNREFUSED 127.0.0.1:9\n→ Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.\nThis is about this machine or installation, not your component. If 120fps is wrong, report it: https://github.com/justinschmitz97/120fps/issues (…)\n",
     );
     expect(code).toBe(2);
   });

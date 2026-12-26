@@ -47,7 +47,9 @@ describe("comparing timings", () => {
       samples(32, 12, 28, 16, 24, 20, 10, 30),
     ],
     ["one outlier", "same", samples(20, 21, 19, 20, 500, 20), samples(20, 21, 19, 20, 20, 21)],
-    ["less than 1 ms more", "same", around(1.8), around(1)],
+    ["1 ms more in a tiny component", "same", around(2.1), around(1.1)],
+    ["over 2 ms more in a tiny component", "slower", around(2.9), around(0.4)],
+    ["less than 1 ms more", "same", around(3.2), around(2.3)],
     ["half as much again of a few milliseconds", "slower", around(3.9), around(2.6)],
     ["less than 2 ms more", "same", around(11.8), around(10)],
     ["less than 10 % more", "same", around(215), around(200)],
@@ -61,7 +63,8 @@ describe("comparing timings", () => {
     ["a little over the budget", false, around(54), []],
     ["clearly over it", true, around(57), []],
     ["clearly over it, though its rounds differ by more", true, samples(40, 50, 70, 80, 90), []],
-    ["a little over it and no slower than before", true, around(54), around(54)],
+    ["a little over it and no slower than before", false, around(54), around(54)],
+    ["clearly over it and no slower than before", true, around(57), around(57)],
   ])("judges a metric %s", (_, fails, after, before) => {
     expect(toMetric({ name: "mount", kind: "mount", after, before } as never, { mount: 50 }).fails).toBe(fails);
   });

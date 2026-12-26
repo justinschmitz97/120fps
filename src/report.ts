@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters, styleText } from "node:util";
-import { UserError, type Finding, type Location, type Metric, type Report, type Scaling } from "./types.js";
+import {
+  UserError,
+  type Budgets,
+  type Finding,
+  type Location,
+  type Metric,
+  type Report,
+  type Scaling,
+} from "./types.js";
 
 const MAX_FINDINGS = 6;
 const MAX_LISTED = 40;
@@ -255,10 +263,14 @@ function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, 
   return found;
 }
 
-/** Over the budget, but too close to it to fail; next to an older version the comparison decides. */
-export function closeCalls(metrics: Metric[]): string | false {
+/** Next to an older version the default budgets do not count, so a slow legacy component does not block every change. */
+export const hasBudget = ({ kind, change }: Pick<Metric, "kind" | "change">, budgets: Partial<Budgets>) =>
+  !change || budgets[kind] !== undefined;
+
+/** Over the budget, but too close to it to fail. */
+export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string | false {
   const texts = metrics
-    .filter(({ total, budget, fails, change }) => !change && !fails && total > budget)
+    .filter((metric) => hasBudget(metric, budgets) && !metric.fails && metric.total > metric.budget)
     .map(({ name, total, budget }) => `${name} is ${Math.ceil(total - budget)} ms over its budget`);
   return texts.length > 0 && `${texts.join(", ")}. Two runs can differ by that much, so it does not fail.`;
 }

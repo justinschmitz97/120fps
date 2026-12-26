@@ -18,6 +18,7 @@
   - `requestAnimationFrame` callbacks: only in the 2 frames after each step
 - idle check counts busy time, and page changes: reported if > 30 per second, or
   in 90 % of the frames of a `requestAnimationFrame` loop
+  - looks for 250 ms and 3 frames, at most 2.5 s
 - no network beyond build and `public/`:
   - other images answered with pixel, videos and sounds with silence, fetch and
     WebSocket never answered, rest 404
@@ -73,7 +74,7 @@
 - interaction: click, key press, drag, scroll or hover, 5 rounds, fresh mount
   each time
 - spread: width of middle half of rounds
-  - > 4 ms and > 40 % of number: note
+  - > 4 ms and > 40 % of number, ≥ 5 rounds: note
 - over budget, but < 2 times: measured again, lower number counts
 - no more rounds after 3, not with `--vs`:
   - below 5 ms and 1/8 of budget

@@ -88,9 +88,9 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   return () => cancelAnimationFrame(id);
 }
 `,
-      /** About ten frames per second. */
+      /** About three frames per second. */
       "node_modules/starved/index.js":
-        "const { requestAnimationFrame: draw, setTimeout: wait } = window;\nwindow.requestAnimationFrame = (callback) => draw(() => wait(() => draw(callback), 90));\n",
+        "const { requestAnimationFrame: draw, setTimeout: wait } = window;\nwindow.requestAnimationFrame = (callback) => draw(() => wait(() => draw(callback), 300));\n",
       "node_modules/tick/package.json": '{ "name": "tick", "type": "module", "exports": "./index.js" }',
       "node_modules/tick/index.js":
         "export const tasks = new Set();\nconst next = () => {\n  for (const task of tasks) task();\n  requestAnimationFrame(next);\n};\nnext();\n",
@@ -775,14 +775,15 @@ export const Tip = () => createElement("i", { onMouseEnter: () => console.log("n
   });
 
   it("hovers once warm, where nothing lies on top", async () => {
-    const hovered = (work: string, cover: string) => `import { useState } from "react";
+    // Steps and not a time: the numbers are those of the reference device, whatever the clock says here.
+    const hovered = (steps: string, cover: string) => `import { useState } from "react";
 let hovers = 0;
 export default function Chart() {
   const [count, setCount] = useState(0);
   const point = () => {
-    const end = performance.now() + (${work});
-    while (performance.now() < end);
-    setCount(count + 1);
+    let sum = 0;
+    for (let step = 0; step < (${steps}); step++) sum += Math.sqrt(step);
+    setCount(count + (sum < 0 ? 2 : 1));
   };
   return (
     <div style={{ position: "relative", width: 200, height: 200 }}>
@@ -794,16 +795,39 @@ export default function Chart() {
 `;
     const root = tempDir({
       "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
-      "Center.tsx": hovered("60", "inset: 60"),
-      "Cold.tsx": hovered("hovers++ ? 0 : 1", "inset: 60"),
-      "Whole.tsx": hovered("60", "inset: 0"),
+      "Center.tsx": hovered("5e7", "inset: 60"),
+      "Cold.tsx": hovered("hovers++ ? 0 : 5e7", "inset: 60"),
+      "Whole.tsx": hovered("5e7", "inset: 0"),
     });
     const { reports } = await measure(root, ".");
     const [center, cold, whole] = reports.toSorted((a, b) => a.file.localeCompare(b.file));
-    const hoverOf = ({ metrics }: Report) => metrics.find(({ name }) => name === 'hover "Sales"')?.total;
-    expect(hoverOf(center!), reasons(center!)).toBeGreaterThan(60);
-    expect(hoverOf(cold!), reasons(cold!)).toBeLessThan(2 * cold!.environment!.deviceFactor);
+    const hoverOf = ({ metrics }: Report) => metrics.find(({ name }) => name === 'hover "Sales"')!;
+    expect(hoverOf(center!).total, reasons(center!)).toBeGreaterThan(30);
+    // The one warm round alone, so nothing it could differ from.
+    expect(hoverOf(cold!).total, reasons(cold!)).toBeLessThan(30);
+    expect(hoverOf(cold!).spread, reasons(cold!)).toBe(0);
     expect(listed(whole!)).toEqual(['hover "Sales": header covers it']);
+  });
+
+  it("does not blame random data for a first click that ran cold", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*" }),
+      "Save.tsx": `import { useState } from "react";
+let clicks = 0;
+export default function Save() {
+  const [sum, setSum] = useState(0);
+  const save = () => {
+    let sum = 1;
+    if (!clicks++) for (let step = 0; step < 5e7; step++) sum += Math.sqrt(step);
+    setSum(sum);
+  };
+  return <div><button onClick={save}>Save</button>{sum}</div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Save.tsx");
+    expect(reports[0]!.metrics.at(-1), output).toMatchObject({ name: 'click "Save"', fails: false });
+    expect(reports[0]!.notes, output).toEqual([]);
   });
 
   it("counts a control in thousands of rows once and still reaches what comes after them", async () => {
@@ -1295,7 +1319,7 @@ export default ({ user = 0 }) => {
 const router = { push: async (to: string) => {} };
 export default function Effect() {
   useEffect(() => {
-    const leave = async () => router.push("/");
+    const leave = async () => { if (!window.opener) router.push("/"); };
     leave();
   }, []);
   return null;
@@ -1324,7 +1348,7 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
       ["Null.tsx", /^It renders nothing on its own\./],
       ["Click.tsx", /^It renders nothing on its own\./],
-      ["Effect.tsx", /^It renders nothing, and line 5 leads to another page\./],
+      ["Effect.tsx", /^It renders nothing, and line 5 leads to another page if !window\.opener\./],
       ["Early.tsx", /→ No prop is used there/],
       ["Logo.tsx", /→ Give it real props .*--init/],
       ["Loud.tsx", /^"Cannot load data:… PASS 'Loud\.tsx' x{100,162}…"/],
