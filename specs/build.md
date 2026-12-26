@@ -146,6 +146,10 @@
   - entry is a Next.js `layout`: all layouts around the file, outer first
 - stylesheets linked in `index.html` | listed in `nuxt.config`
   - none found: conventional one, like `src/index.css` or `app/globals.css`
+- `@nuxtjs/tailwindcss` with Tailwind 3, as the module does:
+  - `assets/css/tailwind.css` of the project, else Tailwind's own, loaded first
+  - no `postcss.config`: Tailwind with `tailwind.config`, scans the app folders
+- Vue compiler: the project's, also when pnpm hides it from the root
 - Tailwind 4: compiled before Vite's `@import` step
   - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note
