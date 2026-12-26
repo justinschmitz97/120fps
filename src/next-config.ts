@@ -31,7 +31,9 @@ function webpackSettings(config: any, dir: string) {
   const options = { isServer: false, dev: false, dir, config: app, defaultLoaders: { babel: {} }, webpack };
   try {
     return config.webpack?.(given, options) ?? given;
-  } catch {}
+  } catch {
+    // Without a result, `webpack()` is named among what the build leaves out.
+  }
 }
 
 /** Vite hands a config function one argument and Next.js two, so a file of ours calls it. */

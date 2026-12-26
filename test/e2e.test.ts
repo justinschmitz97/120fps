@@ -1289,7 +1289,7 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
       "app/.nuxt/ui/button.ts": 'export default "button";\n',
       "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
       "app/.nuxt/app.config.mjs": 'export default { title: "shop" };\n',
-      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig } from '#app/nuxt';
+      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig, useAsyncData } from '#app/nuxt';
 export { cn } from '../utils/cn';
 export { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';
 `,
@@ -1297,10 +1297,13 @@ export { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/run
 export const NuxtImg: ${component("../../node_modules/@nuxt/image/dist/NuxtImg.vue")}
 export const NuxtLayout: ${component("../../node_modules/nuxt/dist/app/components/nuxt-layout.mjs")}
 export const NuxtWelcome: ${component("../../node_modules/nuxt/dist/app/components/welcome.vue")}
+export const Rows: ${component("../Rows.vue")}
 `,
       "app/utils/cn.ts": "export const cn = (name) => `cn-${name}`;\n",
       "app/composables/useMoney.ts": "export const useMoney = () => 5;\n",
       "app/Carousel.vue": "<template><i>carousel</i></template>\n",
+      // Awaits, so it needs the `<Suspense>` that Nuxt has around every page.
+      "app/Rows.vue": `<script setup>\nconst { data } = await useAsyncData("rows", async () => ["x", "y"]);\n</script>\n<template><b>{{ data.join("") }}</b></template>\n`,
       "app/pages/index.vue": `<script setup>
 import { onMounted } from "vue";
 import button from "#build/ui/button";
@@ -1312,12 +1315,12 @@ useThing(useRouter(), useI18n(), unbuilt);
 const { title } = useAppConfig();
 onMounted(() => {
   const text = document.body.textContent.replace(/\\s+/g, " ").trim();
-  if (text !== "cn-a 5 button /en shopcarouselwelcome" || !document.querySelector("img[alt=x]")) throw new Error(text);
+  if (text !== "cn-a 5 button /en shopcarouselwelcomexy" || !document.querySelector("img[alt=x]")) throw new Error(text);
 });
 </script>
 <template>
   <NuxtLayout><p>{{ cn("a") }} {{ money }} {{ button }} {{ path }} {{ title }}</p></NuxtLayout>
-  <carousel /><NuxtImg alt="x" /><NuxtWelcome />
+  <carousel /><NuxtImg alt="x" /><NuxtWelcome /><Rows />
 </template>
 `,
       "app/pages/Extra.vue": "<template><div><ExtraCard /><p>a</p><p>b</p></div></template>\n",

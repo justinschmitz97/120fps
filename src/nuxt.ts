@@ -1,13 +1,14 @@
 import { existsSync, globSync } from "node:fs";
 import path from "node:path";
-import type { Plugin } from "vite";
+import type { Plugin, UserConfig } from "vite";
 import { exportsOf } from "./compare.js";
 import { contentOf, filesIn } from "./env.js";
+import { keepFiles, withoutExit } from "./guard.js";
 import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, type Project } from "./project.js";
 import { routeOf } from "./shims.js";
 
 /** Browser stand-ins for the parts of Nuxt that need a running Nuxt app. Anything else from `#app` does nothing. */
-const APP = `import { ref, h, reactive } from "vue";
+const APP = `import { ref, h, reactive, unref } from "vue";
 const states = new Map([["color-mode", ref({ preference: "system", value: "light", unknown: false, forced: false })]]);
 export const useState = (key, init) => { const id = typeof key === "string" ? key : String(init ?? key); if (!states.has(id)) states.set(id, ref((typeof key === "function" ? key : init)?.())); return states.get(id); };
 const route = { path: "/", fullPath: "/", name: "index", params: PARAMS, query: {}, hash: "", meta: {}, matched: [] };
@@ -19,8 +20,15 @@ export const useAppConfig = () => reactive(appConfig);
 // Hoisted, because the app config that calls it is loaded by this very module.
 export function defineAppConfig(config) { return config; }
 export const useNuxtApp = () => ({ provide() {}, hook() {}, callHook: async () => {}, hooks: { hook() {}, hookOnce() {}, callHook: async () => {} }, payload: { data: {} }, isHydrating: false, runWithContext: (f) => f() });
-const request = () => { const result = { data: ref(null), error: ref(null), pending: ref(false), status: ref("success"), refresh: async () => {}, execute: async () => {}, clear() {} }; return Object.assign(Promise.resolve(result), result); };
-export const useFetch = request, useLazyFetch = request, useAsyncData = request, useLazyAsyncData = request;
+const NO_DATA = "useFetch or useAsyncData got no data, so what shows it is empty. To give it some, set globalThis.$fetch in 120fps.setup.ts.";
+const noData = () => __fps.notes.includes(NO_DATA) || __fps.notes.push(NO_DATA);
+const request = (handler, options) => {
+  const result = { data: ref(options?.default?.() ?? null), error: ref(null), pending: ref(false), status: ref("success"), refresh: async () => {}, execute: async () => {}, clear() {} };
+  const answer = Promise.resolve().then(() => handler(useNuxtApp())).then((value) => { if (value == null) noData(); else result.data.value = options?.transform?.(value) ?? value; }, (error) => { result.error.value = error; noData(); });
+  return Object.assign(answer.then(() => result), result);
+};
+export const useAsyncData = (...args) => request(...(typeof args[0] === "function" ? args : args.slice(1))), useLazyAsyncData = useAsyncData;
+export const useFetch = (url, options) => request(() => globalThis.$fetch(typeof url === "function" ? url() : unref(url), options), options), useLazyFetch = useFetch;
 export const useNuxtData = () => ({ data: ref(null) });
 export const useCookie = (_, options) => ref(options?.default?.());
 export const useError = () => ref(null);
@@ -45,6 +53,22 @@ export const addColors = async () => {
   const shade = (name, color) => (step) => \`--ui-color-\${name}-\${step}:var(--color-\${color === "neutral" ? "old-neutral" : color}-\${step},\${colors?.[color]?.[step]});\`;
   const rules = Object.entries(useAppConfig().ui?.colors ?? {}).map(([name, color]) => \`--ui-\${name}:var(--ui-color-\${name}-500);\` + [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(shade(name, color)).join(""));
   document.head.append(Object.assign(document.createElement("style"), { textContent: \`:root{\${rules.join("")}}\` })); };`;
+
+/** What `nuxt.config` hands to Sass and Less, like the variables every component may use. */
+export async function nuxtStyleOptions(vite: typeof import("vite"), { root, workspace }: Project, notes: string[]) {
+  const file = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
+  // Run only for them: the rest of the config needs Nuxt.
+  if (!file || !contentOf(file)!.includes("preprocessorOptions")) return;
+  keepFiles(workspace);
+  try {
+    Object.assign(globalThis, { defineNuxtConfig: (config: object) => config });
+    const loaded = await withoutExit(vite.loadConfigFromFile({} as never, file, root, "silent"));
+    const config = loaded?.config as { vite?: UserConfig } | undefined;
+    return { preprocessorOptions: config?.vite?.css?.preprocessorOptions };
+  } catch (error) {
+    notes.push(`Built without the style options of ${path.basename(file)}: ${(error as Error).message}`);
+  }
+}
 
 type Source = Record<"from" | "name", string>;
 

@@ -9,6 +9,8 @@ export interface VueHarness {
   sidecar?: Record<string, Any>;
   libraries: Record<string, unknown>;
   setup?: Record<string, Any>;
+  /** Nuxt has `<Suspense>` around every page, so the children that await are there too. */
+  isNuxt?: boolean;
   /** Each adds to the app, or puts a component around the measured one. */
   install: ((app: Any, surround: (component: Any, props?: object) => void) => void)[];
 }
@@ -37,7 +39,7 @@ export async function start(harness: VueHarness): Promise<void> {
   app.config.errorHandler = (error: unknown) => window.dispatchEvent(new ErrorEvent("error", { error }));
   for (const install of harness.install) install(app, (...surrounding) => around.push(surrounding));
   // Only for the component itself: around its children it would hide everything while one of them waits for the network.
-  if (component.setup?.constructor.name === "AsyncFunction") around.push([harness.vue.Suspense]);
+  if (harness.isNuxt || component.setup?.constructor.name === "AsyncFunction") around.push([harness.vue.Suspense]);
   app.mount("#root");
 
   fps.adapter = {

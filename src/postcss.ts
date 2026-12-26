@@ -1,7 +1,16 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Plugin } from "vite";
-import { importFile, importPackage, nearest, packageDirectory, readPackage, type Project } from "./project.js";
+import {
+  firstExisting,
+  importFile,
+  importPackage,
+  nearest,
+  packageDirectory,
+  posix,
+  readPackage,
+  type Project,
+} from "./project.js";
 
 const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.${ext}`);
 
@@ -29,6 +38,27 @@ export async function loadPostcss(project: Project): Promise<{ plugins: any[] } 
     }),
   );
   return { plugins };
+}
+
+/** @nuxtjs/tailwindcss gives Tailwind 3 to an app with no PostCSS config, and even with no stylesheet of its own. */
+export function nuxtTailwind({ root }: Project, component: string) {
+  const host = packageDirectory("@nuxtjs/tailwindcss", root);
+  const tailwind = host && packageDirectory("tailwindcss", host);
+  if (!tailwind || Number.parseInt(readPackage(tailwind).version) > 3) return;
+  const own = firstExisting(root, ["assets/css/tailwind.css", "app/assets/css/tailwind.css"]);
+  const postcss = async () => {
+    const file = firstExisting(root, ["tailwind.config.ts", "tailwind.config.js"]);
+    // Tailwind's own loader reads more TypeScript than Node does.
+    const config = file ? (await importFile(path.join(tailwind, "loadConfig.js")))(file) : {};
+    const scanned = ["", "app/"].flatMap((folder) =>
+      ["{components,layouts,pages,composables,plugins,utils}/**/*", "{app,error}"].map(
+        (name) => `${posix(root)}/${folder}${name}.{vue,js,jsx,mjs,ts,tsx}`,
+      ),
+    );
+    const content = [config.content?.files ?? config.content ?? [], scanned, posix(component)].flat();
+    return { plugins: [(await importPackage("tailwindcss", host))({ ...config, content })] };
+  };
+  return { sheet: own ?? path.join(tailwind, "tailwind.css"), postcss };
 }
 
 /** Tailwind 4, wherever the project sets it up. As a PostCSS plugin it would come after Vite's import step, which drops every `@import` below other rules. */

@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vite from "vite";
 import { describe, expect, it } from "vitest";
 import { commandIn, environment, madeUpEnv, secretsAbove } from "../src/env.js";
-import { findDocumentAttributes } from "../src/app-shell.js";
+import { findAppShell, findDocumentAttributes } from "../src/app-shell.js";
 import {
   checkInstalled,
   findEntry,
@@ -19,6 +20,7 @@ import {
 import { addKnownProvider, allProviders, explainError, outerProviders, ownProvider } from "../src/providers.js";
 import { pathToFileURL } from "node:url";
 import { routeOf } from "../src/shims.js";
+import { nuxtStyleOptions } from "../src/nuxt.js";
 import { loadPostcss, tailwindPlugin } from "../src/postcss.js";
 import { writeSidecar } from "../src/sidecar.js";
 import { write, tempDir } from "./files.js";
@@ -197,14 +199,14 @@ it(
 );
 
 /** What the module sets on a page's `<html>` and `<body>`. */
-function attributesFrom(source: string) {
+function attributesFrom(source: string, __fps = { notes: [] as string[] }) {
   const set: Record<string, Record<string, string>> = { html: {}, body: {} };
   const document = {
     querySelector: (tag: string) => ({
       setAttribute: (name: string, value: string) => (set[tag]![name] = value),
     }),
   };
-  new Function("document", source)(document);
+  new Function("document", "__fps", source)(document, __fps);
   return set;
 }
 
@@ -237,6 +239,69 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     expect(await scriptOf(root, "src/Card.jsx")).toContain("by React 16");
   });
 
+  it("compiles with the Vue that pnpm hides from a Nuxt project's root", async () => {
+    const compiler = JSON.stringify(createRequire(import.meta.url).resolve("vue/compiler-sfc"));
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "node_modules/.pnpm/node_modules/vue/package.json": '{ "version": "3.5.0" }',
+      // Says who compiled; the Vue above the root would leave the template as it is.
+      "node_modules/.pnpm/node_modules/vue/compiler-sfc.js": `const vue = require(${compiler}); module.exports = { ...vue, parse: (source, options) => vue.parse(source.replace("by the root", "by the project"), options) };`,
+      "src/Card.vue": "<template><p>compiled by the root</p></template>",
+    });
+    expect(await scriptOf(root, "src/Card.vue")).toContain("compiled by the project");
+  });
+
+  it("gives a Nuxt app with @nuxtjs/tailwindcss the sheet and the plugin that the module adds", async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "node_modules/@nuxtjs/tailwindcss/package.json": "{}",
+      "node_modules/tailwindcss/package.json": '{ "version": "3.4.0", "main": "plugin.js" }',
+      "node_modules/tailwindcss/tailwind.css": "@tailwind utilities;",
+      "node_modules/tailwindcss/loadConfig.js": "module.exports = require;",
+      "node_modules/tailwindcss/plugin.js": `module.exports = ({ theme }) => ({ postcssPlugin: "tw", AtRule: { tailwind: (rule) => rule.replaceWith({ selector: "." + theme, nodes: [] }) } });`,
+      "tailwind.config.js": `module.exports = { theme: "by-the-config" };`,
+      "src/Card.vue": "<template><p>card</p></template>",
+    });
+    const { assets } = await build(root, "src/Card.vue");
+    expect([...assets].find(([name]) => name.endsWith(".css"))?.[1]).toContain(".by-the-config");
+  });
+
+  it("hands Sass and Less what nuxt.config writes for them", async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "nuxt.config.ts": `export default defineNuxtConfig({ vite: { css: { preprocessorOptions: { scss: { additionalData: "$brand: red;" } } } } });`,
+    });
+    const options = await nuxtStyleOptions(vite, findProject(path.join(root, "Card.vue")), []);
+    expect(options).toEqual({ preprocessorOptions: { scss: { additionalData: "$brand: red;" } } });
+  });
+
+  it.each([
+    [
+      "the Sass variable that nothing defines",
+      `throw new Error("Undefined variable.\\n  ╷\\n3 │   color: $brand;\\n  │          ^^^^^^\\n  ╵")`,
+      { message: "Build failed: Sass does not know $brand.", fix: expect.stringContaining("additionalData") },
+    ],
+    [
+      "the package to install",
+      `throw new Error('postcss plugin "nope" from postcss.config.js is not installed')`,
+      { message: expect.stringContaining("is not installed"), fix: expect.stringMatching(/ add nope$/) },
+    ],
+  ])("names %s when a stylesheet does not compile", async (_, thrown, expected) => {
+    const root = tempDir({
+      "package.json": react(),
+      "postcss.config.mjs": `export default { plugins: [{ postcssPlugin: "strict", Once() { ${thrown}; } }] };`,
+      "src/index.css": ".a {}\n",
+      "src/main.jsx": `import "./index.css";`,
+      "index.html": `<script type="module" src="/src/main.jsx"></script>`,
+      "src/Card.jsx": `export default () => <p />;`,
+    });
+    const error = await build(root, "src/Card.jsx").then(
+      () => undefined,
+      (failure: { message: string; details: { fix?: string } }) => failure,
+    );
+    expect({ message: error?.message, fix: error?.details.fix }).toEqual(expected);
+  });
+
   it("gives a static image its size as Next does, to require() too", async () => {
     const root = tempDir({
       "package.json": react({ next: "*" }),
@@ -250,6 +315,15 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const { assets, notes } = await build(root, "src/Card.jsx");
     expect(String(assets.get("/entry.js"))).toContain("width: 40");
     expect(notes).toEqual(["src/b.png has no size to read. In Git LFS? Run: git lfs pull"]);
+  });
+
+  it("gives an image as the object Astro does", async () => {
+    const root = tempDir({
+      "package.json": react({ astro: "*" }),
+      "src/a.png": "png",
+      "src/Card.jsx": `import a from "./a.png"; export default () => <p title={a.src} />;`,
+    });
+    expect(await scriptOf(root, "src/Card.jsx")).toMatch(/src: a_default/);
   });
 
   it("builds without the layout's attributes when these need code for a server", async () => {
@@ -955,6 +1029,51 @@ it("takes the root layout around the component, else says which one it took", ()
   expect(notes).toEqual([]);
   expect(attributesFor(root, "src/Card.jsx", notes).html).toEqual({ class: "a" });
   expect(notes).toEqual(["Of 2 files that write <html> or <body>, app/(a)/layout.jsx is the one used here."]);
+});
+
+it("says which attribute of <html> it could not work out in the page", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "app/layout.jsx": `export default () => {
+  const mode = document.cookie.match(/mode=(\\w+)/)[1];
+  return <html className={mode} />;
+};`,
+  });
+  const file = path.join(root, "src/Card.jsx");
+  const page = { notes: [] as string[] };
+  attributesFrom(findDocumentAttributes(findProject(file), [], file)!.source, page);
+  expect(page.notes).toEqual([
+    expect.stringMatching(/^Measured without what app\/layout\.jsx writes on <html> as className, .*\.setup\.tsx\. /),
+  ]);
+});
+
+it("sets up each plugin of a Vue app on its own, and keeps the condition around one", () => {
+  const root = tempDir({
+    "package.json": `{ "dependencies": { "vue": "*" } }`,
+    "index.html": '<script type="module" src="/src/main.js"></script>',
+    "src/main.js": `import { createApp } from "vue";
+import { broken, texts, tracking } from "./plugins";
+const app = createApp({});
+app.use(broken);
+if (window.tracked) {
+  app.use(tracking);
+}
+app.use(texts);`,
+  });
+  const [source] = findAppShell(findProject(path.join(root, "src/Card.vue"))).shell!.values();
+  const wrap = source!.split("export const __wrap =")[1]!;
+  const used: string[] = [];
+  const page = { notes: [] as string[] };
+  const app = {
+    use: (name: string) => {
+      if (name === "broken") throw new Error("no id");
+      used.push(name);
+    },
+  };
+  const given = ["broken", "texts", "tracking", "window", "__fps"];
+  new Function(...given, `return ${wrap}`)("broken", "texts", "tracking", {}, page)(app);
+  expect(used).toEqual(["texts"]);
+  expect(page.notes).toEqual(["main.js: app.use(broken); failed, so what it adds is missing. no id"]);
 });
 
 describe("the parent a Vue part asks for", () => {

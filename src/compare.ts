@@ -64,6 +64,7 @@ function attempt(...args: string[]): string | undefined {
   try {
     return git(...args).trim();
   } catch {
+    // A ref or a repository that git does not know: the callers say which.
     return;
   }
 }

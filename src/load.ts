@@ -266,6 +266,9 @@ export class Loader {
         // Without the app's providers the error is about the component itself, so that is the one to show.
         if (!(error instanceof UserError)) throw error;
         if (error instanceof NothingToMeasure) this.emptyInApp = error;
+        // Both sets are as large only when they are the same, or for the second one.
+        else if (attempt.size === plugins.size)
+          this.report.notes.push(`Measured without what the app sets up around its root: ${error.message}`);
       }
   }
 

@@ -9,8 +9,8 @@ import type { Overlay } from "./compare.js";
 import { keepFiles, withoutExit } from "./guard.js";
 import { contentOf, environment, filesIn, isFile } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
-import { nuxtPlugin } from "./nuxt.js";
-import { loadPostcss, tailwindPlugin } from "./postcss.js";
+import { nuxtPlugin, nuxtStyleOptions } from "./nuxt.js";
+import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import {
   findGlobalImports,
   firstExisting,
@@ -30,6 +30,7 @@ import {
 import { allProviders, shellId } from "./providers.js";
 import { shimPlugin, webpackStyleImports } from "./shims.js";
 import { NothingToMeasure, UserError, type Location } from "./types.js";
+import { compilerSfc } from "./vue-sfc.js";
 
 export interface BundleInput {
   file: string;
@@ -147,6 +148,8 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   });
   project.appRoot = own.root ?? project.root;
   const styles = findGlobalImports(project, input.file);
+  const moduleCss = nuxtTailwind(project, input.file);
+  if (moduleCss) styles.unshift({ specifier: posix(moduleCss.sheet), importer: moduleCss.sheet });
   const usesTailwind = Object.keys(project.dependencies).some((name) => /^@?tailwindcss\b/.test(name));
   // A stylesheet behind an alias or an import cannot be read here, so it gets the benefit of the doubt.
   const loadsTailwind = styles.some(({ specifier, importer }) =>
@@ -157,6 +160,10 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     notes.push("Found no global stylesheet that loads Tailwind, so its utilities are missing here.");
   else if (isBare && /^(?![^]*(<style|\.(css|s[ac]ss|less)\b))[^]*\bclass(Name)?=/.test(contentOf(input.file) ?? ""))
     notes.push(`This package loads no global stylesheet. Import the one of your app in ${setupName(project)}.`);
+  if ("@nuxt/fonts" in project.dependencies)
+    notes.push(
+      "Measured without the web fonts that @nuxt/fonts adds, so text has fallback fonts and may wrap differently.",
+    );
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
   const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;
@@ -171,7 +178,9 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     logLevel: "silent",
     // Vite logs who imports a missing stylesheet; the error it throws next names neither.
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
-    ...(!own.css?.postcss && { css: { ...own.css, postcss: await loadPostcss(project) } }),
+    ...(!own.css?.postcss && {
+      css: { ...own.css, postcss: (await loadPostcss(project)) ?? (await moduleCss?.postcss()) },
+    }),
     plugins: [
       harnessPlugin({ ...input, frame }, styles, reachable, notes),
       shimPlugin(project, notes, input.file),
@@ -253,7 +262,9 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
       notes.push("Built without babel.plugins of package.json.");
     const next = await nextConfig(vite, project);
     if (next) notes.push(...next.notes);
-    return next?.config ?? { resolve: { alias: await bundlerAliases(project, notes) } };
+    if (next) return next.config;
+    const css = await nuxtStyleOptions(vite, project, notes);
+    return { resolve: { alias: await bundlerAliases(project, notes) }, ...(css && { css }) };
   }
   keepFiles(project.workspace);
   const env = { command: "build", mode: "production" } as const;
@@ -288,7 +299,9 @@ async function bundlerAliases({ root }: Project, notes: string[]): Promise<Alias
 async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promise<Plugin[]> {
   if (project.framework !== "vue") return [];
   // Projects on webpack, Rspack or the Vue CLI do not have it, and Nuxt has it several packages deep.
-  const plugins = own ? [] : [(await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default()];
+  const vue = own ? undefined : (await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default;
+  // Left to itself it looks the compiler up from the root, where a Nuxt project has no Vue.
+  const plugins = vue ? [vue({ compiler: compilerSfc(project.root) })] : [];
   if (!/\.[jt]sx$/.test(file) || own?.some(({ name }) => name === "vite:vue-jsx")) return plugins;
   const name = "@vitejs/plugin-vue-jsx";
   const vueJsx = await importPackage(name, project.root);
@@ -340,6 +353,7 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
     name: "120fps",
     enforce: "pre",
     async resolveId(id, importer, options) {
+      // Not found here may still be found below; what nothing finds fails the build.
       const find = (target: string, kind?: string) =>
         this.resolve(target, importer, { kind } as object).catch(() => null);
       if (id === ENTRY || shells.has(id)) return id;
@@ -495,7 +509,7 @@ function entrySource(input: BundleInput, styleCount: number): string {
     isVue
       ? `import * as vue from "vue";
 import { start } from ${from(path.join(RUNTIME, "vue.js"))};
-await start({ vue, ${given}, install: [${wraps}] });`
+await start({ vue, ${given}, isNuxt: ${"nuxt" in project.dependencies}, install: [${wraps}] });`
       : `import * as React from "react";
 import { anyValue as any } from ${from(path.join(RUNTIME, "values.js"))};
 import { flushSync } from "react-dom";
@@ -658,7 +672,7 @@ function explain(error: unknown, input: BundleInput): UserError {
   const placed = errors.find((candidate) => candidate.id && candidate.loc?.line);
   const [, file = placed?.id, line = placed?.loc!.line] =
     text.match(/\[ ([^\]\n]+?):(\d+):\d+ \]/) ??
-    text.match(/^\s*(\S.*\.s[ac]ss) (\d+):\d+ /m) ??
+    text.match(/^\s*(\S.*\.(?:s[ac]ss|vue)) (\d+):\d+ /m) ??
     text.match(/(\S+\.(?:css|less)):(\d+):\d+: /) ??
     [];
   const reason = reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "");
@@ -670,8 +684,17 @@ function explain(error: unknown, input: BundleInput): UserError {
     file && !file.startsWith("\\0")
       ? { file: path.resolve(project.root, pathOf(file)), line: Number(line) }
       : sheet && { file: path.resolve(pathOf(sheet)), line: lineOf(sheet, named) || 1 };
-  return new UserError(`Build failed: ${reason}`, {
+  // Sass only marks the name, under the line that uses it.
+  const [, used = "", indent = "", mark = ""] =
+    text.match(/Undefined variable\.[^]*?\d+ [│|](.*)\n *[│|]( *)(\^+)/) ?? [];
+  const variable = used.slice(indent.length, indent.length + mark.length);
+  const missingPackage = /(?:dependency|plugin) "([^"]+)".*not (?:found|installed)|Cannot find package '([^']+)'/;
+  const wanted = reason.match(missingPackage)?.slice(1).find(Boolean);
+  const define =
+    "Define it, or load the file that does with additionalData: css.preprocessorOptions.scss in vite.config (under vite in nuxt.config), sassOptions in next.config.";
+  return new UserError(`Build failed: ${variable ? `Sass does not know ${variable}.` : reason}`, {
     ...(at && { at }),
-    ...(sheet && { fix: "Correct the stylesheet, then measure again." }),
+    ...(sheet && { fix: variable ? define : "Correct the stylesheet, then measure again." }),
+    ...(wanted && installing(wanted, project)),
   });
 }

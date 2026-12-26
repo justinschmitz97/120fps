@@ -101,6 +101,7 @@ const vueRouter = ({ root }: Project, file: string) => {
     captured(readFileSync(routes, "utf8"), /(?<=\bpath:\s*["'`][^"'`]*):(\w+)/g),
   );
   const params = { ...routeOf(file, root).params, ...Object.fromEntries(names.map((name) => [name, "1"])) };
+  // A link to a route that only the app has points to "/" and renders all the same.
   return silent(
     `import { createRouter as __router, createMemoryHistory as __history } from "vue-router";`,
     `(app) => { const own = app.config.globalProperties.$router; const router = own ?? __router({ history: __history(), routes: [{ path: "/:all(.*)*", component: { render: () => null } }] }); own ?? app.use(router);
