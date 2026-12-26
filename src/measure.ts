@@ -231,7 +231,7 @@ class Run {
     const warm = after.slice(Number(kind === "interaction"));
     const { total } = summarize(warm);
     const isFar = total > budget * 2 || (kind === "interaction" && total < budget / 4);
-    return total < relevantMs(budget) / 2 || (isFar && spreadOf(warm) < Math.max(1, total / 10));
+    return total < relevantMs(budget) / 2 || (isFar && warm.length > 2 && spreadOf(warm) < Math.max(1, total / 10));
   }
 
   private async resample(one: Measured): Promise<Pick<Measured, "after" | "before">> {
