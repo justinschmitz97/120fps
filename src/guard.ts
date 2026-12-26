@@ -13,13 +13,13 @@ const { KEPT_BY_120FPS: kept } = process.env;
 /** Plugins write type declarations and routes. Files that are there stay as they are, new ones go away at the end. */
 export function keepFiles(root: string): void {
   if (roots.push(root) > 1) return;
+  const free = [tmpdir(), process.env.GITHUB_STEP_SUMMARY ?? tmpdir()];
   const list = path.join(tmpdir(), "created");
   const mayChange = (target: unknown, isCreating: boolean): boolean => {
     if (typeof target !== "string" && !(target instanceof URL)) return true;
     const file = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
     const isKept = roots.some((root) => isInside(file, root)) && !/[\\/]node_modules([\\/]|$)/.test(file);
-    if (!isKept || file === process.env.GITHUB_STEP_SUMMARY || created.some((known) => isInside(file, known)))
-      return true;
+    if (!isKept || [...free, ...created].some((known) => isInside(file, known))) return true;
     if (existsSync(file)) return false;
     if (!isCreating) return true;
     let top = file;

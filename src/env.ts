@@ -150,10 +150,8 @@ export function environment(
   const inDevelopment = vite.loadEnv("development", directory, [...prefixes, ...PUBLIC]);
   const examples = exampleEnv(project).filter(([name]) => !(name in set || name in inDevelopment));
   const only = Object.keys(inDevelopment).filter((name) => !(name in set));
-  const added = {
-    ...madeUp,
-    ...Object.fromEntries([...examples, ...only.map((name) => [name, inDevelopment[name]!])]),
-  };
+  const taken = [...examples, ...only.map((name) => [name, inDevelopment[name]!] as const)];
+  const added = { ...madeUp, ...Object.fromEntries(taken) };
   const notes: string[] = [];
   if (only.length) notes.push(`Only .env.development sets ${only.join(", ")}, so its values were taken.`);
   if (examples.length) notes.push("Took the variables no .env file sets from the .env example.");

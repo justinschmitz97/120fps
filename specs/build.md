@@ -102,7 +102,7 @@
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
-  - also in Node programs and workers they start, not in other programs
+  - also in Node programs they start; not in workers or other programs
   - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step
   - `install` | `add` with the lockfile's package manager

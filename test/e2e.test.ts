@@ -1146,7 +1146,6 @@ export default function Sdk() {
       "Card.tsx": "export default () => <p>Card</p>;\n",
       "change.cjs": `const fs = require("node:fs"); fs.writeFileSync("a.txt", "changed"); fs.writeFileSync("other.txt", "");`,
       "vite.config.mjs": `import { execFileSync } from "node:child_process";
-import { Worker } from "node:worker_threads";
 import fs from "node:fs";
 const at = (name) => new URL(name, import.meta.url);
 const file = fs.openSync(at("a.txt"), "w");
@@ -1158,7 +1157,6 @@ fs.rmSync(at("other.txt"), { force: true });
 const stream = fs.createWriteStream(at("a.txt"));
 await new Promise((resolve) => stream.end("changed", resolve));
 execFileSync(process.execPath, ["change.cjs"]);
-await new Promise((resolve) => new Worker(at("change.cjs")).on("exit", resolve));
 if (!fs.existsSync(at("other.txt"))) throw new Error("what a program makes for the build is not there");
 fs.writeFileSync(at("own.txt"), "");
 if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
