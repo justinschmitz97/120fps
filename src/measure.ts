@@ -359,7 +359,10 @@ class Run {
             continue;
           }
           if (state !== true) {
-            const reason = typeof state === "string" ? state : "its text or its place changes with each page load";
+            const reason =
+              typeof state === "string"
+                ? state
+                : "its text, its place or whether it is disabled changes with each page load";
             this.leaveOut([interaction], reason);
             result.after = [];
             return revealed;
@@ -400,9 +403,9 @@ class Run {
       }
     if (!this.oldControls.has(name)) result.before = [];
     await this.reportErrors(name);
-    // Work that shows nothing still counts when it is much, and a limit that many are close to would decide by chance.
-    const limit = Math.min(this.budgetOf("interaction"), DEFAULT_BUDGETS.interaction) / 2;
-    if (isUnchanged && summarize(result.after).total < limit) {
+    // Work that shows nothing still counts when it is much or new. Many are close to a lower limit, and chance would decide.
+    const limit = Math.min(this.budgetOf("interaction"), DEFAULT_BUDGETS.interaction);
+    if (isUnchanged && summarize(result.after).total < limit && !looksSlower(result.after, result.before)) {
       result.after = [];
       this.leaveOut([interaction], "nothing in the document changed, so there is nothing to time");
     }

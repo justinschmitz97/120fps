@@ -124,8 +124,8 @@
   one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
-- all but scrolling: no change on page, no error, median < half of budget, at
-  most 50 ms: not timed
+- all but scrolling: no change on page, no error, median within budget and
+  100 ms, not slower than old version: not timed
   - counts: text or elements drawn, even if back at once; attributes, values
   - does not: what changes without it, ripple, focus or page scroll of a click
 - every control left out: in `untried` with name and reason

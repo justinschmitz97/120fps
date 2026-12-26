@@ -755,7 +755,7 @@ export default function Wizard() {
       ["Wizard.tsx", 'click "Next"', 'click "Next" → click "Finish"'],
     ]);
     const isHere = (text: string) => !text.includes("beyond the first 8");
-    const CHANGES = "its text or its place changes with each page load";
+    const CHANGES = "its text, its place or whether it is disabled changes with each page load";
     expect(stable(byFile.flatMap(listed).filter(isHere))).toEqual([
       'click "Redeem": no made-up value fits "Coupon", so the form is not sent',
       `click "……": ${CHANGES}`,

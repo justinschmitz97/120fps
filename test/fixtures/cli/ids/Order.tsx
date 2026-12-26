@@ -15,12 +15,12 @@ function sumSome() {
 }
 
 function exportAll() {
-  const end = busy(150);
+  const end = busy(300);
   while (performance.now() < end);
 }
 
 function printAll() {
-  const end = busy(60);
+  const end = busy(150);
   while (performance.now() < end);
 }
 
