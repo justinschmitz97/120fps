@@ -125,6 +125,7 @@ const labelled = ({ title, metric, also, ...finding }: Finding): Finding => ({
   metric: also?.length ? `${metric} (also ${also.join(", ")})` : metric,
 });
 
+/** By reason, with what the controls would have been used for; one alone by its name. */
 function untriedLines({ untried }: Report): string[] {
   const groups = Map.groupBy(untried, ({ reason }) => reason.replace(/, so .*| \(\d+ alike\)$/g, ""));
   const texts = [...groups].map(([reason, many]) => {

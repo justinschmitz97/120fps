@@ -226,7 +226,7 @@ describe("the report", () => {
       "→ Create the formatter once.",
       "2. fixed: sortRows is slow",
       "",
-      "not tried: 4 (click A, type B, press C, …), each with its reason in --json",
+      "not tried: click A (no value fits); 2 hover, 1 drag (the same in another row)",
     ]);
   });
 

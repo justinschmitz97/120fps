@@ -25,17 +25,22 @@ export interface Interaction {
   after?: Interaction;
 }
 
+/** Checks of the form's own code only show in its errors, so what a field is called decides first. */
+const HINTS = { mail: "anna@example.com", pass: "Passw0rd!23", "phone|^tel": "2025550100" };
 /** Some of these fit any type of field, and long ones or those of one kind of character many patterns. */
 const TEXTS = [
-  ..."anna anna@example.com https://example.com 12 2024-01-15 10:30 2024-01 2024-W03 2024-01-15T10:30".split(" "),
+  ..."annaexample anna@example.com https://a.co 12 2024-01-15 10:30 2024-01 2024-W03 2024-01-15T10:30".split(" "),
   ...Array.from({ length: 60 }, (_, index) => "1aA"[index % 3]!.repeat(index / 3 + 1)),
 ];
 
 /** What opens a popup draws more than the rest. */
 const ORDER = "click opens|click submit|type|click|choose|press Arrow|drag|press|scroll|late|hover".split("|");
+const GESTURE = "only left clicks, keys, hovers, drags and scrolling are tried";
+const GESTURES = "dblclick doubleclick contextmenu wheel touchstart touchmove touchend".split(" ");
 const NEVER: Record<string, string> = {
   upload: "no file is picked",
   drop: "only a drop target, so it is not dragged itself",
+  ...Object.fromEntries(GESTURES.map((name) => [name, GESTURE])),
 };
 
 /** Runs in the page, so it must not close over anything. */
@@ -68,7 +73,9 @@ async function findControls(NEVER: Record<string, string>) {
       : [...pathOf(element.parentElement!), [...element.parentElement!.children].indexOf(element)];
   const isVisible = (element: Element) => {
     const { width, height } = element.getBoundingClientRect();
-    return width > 1 && height > 1 && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    // Editors draw their text themselves and keep a field for the keys that nobody sees.
+    const hasSize = (width > 1 && height > 1) || element.matches("[role=textbox]");
+    return hasSize && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   };
   const DRAGGED =
     "[draggable=true],[aria-roledescription*=drag],[aria-roledescription*=sortable],[data-rfd-drag-handle-draggable-id]";
@@ -78,12 +85,14 @@ async function findControls(NEVER: Record<string, string>) {
     const isWide = /auto|scroll/.test(overflowX) && element.scrollWidth > element.clientWidth + 1;
     return isWide && handlerOf(element, /^scroll/) ? ["scroll x"] : [];
   };
-  const FIELDS = "input,textarea,select,[contenteditable=true],[contenteditable='']";
+  const FIELDS = "input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]";
+  /** SortableJS makes an item draggable only while it is pressed. */
+  const isSortable = ({ parentElement }: Element) => Object.keys(parentElement!).some((key) => /^Sortable\d/.test(key));
   /** `click`, `type a`, `press Enter`, `scroll x`, `drag`; what is in `NEVER` only gets listed. */
   const actionsOn = (element: Element): string[] => {
     const role = element.getAttribute("role") ?? "";
     const hasKeys = !!handlerOf(element, /^key/);
-    const { type = "", form, readOnly } = element as HTMLInputElement;
+    const { type = "", form, readOnly, inputMode } = element as HTMLInputElement;
     const submits = !!form && !!handlerOf(form, /^(submit|action)$/);
     const arrow = /^tab/.test(role) ? "ArrowRight" : "ArrowDown";
     const hasArrows = hasKeys && /^(tab|tablist|combobox|menuitem|listbox|menu)$/.test(role);
@@ -98,7 +107,7 @@ async function findControls(NEVER: Record<string, string>) {
       if (type.startsWith("select")) return ["choose"];
       if (!/checkbox|radio|button|submit|reset|image/.test(type))
         return [
-          `type ${/number|tel/.test(type) ? 1 : "a"}`,
+          `type ${/number|tel|numeric|decimal/.test(type + inputMode) ? 1 : "a"}`,
           ...arrows,
           ...(role === "combobox" && reactsToClick(element) ? ["click"] : []),
           ...(hasKeys || (submits && type !== "textarea") ? ["press Enter"] : []),
@@ -129,8 +138,11 @@ async function findControls(NEVER: Record<string, string>) {
     const control = element instanceof HTMLLabelElement ? element.control : null;
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;
     const isDisabled = !!target.closest(":disabled,[aria-disabled=true]");
-    const drags = element.matches(DRAGGED) ? ["drag"] : handlerOf(element, /^dragover$/) ? ["drop"] : [];
-    const actions = isDisabled ? [] : [...drags, ...actionsOn(target), ...(handlerOf(element, HOVER) ? ["hover"] : [])];
+    const isDragged = element.matches(DRAGGED) || isSortable(element);
+    const drags = isDragged ? ["drag"] : handlerOf(element, /^dragover$/) ? ["drop"] : [];
+    const gestures = handlersOf(element).flatMap(([name]) => (NEVER[name] && name !== "drop" ? [name] : []));
+    const extras = [...(handlerOf(element, HOVER) ? ["hover"] : []), ...gestures];
+    const actions = isDisabled ? [] : [...drags, ...actionsOn(target), ...extras];
     const isNative = target.matches("button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button]");
     if ((!actions.length && !isNative) || !isVisible(element)) continue;
     const role = element.getAttribute("role");
@@ -141,17 +153,18 @@ async function findControls(NEVER: Record<string, string>) {
       const isField = target.matches(FIELDS) && !action.startsWith("click");
       const unusable = actions.length ? NEVER[action] : isDisabled ? "disabled" : "nothing listens to it";
       const { type } = target as HTMLInputElement;
+      const events = action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/;
+      const handler = handlerOf(target, NEVER[action] ? RegExp(`^${action}$`) : events);
+      const code = String((action === "hover" ? handlerOf(element, HOVER) : handler) ?? "");
       // Asked for of each of thousands of rows, `labels` would slow the page down for good.
-      const id = `${place} ${type} ${isField ? labelOf(element) : ""} ${action} ${unusable}`;
+      const id = `${place} ${type} ${isField ? labelOf(element) : ""} ${action} ${unusable} ${code}`;
       const isRepeated = !unusable && found.has(id);
       const key = isRepeated ? `${id} again` : id;
       const alike = found.get(key);
       if (alike) alike.count++;
       else {
-        const reason = isRepeated ? "the same control in another row of a list" : unusable;
-        const events = action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/;
-        const handler = action === "hover" ? handlerOf(element, HOVER) : handlerOf(target, events);
-        const [label, code] = [labelOf(element), String(handler ?? "")];
+        const reason = isRepeated ? "the same in another row" : unusable;
+        const label = labelOf(element);
         const look = `${action} ${code} ${tag} ${type} ${place.replace(/[\d*]/g, "")}`;
         found.set(key, { id, action, label, tag, code, look, path: pathOf(element), place, reason, count: 1 });
       }
@@ -166,20 +179,35 @@ async function findControls(NEVER: Record<string, string>) {
   return { found: [...found.values()], shortcuts };
 }
 
-/** The main one first. What looks like an earlier one comes late, and so do all but 5 buttons: others get their turn. */
+/** The main one first. What looks like an earlier one comes late, and so do all but 5 buttons and the last, often the main one: others get their turn. */
 export function inOrder<T extends { look: string }>(controls: T[]): T[] {
   const rankOf = (look: string) => ORDER.findIndex((start) => look.startsWith(start));
   const seen = new Set<string>();
   let buttons = 0;
   const sorted = controls.toSorted((a, b) => rankOf(a.look) - rankOf(b.look));
+  const last = sorted.findLast(({ look }) => rankOf(look) === rankOf("click"))?.look;
   const late = sorted.filter(({ look }) => {
     // Each form has its own way to send it, and hovers come last anyway.
-    const isLate = !/^(click submit|hover)/.test(look) && (seen.has(look) || (/^click/.test(look) && ++buttons > 5));
+    const isLate =
+      !/^(click submit|hover)/.test(look) &&
+      (seen.has(look) || (/^click/.test(look) && ++buttons > 5 && look !== last));
     seen.add(look);
     return isLate;
   });
   const lateRankOf = (control: T) => rankOf(late.includes(control) ? "late" : control.look);
   return sorted.sort((a, b) => lateRankOf(a) - lateRankOf(b));
+}
+
+/** Finds each control in the old version: by name, else by a text that only counts something else, else by place. */
+export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): void {
+  const left = new Set(old);
+  const byText = ({ name }: Interaction) => name.replace(/\d+/g, "#");
+  const byPlace = ({ kind, key, path }: Interaction) => `${kind} ${key} ${path}`;
+  for (const keyOf of [({ name }: Interaction) => name, byText, byPlace])
+    for (const control of controls) {
+      const match = !filed.has(control.name) && [...left].find((one) => keyOf(one) === keyOf(control));
+      if (match && left.delete(match)) filed.set(control.name, match);
+    }
 }
 
 /** The controls a user can reach right now, the main one first, and those that are left out. */
@@ -198,21 +226,12 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
     const name = `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
     const used = (timesUsed.get(name) ?? 0) + 1;
-/** Finds each control in the old version: by name, else by a text that only counts something else, else by place. */
-export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): void {
-  const left = new Set(old);
-  const byText = ({ name }: Interaction) => name.replace(/\d+/g, "#");
-  const byPlace = ({ kind, key, path }: Interaction) => `${kind} ${key} ${path}`;
-  for (const keyOf of [({ name }: Interaction) => name, byText, byPlace])
-    for (const control of controls) {
-      const match = !filed.has(control.name) && [...left].find((one) => keyOf(one) === keyOf(control));
-      if (match && left.delete(match)) filed.set(control.name, match);
-    }
-}
-
     timesUsed.set(name, used);
     const spot = { name: used > 1 ? `${name} (${used})` : name, path: indexes, label: label.replace(/\S*\d\S*/g, "") };
-    const why = reason ?? (kind === "hover" && !locateCode(stage, code) ? "only a library listens to it" : undefined);
+    const isForeign = (kind === "hover" || reason === GESTURE) && !locateCode(stage, code);
+    // Libraries listen for gestures on every button they draw.
+    if (isForeign && reason === GESTURE) continue;
+    const why = reason ?? (isForeign ? "only a library listens to it" : undefined);
     if (why) {
       const first = controls.get(id);
       if (first) first.other = spot;
@@ -228,14 +247,36 @@ export function fileOld(filed: Map<string, Interaction>, controls: Interaction[]
   return { controls: [...controls.values()], untried };
 }
 
-/** Runs in the page: all that can be seen of it. A click moves the focus by itself, a key only when somebody reads it. */
-export function lookAt(isKey: boolean): string {
-  const states = [...document.querySelectorAll("*")].map((element) => {
-    const { value, checked, scrollTop, scrollLeft } = element as HTMLInputElement;
-    return `${value} ${checked} ${scrollTop} ${scrollLeft} ${isKey && element === document.activeElement} ${element.shadowRoot?.innerHTML}`;
+/** Runs in the page: from now on it notes what changes, apart from what does so without being asked. */
+export async function watch(isKey: boolean): Promise<void> {
+  const { errors, settle } = window.__fps;
+  const drawn = new Set<Node>();
+  // The ripple of a button lies over it and says nothing. A text that comes back was drawn twice.
+  const isRipple = (node: Node) =>
+    node instanceof Element && !node.textContent && getComputedStyle(node).pointerEvents === "none";
+  const observer = new MutationObserver((records) => {
+    for (const { type, target, addedNodes, removedNodes } of records)
+      if (type !== "childList" || removedNodes.length || ![...addedNodes].every(isRipple)) drawn.add(target);
   });
-  // A handler that only throws has an effect as well.
-  return `${document.documentElement.outerHTML} ${states} ${window.__fps.errors.length}`;
+  observer.observe(document, { subtree: true, childList: true, characterData: true });
+  // A click moves the focus by itself and a link the page, a key only when somebody reads it.
+  const stateOf = (element: Element) => {
+    const { attributes, value, checked, scrollTop, scrollLeft, shadowRoot } = element as HTMLInputElement;
+    const moved = (isKey || element !== document.documentElement) && [scrollTop, scrollLeft];
+    const hasFocus = isKey && element === document.activeElement;
+    return `${Array.from(attributes, (one) => one.value)} ${[value, checked, moved, hasFocus, shadowRoot?.innerHTML]}`;
+  };
+  const look = () => new Map(Array.from(document.querySelectorAll("*"), (one) => [one, stateOf(one)]));
+  const first = look();
+  await settle();
+  const [before, restless, { length }] = [look(), new Set(drawn), errors];
+  window.__fps.hasChanged = () => {
+    observer.disconnect();
+    const isEffect = ([one, state]: [Element, string]) =>
+      before.has(one) && state !== before.get(one) && first.get(one) === before.get(one);
+    // A handler that only throws has an effect as well.
+    return errors.length > length || drawn.size > restless.size || [...look()].some(isEffect);
+  };
 }
 
 function chooseNext(path: number[]) {
@@ -264,7 +305,7 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
     await perform(stage, interaction.after);
   }
   const point = await stage.run(
-    async ({ path, kind, key, label, TEXTS }) => {
+    async ({ path, kind, key, label, HINTS, TEXTS }) => {
       const { finishAnimations, labelOf, settle } = window.__fps;
       await finishAnimations();
       if (!path.length) {
@@ -274,20 +315,24 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
       const find = () => path.reduce<Element | undefined>((parent, index) => parent?.children[index], document.body);
       let element = find();
       if (!element || labelOf(element).replace(/\S*\d\S*/g, "") !== label) return;
+      // An earlier control can leave the whole form waiting for an answer.
+      if (element.closest(":disabled,[aria-disabled=true]")) return;
       const { form, type, formNoValidate } = element as HTMLInputElement;
       const isSent = key === "Enter" || (kind === "click" && type === "submit");
       const own = /Enter|ArrowUp/.test(key ?? "") ? [element] : [];
       const inputs = [...own, ...(isSent && form ? form.elements : [])] as HTMLInputElement[];
       for (const box of inputs) if (box.matches("[type=checkbox]:invalid,[type=radio]:invalid")) box.click();
       for (const field of inputs.filter((one) => one.willValidate && !/file|submit|image|box|radio/.test(one.type))) {
-        const { type, value, min, max, placeholder, validity } = field;
+        const { type, value, min, max, placeholder, validity, name, maxLength } = field;
         const options = [...field.querySelectorAll<HTMLOptionElement>("option:enabled")].map((option) => option.value);
         if (validity.valid && (value || options.length)) continue;
         // React overrides the setter of the element itself to notice changes.
         const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
-        const texts = [...(type === "tel" ? ["2025550100"] : []), ...TEXTS, min, max, placeholder];
+        const called = `${type} ${name} ${placeholder} ${labelOf(field)}`;
+        const hints = Object.entries(HINTS).flatMap(([names, text]) => (RegExp(names, "i").test(called) ? text : []));
+        const texts = [...hints, ...TEXTS, min, max, placeholder];
         for (const text of options.length ? options : texts) {
-          setter.call(field, text);
+          setter.call(field, maxLength > 0 ? text.slice(0, maxLength) : text);
           if (field.value && validity.valid) break;
         }
         for (const event of ["input", "change"]) field.dispatchEvent(new Event(event, { bubbles: true }));
@@ -308,6 +353,9 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
       );
       if (kind === "type" || kind === "press" || kind === "choose") {
         (element as HTMLElement).focus();
+        // Of a list or dialog that cannot have the focus itself, something inside has it.
+        const inner = element.querySelector<HTMLElement>("input,select,textarea,button,a,[tabindex]");
+        if (kind === "press" && document.activeElement !== element) inner?.focus();
         return spots[0];
       }
       const topmost = ({ x, y }: { x: number; y: number }) => document.elementFromPoint(x, y);
@@ -315,7 +363,7 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
       const clear = free.find((at) => [element, null].includes(topmost(at)!.closest("a,button,input,select,textarea")));
       return clear ?? free[0] ?? `${topmost(spots[0]!)?.localName ?? "something"} covers it`;
     },
-    { ...interaction, after: undefined, look: undefined, TEXTS },
+    { ...interaction, after: undefined, look: undefined, HINTS, TEXTS },
   );
   if (typeof point !== "object") return point ?? false;
   if (interaction.kind === "hover") hoverPoints.set(stage, [point.x, point.y]);

@@ -87,20 +87,20 @@
 - choice depends on page only: same page → same controls, every run
 - order: clicks that open a popup, submit, typing, other clicks,
   `<select>`, arrow keys, drag, Enter and Escape, scrolling, late ones, hovers
-  - late: every button after the 5th, not submit
+  - late: every button after the 5th, not submit, not the last one
   - late: same action, code, element, input type and tags around as an earlier
     one, such as days of calendar, text fields of form
   - `<select>`: next option, `input` + `change` event; no key, same on every system
   - arrow keys: `listbox`, `menu`, `tablist`, `combobox`, `tab`, `menuitem` with
     key handler
   - dialog: Escape; `listbox`, `menu`, `tablist`: Escape too
-- first 8 measured, then ≤ 3 new ones per action that reveals them, ≤ 12 in all
+- first 8 measured, then ≤ 6 new ones per action that reveals them, ≤ 12 in all
   - what action opened before what only got other text; one per action in turn
 - after 60 s: rest not tried
 - page has other number of nodes after remount than at start, such as toast of
   earlier control: new page first, on both sides; not when new page differs too
 - same control in every row of list counts once, before any limit; so do > 8
-  equal siblings
+  siblings; other code behind it: another control
   - rows: > 8 siblings, or ≥ 3 with same class and number of children
   - fields: only with same name; checkbox ≠ radio button
   - row where it changes nothing, like the chosen one: next row instead
@@ -118,11 +118,16 @@
 - submit and Enter: fields of form filled first until browser accepts them:
   required boxes and lists, `min`, `max`, simple `pattern`
   - no value fits: left out, names field
-- drag: draggable element, by pointer to first of its list; first one to last
+  - empty ones too, by type, name and label: mail address, password, phone
+- key on a list or dialog that cannot have focus: field or button in it has it
+- drag: draggable or SortableJS element, by pointer to first of its list; first
+  one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
-- click, key, drag or hover: no change on page, no error, median < 16 ms → not
-  timed
+- all but scrolling: no change on page, no error, median < half of budget, at
+  most 50 ms: not timed
+  - counts: text or elements drawn, even if back at once; attributes, values
+  - does not: what changes without it, ripple, focus or page scroll of a click
 - every control left out: in `untried` with name and reason
   - no listener, disabled, repeated row, covered, beyond limits, no effect,
     drop target, hover of a library, upload, keyboard shortcuts of project,
@@ -130,8 +135,8 @@
 - name: accessible name ≤ 40 chars, else name of its icon in an icon set, else
   tag or role and `file:line` of handler
   - dialog and list: never named by their content
-- found again by place and text, words with digits aside; else tried on new
-  page; still not there: left out
+- found again by place and text, words with digits aside, and enabled; else
+  tried on new page; still not there: left out
 - new after an action: other text or handler, so `Next` → `Finish` counts
   - in rows of list, hovered or without text: other place or handler
 - `untried`: 200 at most

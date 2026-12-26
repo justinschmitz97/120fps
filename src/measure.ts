@@ -39,7 +39,7 @@ const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction:
 const WARMUP_ROUNDS = 2;
 const PHASE_LIMIT_MS = 4000;
 const MAX_CONTROLS = 8;
-const MAX_REVEALED = 3;
+const MAX_REVEALED = 6;
 /** Counts, not the clock, decide what is tried, so that every run measures the same. */
 const MAX_TRIED = 12;
 const INTERACTIONS_LIMIT_MS = 60_000;
@@ -269,7 +269,7 @@ class Run {
     let nodes = await this.countAnew();
     const { controls, untried } = await discover(this.current);
     const firsts = controls.slice(0, MAX_CONTROLS);
-    this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} controls are measured`);
+    this.leaveOut(controls.slice(MAX_CONTROLS), `beyond the first ${MAX_CONTROLS}`);
     this.untried.push(...untried);
     this.atStart = [...controls.map(({ name }) => name), ...untried.map(({ control }) => control)];
     const keysOf = ({ look, label, path }: Interaction) => [`${look} ${label || path}`, `${look} ${path}`];
@@ -305,7 +305,7 @@ class Run {
           },
           (stage) => perform(stage, this.controlOn(stage, interaction)!),
         );
-        revealed.push(...inOrder((await this.interact(result, interaction)).filter((one) => !isKnown(one))));
+        revealed.push(...(await this.interact(result, interaction)).filter((one) => !isKnown(one)));
         if (result.after.length) measured.push(result);
       }
       return revealed;
@@ -323,7 +323,7 @@ class Run {
       for (const key of keysOf(next)) known.add(key);
     }
     const rest = revealed.filter((one) => !isKnown(one));
-    this.leaveOut(rest, `only ${MAX_REVEALED} controls that an action reveals and ${MAX_TRIED} in all are measured`);
+    this.leaveOut(rest, `beyond ${MAX_REVEALED} per action and ${MAX_TRIED} in all`);
     await tryEach(seconds);
     this.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
     await this.current.takeErrors();
@@ -365,11 +365,10 @@ class Run {
             return revealed;
           }
           // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
-          const isDoubtful = !round && stage === this.current && /click|press|drag|hover/.test(kind);
-          const look = () => stage.run(lookAt, kind === "press");
-          const seen = isDoubtful && (await look());
+          const isDoubtful = !round && stage === this.current && kind !== "scroll";
+          if (isDoubtful) await stage.run(watch, kind === "press");
           const cost = await stage.cost(() => result.work(stage));
-          if (seen) isUnchanged = seen === (await look());
+          if (isDoubtful) isUnchanged = !(await stage.run(() => window.__fps.hasChanged()));
           if (isUnchanged && other && !interaction.after) {
             // Maybe this row is the chosen one already, so the next one takes its place, in the old version too.
             for (const one of this.untried) if (one.control === other.name) one.control = name;
@@ -385,7 +384,8 @@ class Run {
           if (kind === "hover" && round === 1 && isFast && !this.before) [rounds, result.after] = [round, [cost]];
           if (round) continue;
           if (stage === this.current && kind === "type") await this.tryMoreText(result, interaction);
-          if (!interaction.after && kind !== "hover") revealed.push(...(await this.findRevealed(stage, interaction)));
+          if (!interaction.after && kind !== "hover")
+            revealed.push(...(await this.findRevealed(stage, interaction, revealed)));
         } catch (error) {
           if (!(error instanceof HangError)) throw error;
           if (stage === this.current) {
@@ -400,8 +400,9 @@ class Run {
       }
     if (!this.oldControls.has(name)) result.before = [];
     await this.reportErrors(name);
-    // One round alone is too noisy to decide this, and work that shows nothing still counts.
-    if (isUnchanged && summarize(result.after).total < DEFAULT_BUDGETS.update) {
+    // Work that shows nothing still counts when it is much, and a limit that many are close to would decide by chance.
+    const limit = Math.min(this.budgetOf("interaction"), DEFAULT_BUDGETS.interaction) / 2;
+    if (isUnchanged && summarize(result.after).total < limit) {
       result.after = [];
       this.leaveOut([interaction], "nothing in the document changed, so there is nothing to time");
     }
@@ -409,7 +410,7 @@ class Run {
   }
 
   /** Controls to try after this one; the old version only remembers its own. */
-  private async findRevealed(stage: Stage, interaction: Interaction): Promise<Interaction[]> {
+  private async findRevealed(stage: Stage, interaction: Interaction, known: Interaction[]): Promise<Interaction[]> {
     const after = this.controlOn(stage, interaction);
     const { controls, untried } = await discover(stage);
     const revealed = controls.map((next) => ({ ...next, name: `${interaction.name} → ${next.name}`, after }));
@@ -527,6 +528,8 @@ class Run {
 
   private async findCauses(measured: Measured, { total, budget, fails, change }: Metric): Promise<Finding[]> {
     const { after, before } = measured;
+    // What was tried last may have left something behind here, too.
+    if ((await measured.prepare(this.current)) === false) await this.replace(this.current);
     const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };
     const askCloser = async (stage: Stage, samples: Sample[]) => {
       const { causes } = await diagnose(stage, { ...subject, cost: summarize(samples) }, 0.6);
