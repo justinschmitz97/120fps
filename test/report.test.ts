@@ -239,23 +239,23 @@ describe("the report", () => {
     const shown = lines({
       verdict: "fail",
       metrics: [
+        metric("update", 4, { kind: "update", before: 2, change: "slower", fails: true }),
         metric("mount", 90, { before: 40, change: "slower", fails: true }),
-        metric("update", 4, { kind: "update", before: 4, change: "same" }),
         metric('click "New"', 5, { kind: "interaction" }),
       ],
       findings: [
         { ...finding, title: "A is slow", ms: 20, status: "worse", edited: [{ file: "src/b.ts", line: 3 }] },
-        { ...finding, title: "B is slow", ms: 30, status: "new" },
+        { ...finding, title: "B is slow", ms: 30, status: "new", also: ["update"] },
         { ...finding, title: "C grows", metric: "mount with 800 rows", ms: 900, status: "new" },
         { ...finding, title: "D is slow", ms: 0.4, status: "remaining" },
       ],
     });
     expect(shown.filter((line) => /^(\d\.|~|src|costs|new|update|click)|:$|~/.test(line))).toEqual([
-      "update (re-render) 4.0 ms same as before (4.0 ms)",
+      "update (re-render) 4.0 ms 2× slower than before (2.0 ms)",
       'click "New" 5.0 ms new, no old value',
       "Why mount is slower:",
       "1. B is slow",
-      "src/rows.ts:12 ~30 ms of mount",
+      "src/rows.ts:12 ~30 ms of mount (also update)",
       "2. A is slow",
       "src/rows.ts:12 ~20 ms of mount",
       "costs more since this changed: src/b.ts:3",

@@ -132,7 +132,7 @@ const labelled = ({ title, status }: Finding) => (status ? `${STATUS[status]}: $
 
 /** What a finding explains; the causes of what fails come first and then, like within each group, what costs most. */
 function groupOf({ status, metric, also = [] }: Finding, metrics: Metric[]): string {
-  const failing = metrics.find(({ name, fails }) => fails && [metric, ...also].includes(name));
+  const failing = [metric, ...also].flatMap((of) => metrics.filter(({ name, fails }) => fails && name === of))[0];
   if (failing && !/remaining|fixed/.test(status ?? ""))
     return `Why ${failing.name} is ${failing.change === "slower" ? "slower" : "over budget"}`;
   return status ? STATUS[status] : "Also found";
