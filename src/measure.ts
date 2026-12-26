@@ -5,7 +5,7 @@ import { bundle, type BundleInput } from "./bundle.js";
 import { compareSamples, isSame, isSamePlace, looksSlower, withStatus, type Overlay } from "./compare.js";
 import { runChecks } from "./checks.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
-import { discover, inOrder, lookAt, perform, prepare, type Interaction } from "./interact.js";
+import { discover, fileOld, perform, prepare, watch, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
@@ -278,7 +278,7 @@ class Run {
     const isKnown = (one: Interaction) => keysOf(one).some((key, at) => (!at || one.isInRow) && known.has(key));
     if (this.before) {
       await remount(this.before);
-      for (const control of (await discover(this.before)).controls) this.oldControls.set(control.name, control);
+      fileOld(this.oldControls, controls, (await discover(this.before)).controls);
     }
     const measured: Measured[] = [];
     const deadline = Date.now() + INTERACTIONS_LIMIT_MS;
@@ -417,7 +417,7 @@ class Run {
       this.untried.push(...untried.filter(({ control }) => !this.atStart.includes(control)));
       return revealed;
     }
-    for (const control of revealed) this.oldControls.set(control.name, control);
+    fileOld(this.oldControls, known, revealed);
     return [];
   }
 

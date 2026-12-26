@@ -48,7 +48,8 @@
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
   - with ≥ 5 rounds: slowest and fastest of each side left out
 - likely slower: measured again on two new pages, second result counts
-- controls matched by name; control without counterpart: budget counts
+- controls matched by name, else name without digits, else action and place;
+  control without counterpart: budget counts
 
 ## findings
 

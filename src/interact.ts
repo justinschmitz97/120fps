@@ -198,6 +198,18 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
     const name = `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
     const used = (timesUsed.get(name) ?? 0) + 1;
+/** Finds each control in the old version: by name, else by a text that only counts something else, else by place. */
+export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): void {
+  const left = new Set(old);
+  const byText = ({ name }: Interaction) => name.replace(/\d+/g, "#");
+  const byPlace = ({ kind, key, path }: Interaction) => `${kind} ${key} ${path}`;
+  for (const keyOf of [({ name }: Interaction) => name, byText, byPlace])
+    for (const control of controls) {
+      const match = !filed.has(control.name) && [...left].find((one) => keyOf(one) === keyOf(control));
+      if (match && left.delete(match)) filed.set(control.name, match);
+    }
+}
+
     timesUsed.set(name, used);
     const spot = { name: used > 1 ? `${name} (${used})` : name, path: indexes, label: label.replace(/\S*\d\S*/g, "") };
     const why = reason ?? (kind === "hover" && !locateCode(stage, code) ? "only a library listens to it" : undefined);

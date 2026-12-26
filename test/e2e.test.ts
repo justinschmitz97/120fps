@@ -1709,3 +1709,25 @@ export default function List({ items }: { items: string[] }) {
     });
   });
 });
+    it("knows a control again whose text counts something else or was reworded", async () => {
+      const list = (count: number, ms: number, name: string) => `import { useState } from "react";
+export default function List() {
+  const [sum, setSum] = useState(0);
+  const wait = (ms: number) => () => {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+    setSum(sum + 1);
+  };
+  return <p><button onClick={wait(${ms})}>Sort ${count} rows</button><button onClick={wait(${ms + 1})}>${name}</button>{sum}</p>;
+}
+`;
+      const root = tempDir({ "package.json": manifest({ react: "*" }), "List.tsx": list(400, 120, "Recalculate") });
+      commitAll(root);
+      write(root, { "List.tsx": list(200, 50, "Compute") });
+      const { reports, output } = await measure(root, "List.tsx", "--vs", "HEAD");
+      expect(reports[0]!.metrics.slice(2), output).toMatchObject([
+        { name: 'click "Sort 200 rows"', change: "faster" },
+        { name: 'click "Compute"', change: "faster" },
+      ]);
+    });
+
