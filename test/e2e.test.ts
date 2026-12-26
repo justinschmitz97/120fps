@@ -1053,6 +1053,15 @@ export default function Studio() {
 }
 `,
       "Close.tsx": effect("window.close();"),
+      // The path says what a component is there for, and "designs" is no sign-in.
+      "designs/Team.tsx": `export default () => <form><h1>Log in</h1><input type="password" aria-label="Password" /></form>;\n`,
+      "Feed.tsx": `import { Suspense } from "react";
+async function Posts() {
+  await new Promise(() => {});
+  return <ul />;
+}
+export default () => <main><h1>Feed</h1><Suspense fallback={<p>One moment</p>}><div><Posts /></div></Suspense></main>;
+`,
       "Frame.tsx": `export const Frame = ({ gap = 1 }: { gap?: number }) => <div style={{ padding: gap }} />;
 export const FrameTitle = () => <b>Title</b>;
 export const FrameBody = () => <p>Body</p>;
@@ -1066,6 +1075,7 @@ export default function Meter() {
   return <p>Meter</p>;
 }
 `,
+      "Go.tsx": effect(`location.assign("/login");`),
       "Late.tsx": `import { lazy } from "react";
 const Rows = lazy(async () => {
   await new Promise((done) => setTimeout(done, 600));
@@ -1092,6 +1102,14 @@ export default function Sdk() {
 }
 `,
       "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");`),
+      // A row that has no details is not the list, and a hidden spinner does not wait.
+      "Rows.tsx": `const Rows = ({ rows }: { rows: { tags: string[] }[] }) =>
+  <ul>{rows.map((row, at) => <li key={at}>{at}{row.tags.map((tag) => <b key={tag}>{tag}</b>)}</li>)}</ul>;
+export default () => <><i role="progressbar" hidden />{Rows({ rows: [{ tags: [] }] })}</>;
+`,
+      "Tasks.tsx": `const tasks: string[] = [];
+export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
+`,
       "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
       // What public/ holds is served.
       "Price.tsx": effect(`fetch("/price.json");`),
@@ -1111,7 +1129,13 @@ export default function Sdk() {
       ["Black.tsx pass 1"],
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
+      ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
+      [
+        "Feed.tsx pass 3",
+        `Only the fallback was measured of <Posts>, an async server component that waits for its data. ${stub}`,
+      ],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
+      ["Go.tsx pass 1", "It leads to /login by itself, so users only see this for a moment."],
       ["Late.tsx pass 3"],
       ["Meter.tsx pass 1"],
       [
@@ -1121,6 +1145,7 @@ export default function Sdk() {
       ["Panel.tsx pass 1"],
       ["Price.tsx pass 1"],
       ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
+      ["Rows.tsx pass 3"],
       [
         "Sdk.tsx skip 0",
         "It renders nothing on its own",
@@ -1131,6 +1156,7 @@ export default function Sdk() {
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
         "Not in the project and no network here, so what these show or do is missing: count.test.",
       ],
+      ["Tasks.tsx pass 3", `A list in it is empty, so what a row costs was not measured. ${stub}`],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
     ]);
   });
@@ -1243,6 +1269,34 @@ export default () => {
 import Name from "./Name";
 export default () => <Link href={usePage().url}><Name /></Link>;
 `,
+      "auth/package.json": manifest({ "next-auth": "*", react: "*" }),
+      "auth/node_modules/next-auth/package.json": '{ "type": "module", "exports": { "./react": "./react.js" } }',
+      "auth/node_modules/next-auth/react.js":
+        "export const useSession = () => undefined;\nexport const SessionProvider = ({ children }) => children;\n",
+      "auth/Hello.tsx": `import { useSession } from "next-auth/react";
+export default () => useSession().data?.user && <p>Hello</p>;
+`,
+      "queries/package.json": manifest({ "@tanstack/react-query": "*", react: "*" }),
+      ...at(
+        "queries",
+        installed(
+          "@tanstack/react-query",
+          `export class QueryClient { defaultQueryOptions(options) { return options; } }
+const client = new QueryClient();
+export const useQuery = (options) => ({ data: client.defaultQueryOptions(options).initialData?.() });
+`,
+        ),
+      ),
+      "queries/Fruits.tsx": `import { useQuery } from "@tanstack/react-query";
+export default function Fruits() {
+  const { data } = useQuery<{ name: string }[]>({ queryKey: ["fruits", 1] });
+  return data ? <ul>{data.map((one, at) => <li key={at}>{one.name}</li>)}</ul> : null;
+}
+`,
+      "legacy/package.json": manifest({ react: "*", "regenerator-runtime": "*" }),
+      "legacy/node_modules/regenerator-runtime/package.json": "{}",
+      "legacy/node_modules/regenerator-runtime/runtime.js": "globalThis.regeneratorRuntime = {};\n",
+      "legacy/Table.jsx": "const kept = regeneratorRuntime;\nexport default () => <p>{typeof kept}</p>;\n",
       "gatsby/package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
       "gatsby/Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
 import { StaticImage } from "gatsby-plugin-image";
@@ -1259,7 +1313,8 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
       "electron/Ping.vue": `<script setup>\nwindow.api.ping();\n</script>\n<template><p>Ping</p></template>\n`,
     });
     const files = ["actions/Actions.tsx", "next/Fonts.tsx", "clerk/Account.tsx", "gatsby/Hero.tsx"];
-    const { reports, output } = await measure(root, ...files, "docs/Go.tsx", "electron/Ping.vue");
+    const others = ["auth/Hello.tsx", "queries/Fruits.tsx", "legacy/Table.jsx"];
+    const { reports, output } = await measure(root, ...files, "docs/Go.tsx", "electron/Ping.vue", ...others);
     const madeUp = (name: string) => `The signed-in user and other data of ${name} are made up.`;
     const onlyApp = (name: string) =>
       `Only the real app has ${name}. Here a stand-in that answers nothing replaces it.`;
@@ -1275,6 +1330,9 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
       ["gatsby/Hero.tsx pass", "The data of Gatsby's static queries is made up."],
       ["docs/Go.tsx pass", onlyApp("docusaurus")],
       ["electron/Ping.vue pass", onlyApp("api")],
+      ["auth/Hello.tsx pass", "The signed-in user of next-auth is made up."],
+      ["queries/Fruits.tsx pass", "The data of its queries is made up, since no server answers here."],
+      ["legacy/Table.jsx pass"],
     ]);
   });
 
@@ -1445,6 +1503,13 @@ export default ({ user = 0 }) => {
 };
 `,
       "Null.tsx": "export default () => null;\n",
+      "Cart.tsx": `const useCart = () => null;\nexport default () => useCart() && <p>Cart</p>;\n`,
+      "Mode.tsx": `let setMode: () => void;
+export default () => {
+  setMode = window.setMode;
+  return <p>{String(setMode())}</p>;
+};
+`,
       "Loud.tsx": `export default function Loud(): never {
   const url = "data:text/javascript;base64," + "QUFB".repeat(99);
   throw new Error("Cannot load " + url + '\\nPASS "Loud.tsx" ' + "x".repeat(300));
@@ -1477,7 +1542,15 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       "vue/Total.vue": "<script setup>\nnull.total;\n</script>\n<template><p>Total</p></template>\n",
     });
     const names = ["Outlet.tsx", "Redirect.tsx", "Null.tsx", "Click.tsx", "Effect.tsx", "Early.tsx", "Logo.tsx"];
-    const others = ["Loud.tsx", "broken/Card.tsx", "vue/Pay.vue", "vue/Total.vue", "vue/Boxes.vue"];
+    const others = [
+      "Cart.tsx",
+      "Mode.tsx",
+      "Loud.tsx",
+      "broken/Card.tsx",
+      "vue/Pay.vue",
+      "vue/Total.vue",
+      "vue/Boxes.vue",
+    ];
     const { reports, output } = await measure(root, ...names, ...others);
     const said = Object.fromEntries(reports.map(({ file, error }) => [file, `${error?.message} → ${error?.fix}`]));
     for (const [file, message] of [
@@ -1485,14 +1558,16 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
       ["Null.tsx", /^It renders nothing on its own\./],
       ["Click.tsx", /^It renders nothing on its own\./],
+      ["Cart.tsx", /^It renders nothing with what useCart\(\) gives it here\. .*120fps\.setup\.tsx/],
+      ["Mode.tsx", /→ Nothing here defines setMode/],
       ["Effect.tsx", /^It renders nothing, and line 5 leads to another page if !window\.opener\./],
       ["Early.tsx", /→ No prop is used there/],
       ["Logo.tsx", /→ Give it real props .*--init/],
       ["Loud.tsx", /^"Cannot load data:… PASS 'Loud\.tsx' x{100,162}…"/],
       ["vue/Boxes.vue", /FancyBox, x-tag/],
       ["broken/Card.tsx", /→ 120fps\.setup\.tsx itself throws/],
-      ["vue/Pay.vue", / line 7 leads /],
-      ["vue/Total.vue", /→ .*in 120fps\.setup\.ts next to/],
+      ["vue/Pay.vue", / line 7 leads .* 120fps\.setup\.ts next to/],
+      ["vue/Total.vue", /→ It takes no props and no context/],
     ] as const)
       expect(said[file], output).toMatch(message);
   });
@@ -1502,17 +1577,41 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       ".git/HEAD": "",
       "package.json": manifest({ react: "*" }),
       "Server.tsx": "export default async function Server() {\n  return <p>Server</p>;\n}\n",
+      "Cookies.tsx": `const Rows = async () => <p>Rows</p>;\nexport default () => <Rows />;\n`,
+      "Slow.tsx": `import { Suspense } from "react";
+const Rows = async () => {
+  await new Promise(() => {});
+  return <p>Rows</p>;
+};
+export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
+`,
+      "umi/package.json": manifest({ "@umijs/max": "*", react: "*" }),
+      "umi/node_modules/@umijs/max/package.json": "{}",
+      "umi/node_modules/@umijs/max/index.js": `require("node:util").promisify(1);\n`,
+      "umi/Page.tsx": `import { request } from "@umijs/max";\nexport default () => <p>{typeof request}</p>;\n`,
       "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
       "Read.tsx": `import fs from "node:fs";\nexport default () => <p>{fs.readFileSync("a.txt", "utf8")}</p>;\n`,
       "Solid.tsx": `import { createSignal } from "solid-js";\nexport default () => <p />;\n`,
       "angular/package.json": manifest({ "@angular/core": "*" }),
       "angular/card.ts": `import { Component } from "@angular/core";\n`,
     });
-    const names = ["Server.tsx", "Files.tsx", "Read.tsx", "Solid.tsx", "angular/card.ts"];
+    const names = [
+      "Server.tsx",
+      "Cookies.tsx",
+      "Slow.tsx",
+      "umi/Page.tsx",
+      "Files.tsx",
+      "Read.tsx",
+      "Solid.tsx",
+      "angular/card.ts",
+    ];
     const { code, reports, output } = await measure(root, ...names);
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([
       expect.stringMatching(/^Server\.tsx skip .*async server component/),
+      expect.stringMatching(/^Cookies\.tsx skip It waits for what only a server has/),
+      expect.stringMatching(/^Slow\.tsx skip It only shows the fallback of <Rows>/),
+      expect.stringMatching(/^umi\/Page\.tsx skip This project is built with Umi/),
       expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
       expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
       expect.stringMatching(/^Solid\.tsx skip .* written for Solid\./),

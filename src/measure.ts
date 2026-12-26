@@ -10,7 +10,7 @@ import { Loader, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
-import { missingParent, outerProviders } from "./providers.js";
+import { MADE_UP_ANSWERS, missingParent, outerProviders } from "./providers.js";
 import { closeCalls, describeError, emptyReport, hasBudget } from "./report.js";
 import {
   DEFAULT_BUDGETS,
@@ -455,6 +455,10 @@ class Run {
     if (/\binvalid|\bmust be\b|\bis required\b/i.test(message))
       return void notes.push(
         `${metric} does not accept the made-up values, so its number is not usable. Give it real ones with --init: ${message}`,
+      );
+    if (notes.includes(MADE_UP_ANSWERS))
+      return void notes.push(
+        `${metric} throws, maybe since that data is made up, so its number is not usable: ${message}`,
       );
     if (!at)
       return void notes.push(

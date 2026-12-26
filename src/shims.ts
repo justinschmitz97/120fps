@@ -45,6 +45,11 @@ const SHIMS: Record<string, string> = {
   "client-only": "",
   // The build sets the variables; dotenv would look for files and `process.argv`.
   "dotenv/config": "",
+  // Signed in, unless the app hands over a session of its own; a request for one would never be answered.
+  "next-auth/react": `export * from "next-auth/react"; import * as own from "next-auth/react"; import { createElement as h } from "react"; import { PIXEL } from ${VALUES};
+const session = { user: { id: "1", name: "Jane Doe", email: "jane@example.com", image: PIXEL }, expires: "2099-01-01" }; const made = { data: session, status: "authenticated", update: async () => session };
+export const getSession = async () => session; export const SessionProvider = (props) => h(own.SessionProvider, { ...props, session: props.session === undefined ? session : props.session });
+let noted; export const useSession = (options) => { let used; try { used = own.useSession(options); } catch {} if (!used || used.data === session) noted ||= __fps.notes.push("The signed-in user of next-auth is made up."); return used ?? made; };`,
   "next/image": `import { createElement as h, forwardRef } from "react";
 const url = (src) => src?.default?.src ?? src?.src ?? src;
 export const getImageProps = ({ src, fill, priority, loader, quality, placeholder, blurDataURL, unoptimized, overrideSrc, style, ...rest }) =>
@@ -90,8 +95,11 @@ export const graphql = () => {}; export const useStaticQuery = () => data; expor
 export const StaticImage = ({ alt, width, height, aspectRatio = width && height && width / height, className, imgClassName, style }) => h("div", { className, style: { display: "inline-block", width, maxWidth: "100%", ...style } }, h("img", { src: PIXEL, alt, className: imgClassName, style: { width: "100%", aspectRatio } }));
 export const GatsbyImage = ({ image, ...rest }) => StaticImage({ ...image, ...rest }); export const getSrc = () => PIXEL; export const withArtDirection = (image) => image;
 export const getImage = (node) => node?.childImageSharp?.gatsbyImageData ?? node?.gatsbyImageData ?? node;`,
-  "@tanstack/react-start": `const same = () => fn; const fn = Object.assign(() => fetch("/server-function"), { url: "", middleware: same, validator: same, inputValidator: same, handler: same, client: same, server: same });
-export const createServerFn = same; export const createMiddleware = same; export const useServerFn = (f) => f; export const createServerOnlyFn = same; export const createClientOnlyFn = (f) => f;
+  "astro:actions": `const call = new Proxy(async () => ({}), { get: (_, key) => (key === "then" ? undefined : call) }); export const actions = call; export const isInputError = () => false; export class ActionError extends Error {}`,
+  "astro:transitions/client": `export const navigate = async () => {}; export const supportsViewTransitions = false; export const transitionEnabledOnThisPage = false; export const getFallback = () => "none";`,
+  "@tanstack/react-start": `export function createServerFn() { const path = "/server-function" + (this ? "/" + this : ""); const fn = async () => (await fetch(path)).json();
+  return Object.assign(fn, Object.fromEntries(["middleware", "validator", "inputValidator", "handler", "client", "server"].map((key) => [key, () => fn])), { url: "" }); }
+export const createMiddleware = createServerFn; export const useServerFn = (f) => f; export const createServerOnlyFn = createServerFn; export const createClientOnlyFn = (f) => f;
 export const createIsomorphicFn = () => ({ client: (f) => f, server() { return this; } });`,
 };
 
@@ -191,7 +199,7 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
       }
       // A stand-in passes on what it does not replace, from the package itself.
       const isOwn = importer === `\0${id}`;
-      const isUsed = /^(client-only|dotenv\/config)$/.test(id) || packageNameOf(id) in project.dependencies;
+      const isUsed = /^(client-only$|dotenv\/config$|astro:)/.test(id) || packageNameOf(id) in project.dependencies;
       if (id in SHIMS && !isOwn && isUsed) return `\0${id}`;
       const legacy = id in LEGACY && packageDirectory(path.dirname(id), project.root);
       if (legacy && !existsSync(path.join(legacy, `${path.basename(id)}.js`))) return `\0${id}`;
@@ -206,6 +214,7 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         return `${SILENT_GLOBAL} for (const key of ${JSON.stringify(globals)}) globalThis[key] = silent;`;
       if (id.startsWith("\0@generated/")) return generatedByDocusaurus(id.slice(12), project.root);
       const name = id.startsWith("\0") ? id.slice(1) : "";
+      if (name.startsWith("astro:")) notes.push(`What the component calls of ${name} does nothing here.`);
       if (name in SESSIONS) notes.push(`The signed-in user and other data of ${name} are made up.`);
       const shim = { ...SHIMS, ...LEGACY }[name];
       if (shim !== undefined)
@@ -257,6 +266,9 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
         actions.add(id);
         return { code: serverActionStubs(code), map: null };
       }
+      // Each server function asks at an address of its own, so that a stub can tell them apart.
+      if (code.includes("@tanstack/react-start"))
+        return { code: code.replace(/\b(\w+)(\s*=\s*createServerFn)(?=\()/g, '$1$2.bind("$1")'), map: null };
       if ("gatsby" in project.dependencies && /\b(useStaticQuery|StaticQuery)\b/.test(code))
         notes.push("The data of Gatsby's static queries is made up.");
       if (/<style\s+jsx\b/.test(code))
