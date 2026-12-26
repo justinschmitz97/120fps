@@ -56,11 +56,11 @@ type LaunchOptions = Parameters<typeof playwright.chromium.launch>[0];
 /** `note`: why another browser than the one in `CHROME_PATH` measures. */
 async function launch(args: string[]): Promise<{ browser: Browser; note?: string }> {
   const own = process.env.CHROME_PATH;
+  /** Why the one in it did not start. */
   let failure = "";
   const start = async (used: string, options: LaunchOptions) => {
     const browser = await playwright.chromium.launch({ args, ...options });
-    const note = `CHROME_PATH ${own} did not start (${failure}), so ${used} ${browser.version()} measured.`;
-    return { browser, note: failure ? note : undefined };
+    return { browser, note: failure && `${failure}, so ${used} ${browser.version()} measured.` };
   };
   const attempts: [used: string, options: LaunchOptions][] = [
     ["", { executablePath: own }],
@@ -75,7 +75,7 @@ async function launch(args: string[]): Promise<{ browser: Browser; note?: string
       return await start(used, { ...options, chromiumSandbox: true }).catch(() => start(used, options));
     } catch (error) {
       // Only the user's own choice is worth a note: the others are guesses at what is installed.
-      if (own) failure ||= causeOf(error as Error);
+      if (own) failure ||= `CHROME_PATH ${own} did not start (${causeOf(error as Error)})`;
     }
   const problem = await download();
   return start("the downloaded Chromium", {}).catch((error: Error) => {
@@ -87,7 +87,8 @@ async function launch(args: string[]): Promise<{ browser: Browser; note?: string
       process.platform === "linux" && !problem
         ? `Add the system libraries the browser needs, as root: ${install}`
         : "Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.";
-    throw new UserError(`Could not start a browser: ${problem ?? causeOf(error)}`, { kind: "setup", fix });
+    const reason = [failure, problem ?? causeOf(error)].filter(Boolean).join(". ");
+    throw new UserError(`Could not start a browser: ${reason}`, { kind: "setup", fix });
   });
 }
 

@@ -70,9 +70,10 @@ function emptyBecause(file: string, project: Project): string | undefined {
   const used = [...calls, ...nodesIn(source, ts.isJsxOpeningLikeElement)];
   const away = used.find((node) => LEADS_AWAY.test(node.getText()) && runsAtMount(node, calls));
   if (!away) return;
-  const line = lineOf(away);
-  const [, condition] = linesUpTo({ file, line }, 4).match(/\bif \((.+)\)/) ?? [];
-  return `It renders nothing, and line ${line} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in ${setupName(project)} next to your package.json.`;
+  const isUnder = (node: ts.Node): node is ts.IfStatement =>
+    ts.isIfStatement(node) && away.pos < node.thenStatement.end;
+  const condition = ts.findAncestor(away, isUnder)?.expression.getText();
+  return `It renders nothing, and line ${lineOf(away)} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in ${setupName(project)} next to your package.json.`;
 }
 
 export class Loader {
