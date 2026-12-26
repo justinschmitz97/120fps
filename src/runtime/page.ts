@@ -322,7 +322,8 @@ function labelOf(element: Element): string {
     (!isContainer && (icon?.getAttribute("alt") || icon?.getAttribute("aria-label") || icon?.textContent)) ||
     element.getAttribute("title") ||
     field.name ||
-    (/\d/.test(element.id) ? "" : element.id);
+    // Counted up by React, in letters too: `:rq:`, `_r_q_`.
+    (/[\d:«]|_r_/.test(element.id) ? "" : element.id);
   // Made-up props leave these behind, and nobody calls a control that.
   return text.replace(/(\bundefined\b|\[object Object\]|\s)+/g, " ").trim();
 }

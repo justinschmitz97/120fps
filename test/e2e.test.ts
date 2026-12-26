@@ -681,6 +681,7 @@ export default function Texts() {
     <div>
       <button onClick={() => setLog("order")}>Order {order}</button>
       <button onClick={() => setLog("name")}>{name}</button>
+      <button id={\`radix-:r\${"abcdefgh"[mounts % 8]}:\`} onClick={() => setLog("icon")}><svg width="9" height="9" /></button>
       {log}
     </div>
   );
@@ -724,7 +725,7 @@ export default function Wizard() {
         'choose in "Country"',
         'press Enter in "Seats"',
       ],
-      ["Texts.tsx", 'click "Order …"'],
+      ["Texts.tsx", 'click "Order …"', "click <button> (Texts.tsx:11)"],
       ["Wizard.tsx", 'click "Next"', 'click "Next" → click "Finish"'],
     ]);
     const isHere = (text: string) => !text.includes("only the first 8 controls");
@@ -733,6 +734,7 @@ export default function Wizard() {
       'click "Redeem": no made-up value fits "Coupon", so the form is not sent',
       `click "……": ${CHANGES}`,
       `click "Order …" → click "……": ${CHANGES}`,
+      `click <button> (Texts.tsx:11) → click "……": ${CHANGES}`,
     ]);
     expect(byFile[1]!.notes).toContain(
       "Measured without what app/layout.tsx writes on <html> and <body>, since that does not run in a browser.",
