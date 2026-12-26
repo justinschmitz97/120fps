@@ -24,7 +24,7 @@ export function writeSidecar(file: string, exportName?: string): string {
   const unclear: string[] = [];
   for (const [key, value] of made.props) {
     const code = value
-      .replaceAll(ICON, "() => null")
+      .replaceAll(ICON, isVue ? ICON : '() => <svg width="16" height="16"><circle cx="8" cy="8" r="6" /></svg>')
       .replaceAll(TEXT_ELEMENT, isVue ? TEXT_ELEMENT : "<span>Text</span>");
     const field = /^[\w$]+$/.test(key) ? key : JSON.stringify(key);
     // A parameter would need a type that this file does not know.

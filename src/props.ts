@@ -38,7 +38,7 @@ export const TEXT_ELEMENT = `h("span", null, "Text")`;
 /** Props that change what a component is, or that only repeat another prop. */
 const SKIPPED =
   /^(ref|key|as|asChild|render|component|className|classNames|style|sx|css|slots?|slotProps|default[A-Z].*|data-.*|aria-.*|dangerouslySetInnerHTML|errors?|errorMessage|(?!on[A-Z]|show|with)\w+(Error|_error)(Message)?)$/;
-const OPEN = /^(is|default)?(open|opened|visible|show|shown|expanded)$/i;
+const OPEN = /^((is|default)?(open(ed)?|visible|shown?|expanded)|(open|show)(Modal|Popover)|is(Modal|Dialog)Open)$/i;
 
 /** Megabytes of declarations to parse that decide no prop, apart from a few names. */
 const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]index)\.d\.ts$/;
@@ -532,8 +532,9 @@ class ValueWriter {
     const fields = properties.slice(0, 40).flatMap((property) => {
       if (property.name.startsWith("__@")) return [];
       const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
-      if (isOptional(property) && (inner.getCallSignatures().length || within.length > 2 || isFromPackage(property)))
-        return [];
+      // Without its `labels`, Chart.js draws nothing of a chart's data.
+      const isExtra = isFromPackage(property) && property.name !== "labels";
+      if (isOptional(property) && (inner.getCallSignatures().length || within.length > 2 || isExtra)) return [];
       const value = next(inner, rangeName(property.name, inner, properties));
       return value === undefined ? [] : [`${JSON.stringify(property.name)}: ${value}`];
     });

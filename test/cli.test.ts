@@ -34,6 +34,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     ["--init next to another option", ["ui", "--init", "--json"], "Leave out the other options."],
     ["an empty ref", ["--vs="], "--vs needs a git ref"],
     ["a glob without a component", ["src/*.ts"], "No component in src/*.ts."],
+    ["an export of a glob", ["src/*.tsx#Row"], "#Row names an export of one file."],
   ])("refuses %s with exit code 2 and says what is wrong", async (_, args, message) => {
     const { code, stderr, output } = await run(path.join(FIXTURES, "shop"), args);
     expect(stderr, output).toContain(message);
@@ -83,7 +84,10 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(again.code, again.output).toBe(2);
     expect(readFileSync(sidecar, "utf8")).toBe(edited);
 
-    write(root, { "lists/Table.stories.tsx": "export default {}; export const None = { args: { rows: [] } };\n" });
+    write(root, {
+      "lists/Table.stories.tsx": "export default {}; export const None = { args: { rows: [] } };\n",
+      ".storybook/preview.ts": "export default { initialGlobals: { locale: 'de' } };\n",
+    });
     commitAll(root);
     // The quoted glob leaves out the stories and the sidecar beside the components.
     const targets = ["lists/*.tsx", "Pair.tsx#Row", "vue/Hello.vue", "--json"];
@@ -101,6 +105,9 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
       ["Pair.tsx", "Row", "pass", "made up from its types", 1],
       ["vue/Hello.vue", "Hello", "pass", "none", 1],
     ]);
+    expect(reports[1]!.notes).toContain(
+      "The story renders without the decorators, loaders and globals of .storybook/preview.ts.",
+    );
     expect(code, output).toBe(0);
     // The plugin of vite.config.ts overwrites tracked.txt and writes generated.d.ts.
     expect(git(root, "status", "--porcelain")).toBe("");

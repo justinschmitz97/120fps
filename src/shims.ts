@@ -122,9 +122,10 @@ export function routeOf(file: string, root: string) {
   const segments = folder.split("/").filter((segment) => segment && !/^[(@_]/.test(segment));
   const params = globSync("{,src/}{app,pages}/**/[[]*", { cwd: root }).flatMap((route) => {
     const [, rest, name] = path.basename(route).match(/^\[+(\.{3})?([\w-]+)/) ?? [];
-    return name ? [[name, rest ? ["1"] : "1"]] : [];
+    return name ? [[name, rest ? ["1"] : /^(lang|locale)$/.test(name) ? "en" : "1"]] : [];
   });
-  return { path: `/${segments.join("/").replace(/\[[^/]+/g, "1")}`, params: Object.fromEntries(params) };
+  const address = segments.join("/").replace(/\[(lang|locale)\]|\[[^/]+/g, (_, language) => (language ? "en" : "1"));
+  return { path: `/${address}`, params: Object.fromEntries(params) };
 }
 
 /** Globals that a browser extension, Electron's preload script or Tauri sets, as far as this project has them. */

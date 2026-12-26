@@ -350,6 +350,18 @@ describe("props made up from types", () => {
     expect(String(props.search)).toBe("");
   });
 
+  it("opens what a boolean is named to open, and labels a chart that a library types", () => {
+    const files = {
+      "node_modules/chart/index.d.ts":
+        "export interface Data<Label> { labels?: Label[]; title?: string; datasets: { data: number[] }[] }",
+    };
+    const source = `import type { Data } from "chart";\n${component("{ data: Data<string>; openPopover: boolean; isModalOpen: boolean }")}`;
+    const { props } = scenesOf<{ data: { labels: string[] } }>(source, "Subject.tsx", files);
+    expect(props).toMatchObject({ openPopover: true, isModalOpen: true });
+    expect(props.data.labels).toHaveLength(3);
+    expect(props.data).not.toHaveProperty("title");
+  });
+
   it("writes a Sanity reference that the image builder can read", () => {
     const { props } = scenesOf<{ asset: { _ref: string } }>(component("{ asset: { _ref: string } }"));
     expect(props.asset._ref).toMatch(/^image-\w+-\d+x\d+-\w+$/);

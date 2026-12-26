@@ -239,6 +239,8 @@ function expand(target: string, { isBeside, isComponent }: Compare, example: () 
   const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$]+)$/.exec(target)) || [];
   if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
   const isFolder = existsSync(name);
+  if (exportName && (isFolder || /[*?{]/.test(name)))
+    throw new UserError(`#${exportName} names an export of one file. Name that file in place of ${name}.`);
   const root = path.resolve(isFolder ? name : ".");
   const found = isFolder ? sourcesIn(name) : matches(name.replaceAll("\\", "/"));
   const files = found

@@ -7,7 +7,7 @@ import type { BundleInput } from "./bundle.js";
 import type { Overlay } from "./compare.js";
 import { argument, COMMAND, madeUpEnv, sourceFiles } from "./env.js";
 import { locateStack } from "./locate.js";
-import { measureInstead, posix, setupName, type Project } from "./project.js";
+import { findPreview, measureInstead, posix, setupName, type Project } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { explainError, isProvider, ownProvider, addKnownProvider } from "./providers.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
@@ -208,6 +208,9 @@ export class Loader {
     const source = /\.[mc]?jsx?$/.test(input.file) ? "how its code uses them" : "its types";
     report.props = made.props.length ? `made up from ${source}` : "none";
     if (given) report.props = path.basename((input.sidecar ?? input.stories)!);
+    const preview = given && input.stories && !input.shell && findPreview(input.project);
+    if (preview && /\b(decorators|initialGlobals|loaders)\b/.test(readFileSync(preview, "utf8")))
+      report.notes.push(`The story renders without the decorators, loaders and globals of ${relative(preview)}.`);
 
     // Requests that nobody answers are the reason then, and named in a note of their own.
     if (scene.lacks && !IS_MEANT.test(input.file) && !stage.requests.size)

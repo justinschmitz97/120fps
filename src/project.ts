@@ -229,7 +229,7 @@ export function mappedPaths(specifier: string, importer: string): string[] {
 export function scenesName(file: string, exportName?: string): string {
   const { name } = path.parse(file);
   const plain = (text: string) => text.replace(/[\W_]/g, "").toLowerCase();
-  return exportName && plain(exportName) !== plain(name) ? exportName : name;
+  return exportName && exportName !== "default" && plain(exportName) !== plain(name) ? exportName : name;
 }
 
 /** `Button.120fps.tsx` or `Button.stories.tsx` beside `Button.tsx`. */
