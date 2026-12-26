@@ -96,6 +96,7 @@ describe("the status of a cause", () => {
     ["one that was not seen before", "remaining", nested("findRow"), unnamed],
     ["one that is not seen now", "remaining", unnamed, nested("findRow")],
     ["the same one at twice its cost", "new", { ...nested("findRow"), ms: 90 }, nested("findRow")],
+    ["the same one on a slower page", "remaining", { ...nested("findRow"), ms: 76 }, nested("findRow")],
     ["another component in the same file", "new", wasted("Cell"), wasted("Row")],
     ["another part of the same .vue file", "new", nested("The setup of A.vue"), nested("The template of A.vue")],
     ["a component that renders less often", "remaining", wasted("Row", 80), wasted("Row")],

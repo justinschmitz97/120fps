@@ -365,7 +365,9 @@ export function withStatus(findings: Finding[], known: Finding[] = [], origin: O
   const current = findings
     .toSorted((a, b) => Number(wasThere(b)) - Number(wasThere(a)))
     .map((finding): Finding => {
-      const index = left.findIndex((old) => isSame(finding, old, origin) && finding.ms <= old.ms * 1.5 + 2);
+      // Rendered only three times, the same long list takes one page almost twice as long as the next.
+      const slack = finding.id === "superlinear" ? 2 : 1.5;
+      const index = left.findIndex((old) => isSame(finding, old, origin) && finding.ms <= old.ms * slack + 2);
       // Without a cost it is the number that tells: one leak more in the same file is a new one.
       if (index >= 0 && !finding.ms) left.splice(index, 1);
       return { ...finding, status: index < 0 ? "new" : "remaining" };
