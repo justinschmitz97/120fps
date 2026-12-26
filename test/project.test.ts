@@ -294,7 +294,7 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     });
     await expect(build(root, "src/Phone.jsx")).rejects.toThrow("src/Phone.jsx uses React Native");
     expect((await build(root, "src/Card.jsx")).notes).toEqual([
-      `Card.jsx:2 loads "not-there", which does not resolve. Run: pnpm add not-there`,
+      `src/Card.jsx:2 loads "not-there", which does not resolve. Run: pnpm add not-there`,
       `src/types.ts exports no "nope", so what imports that gets undefined.`,
     ]);
   });

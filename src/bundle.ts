@@ -255,10 +255,9 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
     const next = await nextConfig(vite, project);
     if (next) notes.push(...next.notes);
     // Expo brings the compiler along and only needs the switch.
-    const switches = [babel, bundlerConfig(project), ...globSync("app.{json,config.*}", { cwd: project.root })].map(
-      textOf,
-    );
-    const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test([JSON.stringify(own), ...switches].join());
+    const files = [babel, bundlerConfig(project), ...globSync("app.{json,config.*}", { cwd: project.root })];
+    const switches = [JSON.stringify(own), ...files.map(textOf)].join();
+    const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test(switches);
     return next
       ? { ...next.config, reactCompiler: next.config.reactCompiler ?? reactCompiler }
       : { reactCompiler, ...(await bundlerSettings(project, notes)) };
@@ -359,7 +358,7 @@ async function reactCompiler(project: Project, notes: string[], on?: boolean | o
     (await importPackage("@babel/core", project.root)) ?? (existsSync(inNext) && (await importFile(inNext)));
   if (!compiler || !babel)
     return void notes.push(
-      "Built without the React Compiler, because @babel/core is not installed: your app may re-render less than this.",
+      "Built without the React Compiler, because babel-plugin-react-compiler or @babel/core is not installed: your app may re-render less than this.",
     );
   const options = typeof on === "object" ? on : {};
   return {
@@ -485,19 +484,15 @@ const jsonAsCode: Plugin = {
 /** What the project's own files ask for in vain. The build goes on without, and the page fails once it needs it. */
 function missingPart({ message, id = "" }: Rollup.RollupLog, project: Project): string[] {
   const [, name, file = id] = /"(.+?)" has been shimmed in module "(.+?)"/.exec(message) ?? [];
-  if (!file || file.includes("node_modules")) return [];
-  // A type that is exported further is missing in the code as well.
-  const isType = new RegExp(`\\b(type|interface) ${name}\\b`).test(contentOf(path.resolve(file)) ?? "");
-  if (name)
-    return isType
-      ? []
-      : [`${posix(path.relative(project.root, file))} exports no "${name}", so what imports that gets undefined.`];
-  const [, specifier] = /^.*UNRESOLVED_IMPORT[^]*\bimport\(["'](.+?)["']/.exec(message) ?? [];
+  const shown = posix(path.relative(project.root, file));
+  const source = /(^|\/)(\.|node_modules)/.test(shown) ? undefined : contentOf(path.resolve(file));
+  // Made up by a plugin, or a type, which is missing in the code as well when it is exported further.
+  if (!source || new RegExp(`\\b(type|interface) ${name}\\b`).test(source)) return [];
+  if (name) return [`${shown} exports no "${name}", so what imports that gets undefined.`];
+  const [, specifier] = /UNRESOLVED_IMPORT[^]*\bimport\(["'](.+?)["']/.exec(message) ?? [];
   if (!specifier) return [];
-  const { details } = unresolvedImport(specifier, [file], project);
-  return [
-    `${path.basename(file)}:${details.at?.line} loads "${specifier}", which does not resolve. ${details.fix ?? ""}`,
-  ];
+  const { at, fix = "" } = unresolvedImport(specifier, [file], project).details;
+  return [`${shown}:${at?.line} loads "${specifier}", which does not resolve. ${fix}`];
 }
 
 /** A file that no plugin turned into code would be read as JavaScript, and import as nothing. */

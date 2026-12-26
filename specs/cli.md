@@ -129,3 +129,4 @@
   `packageManager`, if 120fps is installed there
 - browser files go to `TEMP/120f<pid>-…`; removed at end, after a hard kill
   by the next run
+- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied past 400 files
