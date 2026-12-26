@@ -739,7 +739,7 @@ describe("finding what an error says is missing around a component", () => {
     "org.jsx": `import { createContext, useContext } from "react";
 const Org = createContext(null);
 export function OrgProvider({ children }) { return <Org.Provider value={{}}>{children}</Org.Provider>; }
-export function useOrg() {
+export const useOrg = () => {
   const org = useContext(Org);
   if (!org) throw new Error("no organisation");
   const items = org.items;
