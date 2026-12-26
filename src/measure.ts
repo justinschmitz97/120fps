@@ -45,7 +45,7 @@ const MAX_TRIED = 12;
 const INTERACTIONS_LIMIT_MS = 60_000;
 const DIAGNOSED_INTERACTIONS = 2;
 /** Certain bugs, whatever the numbers say. */
-const ALWAYS_FAILS: Finding["id"][] = ["error", "hang", "leak"];
+const ALWAYS_FAILS: Finding["id"][] = ["error", "hang", "leak", "style-injection"];
 /** What a fix has to save to be worth it, in a metric that passes. */
 const relevantMs = (budget: number) => Math.min(10, budget / 4);
 

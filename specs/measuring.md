@@ -49,8 +49,8 @@
 
 ## report
 
-- `fail`: metric clearly over budget, `error`, `hang`, `leak`, or
-  `idle-work` with a line of the project and a cost
+- `fail`: metric clearly over budget, `error`, `hang`, `leak`,
+  `style-injection`, or `idle-work` with a line of the project and a cost
   - with `--vs`: metric slower, or new finding that no metric stands for
 - JSON `environment.browserVersion`: of the browser that measured
 - over budget by ≤ 10 % of it: `pass`
@@ -69,6 +69,7 @@
     down as much as components, JSON or sums much less
   - runs after every sample; mean of last 8 counts
 - empty step subtracted
+- `<style>` that a mount adds once more, digits aside: removed with the component
 
 ## metrics
 

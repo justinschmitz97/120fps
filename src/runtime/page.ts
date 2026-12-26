@@ -263,8 +263,20 @@ async function step(action: "render" | "update" | "unmount", scene = 0, size?: S
   // Chrome only counts script time that starts from a task, not what runs inside page.evaluate.
   await scheduler.postTask(act).catch(report);
   // React removes the elements first and cleans up a moment later. A frame in between would draw on nothing.
-  if (action === "unmount") await idle();
+  if (action === "unmount") await idle().then(dropRepeatedStyles);
   await settle();
+}
+
+const knownStyles = new WeakSet<Element>();
+const styleTexts = new Set<string>();
+/** Who adds the same rules under a new name each time makes every round slower than the one before. A library adds its own once. */
+function dropRepeatedStyles(): void {
+  const added = [...document.querySelectorAll("style")].filter((one) => !knownStyles.has(one));
+  const texts = added.map(({ textContent }) => textContent!.replace(/\d+/g, ""));
+  for (const [index, style] of added.entries())
+    if (styleTexts.has(texts[index]!)) style.remove();
+    else knownStyles.add(style);
+  for (const text of texts) styleTexts.add(text);
 }
 
 const { getContext } = HTMLCanvasElement.prototype;

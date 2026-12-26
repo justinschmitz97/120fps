@@ -1874,6 +1874,27 @@ export default function Timers() {
     expect(late?.total, output).toBeLessThan(50);
   });
 
+  it("takes away the styles that a component adds again for every mount, and keeps what a library adds once", async () => {
+    const source = `let id = 0;
+const add = (css: string) => {
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+};
+export default function Styled() {
+  if (!id) add(".once{color:red}");
+  add(\`.css-\${id++}{color:red}\`);
+  if (document.querySelectorAll("style").length > 15) throw new Error("more styles with every round");
+  if (!document.head.textContent!.includes(".once")) throw new Error("the only copy is gone");
+  return <p className={\`css-\${id - 1}\`}>Styled</p>;
+}
+`;
+    const root = tempDir({ "package.json": manifest({ react: "*" }), "Styled.tsx": source });
+    const { reports, output } = await measure(root, "Styled.tsx");
+    expect(reports[0]!.verdict, output).toBe("pass");
+    expect(reports[0]!.findings, output).toEqual([]);
+  });
+
   describe("--vs HEAD", () => {
     const card = "export default function Card({ title }: { title: string }) {\n  return <h2>{title}</h2>;\n}\n";
 
