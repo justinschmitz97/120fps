@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { CpuInfo } from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters, styleText } from "node:util";
 import {
@@ -317,6 +318,15 @@ export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string
         : `${name} passes with ${Math.ceil(total - budget)} ms over`,
     );
   return texts.length > 0 && `Close to its budget, so another run may decide otherwise: ${texts.join(", ")}.`;
+}
+
+/** Only the main thread's own time counts, but without a free processor even that grows, by up to a half. */
+export function crowded(before: CpuInfo[], after: CpuInfo[]): string | false {
+  const idleOf = (those: CpuInfo[]) => those.reduce((ms, { times }) => ms + times.idle, 0);
+  const allOf = (those: CpuInfo[]) => those.flatMap(({ times }) => Object.values(times)).reduce((a, b) => a + b, 0);
+  const isFull = idleOf(after) - idleOf(before) < (allOf(after) - allOf(before)) / 10;
+  const note = "The processor was over 90 % in use, so numbers may be too high. Run it again when less is going on.";
+  return isFull && note;
 }
 
 function scalingText({ prop, points, growth }: Scaling): string {

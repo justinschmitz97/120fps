@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { cpus } from "node:os";
 import path from "node:path";
 import { CRASHED, HangError, median, Stage, type Device, type Sample } from "./browser.js";
 import { bundle, type BundleInput } from "./bundle.js";
@@ -11,7 +12,7 @@ import { locateCode, locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
 import { missingParent, outerProviders } from "./providers.js";
-import { closeCalls, describeError, emptyReport, hasBudget } from "./report.js";
+import { closeCalls, crowded, describeError, emptyReport, hasBudget } from "./report.js";
 import {
   DEFAULT_BUDGETS,
   ENDLESS_LOOP,
@@ -103,6 +104,8 @@ class Run {
   private nodesBefore = 0;
   private readonly oldControls = new Map<string, Interaction>();
   buildNotes: string[] = [];
+  /** Their times when the first round began. */
+  private processors = cpus();
   private readonly untried: Report["untried"] = [];
   /** A click does not add to the list what was there before it. */
   private atStart: string[] = [];
@@ -176,6 +179,7 @@ class Run {
     this.nodesBefore = before?.nodes ?? 0;
 
     progress("measuring");
+    this.processors = cpus();
     const measured = await this.sampleRenders();
     progress("interacting");
     measured.push(...(await this.sampleInteractions()));
@@ -594,6 +598,7 @@ class Run {
       (current.hasFallbackFonts || this.before?.hasFallbackFonts) &&
         "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
       closeCalls(metrics, this.options.budgets),
+      crowded(this.processors, cpus()),
       ...metrics.map(
         ({ name, total, spread }, index) =>
           measured[index]!.after.length > 3 &&

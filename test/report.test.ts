@@ -3,6 +3,7 @@ import type { Page } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import {
   closeCalls,
+  crowded,
   describeError,
   formatMarkdown,
   formatReport,
@@ -344,6 +345,16 @@ describe("the report", () => {
     ],
   ])("says that a verdict is close: %s", (_, metrics, note) => {
     expect(closeCalls(metrics, { mount: 50 })).toBe(note);
+  });
+
+  it.each([
+    ["full", 9, 91, expect.stringMatching(/over 90 % in use/)],
+    ["busy", 11, 89, false],
+  ])("says when the processor was %s", (_, idle, user, note) => {
+    const at = (idle: number, user: number) => [
+      { model: "", speed: 0, times: { user, nice: 0, sys: 0, idle, irq: 0 } },
+    ];
+    expect(crowded(at(5000, 0), at(5000 + idle, user))).toEqual(note);
   });
 
   it("writes one markdown row per component with the verdict, slow metric and cause", () => {

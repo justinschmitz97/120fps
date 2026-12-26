@@ -28,7 +28,7 @@ Providers: a file beside package.json,
   120fps.setup.tsx: export default ({ children }) => <App>{children}</App>
   120fps.setup.ts for Vue: export const install = (app) => app.use(plugin)
 Times are main-thread milliseconds on a mid-range phone: JavaScript with
-effects, style, layout and paint, the median of up to 12 rounds.
+effects, style, layout and paint, median of up to 12 warm rounds.
 Exit code: 0 fine, 1 too slow/slower/hangs/leaks/throws, 2 could not measure
 (throws or never ends while rendering, or a file you name has no component).
 Changed files that are skipped are listed and leave the exit code.`;

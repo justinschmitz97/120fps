@@ -133,9 +133,10 @@ Skipped changes are listed and leave the exit code.
   frames, timers over 0.5 s.
 - An unchanged component that already failed the same way is skipped.
 - A page over 1.5 GB is an error.
-- Times: median of up to 12 rounds, scaled to a mid-range phone; JavaScript with
-  effects, style, layout and paint, no idle callbacks. Two runs usually differ
-  by 5 to 15 %, 1 in 10 by over 20 %.
+- Times: median of up to 12 rounds on a warm page, scaled to a mid-range phone; a
+  first visit takes about twice as long. JavaScript with effects, style, layout
+  and paint, no idle callbacks. Two runs usually differ by 5 to 15 %, 1 in 10 by
+  over 20 %.
 
 More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),
 [numbers](https://github.com/justinschmitz97/120fps/blob/main/specs/measuring.md#cost),
