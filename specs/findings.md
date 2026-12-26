@@ -12,8 +12,10 @@
 - same cause in several metrics: one finding, its metric is the one it costs
   the most
   - function: same file and name, whatever its slowest line, one advice
+  - several cost almost the same there: metric in which causes cost most
 - cost of a slow function: charged to components calling it, never to others
   that render beside it
+  - component that renders for nothing: `wasted-renders` only
 - cost of a render: its part of the script time React itself took; time that
   belongs to no function and not to React is charged to nobody
 - no place known: none shown; > 100,000 nodes: line 1 of the file
@@ -23,17 +25,22 @@
 - slow function, place: first that applies
   - effect without a dependency list: that effect
   - line of the pattern to change, if it holds > 20 % of the time
+    - time on the statement after it counts, unless that one loops
   - line with > 40 %
   - call into package, else first line
-- library call: charged to project function making it, place: the call
+- library or browser call: charged to project function making it, place: the
+  call
 - callback without name: charged to named function, effect or `useMemo`
   around it; one kept in a variable, also inside `memo()`: that name
 - function has no pattern in > 20 % of its time: general advice
 - failing metric, causes explain less than half
-  - every package with ≥ 25 % of the unexplained time, at its only element,
-    else import
+  - every package with ≥ 25 % of the unexplained time
+    - place: its element the page has most of, in the measured file | in
+      another one, else its import
+    - element inside a shared wrapper: the wrapper in the measured file
+    - no element, no import: not reported
   - no such package: component that is ≥ 40 % of all components and elements,
-    at its JSX
+    at its JSX; cost: that share of time in framework and browser, ≥ 25 %
   - note with split into script, layout, painting and what to try for the
     largest; node count alone explains nothing
 
@@ -68,13 +75,17 @@
   - failing update, nothing else explains it: `memo()` around the component, if
     that saves ≥ 25 %: time of React and of what rendered, not of frames
     - has `memo()` already, or did not render: not reported
+- `remount` of a component defined while rendering: also inside a wasted
+  render; cost includes its part of layout and painting
+  - `styled()` in a component: place is that call
 - `remount` by keys: 0 ms for a list without keys
-  - new key each time, Vue: share of elements built anew × the metric
+  - new key each time, in the code: share of elements built anew × the metric
   - place: element in the loop (React), `:key` in the template (Vue)
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
   - several elements could be the item: the one whose attributes it has, else
     its component
+  - cost: painting, one layout; for mount also React's time for that list
 - `cascade`: place is the effect; cost is what rendered a second time
   - advice by what effect reads (browser, storage, subscription) and by where
     else the state is set
@@ -85,7 +96,9 @@
   a type import; cost is its code running once
   - `await import()` in a handler or async function; for rendering, a lazy
     component in a file of its own
-  - `* as` used as a whole: import by name
+    - component, hook, or used while the file loads: lazy component only
+  - `* as` used as a whole: import by name; looked up by variable: own object
+  - package without an import in the project: not reported
   - package has a file of that name: import from it
 - `leak` left by a package: end it by what it offers, else update it
   - loop: one per mount, starts itself again for 5 s after the last unmount,
@@ -109,7 +122,9 @@
       whole output has only one, packages included
     - setup, watcher, effect: own words; tracking of reactive data: `shallowRef`
   - function called for every frame: draw less, only on change
-  - `useMemo` only where there is none
+  - `useMemo` only where there is none, never around a hook
+  - "call once": only for a function that returns something and neither sets
+    state, writes to a field, waits, nor calls anything for its effect
   - time in a package: no pattern counts, except `cloneDeep`
   - Map or Set: search for an equal value, in a list all items share
     - list from a parameter: only if it is long

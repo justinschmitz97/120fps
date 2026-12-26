@@ -220,7 +220,7 @@ function describe(bundle: Stage["bundle"], name: string, at: Location): { name: 
   const [, , variable] = (!known && node && KEPT_IN.exec(textBefore(node))) || [];
   if (variable) return { name: variable, at, kind: known };
   const kind = known ?? CALLBACK;
-  return { name: `${/^[aeiou]/.test(kind) ? "An" : "A"} ${kind} in ${base}`, at, kind };
+  return { name: `${/^(?!use)[aeiou]/.test(kind) ? "An" : "A"} ${kind} in ${base}`, at, kind };
 }
 
 const KEPT_IN = /^(export )?const (\w+(?=[^=]* =$)|[A-Z]\w*(?=[^=]* = [\w.<>(]+\($))/;

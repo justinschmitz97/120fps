@@ -166,10 +166,13 @@ export function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: 
   });
 }
 
-/** The innermost component that is much of the page and that the project writes; Vue's own ones only hold what others render. */
+/** Vue's own components only hold what others render. */
+const IS_VISIBLE = /^(?!Teleport$|Suspense$|KeepAlive$|Transition)[A-Z]\w*$/;
+
+/** The innermost component that is much of the page and that the project writes. */
 function findMainPart(bundle: Stage["bundle"], { parts, size }: Overview) {
   return Object.entries(parts)
-    .filter(([name]) => /^(?!Teleport$|Suspense$|KeepAlive$|Transition)[A-Z]\w*$/.test(name))
+    .filter(([name]) => IS_VISIBLE.test(name))
     .filter(([, weight]) => weight >= size * CLEAR_SHARE && weight <= size)
     .sort(([, a], [, b]) => a - b)
     .map(([name, weight]) => ({ tag: name, share: weight / size, at: findTags(bundle, name)[0]?.at }))
@@ -180,7 +183,7 @@ function findMainPart(bundle: Stage["bundle"], { parts, size }: Overview) {
 function findUse(
   bundle: Stage["bundle"],
   { parts }: Overview,
-  names = Object.keys(parts).filter((name) => /^[A-Z]/.test(name)),
+  names = Object.keys(parts).filter((name) => IS_VISIBLE.test(name)),
 ) {
   const own = { ...bundle, files: bundle.files.slice(0, 1) };
   const find = (names: string[] = [], where = own) =>
@@ -354,7 +357,7 @@ function findListWork({ bundle }: Stage, { at, name, hook }: HotFunction) {
     const key = before ?? after;
     // A text has includes() and indexOf() as well.
     const [last] = /\w+(?=(\.value)?$)/.exec(list) ?? [];
-    const isList = `\\b${last}\\b(\\??: [^,;)=]*\\[\\]| = (\\[|Array)|\\.(value\\.)?(map|filter|forEach|push|some)\\()`;
+    const isList = `\\b${last}\\b(\\??: [^,;)=]*\\[\\]| = (\\[|Array|.*\\.(map|filter|slice)\\()|\\.(value\\.)?(map|filter|forEach|push|some)\\()`;
     const canLookUp = /^(includes|indexOf)$/.test(method)
       ? new RegExp(isList).test(bundle.sourceOf(at.file))
       : /^(find|findIndex|filter|some)$/.test(method) && question;
