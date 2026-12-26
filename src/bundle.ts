@@ -347,6 +347,7 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
     name: "120fps",
     enforce: "pre",
     async resolveId(id, importer, options) {
+      // Not found here may still be found below; what nothing finds fails the build.
       const find = (target: string, kind?: string) =>
         this.resolve(target, importer, { kind } as object).catch(() => null);
       if (id === ENTRY || shells.has(id)) return id;

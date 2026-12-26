@@ -292,6 +292,7 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
   const empty = await Stage.open(device, { ...bundle, html: bundle.html.replace(/<script.*<\/script>/, "") });
   let round = 0;
   // Under another address it is evaluated once more, which the code of an app may not expect.
+  // Only the time counts here: what the code throws, the page that measures the component reports.
   const load = () =>
     empty.run(async (round) => void (await import(`/entry.js?${round}` as string).catch(() => {})), round++);
   const { packages } = await profile(empty, load);

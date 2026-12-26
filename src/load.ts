@@ -251,6 +251,7 @@ export class Loader {
         // Without the app's providers the error is about the component itself, so that is the one to show.
         if (!(error instanceof UserError)) throw error;
         if (error instanceof NothingToMeasure) this.emptyInApp = error;
+        else this.report.notes.push(`Measured without what the app sets up around its root: ${error.message}`);
       }
   }
 

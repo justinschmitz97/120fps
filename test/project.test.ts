@@ -5,7 +5,7 @@ import path from "node:path";
 import * as vite from "vite";
 import { describe, expect, it } from "vitest";
 import { commandIn, environment, madeUpEnv, secretsAbove } from "../src/env.js";
-import { findDocumentAttributes } from "../src/app-shell.js";
+import { findAppShell, findDocumentAttributes } from "../src/app-shell.js";
 import {
   checkInstalled,
   findEntry,
@@ -198,14 +198,14 @@ it(
 );
 
 /** What the module sets on a page's `<html>` and `<body>`. */
-function attributesFrom(source: string) {
+function attributesFrom(source: string, __fps = { notes: [] as string[] }) {
   const set: Record<string, Record<string, string>> = { html: {}, body: {} };
   const document = {
     querySelector: (tag: string) => ({
       setAttribute: (name: string, value: string) => (set[tag]![name] = value),
     }),
   };
-  new Function("document", source)(document);
+  new Function("document", "__fps", source)(document, __fps);
   return set;
 }
 
@@ -979,6 +979,51 @@ it("takes the root layout around the component, else says which one it took", ()
   expect(notes).toEqual([]);
   expect(attributesFor(root, "src/Card.jsx", notes).html).toEqual({ class: "a" });
   expect(notes).toEqual(["Of 2 files that write <html> or <body>, app/(a)/layout.jsx is the one used here."]);
+});
+
+it("says which attribute of <html> it could not work out in the page", () => {
+  const root = tempDir({
+    "package.json": "{}",
+    "app/layout.jsx": `export default () => {
+  const mode = document.cookie.match(/mode=(\\w+)/)[1];
+  return <html className={mode} />;
+};`,
+  });
+  const file = path.join(root, "src/Card.jsx");
+  const page = { notes: [] as string[] };
+  attributesFrom(findDocumentAttributes(findProject(file), [], file)!.source, page);
+  expect(page.notes).toEqual([
+    expect.stringMatching(/^Measured without what app\/layout\.jsx writes on <html> as className, .*\.setup\.tsx\. /),
+  ]);
+});
+
+it("sets up each plugin of a Vue app on its own, and keeps the condition around one", () => {
+  const root = tempDir({
+    "package.json": `{ "dependencies": { "vue": "*" } }`,
+    "index.html": '<script type="module" src="/src/main.js"></script>',
+    "src/main.js": `import { createApp } from "vue";
+import { broken, texts, tracking } from "./plugins";
+const app = createApp({});
+app.use(broken);
+if (window.tracked) {
+  app.use(tracking);
+}
+app.use(texts);`,
+  });
+  const [source] = findAppShell(findProject(path.join(root, "src/Card.vue"))).shell!.values();
+  const wrap = source!.split("export const __wrap =")[1]!;
+  const used: string[] = [];
+  const page = { notes: [] as string[] };
+  const app = {
+    use: (name: string) => {
+      if (name === "broken") throw new Error("no id");
+      used.push(name);
+    },
+  };
+  const given = ["broken", "texts", "tracking", "window", "__fps"];
+  new Function(...given, `return ${wrap}`)("broken", "texts", "tracking", {}, page)(app);
+  expect(used).toEqual(["texts"]);
+  expect(page.notes).toEqual(["main.js: app.use(broken); failed, so what it adds is missing. no id"]);
 });
 
 describe("the parent a Vue part asks for", () => {

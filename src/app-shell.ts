@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { filesIn } from "./env.js";
-import { captured, findEntry, findPage, findPreview, localImports, posix, type Project } from "./project.js";
+import { captured, findEntry, findPage, findPreview, localImports, posix, setupName, type Project } from "./project.js";
 import { vueWrapper } from "./vue-sfc.js";
 
 /** The app's theme providers, and whether they need nothing that only the running app knows. */
@@ -105,7 +105,10 @@ export function findDocumentAttributes(project: Project, notes: string[], compon
         const code = parts.map((one) => (ts.isTemplateLiteralToken(one) ? JSON.stringify(one.text) : one.getText()));
         const joined = isWhole ? code[0] : `[${code.join()}].filter((part) => typeof part === "string").join(" ")`;
         const object = name ? `{ "${name}": ${joined} }` : joined;
-        blocks.push(`try {\n${inside.join("\n")}\n__put("${tag}", ${object});\n} catch {}`);
+        const failed = `Measured without what ${relative(file)} writes on <${tag}>${name && ` as ${name}`}, which fails here. If it matters, set it in ${setupName(project)}.`;
+        blocks.push(
+          `try {\n${inside.join("\n")}\n__put("${tag}", ${object});\n} catch (error) { __fps.notes.push(${JSON.stringify(failed)} + " " + error.message); }`,
+        );
       }
     };
     visit(tree);
@@ -185,15 +188,22 @@ function vueShell(tree: ts.SourceFile, checker: ts.TypeChecker): string | undefi
   const scope = [...tree.statements];
   const calls: string[] = [];
   const used: ts.Node[] = [];
-  const add = (call: string, needs: ts.Node[]) => {
-    if (!declarationsFor(needs, scope, checker)) return;
-    calls.push(call);
-    used.push(...needs);
+  const add = (node: ts.Node, call: string, needs: ts.Node[]) => {
+    // What the app sets up only on a condition, like analytics in production, stays on it.
+    const branch = ts.findAncestor(node, ts.isIfStatement);
+    const isGuarded = !!branch && node.pos >= branch.thenStatement.pos && node.end <= branch.thenStatement.end;
+    const all = isGuarded ? [branch.expression, ...needs] : needs;
+    if (!declarationsFor(all, scope, checker)) return;
+    // One that fails must not take the others with it.
+    const failed = `${path.basename(tree.fileName)}: ${call.replace(/\s+/g, " ").slice(0, 60)} failed, so what it adds is missing.`;
+    const attempt = `try { ${call} } catch (error) { __fps.notes.push(${JSON.stringify(failed)} + " " + error.message); }`;
+    calls.push(isGuarded ? `if (${branch.expression.getText()}) ${attempt}` : attempt);
+    used.push(...all);
   };
   const visit = (node: ts.Node) => {
     node.forEachChild(visit);
     if (ts.isBinaryExpression(node) && /^app\.config\.globalProperties\b/.test(node.left.getText()))
-      add(`${node.getText()};`, [node.right]);
+      add(node, `${node.getText()};`, [node.right]);
     if (!ts.isCallExpression(node)) return;
     const { expression } = node;
     const given = [...node.arguments];
@@ -202,9 +212,9 @@ function vueShell(tree: ts.SourceFile, checker: ts.TypeChecker): string | undefi
       /^(use|provide|component|directive)$/.test(expression.name.text) &&
       /^(app|createApp\()/.test(expression.getText())
     )
-      add(`app.${expression.name.text}(${given.map((argument) => argument.getText()).join(", ")});`, given);
+      add(node, `app.${expression.name.text}(${given.map((argument) => argument.getText()).join(", ")});`, given);
     if (ts.isIdentifier(expression) && given.some((argument) => argument.getText() === "app"))
-      add(`${node.getText()};`, [expression, ...given.filter((argument) => argument.getText() !== "app")]);
+      add(node, `${node.getText()};`, [expression, ...given.filter((argument) => argument.getText() !== "app")]);
   };
   visit(tree);
   if (!calls.length) return;
