@@ -39,9 +39,8 @@
 - no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
   - tsconfig `paths` + `baseUrl`
   - config: `webpack.config`, `rspack.config`, `rsbuild.config`, `craco.config`,
-    else the one a script names after `--config`; object | function
-  - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco,
-    `resolve.modules`
+    object | function
+  - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco
   - `DefinePlugin`, `EnvironmentPlugin`, `source.define`: applied; other values
     than literals, names and objects: named in note
   - `alias` of `package.json` (Parcel)
@@ -58,23 +57,19 @@
   - applied: `env`, `basePath`, `NEXT_PUBLIC_*` it sets in `process.env`,
     `sassOptions` (`additionalData`, include + load paths),
     `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
-  - `compiler.define`; `reactCompiler`: off unless set, options passed on
-  - named in note: `compiler.styledComponents` | `emotion`,
-    `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
+  - `reactCompiler`: off unless set, options passed on
+  - named in note: `compiler.styledComponents` | `emotion`
+    | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
   - webpack builds that `webpack()` starts by itself: not run
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
-- broken `.json` | `postcss.config`: error with file, `.json` also with line
-- own file lacks an export that is imported, `import()` of a missing package:
-  note
 - `.jsx` + `.tsx` in Vue projects, never React's runtime
   - project's `@vitejs/plugin-vue-jsx`; missing: error with install command
 - `process.exit()` in `next.config` or `vite.config`: counts as failed to load
-- built `.js` of the repository with source map, inline or beside it: findings
-  name the source
+- built `.js` of the repository with source map: findings name the source
   - map is no valid JSON: ignored
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
@@ -88,7 +83,7 @@
     `BUN_PUBLIC_*` too
   - `PUBLIC_URL`: empty unless set
 - example value of `*_URL` that is no address: `https://example.invalid`
-- Parcel, `dotenv-webpack`: every name of the `.env` files the code reads
+- Parcel: every name of the `.env` files the code reads
 - public names only `.env.development` sets: its values, note names them
 - names no `.env` file sets: values of `.env.example` | `.sample` | `.template`
   (app and workspace root), in both; note

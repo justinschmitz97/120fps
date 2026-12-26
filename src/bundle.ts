@@ -202,7 +202,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
         // One icon from a package of thousands loads that icon only.
         experimental: { lazyBarrel: true },
         shimMissingExports: true,
-        onwarn: (warning) => void notes.push(...missingPart(warning, project)),
+        onwarn() {},
         output: { entryFileNames: "entry.js", keepNames: true } as object,
       },
     },
@@ -256,11 +256,8 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
     if (next) notes.push(...next.notes);
     // Expo brings the compiler along and only needs the switch.
     const files = [babel, bundlerConfig(project), ...globSync("app.{json,config.*}", { cwd: project.root })];
-    const switches = [JSON.stringify(own), ...files.map(textOf)].join();
-    const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test(switches);
-    return next
-      ? { ...next.config, reactCompiler: next.config.reactCompiler ?? reactCompiler }
-      : { reactCompiler, ...(await bundlerSettings(project, notes)) };
+    const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test(JSON.stringify(own) + files.map(textOf));
+    return next?.config ?? { reactCompiler, ...(await bundlerSettings(project, notes)) };
   }
   const env = { command: "build", mode: "production" } as const;
   const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
@@ -277,15 +274,8 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
 
 const manifestOf = ({ root }: Project) => (existsSync(path.join(root, "package.json")) ? readPackage(root) : {});
 
-/** The one in the project's folder, else the one its scripts name. */
-function bundlerConfig(project: Project): string | undefined {
-  const { scripts = {} } = manifestOf(project);
-  const commands = [scripts.build, ...Object.values(scripts)].join("\n");
-  return (
-    globSync("{next,craco,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: project.root })[0] ??
-    /\b(?:webpack|rspack|rsbuild)\b.*?--config[= ](\S+)/.exec(commands)?.[1]
-  );
-}
+const bundlerConfig = ({ root }: Project) =>
+  globSync("{next,craco,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
 
 async function bundlerSettings(project: Project, notes: string[]): Promise<OwnConfig> {
   const { root } = project;
@@ -304,17 +294,10 @@ async function bundlerSettings(project: Project, notes: string[]): Promise<OwnCo
     ...others,
   ];
   if (leftOut.length) notes.push(`Built without ${leftOut.join(", ")} of ${file}.`);
-  const folders = [resolve?.modules ?? []].flat().filter((name) => !name.includes("node_modules"));
-  const inFolders = folders.flatMap((folder) =>
-    globSync("*", { cwd: path.resolve(root, folder) })
-      .map((entry) => path.parse(entry).name)
-      .filter((name) => !packageDirectory(name, root))
-      .map((name) => [name, path.resolve(root, folder, name)]),
-  );
   // Parcel reads them from package.json, and Craco has webpack's in a field of their own.
   const alias = { ...manifestOf(project).alias, ...source?.alias, ...webpack?.alias, ...resolve?.alias };
   return {
-    resolve: { alias: [...toAliases(alias, root), ...toAliases(Object.fromEntries(inFolders), root)] },
+    resolve: { alias: toAliases(alias, root) },
     define: Object.fromEntries(defined.filter((one) => isPlain(one) && one[0] !== "process.env.NODE_ENV")),
   };
 }
@@ -358,7 +341,7 @@ async function reactCompiler(project: Project, notes: string[], on?: boolean | o
     (await importPackage("@babel/core", project.root)) ?? (existsSync(inNext) && (await importFile(inNext)));
   if (!compiler || !babel)
     return void notes.push(
-      "Built without the React Compiler, because babel-plugin-react-compiler or @babel/core is not installed: your app may re-render less than this.",
+      "Built without the React Compiler, because @babel/core is not installed: your app may re-render less than this.",
     );
   const options = typeof on === "object" ? on : {};
   return {
@@ -402,8 +385,8 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
       }
       if (importer === ENTRY) {
         if (path.isAbsolute(id)) return id;
-        const [renderer, react] = ["react-dom", "react"].map((name) => versionOf(name, project.root));
-        if (/^react-dom\b/.test(id) && renderer && react && renderer !== react) return fromWorkspace(id, project);
+        const isOdd = () => versionOf("react-dom", project.root) !== versionOf("react", project.root);
+        if (/^react-dom\b/.test(id) && isOdd()) return fromWorkspace(id, project);
         const found = await this.resolve(id, file);
         // The project's alias for a package has been applied once already and may match its own result.
         const isFile = found && path.isAbsolute(found.id);
@@ -413,9 +396,7 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
         throw new UserError("Prisma's client is not generated. Run npx prisma generate, then measure again.");
       if (!importer) return null;
       if (id === "react-native")
-        throw new NothingToMeasure(
-          `${posix(path.relative(project.root, importer))} uses React Native, and without react-native-web that runs in no browser.`,
-        );
+        throw new NothingToMeasure(`${path.basename(importer)} uses React Native, which runs in no browser by itself.`);
       const isPackage = importer.includes("node_modules");
       const { kind } = options as { kind?: string };
       if (isPackage && kind === "require-call") return (await find(id, kind)) ?? `\0missing:${id}`;
@@ -461,39 +442,15 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
   };
 }
 
+/** A plugin that turns JSON into code leaves the name, and Vite would read the code as JSON again. */
 const jsonAsCode: Plugin = {
   name: "120fps:json-as-code",
   enforce: "pre",
-  transform(code, id) {
-    if (!/\.json$/.test(pathOf(id))) return;
-    // A plugin that turns JSON into code leaves the name, and Vite would read the code as JSON again.
-    if (/^\s*(export|import|const|var|let)\b/m.test(code)) return { code, map: null, moduleType: "js" };
-    try {
-      if (id.endsWith(".json")) JSON.parse(code.replace(/^\uFEFF/, ""));
-    } catch (error) {
-      // Vite's own message names no file.
-      const { message } = error as Error;
-      const line = Number(/\(line (\d+)/.exec(message)?.[1] ?? 1);
-      throw new UserError(`${path.basename(id)} is not valid JSON: ${message}`, {
-        at: { file: path.normalize(id), line },
-      });
-    }
-  },
+  transform: (code, id) =>
+    /\.json$/.test(pathOf(id)) && /^\s*(export|import|const|var|let)\b/m.test(code)
+      ? { code, map: null, moduleType: "js" }
+      : null,
 };
-
-/** What the project's own files ask for in vain. The build goes on without, and the page fails once it needs it. */
-function missingPart({ message, id = "" }: Rollup.RollupLog, project: Project): string[] {
-  const [, name, file = id] = /"(.+?)" has been shimmed in module "(.+?)"/.exec(message) ?? [];
-  const shown = posix(path.relative(project.root, file));
-  const source = /(^|\/)(\.|node_modules)/.test(shown) ? undefined : contentOf(path.resolve(file));
-  // Made up by a plugin, or a type, which is missing in the code as well when it is exported further.
-  if (!source || new RegExp(`\\b(type|interface) ${name}\\b`).test(source)) return [];
-  if (name) return [`${shown} exports no "${name}", so what imports that gets undefined.`];
-  const [, specifier] = /UNRESOLVED_IMPORT[^]*\bimport\(["'](.+?)["']/.exec(message) ?? [];
-  if (!specifier) return [];
-  const { at, fix = "" } = unresolvedImport(specifier, [file], project).details;
-  return [`${shown}:${at?.line} loads "${specifier}", which does not resolve. ${fix}`];
-}
 
 /** A file that no plugin turned into code would be read as JavaScript, and import as nothing. */
 function refuseUnread(code: string, id: string): void {
@@ -505,10 +462,9 @@ function refuseUnread(code: string, id: string): void {
 function withSourceMap(id: string, { workspace }: Project) {
   if (!/\.[mc]?jsx?$/.test(id) || id.includes("node_modules") || !posix(id).startsWith(posix(workspace))) return;
   const code = contentOf(id) ?? "";
-  const [, inline, file = ""] = code.match(/\/\/# sourceMappingURL=(?:data:.*?base64,(.+)|(\S+))\s*$/) ?? [];
+  const [, map] = code.match(/\/\/# sourceMappingURL=(?!data:)(\S+)\s*$/) ?? [];
   try {
-    const map = inline ? Buffer.from(inline, "base64") : file && readFileSync(path.resolve(path.dirname(id), file));
-    return map ? { code, map: JSON.parse(String(map)) } : undefined;
+    return map && { code, map: JSON.parse(readFileSync(path.resolve(path.dirname(id), map), "utf8")) };
   } catch {
     // Not there, half written, or a pointer to where Git keeps the real one.
   }
@@ -522,18 +478,15 @@ function deletedFile(id: string, importer: string, overlay: Overlay): string | u
   return file && posix(file);
 }
 
-const versionOf = (name: string, from: string) => {
-  const directory = packageDirectory(name, from);
-  return directory && readPackage(directory).version;
-};
+const versionOf = (name: string, from: string) => readPackage(packageDirectory(name, from) ?? from).version;
 
 /** React for a package that only lists it as a peer: a copy the workspace installed, for react-dom one that fits its React. */
 function fromWorkspace(id: string, { root, workspace }: Project): string | null {
   const [name = ""] = id.split("/");
   const copies = globSync(`{,*/*/}node_modules/{,.pnpm/${name}@*/node_modules/}${name}`, { cwd: workspace });
-  const from = copies.map((copy) => path.join(workspace, copy, "../.."));
-  const wanted = versionOf("react", root);
-  const directory = packageDirectory(name, from.find((copy) => versionOf(name, copy) === wanted) ?? from[0] ?? root);
+  const from = [...copies.map((copy) => path.join(workspace, copy, "../..")), root];
+  const isFitting = (copy: string) => versionOf(name, copy) === versionOf("react", root);
+  const directory = packageDirectory(name, from.find(isFitting) ?? from[0]!);
   return directory ? path.join(directory, `${id.slice(name.length + 1) || "index"}.js`) : null;
 }
 

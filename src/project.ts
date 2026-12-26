@@ -141,25 +141,20 @@ export function installing(specifier: string, project: Project, importer = proje
   if (installed && path.relative(installed, root).startsWith("..") && !installed.includes("node_modules")) {
     const scripts = Object.keys(readPackage(installed).scripts ?? {});
     const script = scripts.find((one) => one === "build") ?? scripts.find((one) => WRITES_FILES.test(one));
-    const next = script
-      ? `Build that package first, in ${inWorkspace(installed)}: ${manager} run ${script}`
-      : `It belongs to ${inWorkspace(installed)}. Restore the file, or correct the entry in the package.json there.`;
-    return { fix: next };
+    const folder = inWorkspace(installed);
+    if (script) return { fix: `Build that package first, in ${folder}: ${manager} run ${script}` };
+    return { fix: `It belongs to ${folder}. Restore the file, or correct the entry in the package.json there.` };
   }
   const links = foldersUpTo(workspace, root).map((folder) => path.join(folder, "node_modules", name));
   const broken = links.find((one) => lstatSync(one, { throwIfNoEntry: false }) && !existsSync(one));
-  if (broken)
-    return { fix: `Restore ${inWorkspace(path.resolve(broken, "..", readlinkSync(broken)))}, which it is linked to.` };
+  if (broken) return { fix: `Restore ${inWorkspace(path.resolve(broken, "..", readlinkSync(broken)))}, its folder.` };
   if (name in dependencies) return { fix: `Run: ${manager} install` };
   const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
   const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
-  if (sibling)
-    return { fix: `Add ${inWorkspace(sibling)} to the dependencies in package.json, then run: ${manager} install` };
+  if (sibling) return { fix: `List ${inWorkspace(sibling)} in package.json, then run: ${manager} install` };
   const folder = firstExisting(root, [name, `src/${name}`, `app/${name}`]);
-  if (folder)
-    return {
-      fix: `Map your folder in tsconfig.json, compilerOptions.paths: "${name}/*": ["./${posix(path.relative(root, folder))}/*"]`,
-    };
+  const target = folder && `"${name}/*": ["./${posix(path.relative(root, folder))}/*"]`;
+  if (target) return { fix: `Map your folder in tsconfig.json, under compilerOptions.paths: ${target}` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
   return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run: ${manager} add ${name}` } : {};
 }

@@ -71,14 +71,12 @@ function formsOf(value: string): string[] {
 
 /** Variables whose value is a secret even if it is short or a plain word. */
 const SECRET = /(^|_)(PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)/i;
-
-/** Replacing a common word, a port number or what the variable is called would garble the report, and none is a secret. */
+/** Replacing a common word, a port number or what the variable is called would garble the report. */
 const isSecret = (name: string, value: string) =>
   SECRET.test(name)
     ? !/^(true|false|test|root|admin)$/i.test(value) && !name.toLowerCase().includes(value.toLowerCase())
     : value.length >= 6 && !/^([a-z]{1,11}|[\d.]+)$/i.test(value);
-
-/** Folders outside of the project's own that Vite's `envDir` names. */
+/** What `envDir` names. */
 const envFolders = new Set<string>();
 
 /** Every form in which a secret of a `.env` file above `file` may end up in a text, the longest first. */
@@ -149,15 +147,15 @@ export function environment(
   const set = { ...load(directory, ""), ...load(project.root, "") };
   const shared = load(project.root, PUBLIC);
   const client: Record<string, string> = { ...load(directory, prefixes), ...shared };
-  const inDevelopment = { ...vite.loadEnv("development", directory, [...prefixes, ...PUBLIC]) };
-  const forDevelopment = Object.entries(inDevelopment).filter(([name]) => !(name in set));
+  const inDevelopment = vite.loadEnv("development", directory, [...prefixes, ...PUBLIC]);
   const examples = exampleEnv(project).filter(([name]) => !(name in set || name in inDevelopment));
-  const added = { ...madeUp, ...Object.fromEntries([...examples, ...forDevelopment]) };
+  const only = Object.keys(inDevelopment).filter((name) => !(name in set));
+  const added = {
+    ...madeUp,
+    ...Object.fromEntries([...examples, ...only.map((name) => [name, inDevelopment[name]!])]),
+  };
   const notes: string[] = [];
-  if (forDevelopment.length)
-    notes.push(
-      `Only .env.development sets ${forDevelopment.map(([name]) => name).join(", ")}, so its values were taken.`,
-    );
+  if (only.length) notes.push(`Only .env.development sets ${only.join(", ")}, so its values were taken.`);
   if (examples.length) notes.push("Took the variables no .env file sets from the .env example.");
   const invented = Object.keys(madeUp).filter((name) => !(name in client) && added[name] === madeUp[name]);
   if (invented.length)
@@ -169,9 +167,8 @@ export function environment(
     .map(([name, value]) => [`import.meta.env.${name}`, JSON.stringify(value)]);
   // Create React App sets it to nothing, and components put it in front of every path.
   const processEnv: Record<string, string> = { ...added, PUBLIC_URL: "", ...shared };
-  // Parcel and dotenv-webpack put in every variable that the code names.
-  const isWhole = ["parcel", "dotenv-webpack"].some((name) => name in project.dependencies);
-  const named = Object.entries(isWhole ? set : {}).filter(([name]) => /^\w+$/.test(name));
+  // Parcel puts in every variable that the code names.
+  const named = Object.entries("parcel" in project.dependencies ? set : {}).filter(([name]) => /^\w+$/.test(name));
   const inlined = [...importMeta, ...named.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])];
   return { processEnv, inlined: Object.fromEntries(inlined), prefixes, notes };
 }

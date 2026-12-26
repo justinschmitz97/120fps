@@ -217,6 +217,9 @@ function useScratch(): string {
     const pid = Number(/^120f(\d+)-/.exec(name)?.[1]);
     if (pid && !isAlive(pid)) remove(path.join(temp, name));
   }
+  // Each run adds the project's config, which Vite gives another name every time.
+  const cache = path.join(temp, "120fps-compile-cache");
+  if (existsSync(cache) && readdirSync(cache, { recursive: true }).length > 400) remove(cache);
   const own = mkdtempSync(path.join(temp, `120f${process.pid}-`));
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = own;
   return own;

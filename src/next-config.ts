@@ -74,7 +74,7 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
     const turbopack = config.turbopack ?? config.experimental?.turbo;
     const leftOut = [
       ...(webpack ? [] : ["webpack()"]),
-      ...["styledComponents", "emotion"].filter((name) => config.compiler?.[name]),
+      ...["styledComponents", "emotion", "define"].filter((name) => config.compiler?.[name]),
       ...(config.experimental?.swcPlugins ? ["swcPlugins"] : []),
       ...(webpack?.plugins.length ? ["webpack plugins"] : []),
       ...otherLoaders([webpack?.module.rules, turbopack?.rules]),
@@ -89,14 +89,9 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
       notes,
       config: {
         resolve: { alias: toAliases({ ...webpack?.resolve.alias, ...turbopack?.resolveAlias }, root) },
-        define: Object.fromEntries(
-          [
-            ...defined.map(([name, value]) => [`process.env.${name}`, value] as const),
-            ...Object.entries(config.compiler?.define ?? {}),
-          ].map(([name, value]) => [name, JSON.stringify(value)]),
-        ),
+        define: Object.fromEntries(defined.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])),
         css: { preprocessorOptions: { scss: sass, sass } },
-        reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler) as boolean | object | undefined,
+        reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler ?? false) as boolean | object,
       },
     };
   } finally {

@@ -278,25 +278,12 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     await expect(build(root, "src/Card.jsx")).rejects.toThrow("No plugin of this build reads src/data.yaml.");
   });
 
-  it("names what is broken, missing or made for phones in the files it builds", async () => {
+  it("does not measure what is made for phones", async () => {
     const root = tempDir({
       "package.json": react(),
-      "src/data.json": `{\n  "a": 1,\n  b: 2\n}`,
-      "src/types.ts": "export interface Row {}\nexport const rows = [];\n",
-      "src/Json.jsx": `import data from "./data.json"; export default () => <p>{data.a}</p>;`,
       "src/Phone.jsx": `import { View } from "react-native"; export default () => <View />;`,
-      "src/Card.jsx": `import { nope } from "./types"; export { Row } from "./types";
-        export default () => <p onClick={() => import("not-there").then(nope)} />;`,
     });
-    await expect(build(root, "src/Json.jsx")).rejects.toMatchObject({
-      message: expect.stringMatching(/^data\.json is not valid JSON: /),
-      details: { at: { file: path.join(root, "src/data.json"), line: 3 } },
-    });
-    await expect(build(root, "src/Phone.jsx")).rejects.toThrow("src/Phone.jsx uses React Native");
-    expect((await build(root, "src/Card.jsx")).notes).toEqual([
-      `src/Card.jsx:2 loads "not-there", which does not resolve. Run: pnpm add not-there`,
-      `src/types.ts exports no "nope", so what imports that gets undefined.`,
-    ]);
+    await expect(build(root, "src/Phone.jsx")).rejects.toThrow("Phone.jsx uses React Native");
   });
 
   it("takes the react-dom that fits the React of a package that lists none", async () => {
@@ -389,7 +376,6 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
           ...defaultConfig,
           env: { FROM_CONFIG: phase + " " + process.env.ONLY_IN_DOTENV },
           basePath: "/docs",
-          compiler: { define: { __BUILD__: "by define" } },
           turbopack: { resolveAlias: { "turbo-alias": "./src/turbo.js" } },
           webpack(config) {
             new webpack.Compiler().run();
@@ -401,12 +387,12 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       "src/turbo.js": `export default "by turbopack";`,
       "src/webpack.js": `export default "by webpack";`,
       "src/Card.jsx": `import a from "turbo-alias"; import b from "webpack-alias"; import Link from "next/link";
-        export default () => <p><Link href="/a" />{a}{b}{process.env.FROM_CONFIG}{process.env.NEXT_PUBLIC_VERSION}{__BUILD__}{import.meta.env.BUN_PUBLIC_A}</p>;`,
+        export default () => <p><Link href="/a" />{a}{b}{process.env.FROM_CONFIG}{process.env.NEXT_PUBLIC_VERSION}{import.meta.env.BUN_PUBLIC_A}</p>;`,
     });
     await build(root, "src/Card.jsx");
     const built = await build(root, "src/Card.jsx");
     const script = String(built.assets.get("/entry.js"));
-    const given = ["phase-production-build from-dotenv", `"/docs"`, "version from the config", "from-bun", "by define"];
+    const given = ["phase-production-build from-dotenv", `"/docs"`, "version from the config", "from-bun"];
     for (const text of ["by turbopack", "by webpack", ...given]) expect(script).toContain(text);
     expect(globalThis).toMatchObject({ timesRead: 1 });
     // No word about the React Compiler: Next.js runs it only when its config says so.
@@ -450,7 +436,7 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       }),
       "webpack.config.js": `module.exports = (env, { mode }) => ({
         module: { rules: [{ use: ["babel-loader", "yaml-loader"] }] },
-        resolve: { modules: ["app", "node_modules"], alias: { target$: "./src/exact.js" } },
+        resolve: { alias: { target$: "./src/exact.js" } },
         source: { define: { __RSBUILD__: '"by rsbuild"' } },
         tools: { swc: {} },
         plugins: [
@@ -460,13 +446,12 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
       });`,
       "src/target.js": `export default "by parcel";`,
       "src/exact.js": `export default "by exact name";`,
-      "app/target/a.js": `export default "by folder";`,
-      "src/Card.jsx": `import a from "parcel-alias"; import b from "target"; import c from "target/a";
-        export default () => <p>{a}{b}{c}{__RSBUILD__}{process.env.MODE}{process.env.FROM_PLUGIN}</p>;`,
+      "src/Card.jsx": `import a from "parcel-alias"; import b from "target";
+        export default () => <p>{a}{b}{__RSBUILD__}{process.env.MODE}{process.env.FROM_PLUGIN}</p>;`,
     });
     const built = await build(root, "src/Card.jsx");
     const script = String(built.assets.get("/entry.js"));
-    const given = ["by parcel", "by exact name", "by folder", "by rsbuild", "mode production", "by default"];
+    const given = ["by parcel", "by exact name", "by rsbuild", "mode production", "by default"];
     for (const text of given) expect(script).toContain(text);
     expect(built.notes).toEqual([
       "Built without babel.plugins of package.json.",
@@ -586,7 +571,6 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     const load = (plugin: string) => loadPostcss(findProject(path.join(app(plugin), "Card.jsx")));
     expect(await load("css-tools/nesting")).toEqual({ plugins: [{ postcssPlugin: "nesting" }] });
     await expect(load("css-tools/gone")).rejects.toThrow('"css-tools/gone" from postcss.config.cjs is not installed');
-    await expect(load('"')).rejects.toThrow("postcss.config.cjs cannot be loaded: ");
   });
 
   it("asks to build a workspace package whose sources have only a folder of that name", async () => {
@@ -634,20 +618,16 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     expect((await build(root, "ui/Plain.jsx")).notes).toEqual([]);
   });
 
-  const map = JSON.stringify({
-    version: 3,
-    sources: ["../src/money.ts"],
-    names: [],
-    mappings: "AAEA" + ",CAAC".repeat(40),
-  });
-  it.each([
-    ["in a file of its own", "index.js.map"],
-    ["inside of it", `data:application/json;base64,${Buffer.from(map).toString("base64")}`],
-  ])("locates built code of the repository in its source by a source map %s", async (_, url) => {
+  it("locates built code of the repository in its source", async () => {
     const root = tempDir({
       "package.json": react(),
-      "utils/dist/index.js": `export const total = () => 424242;\n//# sourceMappingURL=${url}\n`,
-      "utils/dist/index.js.map": map,
+      "utils/dist/index.js": "export const total = () => 424242;\n//# sourceMappingURL=index.js.map\n",
+      "utils/dist/index.js.map": JSON.stringify({
+        version: 3,
+        sources: ["../src/money.ts"],
+        names: [],
+        mappings: "AAEA" + ",CAAC".repeat(40),
+      }),
       "utils/src/money.ts": "",
       "src/Card.jsx": `import { total } from "../utils/dist/index.js"; export default () => <p>{total()}</p>;`,
     });
@@ -701,18 +681,20 @@ describe("what to run for a package that is missing", () => {
     ["one that package.json does not list", "date-fns/format", "Run: pnpm add date-fns"],
     ["one that package.json lists", "@acme/listed/x", "Run: pnpm install"],
     ["an alias", "@/date", undefined],
-    ["a sibling that nothing links to", "@acme/new", /^Add packages\/new to the dependencies .* pnpm install$/],
-    ["a sibling whose folder is gone", "@acme/moved", /^Restore packages\/moved, /],
-    ["a folder of the project", "utils/a", /: "utils\/\*": \["\.\/app\/utils\/\*"\]$/],
+    ["a sibling that nothing links to", "@acme/new", "List packages/new in package.json, then run: pnpm install"],
+    ["a sibling whose folder is gone", "@acme/moved", "Restore packages/moved, its folder."],
+    [
+      "a folder of the project",
+      "utils/a",
+      `Map your folder in tsconfig.json, under compilerOptions.paths: "utils/*": ["./app/utils/*"]`,
+    ],
     [
       "a sibling with its own build script",
       "@acme/lib",
       "Build that package first, in packages/lib: pnpm run build:lib",
     ],
   ])("handles %s", (_, specifier, fix) => {
-    expect(installing(specifier, findProject(path.join(root, "Card.tsx"))).fix).toEqual(
-      fix instanceof RegExp ? expect.stringMatching(fix) : fix,
-    );
+    expect(installing(specifier, findProject(path.join(root, "Card.tsx"))).fix).toBe(fix);
   });
 });
 

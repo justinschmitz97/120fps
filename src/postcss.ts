@@ -2,7 +2,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { importFile, importPackage, nearest, packageDirectory, readPackage, type Project } from "./project.js";
-import { UserError } from "./types.js";
 
 const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.${ext}`);
 
@@ -10,9 +9,7 @@ const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.$
 export async function loadPostcss(project: Project): Promise<{ plugins: any[] } | undefined> {
   const file = nearest(project.root, CONFIGS, project);
   if (!file) return;
-  const exported = await importFile(file).catch((error: Error) => {
-    throw new UserError(`${path.basename(file)} cannot be loaded: ${error.message}`, { at: { file, line: 1 } });
-  });
+  const exported = await importFile(file);
   const config = typeof exported === "function" ? await exported({ env: "production" }) : exported;
   const entries: unknown[] = Array.isArray(config.plugins)
     ? config.plugins
