@@ -106,6 +106,7 @@
   - images of `gatsby-plugin-image`: empty boxes of their size
 - Next.js + Nuxt routes
   - parameters: `[name]` below `app` | `pages` = `"1"`, `[...name]` = `["1"]`
+    - `[lang]`, `[locale]` = `"en"`
   - `usePathname`: route of file's own folder, else `/`; other names: undefined
 - Vue Router: each `:name` of `path: "…"` in files or folders named `*rout*`,
   and of `pages/[name].vue`, is `"1"`

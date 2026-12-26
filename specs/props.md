@@ -12,20 +12,27 @@ First match wins:
 3. made up from prop types by TypeScript checker
 
 - `Table.tsx#Row`: looks for `Row.120fps.tsx` and `Row.stories.tsx`
+  - `#default`: files are named after the component's file
 
 - `preview.meta().story()` of Storybook 10 like story objects
 - array exports, exports in `excludeStories`: no stories
+- preview's decorators, loaders, `initialGlobals`: not run, with note
 - broken story: skipped; none renders → made up props, with note
 - made up props throw or render nothing → required props only → every
   optional boolean `true`
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
 - `Card` shows no text and nothing painted, file has ≥ 2 more exports
   `Card…`: `skip`, names parts + file to write
+- same for ≤ 5 nodes around a lone `ReactNode` child, when parts are named
+  `…Content`, `…Item`, `…Header`, `…Title`, `…Trigger`, `…Fallback`
 
 ## made up values
 
 - strings and numbers follow prop name: `email`, `year`, `createdAt`, …
-  - `amount`, `price`, `total`, `cost` as text: a number
+  - snake_case reads like camelCase
+  - `query`, `search`, `filter`, `keyword` text: empty, so rows stay
+  - `amount`, `price`, `total`, `cost`, `balance`, `qty`, `min`, `max` as
+    text: a number
   - `month`: `2024-03`; `href`: absolute URL, `link`, `path`, `to`: `#`
   - `from` and `to` in one object, both text: dates
 - lists: 20 entries, 3 below top level; ids, links and URLs unique
@@ -47,11 +54,13 @@ First match wins:
     per field of row type, else `id`, `name`, `status`; version 9 with project's
     exported `features`
 - component types: small svg icon; `ReactNode`: text
+- global `JSX.Element`, `React.ReactElement`: an element, whatever `jsx` says
+- `labels` of a package type is filled, as charts draw nothing without it
 - Sanity `_ref`: an image reference
-- `open`, `visible`, `show`, `expanded`: `true`
+- `open`, `visible`, `show`, `expanded`, `openPopover`, `isModalOpen`: `true`
 - optional booleans and literal unions: not set, see variants
 - never set if optional: `ref`, `key`, `as`, `className`, `style`, `error`,
-  `aria-*`, `data-*`
+  `*Error`, `*ErrorMessage`, `aria-*`, `data-*`
 - optional props declared by package: left out, except `children`
 - optional prop with default in code: default stays
   - except `[]`, `{}`, `""`, `null`, `open` and its kind
@@ -63,7 +72,8 @@ First match wins:
 - code of `memo()` and `forwardRef()` components is read through the wrapper
 - use decides shape: call, list method, component tag, field access
 - `Object.keys|values|entries(x)`: object with 20 entries
-- compared literals are given: `x === "a"`, `switch (x) { case "a": }`
+- compared literals are given: `x === "a"`, `switch (x) { case "a": }`,
+  `xs.includes("a")` for a plural name
   - list items take them in turn; blank ones and `id`, `key`, `length` not
 - rest: guessed from name, else value that answers any property
   - list items do both: `message 1` as text, and any field that is read
