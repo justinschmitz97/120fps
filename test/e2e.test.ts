@@ -1053,7 +1053,7 @@ export default function Studio() {
 }
 `,
       "Close.tsx": effect("window.close();"),
-      "Frame.tsx": `export const Frame = ({ gap = 1 }: { gap?: number }) => <div style={{ padding: gap }} />;
+      "Frame.tsx": `export const Frame = ({ children }: { children?: import("react").ReactNode }) => <div>{children}</div>;
 export const FrameTitle = () => <b>Title</b>;
 export const FrameBody = () => <p>Body</p>;
 `,

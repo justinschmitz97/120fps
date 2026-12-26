@@ -104,6 +104,16 @@ export class Loader {
       // The first scene is the typical one; a clearly slower one is where the problem is.
       const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
       const chosen = slowest.cost > typical.cost * 1.25 + 4 ? slowest : typical;
+      // `<Card>` or `<Tabs>` around a made-up text is no scene of its parts.
+      const { parts = [], props } = this.made;
+      const hasSlots =
+        parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
+      const isFrame =
+        hasSlots && chosen.nodes <= 5 && props.every(([name, value]) => name === "children" && value === '"Text"');
+      if (isFrame && !input.sidecar && !input.stories) {
+        await stage.close();
+        throw this.explain(input);
+      }
       stage.scene = chosen.index;
       await this.describe(input, stage, scenes, chosen);
       return { stage, nodes: chosen.nodes, input };
