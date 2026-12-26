@@ -32,7 +32,7 @@
   - < 1.5 times over it: garbage collected, looked at once more
   - page busy > 0.7 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
-  parts, unless a request is open
+  parts, unless something threw or a request is open
 - then one note, unless file name says so, such as `Skeleton.tsx`:
   - only a loading state; not when a request is open, which has its own note
   - only a request to sign in, without fields

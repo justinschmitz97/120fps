@@ -265,9 +265,10 @@ export class Loader {
       let cost = Infinity;
       for (let round = 1; round <= 3; round++) {
         cost = Math.min(cost, (await stage.cost(() => stage.step("render", index))).total);
-        // A lazy component may still be on its way; a request that nobody answers is not.
-        const seen = await lookAt(stage, index + round === 1 && !stage.requests.size);
         const thrown = await stage.takeErrors();
+        // A lazy component may still be on its way; what threw, or a request that nobody answers, is not.
+        const seen = await lookAt(stage, index + round === 1 && !thrown.length && !stage.requests.size);
+        thrown.push(...(await stage.takeErrors()));
         await stage.step("unmount");
         thrown.push(...(await stage.takeErrors()));
         error ??= thrown[0];

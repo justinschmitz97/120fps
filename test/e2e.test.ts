@@ -1003,6 +1003,12 @@ export default function Studio() {
       "Account.tsx": "export default () => <p>Please sign in to see your account.</p>;\n",
       "Bare.tsx": "export default () => <div><div /></div>;\n",
       "Black.tsx": `export default () => <div style={{ background: "#000", height: 9 }} />;\n`,
+      // Nobody waits for more of it, so its request is never seen.
+      "Broken.tsx": `export default function Broken(): string {
+  setTimeout(() => fetch("/late"), 900);
+  throw new Error("no rows");
+}
+`,
       "Close.tsx": effect("window.close();"),
       "Frame.tsx": `export const Frame = ({ gap = 1 }: { gap?: number }) => <div style={{ padding: gap }} />;
 export const FrameTitle = () => <b>Title</b>;
@@ -1060,6 +1066,7 @@ export default function Sdk() {
       ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
+      ["Broken.tsx error 0", '"no rows" 3'],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Late.tsx pass 3"],
