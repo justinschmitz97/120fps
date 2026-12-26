@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Plugin, UserConfig } from "vite";
 import { exportsOf } from "./compare.js";
 import { contentOf, filesIn } from "./env.js";
-import { keepFiles, withoutExit } from "./guard.js";
+import { withoutExit } from "./guard.js";
 import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, type Project } from "./project.js";
 import { routeOf } from "./shims.js";
 
@@ -55,11 +55,10 @@ export const addColors = async () => {
   document.head.append(Object.assign(document.createElement("style"), { textContent: \`:root{\${rules.join("")}}\` })); };`;
 
 /** What `nuxt.config` hands to Sass and Less, like the variables every component may use. */
-export async function nuxtStyleOptions(vite: typeof import("vite"), { root, workspace }: Project, notes: string[]) {
+export async function nuxtStyleOptions(vite: typeof import("vite"), { root }: Project, notes: string[]) {
   const file = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
   // Run only for them: the rest of the config needs Nuxt.
   if (!file || !contentOf(file)!.includes("preprocessorOptions")) return;
-  keepFiles(workspace);
   try {
     Object.assign(globalThis, { defineNuxtConfig: (config: object) => config });
     const loaded = await withoutExit(vite.loadConfigFromFile({} as never, file, root, "silent"));
