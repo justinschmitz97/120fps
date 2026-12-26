@@ -1,4 +1,5 @@
 // Runs in the page before any other script, sent there as text by browser.ts: only types can be imported.
+import type { Overview } from "./fibers.js";
 
 export interface RenderRecord {
   type: number;
@@ -35,19 +36,14 @@ export interface Scene {
   view?: unknown;
 }
 
-/** Render the scene with this list prop (or count) at another size. */
-export interface Size {
-  key: string;
-  count: number;
-}
-
 export interface Adapter {
   /** Builds scenes from the JS source the props synthesizer emits; the first `fallbacks` are attempts at the same thing. */
   addScenes(source: string, fallbacks: number): void;
   scaleKey(scene: number): string | undefined;
   /** An excerpt of the scene's props. */
   given(scene: number): Record<string, unknown> | undefined;
-  render(scene: number, size?: Size): void;
+  /** `size`: with this list prop (or count) at another size. */
+  render(scene: number, size?: { key: string; count: number }): void;
   update(): void;
   unmount(): void;
 }
@@ -71,12 +67,12 @@ interface State {
   adapter: Adapter;
   types: Function[];
   commits: Commit[] | null;
-  /** Reports what an error boundary has caught. */
   reportCaught(): void;
-  /** The component that renders the most siblings, and how many. */
-  longestList(): { type: number; count: number };
-  /** Intervals and global listeners that were not taken back yet. */
-  handles: Map<unknown, { kind: string; stack: string }> | null;
+  longestList(): Overview;
+  /** Intervals and global listeners that were not taken back yet, each with its kind and the stack that started it. */
+  handles: Map<unknown, string> | null;
+  /** What is due and how often it ran, by what started it; only while looking for what keeps running. */
+  timers?: { runs: Record<string, number>; stopped: string[]; due: Record<string, string> };
 }
 
 export type Page = State & typeof api;
@@ -88,8 +84,7 @@ declare global {
   }
 }
 
-const look = { domNodes, lacks, unknownTags, handlersOf, labelOf };
-const api = { ...look, report, takeErrors, settle, finishAnimations, step };
+const api = { domNodes, lacks, unknownTags, handlersOf, labelOf, report, takeErrors, settle, finishAnimations, step };
 const empty = { errors: [], notes: [], scenes: [], types: [], commits: null, handles: null, measured: null };
 const fps = (window.__fps = { ...api, ...empty, ready: false, isLive: true, isLate: false } as unknown as Page);
 
@@ -102,7 +97,6 @@ function quote(text: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .replaceAll('"', "'");
-  // Short enough that nobody who cuts messages at 200 cuts off the closing mark.
   return line && `"${line.length > 196 ? `${line.slice(0, 195)}…` : line}"`;
 }
 
@@ -155,7 +149,7 @@ window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
 }) as typeof setTimeout;
 window.setInterval = ((...args: Parameters<typeof setInterval>) => {
   const id = startInterval(...args);
-  fps.handles?.set(id, { kind: "setInterval", stack: new Error().stack ?? "" });
+  fps.handles?.set(id, `setInterval ${new Error().stack}`);
   return id;
 }) as typeof setInterval;
 // The two are interchangeable.
@@ -212,13 +206,12 @@ function frame(): Promise<void> {
     requestFrame((time) => {
       const due = callbacks;
       callbacks = new Map();
-      for (const callback of due.values()) {
+      for (const callback of due.values())
         try {
           callback(time);
         } catch (error) {
           report(error);
         }
-      }
       draw();
       done();
     }),
@@ -250,6 +243,7 @@ async function finishAnimations(): Promise<void> {
   if (running.length) await settle();
 }
 
+type Size = Parameters<Adapter["render"]>[1];
 async function step(action: "render" | "update" | "unmount", scene = 0, size?: Size): Promise<void> {
   const act = () => {
     fps.adapter[action](scene, size);
@@ -310,7 +304,6 @@ function unknownTags(): string[] {
 }
 
 const CONTAINERS = "dialog,[role$=dialog],[role=listbox],[role=menu],[role=tablist],ul,ol,table";
-/** What a user would call this control. */
 function labelOf(element: Element): string {
   const field = element as HTMLInputElement;
   const ids = element.getAttribute("aria-labelledby")?.split(" ") ?? [];
@@ -351,10 +344,8 @@ function listenerKey(target: EventTarget, type: string, listener: object, option
 EventTarget.prototype.addEventListener = function (type, listener, options) {
   const target = this ?? window;
   const once = typeof options === "object" && (options?.once || options?.signal);
-  if (fps.handles && listener && !once && isGlobal(target)) {
-    const handle = { kind: `"${type}" listener`, stack: new Error().stack ?? "" };
-    fps.handles.set(listenerKey(target, type, listener, options), handle);
-  }
+  if (fps.handles && listener && !once && isGlobal(target))
+    fps.handles.set(listenerKey(target, type, listener, options), `"${type}" listener ${new Error().stack}`);
   if (!listeners.has(target)) listeners.set(target, new Map());
   // Vue keeps the handler of its template inside of one of its own.
   listeners.get(target)!.set(type, (listener as { value?: unknown } | null)?.value ?? listener);
@@ -367,7 +358,6 @@ EventTarget.prototype.removeEventListener = function (type, listener, options) {
   unlisten.call(target, type, listener, options);
 };
 
-/** Everything that listens here, by event name. */
 function handlersOf(target: EventTarget): [name: string, handler: unknown][] {
   const react = Object.keys(target).find((name) => /^__react(Props|EventHandlers)\$/.test(name));
   const props = Object.entries((react && Reflect.get(target, react)) || {});

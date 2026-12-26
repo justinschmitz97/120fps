@@ -31,17 +31,9 @@ export async function start(harness: VueHarness): Promise<void> {
   const tick = shallowRef(0);
   // The app and its plugins stay, so that they are not part of the scene's cost.
   const shown = shallowRef(() => null);
-  const app = createApp({
-    render: () => (
-      void tick.value,
-      around.reduceRight(
-        (inner, [component, props]) =>
-          () =>
-            h(component, props, { default: inner }),
-        shown.value,
-      )()
-    ),
-  });
+  const draw = ([outermost, ...others] = around): Any =>
+    outermost ? h(outermost[0], outermost[1], { default: () => draw(others) }) : shown.value();
+  const app = createApp({ render: () => (void tick.value, draw()) });
   app.config.errorHandler = (error: unknown) => window.dispatchEvent(new ErrorEvent("error", { error }));
   for (const install of harness.install) install(app, (...surrounding) => around.push(surrounding));
   // Only for the component itself: around its children it would hide everything while one of them waits for the network.

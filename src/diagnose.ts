@@ -33,12 +33,7 @@ export type Candidate = Omit<Finding, "metric">;
 export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
   Math.max(fails ? 1 : 5, relevantMs, cost.total * MIN_SHARE);
 
-/** Explains where the time of one metric goes. */
-export async function diagnose(
-  stage: Stage,
-  subject: Subject,
-  strictness = 1,
-): Promise<{ causes: Finding[]; rest?: string }> {
+export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const { name, cost: measured, fails, prepare, work } = subject;
   const needed = limitOf(subject) * strictness;
   const profiled = await profile(stage, work, prepare, needed / (measured.total - measured.layout));
@@ -62,7 +57,7 @@ export async function diagnose(
       types: types.map((type) => ({ name: type.name, code: type.toString() })),
       // The scene of a story or sidecar may hand it new props each time.
       self: scenes[scene]?.view ? -1 : types.indexOf(measured!),
-      page: window.__fps.longestList() as Overview,
+      page: window.__fps.longestList(),
     };
   }, stage.scene);
   const components = types.map(({ name, code }) => {

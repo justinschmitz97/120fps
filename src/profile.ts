@@ -52,19 +52,12 @@ const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
 const MAX_GAP = 5000;
 
+type Step = (stage: Stage) => Promise<unknown>;
 /** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. */
-export async function profile(
-  stage: Stage,
-  work: (stage: Stage) => Promise<unknown>,
-  prepare: (stage: Stage) => Promise<unknown> = async () => {},
-  limit = 0,
-): Promise<Profiled> {
+export async function profile(stage: Stage, work: Step, prepare: Step = async () => {}, limit = 0): Promise<Profiled> {
   const { cdp, bundle } = stage;
   const { factor } = stage.device;
-  const hot = new Map<
-    string,
-    Omit<Culprit, "via"> & { time: number; via: Map<string, number>; lines: Map<number, number> }
-  >();
+  const hot = new Map<string, Culprit & { time: number; calls: Map<string, number>; lines: Map<number, number> }>();
   const packages = new Map<string, number>();
   const inclusive = new Map<string, number>();
   const importOf = (name: string) => (FRAMEWORK.test(name) ? name : (bundle.packages.get(name)?.through ?? name));
@@ -123,25 +116,25 @@ export async function profile(
       if (!culprit) continue;
       const { name, at, via } = culprit;
       const key = `${at.file}:${at.line}:${name}`;
-      const entry = hot.get(key) ?? { ...culprit, time: 0, via: new Map(), lines: new Map() };
+      const entry = hot.get(key) ?? { ...culprit, time: 0, calls: new Map(), lines: new Map() };
       hot.set(key, entry);
       entry.time += time;
-      if (via !== undefined) add(entry.via, via, time);
+      if (via !== undefined) add(entry.calls, via, time);
       else for (const line of spent) if (line.at?.file === at.file) add(entry.lines, line.at.line, line.time);
     }
   }
   await cdp.send("Profiler.disable");
   const functions = [...hot.values()]
     .sort((a, b) => b.time - a.time)
-    .map(({ time, via, lines, ...entry }) => {
-      const calls = ranked(via, time);
-      const [name] = calls.find(([, share]) => share > CLEAR_SHARE) ?? [];
-      return { ...entry, share: time / total, lines: ranked(lines, time), calls, via: name };
+    .map(({ time, ...entry }) => {
+      const calls = ranked(entry.calls, time);
+      const [via] = calls.find(([, share]) => share > CLEAR_SHARE) ?? [];
+      return { ...entry, share: time / total, lines: ranked(entry.lines, time), calls, via };
     });
   const toMs = (time: number) => (time / rounds / 1000) * factor;
-  const byImport = new Map([...packages].map(([name, time]) => [name, toMs(time)]));
+  for (const [name, time] of packages) packages.set(name, toMs(time));
   const shares = new Map(ranked(inclusive, total));
-  return { functions, ms: toMs(total), packages: byImport, shares, rendering: rendering / total };
+  return { functions, ms: toMs(total), packages, shares, rendering: rendering / total };
 }
 
 export const placeOf = (asset: string, offset: number) => `${asset}:${offset}`;

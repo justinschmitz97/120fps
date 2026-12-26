@@ -52,35 +52,33 @@ const SILENCE = Buffer.concat([
   Buffer.alloc(400, 128),
 ]);
 
+type LaunchOptions = Parameters<typeof playwright.chromium.launch>[0];
 /** `note`: why another browser than the one in `CHROME_PATH` measures. */
 async function launch(args: string[]): Promise<{ browser: Browser; note?: string }> {
-  // On Windows only the sandbox ends a frozen page together with a browser that was killed.
-  const options = { args, chromiumSandbox: process.platform === "win32" };
   const own = process.env.CHROME_PATH;
   let failure = "";
-  const noted = (browser: Browser, used: string) => {
+  const start = async (used: string, options: LaunchOptions) => {
+    const browser = await playwright.chromium.launch({ args, ...options });
     const note = `CHROME_PATH ${own} did not start (${failure}), so ${used} ${browser.version()} measured.`;
     return { browser, note: failure ? note : undefined };
   };
-  const attempts = [
-    { executablePath: own },
-    { channel: "chrome" },
-    { channel: "msedge" },
-    ...CHROMIUM_PATHS.filter(existsSync).map((executablePath) => ({ executablePath })),
+  const attempts: [used: string, options: LaunchOptions][] = [
+    ["", { executablePath: own }],
+    ["Chrome", { channel: "chrome" }],
+    ["Edge", { channel: "msedge" }],
+    ...CHROMIUM_PATHS.filter(existsSync).map((executablePath): [string, object] => ["Chromium", { executablePath }]),
   ];
-  for (const [index, attempt] of attempts.entries()) {
-    const start = (changed: object) =>
-      playwright.chromium.launch({ ...options, ...attempt, ...changed }).catch((error: Error) => {
-        // Only the user's own choice is worth a note: the others are guesses at what is installed.
-        if (!index && own) failure = causeOf(error);
-      });
-    const browser = (await start({})) ?? (options.chromiumSandbox && (await start({ chromiumSandbox: false })));
-    const used = "channel" in attempt ? { chrome: "Chrome", msedge: "Edge" }[attempt.channel!]! : "Chromium";
-    // Without the sandbox the first one may have started after all.
-    if (browser) return index ? noted(browser, used) : { browser };
-  }
+  for (const [used, options] of attempts)
+    try {
+      if (process.platform !== "win32") return await start(used, options);
+      // On Windows only the sandbox ends a frozen page together with a browser that was killed.
+      return await start(used, { ...options, chromiumSandbox: true }).catch(() => start(used, options));
+    } catch (error) {
+      // Only the user's own choice is worth a note: the others are guesses at what is installed.
+      if (own) failure ||= causeOf(error as Error);
+    }
   const problem = await download();
-  const downloaded = await playwright.chromium.launch({ args }).catch((error: Error) => {
+  return start("the downloaded Chromium", {}).catch((error: Error) => {
     const isAlpine = existsSync("/etc/alpine-release");
     // The exact version: another one would fetch another browser.
     const { version } = createRequire(import.meta.url)(PLAYWRIGHT);
@@ -91,7 +89,6 @@ async function launch(args: string[]): Promise<{ browser: Browser; note?: string
         : "Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.";
     throw new UserError(`Could not start a browser: ${problem ?? causeOf(error)}`, { kind: "setup", fix });
   });
-  return noted(downloaded, "the downloaded Chromium");
 }
 
 const CHROMIUM_PATHS = [
@@ -225,7 +222,6 @@ export interface Sample {
   total: number;
   script: number;
   layout: number;
-  /** How often the browser laid out the page. */
   layouts: number;
 }
 
@@ -233,10 +229,8 @@ export class HangError extends Error {}
 
 /** A component can loop forever, and then the page never answers again. */
 export async function withLimit<Result>(work: Promise<Result>, what: string, limit = 15_000): Promise<Result> {
-  let timer: NodeJS.Timeout;
-  const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
-  });
+  const { promise: expired, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
   return Promise.race([work, expired]).finally(() => clearTimeout(timer));
 }
 
@@ -245,7 +239,8 @@ const GROWS = "Look for a list, buffer or cache that grows with every render or 
 /** A part of a path that no person would write. */
 const SECRET = /(?<=\/)(?=[^/]*\d)(?=[^/]*[a-z])[^/.]{20,}(?=\/|$)/gi;
 
-const listed = (what: string, names: string[]) => {
+const listed = (what: string, found: Set<string>) => {
+  const names = [...found];
   const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
   return names.length ? [`${what}: ${names.slice(0, 3).join(", ")}${more}.`] : [];
 };
@@ -255,7 +250,6 @@ type Soon<Result> = Result | Promise<Result>;
 /** One loaded bundle. All costs it returns are scaled to the reference device. */
 export class Stage {
   private idle = 0;
-  /** The one that is measured. */
   scene = 0;
   private made: [source: string, fallbacks: number] = ["[]", 0];
   readonly requests = new Set<string>();
@@ -287,10 +281,8 @@ export class Stage {
   static async open(starting: Soon<Device>, building: Soon<Bundle>, maxBytes = PAGE_BYTES): Promise<Stage> {
     const newPage = async () => {
       const device = await starting;
-      const context = await device.newContext({
-        viewport: { width: 1280, height: 800 },
-        permissions: ["clipboard-read", "clipboard-write"],
-      });
+      const permissions = ["clipboard-read", "clipboard-write"];
+      const context = await device.newContext({ viewport: { width: 1280, height: 800 }, permissions });
       const page = await context.newPage();
       return { device, context, page, cdp: await context.newCDPSession(page) };
     };
@@ -326,7 +318,9 @@ export class Stage {
       const headers = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "credentialless" };
       return route.fulfill({ contentType: "text/html", body: this.bundle.html, headers });
     }
-    const asset = isOwn ? readAsset(this.bundle, pathname) : undefined;
+    const name = unescape(pathname);
+    const file = path.join(this.bundle.publicDir, name);
+    const asset = isOwn && (this.bundle.assets.get(name) ?? (isFile(file) && readFileSync(file)));
     if (asset) {
       const contentType = CONTENT_TYPES[path.extname(pathname)] ?? "application/octet-stream";
       // Without the header Chrome does not start a worker under the policy of the page.
@@ -346,12 +340,12 @@ export class Stage {
   private async watchMemory(maxBytes: number): Promise<void> {
     let isCollected = false;
     while (!this.page.isClosed()) {
-      const heap = this.cdp.send("Runtime.getHeapUsage");
+      const heap = this.cdp
+        .send("Runtime.getHeapUsage")
+        .then((size) => size.usedSize + size.embedderHeapUsedSize + size.backingStorageSize);
       // While a script runs, the page itself does not answer.
       const answer = await Promise.race([heap, sleep(700)]);
-      const size = answer ?? (await Promise.race([heap, largestProcess(this.device.browser)]));
-      const bytes =
-        typeof size === "number" ? size : size.usedSize + size.embedderHeapUsedSize + size.backingStorageSize;
+      const bytes = answer ?? (await Promise.race([heap, largestProcess(this.device.browser)]));
       // Until somebody collects it, what earlier mounts left behind counts as well.
       const mayShrink = !isCollected && bytes < maxBytes * 1.5;
       isCollected = bytes > maxBytes;
@@ -369,10 +363,8 @@ export class Stage {
   /** What the component asked for and did not get. */
   get gaps(): string[] {
     return [
-      ...listed(`No network here. To measure with data, stub fetch in ${setupName(this.bundle)} for`, [
-        ...this.requests,
-      ]),
-      ...listed("Not in the project and no network here, so what these show or do is missing", [...this.missing]),
+      ...listed(`No network here. To measure with data, stub fetch in ${setupName(this.bundle)} for`, this.requests),
+      ...listed("Not in the project and no network here, so what these show or do is missing", this.missing),
       ...this.fallout,
     ];
   }
@@ -399,10 +391,13 @@ export class Stage {
 
   /** While measuring, animations stand still: how much of them a step saw would depend on how fast this machine draws. */
   async animate(isLive: boolean): Promise<void> {
+    if (isLive) await this.run(() => window.__fps.finishAnimations());
     await this.cdp.send("Animation.setPlaybackRate", { playbackRate: Number(isLive) });
     await this.run((isLive) => {
       window.__fps.isLive = isLive;
-      return window.__fps.settle();
+      const settled = window.__fps.settle();
+      // While frames follow each other without a pause, no step would ever come to its end.
+      return isLive ? undefined : settled;
     }, isLive);
   }
 
@@ -440,12 +435,9 @@ export class Stage {
     await work();
     const after = await counters(this.cdp);
     const spent = (name: string) => (after[name]! - before[name]!) * 1000;
-    return {
-      task: spent("TaskDuration"),
-      script: spent("ScriptDuration"),
-      layout: spent("LayoutDuration") + spent("RecalcStyleDuration"),
-      layouts: after.LayoutCount! - before.LayoutCount!,
-    };
+    const layout = spent("LayoutDuration") + spent("RecalcStyleDuration");
+    const layouts = after.LayoutCount! - before.LayoutCount!;
+    return { task: spent("TaskDuration"), script: spent("ScriptDuration"), layout, layouts };
   }
 
   /** Adds the made-up scenes unless a story file or sidecar already gave whole ones. */
@@ -455,11 +447,8 @@ export class Stage {
       const { scenes, adapter, overrides } = window.__fps;
       const isComplete = scenes.length > 0;
       if (!isComplete) adapter.addScenes(source, fallbacks);
-      return {
-        names: scenes.map((scene) => scene.name),
-        given: isComplete || !!overrides,
-        fallbacks: isComplete ? 0 : fallbacks,
-      };
+      const names = scenes.map(({ name }) => name);
+      return { names, given: isComplete || !!overrides, fallbacks: isComplete ? 0 : fallbacks };
     }, this.made);
   }
 
@@ -469,17 +458,17 @@ export class Stage {
     this.cdp.on("Debugger.scriptParsed", ({ scriptId, url }) => urls.set(scriptId, url));
     const paused = new Promise<string>((resolve) =>
       this.cdp.once("Debugger.paused", ({ callFrames }) => {
-        const places = callFrames.map(({ location }) => {
-          const { scriptId, lineNumber, columnNumber = 0 } = location;
-          return `${urls.get(scriptId)}:${lineNumber + 1}:${columnNumber + 1}`;
-        });
+        const places = callFrames.map(
+          ({ location: { scriptId, lineNumber, columnNumber = 0 } }) =>
+            `${urls.get(scriptId)}:${lineNumber + 1}:${columnNumber + 1}`,
+        );
         resolve(places.join("\n"));
       }),
     );
     await this.cdp.send("Debugger.enable");
     // It never ends, or fails only once the page is replaced.
     work().catch(() => {});
-    await new Promise((done) => setTimeout(done, 1500));
+    await sleep(1500);
     await this.cdp.send("Debugger.pause");
     // Without a pause there is no place to name, and the finding stands without it.
     return locateStack(this, await withLimit(paused, "the debugger", 3000).catch(() => ""));
@@ -516,7 +505,6 @@ export class Stage {
   }
 }
 
-/** Memory of the browser's largest process, as the system sees it. */
 async function largestProcess(browser: Browser): Promise<number> {
   const session = await browser.newBrowserCDPSession();
   const { processInfo } = await session.send("SystemInfo.getProcessInfo");
@@ -540,10 +528,4 @@ export function median(values: number[]): number {
   const sorted = values.toSorted((a, b) => a - b);
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-}
-
-function readAsset({ assets, publicDir }: Bundle, pathname: string): string | Uint8Array | undefined {
-  const name = unescape(pathname);
-  const file = path.join(publicDir, name);
-  return assets.get(name) ?? (isFile(file) ? readFileSync(file) : undefined);
 }

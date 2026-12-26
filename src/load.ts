@@ -10,6 +10,7 @@ import { locateStack } from "./locate.js";
 import { measureInstead, posix, setupName, type Project } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { explainError, isProvider, ownProvider, addKnownProvider } from "./providers.js";
+import { lineOf, nodesIn, parseText } from "./syntax.js";
 import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report } from "./types.js";
 
 /** What the harness draws for it is nothing but the providers. */
@@ -59,22 +60,17 @@ function runsAtMount(node: ts.Node, calls: ts.CallExpression[]): boolean {
 /** Why a component shows nothing that only picks or changes the page. */
 function emptyBecause(file: string, project: Project): string | undefined {
   const text = readFileSync(file, "utf8");
-  const lines = text.split("\n");
-  if (/<(nuxt-?page|router-?view|outlet)\b/i.test(lines.join())) {
+  if (/<(nuxt-?page|router-?view|outlet)\b/i.test(text)) {
     const pages = sourceFiles("**/{pages,views,routes}/**/*.{vue,tsx,jsx}", project.root);
     const page = pages.find((name) => name !== file && /\b(index|home)\w*\.\w+$/i.test(name)) ?? pages[0];
     return `It only shows the page of a route, and none is open here. Measure a page${page ? `: ${COMMAND} ${argument(page)}` : "."}`;
   }
-  const scripts = /(^|<\/script>)[^]*?(<script\b[^>]*>|$)/g;
-  const code = file.endsWith(".vue") ? text.replace(scripts, (part) => part.replace(/.+/g, "")) : text;
-  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const nodes: ts.Node[] = [source];
-  for (const node of nodes) node.forEachChild((child) => void nodes.push(child));
-  const calls = nodes.filter(ts.isCallExpression);
-  const used = [...calls, ...nodes.filter(ts.isJsxOpeningLikeElement)];
+  const source = parseText(file, text);
+  const calls = nodesIn(source, ts.isCallExpression);
+  const used = [...calls, ...nodesIn(source, ts.isJsxOpeningLikeElement)];
   const away = used.find((node) => LEADS_AWAY.test(node.getText()) && runsAtMount(node, calls));
   if (!away) return;
-  const line = source.getLineAndCharacterOfPosition(away.getStart()).line + 1;
+  const line = lineOf(away);
   const [, condition] = linesUpTo({ file, line }, 4).match(/\bif \((.+)\)/) ?? [];
   return `It renders nothing, and line ${line} leads to another page${condition ? ` if ${condition}` : ""}. Set the state it checks, like a signed-in user, in ${setupName(project)} next to your package.json.`;
 }
@@ -189,7 +185,6 @@ export class Loader {
     return new UserError(error.message, { kind: "render", at, fix });
   }
 
-  /** What was measured, with which props, and what is around it. */
   private async describe(input: BundleInput, stage: Stage, { names, given }: Scenes, scene: Tried): Promise<void> {
     const { report, made } = this;
     const relative = (file: string) => posix(path.relative(input.project.root, file));
