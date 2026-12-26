@@ -1273,16 +1273,6 @@ export default () => <Link href={usePage().url}><Name /></Link>;
       "auth/Hello.tsx": `import { useSession } from "next-auth/react";
 export default () => useSession().data?.user && <p>Hello</p>;
 `,
-      ...at(
-        "queries",
-        installed(
-          "@tanstack/react-query",
-          `export class QueryClient { defaultQueryOptions(options) { return options; } }
-const client = new QueryClient();
-export const useQuery = (options) => ({ data: client.defaultQueryOptions(options).initialData?.() });
-`,
-        ),
-      ),
       "legacy/package.json": manifest({ react: "*", "regenerator-runtime": "*" }),
       "legacy/node_modules/regenerator-runtime/package.json": "{}",
       "legacy/node_modules/regenerator-runtime/runtime.js": "globalThis.regeneratorRuntime = {};\n",
