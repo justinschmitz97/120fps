@@ -1557,6 +1557,7 @@ export const Store = createContext();
 export const StoreProvider = ({ store, children }) => createElement(Store.Provider, { value: store }, children);
 export const ThemeProvider = ({ theme, children }) => createElement(Theme.Provider, { value: theme }, children);
 export const CacheProvider = ({ children }) => children;
+export const AuthProvider = () => null;
 export const CssBaseline = () => (document.body.setAttribute("data-base", "on"), null);
 export const GlobalStyle = () => (useContext(Theme).color, null);
 export const Router = ({ children }) => {
@@ -1607,6 +1608,29 @@ export default () => <ThemeProvider theme="dark"><App /></ThemeProvider>;
         // Its router comes once, although the app renders it.
         "src/App.jsx": `import { Router } from "ui";\nexport default () => <Router><p>App</p></Router>;\n`,
       }),
+      ...at("gate", {
+        ...react,
+        "src/main.jsx": `import { AuthProvider } from "ui";\nexport default () => <AuthProvider><Page /></AuthProvider>;\n`,
+        "src/Card.jsx": "export default () => <p>Card</p>;\n",
+      }),
+      // The router of an app shows a bar until its first page is there, and that may be any moment now.
+      ...at("bar", {
+        "package.json": manifest({ vue: "*" }),
+        "src/main.js": `import { createApp } from "vue";
+import App from "./App.vue";
+import { showBar } from "./bar.js";
+createApp(App).use({ install: showBar }).mount("#app");
+`,
+        "src/bar.js": `export function showBar() {
+  const bar = document.body.appendChild(document.createElement("div"));
+  bar.innerHTML = "<i></i><i></i>";
+  const hide = () => document.querySelector("p") && bar.remove();
+  new MutationObserver(hide).observe(document.body, { childList: true, subtree: true });
+}
+`,
+        "src/App.vue": "<template><p>App</p></template>\n",
+        "src/Card.vue": "<template><p>Card</p></template>\n",
+      }),
       ...at("vue", {
         "package.json": manifest({ vue: "*" }),
         "src/main.js": `import { createApp } from "vue";
@@ -1633,7 +1657,8 @@ if (inject("locale") !== "de") throw new Error("no locale");
 `,
       }),
     });
-    const files = ["theme/src/Card.jsx", "branches/src/Card.jsx", "own/src/App.jsx", "vue/src/Price.vue"];
+    const cards = ["theme/src/Card.jsx", "branches/src/Card.jsx", "gate/src/Card.jsx", "bar/src/Card.vue"];
+    const files = [...cards, "own/src/App.jsx", "vue/src/Price.vue"];
     const { reports, output } = await measure(root, ...files);
     const from = (file: string) => `Wrapped in providers from ${file}.`;
     expect(reports.map(shown), output).toEqual([
@@ -1643,6 +1668,8 @@ if (inject("locale") !== "de") throw new Error("no locale");
         from("src/main.jsx"),
       ],
       ["branches/src/Card.jsx pass", from("src/main.jsx")],
+      ["gate/src/Card.jsx pass", expect.stringMatching(/^Measured without what the app .* 120fps\.setup\.tsx\.$/)],
+      ["bar/src/Card.vue pass", from("src/main.js")],
       ["own/src/App.jsx pass", from("src/index.jsx")],
       ["vue/src/Price.vue pass", from("src/main.js")],
     ]);

@@ -245,6 +245,10 @@ export class Loader {
           `Measured without the ${theme.tagName.getText()} of ${relative(theme.getSourceFile().fileName)}, so the app's theme is missing.`,
         );
     const [shell] = input.shell?.keys() ?? [];
+    if (!shell && this.emptyInApp)
+      report.notes.push(
+        `Measured without what the app sets up around its root, since nothing shows with it. Set up what it checks, like a signed-in user, in ${setupName(input.project)}.`,
+      );
     const wrappers = [
       ...[shell, input.setup].filter((file) => file !== undefined).map(relative),
       ...input.providers.flatMap(({ from, without }) => (from && without ? `${from}, without ${without}` : from || [])),
@@ -295,7 +299,7 @@ export class Loader {
   /** Mounts every scene a few times. The first `fallbacks` scenes are attempts at one and the same thing. */
   private async tryScenes(stage: Stage, { names, fallbacks }: Scenes) {
     const healthy: Tried[] = [];
-    const empty = await emptyNodes(stage);
+    let empty = await emptyNodes(stage);
     // Only the reason if nothing renders, since these may have nothing to do with the component.
     const early = await stage.takeErrors();
     let error: Thrown | undefined;
@@ -310,6 +314,8 @@ export class Loader {
         await stage.step("unmount");
         thrown.push(...(await stage.takeErrors()));
         error ??= thrown[0];
+        // A progress bar of the app's router may have come down since the page was counted without the component.
+        if (seen.nodes <= empty) empty = Math.min(empty, await emptyNodes(stage));
         // The second one gets what a lazy component has loaded meanwhile.
         if (thrown.length || (round > 1 && (seen.nodes <= empty || seen.lacks === "nothing"))) return;
         if (round === 3) healthy.push({ index, cost, ...seen });
@@ -353,7 +359,8 @@ export class Loader {
         await stage.step("render", stage.scene);
         const nodes = await stage.run(() => window.__fps.domNodes());
         const [error] = await stage.takeErrors();
-        return { stage, nodes, input, problem: error?.message ?? (nodes <= empty ? "it renders nothing." : "") };
+        const isEmpty = nodes <= empty && nodes <= (await emptyNodes(stage));
+        return { stage, nodes, input, problem: error?.message ?? (isEmpty ? "it renders nothing." : "") };
       } catch (error) {
         await stage.close();
         throw error;

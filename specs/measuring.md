@@ -149,6 +149,7 @@
 In this order, until one works:
 
 1. with providers around app root, see build; then without
+   - without them, since they throw or nothing shows with them: note
 2. empty or minified error: development build, then production again
 3. provider named by error message (router, query, …)
    - router: made up loader data, again after each navigation
