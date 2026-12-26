@@ -55,6 +55,7 @@
   - `reactCompiler`: off unless set, options passed on
   - named in note: `compiler.styledComponents` | `emotion`
     | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
+  - webpack builds that `webpack()` starts by itself: not run
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
@@ -92,7 +93,8 @@
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
-  - `node_modules` exempt; commands they start are not watched
+  - also in Node programs and workers they start, not in other programs
+  - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step
   - `install` | `add` with the lockfile's package manager
   - unbuilt workspace package: its `build`, `generate`, `ready`, `prepare` or

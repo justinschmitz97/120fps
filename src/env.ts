@@ -60,7 +60,7 @@ function variablesIn(file: string): [name: string, value?: string][] {
 function formsOf(value: string): string[] {
   const lines = value.split(/\\n|\s*\n\s*/);
   return [value, lines.join(" ").replace(/\s+/g, " ").trim(), ...lines]
-    .filter((text) => text.length >= 6)
+    .filter((text) => text.length >= 4)
     .flatMap((text) => [
       text,
       encodeURIComponent(text),
@@ -69,15 +69,27 @@ function formsOf(value: string): string[] {
     ]);
 }
 
+/** Variables whose value is a secret even if it is short or a plain word. */
+const SECRET = /(^|_)(PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)/i;
+
+/** Replacing a common word, a port number or what the variable is called would garble the report, and none is a secret. */
+const isSecret = (name: string, value: string) =>
+  SECRET.test(name)
+    ? !/^(true|false|test|root|admin)$/i.test(value) && !name.toLowerCase().includes(value.toLowerCase())
+    : value.length >= 6 && !/^([a-z]{1,11}|[\d.]+)$/i.test(value);
+
+/** Folders outside of the project's own that Vite's `envDir` names. */
+const envFolders = new Set<string>();
+
 /** Every form in which a secret of a `.env` file above `file` may end up in a text, the longest first. */
 export function secretsAbove(file: string): string[] {
   const directory = path.dirname(file);
-  const forms = globSync(".env{,.*}", { cwd: directory })
+  const forms = [directory, ...envFolders]
+    .flatMap((folder) => globSync(".env{,.*}", { cwd: folder }).map((name) => path.join(folder, name)))
     .filter((name) => !/\.(example|sample|template)$/.test(name))
-    .flatMap((name) => variablesIn(path.join(directory, name)))
+    .flatMap(variablesIn)
     .filter(([name]) => !["VITE_", ...PUBLIC].some((prefix) => name.startsWith(prefix)))
-    // Replacing a plain word or a port number would garble the report, and neither is a secret.
-    .flatMap(([, value = ""]) => (/^([a-z]+|[\d.]+)$/i.test(value) ? [] : formsOf(value)));
+    .flatMap(([name, value = ""]) => (isSecret(name, value) ? formsOf(value) : []));
   const isTop = existsSync(path.join(directory, ".git")) || directory === path.dirname(directory);
   const all = new Set(isTop ? forms : [...forms, ...secretsAbove(directory)]);
   return [...all].sort((a, b) => b.length - a.length);
@@ -130,6 +142,7 @@ export function environment(
   madeUp: Record<string, string> = {},
 ) {
   const directory = path.resolve(project.appRoot, envDir || ".");
+  envFolders.add(directory);
   // Astro and Rsbuild have their own prefix, and so has Bun.
   const prefixes = [envPrefix ?? (project.viteConfig ? "VITE_" : ["VITE_", "PUBLIC_", "BUN_PUBLIC_"])].flat();
   const load = (from: string, prefix: string | string[]) => vite.loadEnv("production", from, prefix);

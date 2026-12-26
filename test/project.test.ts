@@ -77,7 +77,8 @@ it.each([
 it("finds the secrets of .env files up to the git top, in every form a report may show them", () => {
   const root = tempDir({
     ".git/HEAD": "",
-    ".env": "TOKEN=abc123xyz\nMODE=production\nPORT=300000\nNEXT_PUBLIC_DIR=src/widgets\n",
+    ".env":
+      "TOKEN=abc123xyz\nMODE=production\nPORT=300000\nNEXT_PUBLIC_DIR=src/widgets\nDB_PASSWORD=zebra\nPOSTGRES_PASSWORD=postgres\nOWNER=hunterzebramarker\n",
     ".env.example": "KEY=your-key-here\n",
     "app/.env.local": `KEY='first+line\nsecond"line'\nRAW=third+line\\nfourth+line\n`,
     // A Python environment.
@@ -91,10 +92,12 @@ it("finds the secrets of .env files up to the git top, in every form a report ma
     'first+line\nsecond"line',
     "third+line fourth+line",
     "abc123xyz",
+    "zebra",
+    "hunterzebramarker",
   ];
   const written = ["first%2Bline", "second%22line", 'second\\"line', "YWJjMTIzeHl6"];
   expect(secrets).toEqual(expect.arrayContaining([...plain, ...written]));
-  expect(secrets.filter((secret) => /production|3000|your|widgets/.test(secret))).toEqual([]);
+  expect(secrets.filter((secret) => /production|3000|your|widgets|postgres/.test(secret))).toEqual([]);
 });
 
 it("refuses Vue 2 at once", () => {
@@ -313,13 +316,16 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     });
   });
 
-  it("applies next.config, and names what of it Vite cannot do", async () => {
+  it("applies next.config, starts no build from it, and names what of it Vite cannot do", async () => {
     const root = tempDir({
+      "node_modules/webpack/package.json": `{ "main": "lib/index.js" }`,
+      "node_modules/webpack/lib/index.js": `exports.Compiler = class { run() { globalThis.timesRead = "built"; } };`,
       "package.json": react({ next: "*", "babel-plugin-react-compiler": "*" }),
       ".env": "ONLY_IN_DOTENV=from-dotenv\nBUN_PUBLIC_A=from-bun\n",
       // Left from before the move to Next.js.
       "index.html": `<html><link rel="stylesheet" href="https://fonts.test/a.css"></html>`,
-      "next.config.mjs": `console.log("printed by the config");
+      "next.config.mjs": `import webpack from "webpack";
+        console.log("printed by the config");
         globalThis.timesRead = (globalThis.timesRead ?? 0) + 1;
         process.env.NEXT_PUBLIC_VERSION = "version from the config";
         export default (phase, { defaultConfig }) => ({
@@ -328,6 +334,7 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
           basePath: "/docs",
           turbopack: { resolveAlias: { "turbo-alias": "./src/turbo.js" } },
           webpack(config) {
+            new webpack.Compiler().run();
             config.resolve.alias["webpack-alias"] = "./src/webpack.js";
             config.module.rules.push({ use: "raw-loader" });
             return config;

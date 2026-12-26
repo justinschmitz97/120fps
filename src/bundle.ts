@@ -137,6 +137,7 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
 
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const { project } = input;
+  keepFiles(project.workspace);
   // Vite goes by it, too, and the shell may have another one.
   process.env.NODE_ENV = "production";
   const { vite, isOlder } = await loadVite(project, notes);
@@ -255,7 +256,6 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
     if (next) notes.push(...next.notes);
     return next?.config ?? { resolve: { alias: await bundlerAliases(project, notes) } };
   }
-  keepFiles(project.workspace);
   const env = { command: "build", mode: "production" } as const;
   const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
   const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
