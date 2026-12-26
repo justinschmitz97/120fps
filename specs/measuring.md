@@ -31,7 +31,7 @@
 - WebGL or WebGPU: note that graphics card time is not counted
 - page > 1.5 GB, ArrayBuffers included, or crashed twice: `error`, page closed
   - < 1.5 times over it: garbage collected, looked at once more
-  - page busy > 0.7 s: size as system reports it
+  - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
 - then one note, first that fits; with open request: remedy in note of its own
@@ -53,7 +53,8 @@
   `idle-work` with a line of the project and a cost
   - with `--vs`: metric slower, or new finding that no metric stands for
 - JSON `environment.browserVersion`: of the browser that measured
-- over budget by ≤ 10 % of it: `pass`, one note
+- over budget by ≤ 10 % of it: `pass`
+- over budget by ≤ 25 % of it: note that another run may decide otherwise
   - not for metrics compared with an old version
 
 ## cost
@@ -75,14 +76,16 @@
 - update: parent renders again with equal props, 12 rounds
   - Next.js file in `app` without `"use client"`, hook or handler: left out, note
 - interaction: click, key press, drag, scroll or hover, 5 rounds, fresh mount
-  each time
+  each time; first one runs cold and only counts with `--vs`
 - spread: width of middle half of rounds
-  - > 4 ms and > 40 % of number, ≥ 5 rounds: note
-- over budget, but < 2 times: measured again, lower number counts
+  - > 4 ms and > 40 % of number, ≥ 4 rounds that count: note
+- failing, but < 2 times the budget: measured again, lowest number counts
+  - < 1.5 times: up to 3 times
 - no more rounds after 3, not with `--vs`:
   - below 5 ms and 1/8 of budget
-  - over 2 times the budget, spread < 10 %
-- > 100,000 nodes: `large-dom` fails at once, nothing else measured
+  - over 2 times the budget, or interaction < 1/4 of it; spread < 10 % or 1 ms
+- one round > 2 s: no other one, not with `--vs`
+- > 50,000 nodes: `large-dom` fails at once, nothing else measured
 - mount and update stop early after 4 s each, with ≥ 3 rounds (`--vs`: ≥ 5)
 
 ## interactions
@@ -127,8 +130,8 @@
   one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
-- all but scrolling: no change on page, no error, median within budget and
-  100 ms, not slower than old version: not timed
+- all but scrolling: no change on page, no error, within budget and 100 ms,
+  not slower than old version: not timed; one round is enough, not with `--vs`
   - counts: text or elements drawn, even if back at once; attributes, values
   - does not: what changes without it, ripple, focus or page scroll of a click
 - every control left out: in `untried` with name and reason
@@ -163,7 +166,7 @@ In this order, until one works:
   - file exports ≥ 2 parts, no scene: `skip` names the parts and the sidecar to
     write
   - same with providers around app root, throws without them: `skip`
-- no answer within 15 s: hang
+- no answer within 15 s: hang, whether it ends later or not
   - located with debugger
   - in one scene of several: scene left out, with note
 - Vue component nobody registered (tag browser does not know): note names it;

@@ -50,7 +50,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     ["a slow <script setup> in Vue", VUE, "Setup.vue", "hot-function", "while ("],
     ["a slow click on a plain element in Vue", VUE, "Picker.vue", "hot-function", "while ("],
     ["a slow drop after dragging", REACT, "Board.tsx", "hot-function", "Math.sqrt"],
-    ["more than 100,000 DOM nodes", REACT, "Huge.tsx", "large-dom", ""],
+    ["more than 50,000 DOM nodes", REACT, "Huge.tsx", "large-dom", ""],
   ])("fails %s and points at its line", async (_, cwd, file, id, text) => {
     const { code, reports, output } = await measure(cwd, file);
     expect(reports[0]!.verdict, output).toBe("fail");

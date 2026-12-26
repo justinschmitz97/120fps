@@ -15,6 +15,10 @@ import { ENDLESS_LOOP, NothingToMeasure, UserError, type Location, type Report }
 
 /** What the harness draws for it is nothing but the providers. */
 const EMPTY_SCENE = -1;
+/** Beyond, every mount takes seconds and gigabytes. */
+export const MAX_NODES = 50_000;
+/** Milliseconds from which on once is enough: nobody has to know more precisely how slow that is. */
+export const FAR_TOO_SLOW = 2000;
 
 /** A component on a page, and what it took to get it there. */
 export interface Mounted {
@@ -318,7 +322,8 @@ export class Loader {
         if (seen.nodes <= empty) empty = Math.min(empty, await emptyNodes(stage));
         // The second one gets what a lazy component has loaded meanwhile.
         if (thrown.length || (round > 1 && (seen.nodes <= empty || seen.lacks === "nothing"))) return;
-        if (round === 3) healthy.push({ index, cost, ...seen });
+        const isEnough = seen.nodes > MAX_NODES || (cost > FAR_TOO_SLOW && !seen.lacks);
+        if (round === 3 || isEnough) return void healthy.push({ index, cost, ...seen });
       }
     };
     for (const index of names.keys()) {
@@ -331,8 +336,10 @@ export class Loader {
         stage = await stage.reopen();
         const at = await stage.stuckAt(() => stage.step("render", index));
         if (!healthy.length)
-          throw new UserError("It never finishes rendering.", { kind: "hang", at, fix: ENDLESS_LOOP });
-        this.report.notes.push(`Scene "${names[index]}" never finishes rendering${at ? `, see line ${at.line}` : ""}.`);
+          throw new UserError("Rendering it takes over 15 s or never ends.", { kind: "hang", at, fix: ENDLESS_LOOP });
+        this.report.notes.push(
+          `Scene "${names[index]}" takes over 15 s to render or never ends${at ? `, see line ${at.line}` : ""}.`,
+        );
         stage = await stage.reopen();
         break;
       }

@@ -303,12 +303,17 @@ function remarks({ total, budget, before = 0, change, fails }: Metric): [Style, 
 export const hasBudget = ({ kind, change }: Pick<Metric, "kind" | "change">, budgets: Partial<Budgets>) =>
   !change || budgets[kind] !== undefined;
 
-/** Over the budget, but too close to it to fail. */
+/** So close to the budget that nobody should have to look into why a run fails and the next one does not. */
 export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string | false {
   const texts = metrics
-    .filter((metric) => hasBudget(metric, budgets) && !metric.fails && metric.total > metric.budget)
-    .map(({ name, total, budget }) => `${name} by ${Math.ceil(total - budget)} ms`);
-  return texts.length > 0 && `Barely over budget, like two runs can differ, so it does not fail: ${texts.join(", ")}.`;
+    .filter((metric) => hasBudget(metric, budgets) && metric.change !== "slower")
+    .filter(({ total, budget }) => total > budget && total <= budget * 1.25)
+    .map(({ name, total, budget, fails }) =>
+      fails
+        ? `${name} fails by ${Math.ceil(total - budget)} ms`
+        : `${name} passes with ${Math.ceil(total - budget)} ms over`,
+    );
+  return texts.length > 0 && `Close to its budget, so another run may decide otherwise: ${texts.join(", ")}.`;
 }
 
 function scalingText({ prop, points, growth }: Scaling): string {

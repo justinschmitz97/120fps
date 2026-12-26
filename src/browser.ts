@@ -348,7 +348,7 @@ export class Stage {
         .send("Runtime.getHeapUsage")
         .then((size) => size.usedSize + size.embedderHeapUsedSize + size.backingStorageSize);
       // While a script runs, the page itself does not answer.
-      const answer = await Promise.race([heap, sleep(700)]);
+      const answer = await Promise.race([heap, sleep(400)]);
       const bytes = answer ?? (await Promise.race([heap, largestProcess(this.device.browser)]));
       // Until somebody collects it, what earlier mounts left behind counts as well.
       const mayShrink = !isCollected && bytes < maxBytes * 1.5;
@@ -513,7 +513,10 @@ async function largestProcess(browser: Browser): Promise<number> {
   const session = await browser.newBrowserCDPSession();
   const { processInfo } = await session.send("SystemInfo.getProcessInfo");
   const isWindows = process.platform === "win32";
-  const [command, ...args] = isWindows ? ["tasklist", "/fo", "csv", "/nh"] : ["ps", "-A", "-o", "pid=", "-o", "rss="];
+  // To name them all takes it three times as long, in which some components fill gigabytes.
+  const [command, ...args] = isWindows
+    ? ["tasklist", "/fi", "memusage gt 500000", "/fo", "csv", "/nh"]
+    : ["ps", "-A", "-o", "pid=", "-o", "rss="];
   // Without `ps`, as in a slim container, only the page's own answer counts.
   const { stdout } = await promisify(execFile)(command!, args).catch(() => ({ stdout: "" }));
   return Math.max(...processInfo.map(({ id }) => bytesOf(id, stdout)));

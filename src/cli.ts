@@ -228,7 +228,7 @@ function useScratch(): string {
   }
   // Each run adds the project's config, which Vite gives another name every time.
   const cache = path.join(temp, "120fps-compile-cache");
-  if (existsSync(cache) && readdirSync(cache, { recursive: true }).length > 400) remove(cache);
+  if (existsSync(cache) && readdirSync(cache, { recursive: true }).length > 2000) remove(cache);
   const own = mkdtempSync(path.join(temp, `120f${process.pid}-`));
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = own;
   return own;
@@ -351,7 +351,9 @@ main()
   })
   .then(async (code) => {
     // Everything is printed by now. A browser that has just been started has to be there to leave no files behind.
-    await (await Promise.race([device, setTimeout(3000)]).catch(() => {}))?.browser.close();
+    const started = await Promise.race([device, setTimeout(3000)]).catch(() => {});
+    // Now and then it takes half a minute to end; then the exit handler of its driver does it.
+    await Promise.race([started?.browser.close(), setTimeout(3000)]);
     // A pipe may still be busy with a long report.
     toStdout("", () => exit(code));
   });

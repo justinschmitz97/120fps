@@ -18,7 +18,7 @@
   - component that renders for nothing: `wasted-renders` only
 - cost of a render: its part of the script time React itself took; time that
   belongs to no function and not to React is charged to nobody
-- no place known: none shown; > 100,000 nodes: line 1 of the file
+- no place known: none shown; > 50,000 nodes: line 1 of the file
 - place: in project, never inside package
   - several with the same code: the one kept in a variable of that name
 - advice: only what the code proves, else names the condition
@@ -58,7 +58,7 @@
 | `idle-work` | > 100 ms per second busy (at most 1,000), or page changed > 30 times per second, without input |
 | `heavy-import` | ≥ 300 kB (unminified): package that runs ≥ 5 ms on load, or file of the project |
 | `error` | step throws; note instead: asks for provider or parent, rejects a value as invalid, no project code in stack |
-| `hang` | update or interaction never ends |
+| `hang` | update or interaction takes over 15 s or never ends |
 
 - `cascade`: React only
 - `wasted-renders`, Vue: one prop gets the same new value in all rows, at least

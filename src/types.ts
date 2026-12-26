@@ -105,4 +105,5 @@ export class UserError extends Error {
 /** Not a mistake: this file just has nothing that can be measured. */
 export class NothingToMeasure extends UserError {}
 
-export const ENDLESS_LOOP = "The page is frozen by an endless loop; check its exit condition.";
+export const ENDLESS_LOOP =
+  "A loop in it never ends or does far too much: check when it stops and what it goes through.";

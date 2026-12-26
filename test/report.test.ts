@@ -323,14 +323,20 @@ describe("the report", () => {
     [
       "barely over it",
       [metric("mount", 52.4), metric("update", 53)],
-      "Barely over budget, like two runs can differ, so it does not fail: mount by 3 ms, update by 3 ms.",
+      "Close to its budget, so another run may decide otherwise: mount passes with 3 ms over, update passes with 3 ms over.",
     ],
-    ["not over it, or by too much", [metric("mount", 49), metric("update", 60, { fails: true })], false],
+    [
+      "failing by little",
+      [metric("update", 57, { fails: true })],
+      "Close to its budget, so another run may decide otherwise: update fails by 7 ms.",
+    ],
+    ["not over it, or by too much", [metric("mount", 49), metric("update", 63, { fails: true })], false],
+    ["slower than before", [metric("mount", 52, { before: 40, change: "slower", fails: true })], false],
     ["decided by the comparison", [metric("update", 17, { before: 17, change: "same" })], false],
     [
       "barely over a budget of the user, and as slow as before",
       [metric("mount", 51, { before: 50, change: "same" })],
-      "Barely over budget, like two runs can differ, so it does not fail: mount by 1 ms.",
+      "Close to its budget, so another run may decide otherwise: mount passes with 1 ms over.",
     ],
   ])("says that a verdict is close: %s", (_, metrics, note) => {
     expect(closeCalls(metrics, { mount: 50 })).toBe(note);

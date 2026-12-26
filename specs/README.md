@@ -32,7 +32,7 @@ covering it; delete removed behavior from spec.
   - timers > 500 ms, timers set by timers
   - animation frames after those of step
 - controls: 8 + revealed ones, ≤ 12; interactions stop after 60 s
-- > 100,000 DOM nodes: fail, nothing else measured
+- > 50,000 DOM nodes: fail, nothing else measured
 - > 1.5 GB per page: `error`
 - no answer within 15 s: hang
 - no named target:

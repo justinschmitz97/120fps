@@ -6,7 +6,7 @@ import { compareSamples, isSame, isSamePlace, looksChanged, withStatus, type Ove
 import { runChecks } from "./checks.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
 import { discover, fileOld, perform, prepare, watch, type Interaction } from "./interact.js";
-import { Loader, SERVER_ONLY } from "./load.js";
+import { FAR_TOO_SLOW, Loader, MAX_NODES, SERVER_ONLY } from "./load.js";
 import { locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
@@ -44,8 +44,6 @@ const MAX_REVEALED = 6;
 const MAX_TRIED = 12;
 const INTERACTIONS_LIMIT_MS = 60_000;
 const DIAGNOSED_INTERACTIONS = 2;
-/** Beyond, every mount takes seconds and gigabytes. */
-const MAX_NODES = 100_000;
 /** Certain bugs, whatever the numbers say. */
 const ALWAYS_FAILS: Finding["id"][] = ["error", "hang", "leak"];
 /** What a fix has to save to be worth it, in a metric that passes. */
@@ -215,16 +213,20 @@ class Run {
       for (const stage of this.sides(round)) {
         if ((await one.prepare(stage)) === false) continue;
         const cost = await stage.cost(() => one.work(stage));
-        if (round >= 0) one[stage === this.current ? "after" : "before"].push(cost);
+        if (round >= 0 || cost.total > FAR_TOO_SLOW) one[stage === this.current ? "after" : "before"].push(cost);
       }
   }
 
   /** So far from its budget that another round would change nothing. */
   private isClear({ kind, after }: Measured): boolean {
-    if (this.before || after.length < 3) return false;
+    if (this.before) return false;
+    if (after.length < 3) return after.some(({ total }) => total > FAR_TOO_SLOW);
     const budget = this.budgetOf(kind);
-    const { total } = summarize(after);
-    return total < relevantMs(budget) / 2 || (total > budget * 2 && spreadOf(after) < total / 10);
+    // The first interaction runs cold.
+    const warm = after.slice(Number(kind === "interaction"));
+    const { total } = summarize(warm);
+    const isFar = total > budget * 2 || (kind === "interaction" && total < budget / 4);
+    return total < relevantMs(budget) / 2 || (isFar && spreadOf(warm) < Math.max(1, total / 10));
   }
 
   private async resample(one: Measured): Promise<Pick<Measured, "after" | "before">> {
@@ -239,15 +241,15 @@ class Run {
     }
   }
 
-  /** A busy moment of the machine only ever adds time, so the lower one of two numbers over the limit is the better one. */
+  /** A busy moment of the machine only ever adds time, so of several numbers over the limit the lowest is the best one. */
   private async recheck(measured: Measured[]): Promise<void> {
-    for (const one of measured) {
-      const metric = toMetric(one, this.options.budgets);
-      const { total, budget } = metric;
-      if (!hasBudget(metric, this.options.budgets) || total <= budget || total > budget * 2) continue;
-      const again = await this.resample(one);
-      if (again.after.length && summarize(again.after).total < total) Object.assign(one, again);
-    }
+    for (const one of measured)
+      for (const reach of [2, 1.5, 1.5]) {
+        const { total, budget, fails, change } = toMetric(one, this.options.budgets);
+        if (!fails || change === "slower" || total > budget * reach) break;
+        const again = await this.resample(one);
+        if (again.after.length && summarize(again.after).total < total) Object.assign(one, again);
+      }
   }
 
   /** Two pages with the same code can differ, so a change has to show up again on new ones, whose samples replace the first. */
@@ -360,6 +362,8 @@ class Run {
     const { name, kind, other } = interaction;
     const revealed: Interaction[] = [];
     let isUnchanged = false;
+    // Work that shows nothing still counts when it is much or new. Many are close to a lower limit, and chance would decide.
+    const limit = Math.min(this.budgetOf("interaction"), DEFAULT_BUDGETS.interaction);
     for (let round = 0, rounds = ROUNDS.interaction; round < rounds && !this.isClear(result); round++)
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
@@ -399,6 +403,8 @@ class Run {
           // The first one ran cold. When the second is far below the budget, a hover needs no others.
           if (kind === "hover" && round === 1 && isFast && !this.before) [rounds, result.after] = [round, [cost]];
           if (round) continue;
+          // Cold it takes longest, so this one is enough to leave it out.
+          if (isUnchanged && !this.before && cost.total < limit) rounds = 1;
           if (stage === this.current && kind === "type") await this.tryMoreText(result, interaction);
           if (!interaction.after && kind !== "hover")
             revealed.push(...(await this.findRevealed(stage, interaction, revealed)));
@@ -415,9 +421,9 @@ class Run {
         }
       }
     if (!this.oldControls.has(name)) result.before = [];
+    // Next to an old version there are too few to do without the cold one.
+    if (!this.before && result.after.length > 2) result.after.shift();
     await this.reportErrors(name);
-    // Work that shows nothing still counts when it is much or new. Many are close to a lower limit, and chance would decide.
-    const limit = Math.min(this.budgetOf("interaction"), DEFAULT_BUDGETS.interaction);
     if (isUnchanged && summarize(result.after).total < limit && !looksChanged(result.after, result.before)) {
       result.after = [];
       this.leaveOut([interaction], "nothing in the document changed, so there is nothing to time");
@@ -491,10 +497,10 @@ class Run {
     const thrown = hasOldVersion && (await attempt(this.before!).catch((error: unknown) => error));
     if (thrown instanceof HangError) {
       await this.replace(this.before!);
-      return void this.report.notes.push(`${name} never finishes, in the old version neither.`);
+      return void this.report.notes.push(`${name} takes over 15 s or never ends, in the old version too.`);
     }
     const at = await this.current.stuckAt(() => attempt(this.current));
-    const title = `${name} never finishes`;
+    const title = `${name} takes over 15 s or never ends`;
     this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix: ENDLESS_LOOP, at });
     await this.replace(this.current);
   }
@@ -587,8 +593,7 @@ class Run {
       closeCalls(metrics, this.options.budgets),
       ...metrics.map(
         ({ name, total, spread }, index) =>
-          // The middle half of fewer rounds has the cold first one in it.
-          measured[index]!.after.length > 4 &&
+          measured[index]!.after.length > 3 &&
           spread > Math.max(4, total * 0.4) &&
           `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
       ),
