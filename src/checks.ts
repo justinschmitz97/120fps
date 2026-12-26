@@ -255,6 +255,15 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   while (idle.isBusy && Date.now() < deadline) idle = await measure(calm, 1);
   await calm.run(() => void (window.__fps.timers!.runs = {}));
   if (idle.isBusy) idle = await measure(calm, 3);
+  // An animation that only writes styles or attributes, as CSS and GSAP do.
+  const isCheap =
+    idle.ms <= limit &&
+    (await calm.run(async (duration) => {
+      let isCheap = true;
+      const observer = new MutationObserver(() => (isCheap = false));
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      return new Promise<boolean>((done) => setTimeout(() => done(isCheap), duration));
+    }, IDLE_WINDOW_MS));
   let at = idle.isBusy ? (await profile(calm, wait)).functions.find(({ share }) => share > CLEAR_SHARE)?.at : undefined;
   const runs = Object.entries(await calm.run(() => window.__fps.timers!.runs)).sort(([, a], [, b]) => b - a);
   const starts = Map.groupBy(runs, ([stack]) => JSON.stringify(locateStack(calm, stack)));
@@ -280,7 +289,9 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
         ? "No line of yours starts it by itself: leave out the packages in here one after the other until the page gets quiet."
         : "No JavaScript runs, but an animation has the page drawn anew for every frame: animate only transform or opacity.";
   const title = `${ms > limit ? `Keeps the main thread busy for ${Math.round(ms)} ms` : `Changes the page ${Math.round(perSecond)} times`} per second while nobody touches it`;
-  return [{ id: "idle-work", metric: "idle", ms, title, fix, at }];
+  // Without its milliseconds it does not fail.
+  const cheap = isCheap && { ms: 0, fix: "It costs little, so it does not fail. Stop it while it is out of view." };
+  return [{ id: "idle-work", metric: "idle", ms, title, fix, at, ...cheap }];
 }
 
 async function findHeavyImports({ bundle, device }: Stage, strictness: number): Promise<Finding[]> {

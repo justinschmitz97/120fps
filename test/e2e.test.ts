@@ -542,6 +542,32 @@ const rows = useStore(Array.from({ length: 9000 }, (_, id) => ({ id, at: { x: id
     expect(idle, reasons(reports[0]!)).toMatchObject({ fix: expect.stringMatching(/^No JavaScript runs/) });
   });
 
+  it("lets an animation pass that costs little, and says so", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*" }),
+      "Spinner.jsx": `import { useEffect, useRef } from "react";
+export default function Spinner() {
+  const box = useRef(null);
+  useEffect(() => {
+    let id = 0;
+    const turn = (time) => {
+      box.current.style.rotate = \`\${time}deg\`;
+      id = requestAnimationFrame(turn);
+    };
+    turn(0);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return <p ref={box}>Wait</p>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Spinner.jsx");
+    expect(reports[0]!.verdict, output).toBe("pass");
+    expect(reports[0]!.findings).toMatchObject([
+      { id: "idle-work", at: { line: 8 }, fix: expect.stringMatching(/^It costs little/) },
+    ]);
+  });
+
   const NO_CHANGE = "nothing in the document changed, so there is nothing to time";
   const listed = ({ untried }: Report) => untried.map(({ control, reason }) => `${control}: ${reason}`);
 

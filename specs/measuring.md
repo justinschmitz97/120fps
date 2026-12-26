@@ -47,7 +47,7 @@
 ## report
 
 - `fail`: metric clearly over budget, `error`, `hang`, `leak`, or
-  `idle-work` with a line of the project
+  `idle-work` with a line of the project and a cost
   - with `--vs`: metric slower, or new finding that no metric stands for
 - JSON `environment.browserVersion`: of the browser that measured
 - over budget by ≤ 10 % of it: `pass`, one note

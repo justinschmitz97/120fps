@@ -581,7 +581,7 @@ class Run {
     const found = report.findings.filter(({ id }) => id !== "remount" || !report.notes.includes(SERVER_ONLY));
     if (this.before) for (const finding of found) finding.status ??= "new";
     report.findings = mergeFindings(found, failing);
-    const isBug = ({ id, at }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at);
+    const isBug = ({ id, at, ms }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at && ms);
     // Next to an older version the causes of a metric fail through its number, the rest when it is new.
     const isAdded = ({ id, metric, ms, status }: Finding) =>
       status === "new" && (ALWAYS_FAILS.includes(id) || (ms > 0 && !metrics.some(({ name }) => name === metric)));
