@@ -350,9 +350,11 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
   it.each([
     ["next.config.js", "throws", `throw new Error("needs a database");`, /^next\.config\.js .*needs a database$/],
     ["next.config.js", "ends the process", "process.exit(1);", /^next\.config\.js .*It calls process\.exit\(1\)\.$/],
+    ["next.config.ts", "lacks a package", `import "@/lib";`, /^next\.config\.ts .*Cannot find package '@\/lib'$/],
     ["vite.config.js", "ends the process", "process.exit(1);", /^vite\.config\.js .*It calls process\.exit\(1\)\.$/],
   ])("builds without a %s that %s, and says so", async (name, _, code, note) => {
-    const root = tempDir({ "package.json": react(), [name]: code, "src/Card.jsx": `export default () => <p />;` });
+    const files = { [name]: code, "src/Card.jsx": `export default () => <p />;` };
+    const root = tempDir({ "package.json": `{ "type": "module", "dependencies": { "react": "*" } }`, ...files });
     const { exit } = process;
     expect((await build(root, "src/Card.jsx")).notes).toEqual([expect.stringMatching(note)]);
     expect(process.exit).toBe(exit);

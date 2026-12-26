@@ -612,8 +612,10 @@ function reasonOf(error: unknown, { root }: Project): string {
       (line) =>
         !/:undefined:\w+$|^((Build|Transform) failed with|\[plugin [^\]]+\]( .*\.\w+(\?\S*)?(:\d+)*)?$)/.test(line),
     ) ?? "";
+  // The importer is a copy of the config that Vite deletes, under another name in every run.
   return reason
     .replace(/^((\w*Error: )|\[[^\]]+\]\s*)+/, "")
+    .replace(/ imported from .*\.timestamp-.*$/, "")
     .replaceAll(root + path.sep, "")
     .replaceAll(`${posix(root)}/`, "");
 }
