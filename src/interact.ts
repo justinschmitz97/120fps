@@ -84,8 +84,10 @@ async function findControls(NEVER: Record<string, string>) {
     const hasKeys = !!handlerOf(element, /^key/);
     const { type = "", form, readOnly } = element as HTMLInputElement;
     const submits = !!form && !!handlerOf(form, /^(submit|action)$/);
-    const arrow = { combobox: "ArrowDown", tab: "ArrowRight", menuitem: "ArrowDown" }[role];
-    const arrows = arrow && hasKeys ? [`press ${arrow}`] : [];
+    const arrow = /^tab/.test(role) ? "ArrowRight" : "ArrowDown";
+    const hasArrows = hasKeys && /^(tab|tablist|combobox|menuitem|listbox|menu)$/.test(role);
+    const arrows = hasArrows ? [`press ${arrow}`] : [];
+    const escape = hasKeys ? ["press Escape"] : [];
     if (element.matches(FIELDS)) {
       if (type === "file") return ["upload"];
       if (/hidden|color/.test(type) || readOnly) return [];
@@ -99,16 +101,12 @@ async function findControls(NEVER: Record<string, string>) {
           ...arrows,
           ...(role === "combobox" && reactsToClick(element) ? ["click"] : []),
           ...(hasKeys || (submits && type !== "textarea") ? ["press Enter"] : []),
-          ...(hasKeys ? ["press Escape"] : []),
+          ...escape,
         ];
     }
     if (role === "slider") return ["press ArrowRight"];
     if (/dialog$/.test(role)) return ["press Escape"];
-    if (/^(listbox|menu|tablist)$/.test(role))
-      return [
-        ...(hasKeys ? [`press ${role === "tablist" ? "ArrowRight" : "ArrowDown"}`, "press Escape"] : []),
-        ...scrollsOn(element),
-      ];
+    if (/^(listbox|menu|tablist)$/.test(role)) return [...arrows, ...escape, ...scrollsOn(element)];
     const isControl =
       element.matches("button,a[href],input") ||
       /^(button|tab|menuitem.*|option|checkbox|switch|radio|combobox|link|treeitem|gridcell)$/.test(role);

@@ -36,19 +36,14 @@ export interface Scene {
   view?: unknown;
 }
 
-/** Render the scene with this list prop (or count) at another size. */
-export interface Size {
-  key: string;
-  count: number;
-}
-
 export interface Adapter {
   /** Builds scenes from the JS source the props synthesizer emits; the first `fallbacks` are attempts at the same thing. */
   addScenes(source: string, fallbacks: number): void;
   scaleKey(scene: number): string | undefined;
   /** An excerpt of the scene's props. */
   given(scene: number): Record<string, unknown> | undefined;
-  render(scene: number, size?: Size): void;
+  /** `size`: with this list prop (or count) at another size. */
+  render(scene: number, size?: { key: string; count: number }): void;
   update(): void;
   unmount(): void;
 }
@@ -248,6 +243,7 @@ async function finishAnimations(): Promise<void> {
   if (running.length) await settle();
 }
 
+type Size = Parameters<Adapter["render"]>[1];
 async function step(action: "render" | "update" | "unmount", scene = 0, size?: Size): Promise<void> {
   const act = () => {
     fps.adapter[action](scene, size);

@@ -341,12 +341,12 @@ export class Stage {
   private async watchMemory(maxBytes: number): Promise<void> {
     let isCollected = false;
     while (!this.page.isClosed()) {
-      const heap = this.cdp.send("Runtime.getHeapUsage");
+      const heap = this.cdp
+        .send("Runtime.getHeapUsage")
+        .then((size) => size.usedSize + size.embedderHeapUsedSize + size.backingStorageSize);
       // While a script runs, the page itself does not answer.
       const answer = await Promise.race([heap, sleep(700)]);
-      const size = answer ?? (await Promise.race([heap, largestProcess(this.device.browser)]));
-      const bytes =
-        typeof size === "number" ? size : size.usedSize + size.embedderHeapUsedSize + size.backingStorageSize;
+      const bytes = answer ?? (await Promise.race([heap, largestProcess(this.device.browser)]));
       // Until somebody collects it, what earlier mounts left behind counts as well.
       const mayShrink = !isCollected && bytes < maxBytes * 1.5;
       isCollected = bytes > maxBytes;
