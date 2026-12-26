@@ -10,7 +10,7 @@ import { keepFiles, withoutExit } from "./guard.js";
 import { contentOf, environment, filesIn, isFile } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtPlugin } from "./nuxt.js";
-import { loadPostcss, tailwindPlugin } from "./postcss.js";
+import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import {
   findGlobalImports,
   firstExisting,
@@ -148,6 +148,8 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   });
   project.appRoot = own.root ?? project.root;
   const styles = findGlobalImports(project, input.file);
+  const moduleCss = nuxtTailwind(project, input.file);
+  if (moduleCss) styles.unshift({ specifier: posix(moduleCss.sheet), importer: moduleCss.sheet });
   const usesTailwind = Object.keys(project.dependencies).some((name) => /^@?tailwindcss\b/.test(name));
   // A stylesheet behind an alias or an import cannot be read here, so it gets the benefit of the doubt.
   const loadsTailwind = styles.some(({ specifier, importer }) =>
@@ -172,7 +174,9 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     logLevel: "silent",
     // Vite logs who imports a missing stylesheet; the error it throws next names neither.
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
-    ...(!own.css?.postcss && { css: { ...own.css, postcss: await loadPostcss(project) } }),
+    ...(!own.css?.postcss && {
+      css: { ...own.css, postcss: (await loadPostcss(project)) ?? (await moduleCss?.postcss()) },
+    }),
     plugins: [
       harnessPlugin({ ...input, frame }, styles, reachable, notes),
       shimPlugin(project, notes, input.file),

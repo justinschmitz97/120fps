@@ -250,6 +250,21 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     expect(await scriptOf(root, "src/Card.vue")).toContain("compiled by the project");
   });
 
+  it("gives a Nuxt app with @nuxtjs/tailwindcss the sheet and the plugin that the module adds", async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "node_modules/@nuxtjs/tailwindcss/package.json": "{}",
+      "node_modules/tailwindcss/package.json": '{ "version": "3.4.0", "main": "plugin.js" }',
+      "node_modules/tailwindcss/tailwind.css": "@tailwind utilities;",
+      "node_modules/tailwindcss/loadConfig.js": "module.exports = require;",
+      "node_modules/tailwindcss/plugin.js": `module.exports = ({ theme }) => ({ postcssPlugin: "tw", AtRule: { tailwind: (rule) => rule.replaceWith({ selector: "." + theme, nodes: [] }) } });`,
+      "tailwind.config.js": `module.exports = { theme: "by-the-config" };`,
+      "src/Card.vue": "<template><p>card</p></template>",
+    });
+    const { assets } = await build(root, "src/Card.vue");
+    expect([...assets].find(([name]) => name.endsWith(".css"))?.[1]).toContain(".by-the-config");
+  });
+
   it("gives a static image its size as Next does, to require() too", async () => {
     const root = tempDir({
       "package.json": react({ next: "*" }),
