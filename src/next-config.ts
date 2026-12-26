@@ -1,16 +1,19 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Alias } from "vite";
 import { withLimit } from "./browser.js";
-import { keepFiles, withoutExit } from "./guard.js";
+import { withoutExit } from "./guard.js";
 import { firstExisting, nearest, NEXT_CONFIGS, posix, readPackage, type Project } from "./project.js";
 
 export const toAliases = (given: object, root: string): Alias[] =>
   Object.entries(given).flatMap(([find, target]) => {
-    const value = typeof target === "string" ? target : target?.browser;
+    const value = target?.browser ?? target;
+    // With webpack's `$` at its end, a name stands for itself only.
+    const exact = find.endsWith("$") && new RegExp(`^${find.replace(/[^\w$]/g, "\\$&")}`);
     return typeof value === "string"
-      ? { find, replacement: value.startsWith(".") ? path.resolve(root, value) : value }
+      ? { find: exact || find, replacement: value.startsWith(".") ? path.resolve(root, value) : value }
       : [];
   });
 
@@ -29,6 +32,9 @@ function webpackSettings(config: any, dir: string) {
   const webpack = new Proxy({}, { get: () => class {} });
   const app = { distDir: ".next", ...config };
   const options = { isServer: false, dev: false, dir, config: app, defaultLoaders: { babel: {} }, webpack };
+  // Some plugins build a worker of their own right here, into the project.
+  for (const [file, webpackPackage] of Object.entries(createRequire(import.meta.url).cache))
+    if (/webpack[\\/]lib[\\/]index\.js$/.test(file)) webpackPackage!.exports.Compiler.prototype.run = () => {};
   try {
     return config.webpack?.(given, options) ?? given;
   } catch {
@@ -57,7 +63,6 @@ export const nextConfig = (vite: typeof import("vite"), project: Project) =>
 async function readConfig(vite: typeof import("vite"), { root, workspace }: Project) {
   const file = firstExisting(root, NEXT_CONFIGS);
   if (!file) return;
-  keepFiles(workspace);
   const [env, write] = [process.env, process.stdout.write];
   // Next.js has read the .env files by the time it reads its config.
   process.env = { NODE_ENV: "production", SKIP_ENV_VALIDATION: "1", ...vite.loadEnv("production", root, "") };

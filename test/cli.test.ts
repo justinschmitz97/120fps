@@ -237,7 +237,7 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(helper.stdout).toContain("Measure a component that uses it: npx 120fps ui/Total.tsx");
     expect(typo.stderr).toContain("Did you mean ui?");
     expect([empty.code, empty.stderr]).toEqual([2, expect.stringContaining("Name a component: npx 120fps ui/")]);
-    expect(readdirSync(temp).filter((name) => name.startsWith("120f"))).toEqual([]);
+    expect(readdirSync(temp).filter((name) => /^120f\d+-/.test(name))).toEqual([]);
   });
 
   it("ends with exit code 130 on Ctrl+C", async () => {

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import * as module from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const [major, minor] = process.versions.node.split(".").map(Number) as [number, number];
 if (major < 22 || (major === 22 && minor < 12)) {
@@ -7,7 +9,7 @@ if (major < 22 || (major === 22 && minor < 12)) {
   process.exit(2);
 }
 // Has to run before anything large is imported.
-module.enableCompileCache();
+module.enableCompileCache(path.join(tmpdir(), "120fps-compile-cache"));
 // On a busy machine, one bundler thread per core keeps the cores spinning: up to 30 s of CPU time for nothing.
 process.env.RAYON_NUM_THREADS ??= "4";
 await import("./cli.js");

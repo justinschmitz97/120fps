@@ -21,7 +21,6 @@ export const SCREEN_FRAMES = [
   "--js-flags=--max-old-space-size=2048",
   // An installed Chrome or Edge would contact its maker's servers in the background.
   "--host-resolver-rules=MAP * ~NOTFOUND",
-  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
   // Nobody is there to start a video or to allow the camera, and the real one is never used.
   "--autoplay-policy=no-user-gesture-required",
   "--use-fake-device-for-media-stream",
@@ -30,10 +29,14 @@ export const SCREEN_FRAMES = [
 /** A frame starts as soon as there is something to draw: the same work without waiting for the next 1/60 s. */
 const UNLIMITED_FRAMES = [...SCREEN_FRAMES, "--disable-frame-rate-limit", "--disable-gpu-vsync"];
 const ORIGIN = "http://localhost";
+/** The switch above does not hold for WebRTC, which would ask these servers for the address of this machine. */
+const WITHOUT_ICE = `RTCPeerConnection = webkitRTCPeerConnection = new Proxy(RTCPeerConnection, { construct: (Peer, [config]) => new Peer({ ...config, iceServers: [] }) });
+RTCPeerConnection.prototype.setConfiguration = () => {};`;
 /** Compiled for Node, so the empty export at the end has to go. */
 const pageScript = () =>
   ["page", "fibers"]
     .map((name) => readFileSync(new URL(`./runtime/${name}.js`, import.meta.url), "utf8").replace("export {};", ""))
+    .concat(WITHOUT_ICE)
     .map((code) => `(() => {${code}\n})();`)
     .join("\n");
 /** What Chrome insists on; it recognizes pictures and fonts by itself. */
@@ -238,7 +241,7 @@ export async function withLimit<Result>(work: Promise<Result>, what: string, lim
 export const CRASHED = "The page crashed twice. Most likely the component needs more memory than a browser gives it.";
 const GROWS = "Look for a list, buffer or cache that grows with every render or timer.";
 /** A part of a path that no person would write. */
-const SECRET = /(?<=\/)(?=[^/]*\d)(?=[^/]*[a-z])[^/.]{20,}(?=\/|$)/gi;
+const SECRET = /(?<=\/)(?=[^/]*\d)(?=[^/]*[a-z])(?![^/]*\.[a-z]\w{1,4}(\/|$))[^/]{20,}/gi;
 
 const listed = (what: string, found: Set<string>) => {
   const names = [...found];
@@ -331,7 +334,7 @@ export class Stage {
     // Data requests stay open: the component shows its loading state instead of choking on a made-up answer.
     const address = (isOwn ? pathname : href.split("?")[0]!).replace(SECRET, "…");
     if (/^(fetch|xhr)$/.test(type)) return void this.requests.add(`${request.method()} ${address}`);
-    if (/^(image|media|font|stylesheet|script|eventsource|ping)$/.test(type)) this.missing.add(isOwn ? pathname : host);
+    if (/^(image|media|font|stylesheet|script|eventsource|ping)$/.test(type)) this.missing.add(isOwn ? address : host);
     if (type === "image") return route.fulfill({ contentType: "image/gif", body: PIXEL });
     if (type === "media") return route.fulfill({ contentType: "audio/wav", body: SILENCE });
     const headers = { "Access-Control-Allow-Origin": "*" };

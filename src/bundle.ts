@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { fileURLToPath } from "node:url";
-import type { Alias, InlineConfig, Plugin, Rollup, UserConfig } from "vite";
+import type { InlineConfig, Plugin, Rollup, UserConfig } from "vite";
 import { findDocumentAttributes } from "./app-shell.js";
 import { Chunk } from "./chunk.js";
 import type { Overlay } from "./compare.js";
@@ -109,9 +109,9 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
     root: project.root,
     mode,
     define: {
+      ...env.inlined,
       "process.env.NODE_ENV": JSON.stringify(mode),
       "process.env": JSON.stringify({ ...env.processEnv, NODE_ENV: mode }),
-      ...env.importMeta,
       global: "globalThis",
     },
     resolve: {
@@ -138,6 +138,7 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
 
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const { project } = input;
+  keepFiles(project.workspace);
   // Vite goes by it, too, and the shell may have another one.
   process.env.NODE_ENV = "production";
   const { vite, isOlder } = await loadVite(project, notes);
@@ -255,18 +256,20 @@ type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reactCompil
 
 async function userConfig(vite: typeof import("vite"), project: Project, notes: string[]): Promise<OwnConfig> {
   if (!project.viteConfig) {
-    const [babel = ""] = globSync("{.babelrc{,.js,.json},babel.config.{js,json,cjs}}", { cwd: project.root });
-    if (/\bplugins\b/.test(contentOf(path.join(project.root, babel)) ?? ""))
-      notes.push(`Built without plugins of ${babel}.`);
-    if (firstExisting(project.root, ["package.json"]) && readPackage(project.root).babel?.plugins)
-      notes.push("Built without babel.plugins of package.json.");
+    const textOf = (file = "") => contentOf(path.join(project.root, file)) ?? "";
+    const [babel = ""] = globSync("{.babelrc{,.*},babel.config.*}", { cwd: project.root });
+    if (/\bplugins\b/.test(textOf(babel))) notes.push(`Built without plugins of ${babel}.`);
+    const own = manifestOf(project).babel;
+    if (own?.plugins) notes.push("Built without babel.plugins of package.json.");
     const next = await nextConfig(vite, project);
     if (next) notes.push(...next.notes);
     if (next) return next.config;
     const css = await nuxtStyleOptions(vite, project, notes);
-    return { resolve: { alias: await bundlerAliases(project, notes) }, ...(css && { css }) };
+    // Expo brings the compiler along and only needs the switch.
+    const files = [babel, bundlerConfig(project), ...globSync("app.{json,config.*}", { cwd: project.root })];
+    const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test(JSON.stringify(own) + files.map(textOf));
+    return { reactCompiler, ...(await bundlerSettings(project, notes)), ...(css && { css }) };
   }
-  keepFiles(project.workspace);
   const env = { command: "build", mode: "production" } as const;
   const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
   const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
@@ -280,21 +283,48 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
   };
 }
 
-const bundlerConfig = ({ root }: Pick<Project, "root">) =>
-  globSync("{next,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
+const manifestOf = ({ root }: Project) => (existsSync(path.join(root, "package.json")) ? readPackage(root) : {});
 
-async function bundlerAliases({ root }: Project, notes: string[]): Promise<Alias[]> {
-  const file = bundlerConfig({ root });
-  let config: any = {};
-  if (file) {
-    const given = await importFile(path.join(root, file));
-    config = typeof given === "function" ? await given({ env: "production" }, { mode: "production" }) : given;
-    const loaders = otherLoaders(config.module?.rules);
-    if (loaders.length) notes.push(`Built without ${loaders.join(", ")} of ${file}.`);
-  }
-  // Parcel reads them from package.json.
-  return toAliases({ ...readPackage(root).alias, ...config.source?.alias, ...config.resolve?.alias }, root);
+const bundlerConfig = ({ root }: Project) =>
+  globSync("{next,craco,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
+
+async function bundlerSettings(project: Project, notes: string[]): Promise<OwnConfig> {
+  const { root } = project;
+  const file = bundlerConfig(project);
+  const given = file && (await importFile(path.join(root, file)));
+  const called = typeof given === "function" ? await given({ production: true }, { mode: "production" }) : given;
+  const { module, plugins = [], resolve, source, tools, webpack } = [called].flat()[0] || {};
+  const defined = flatten({ ...source?.define, ...Object.assign({}, ...plugins.map(definitionsOf)) });
+  // Vite takes no other expressions.
+  const isPlain = ([name, code]: string[]) =>
+    /^[\w$.]+$/.test(name!) && /^([\w$.]+|"([^"\\]|\\.)*"|[[{][^]*)$/.test(code!);
+  const others = defined.filter((one) => !isPlain(one)).map(([name]) => name);
+  const leftOut = [
+    ...otherLoaders(module?.rules),
+    ...Object.keys(tools ?? {}).map((name) => `tools.${name}`),
+    ...others,
+  ];
+  if (leftOut.length) notes.push(`Built without ${leftOut.join(", ")} of ${file}.`);
+  // Parcel reads them from package.json, and Craco has webpack's in a field of their own.
+  const alias = { ...manifestOf(project).alias, ...source?.alias, ...webpack?.alias, ...resolve?.alias };
+  return {
+    resolve: { alias: toAliases(alias, root) },
+    define: Object.fromEntries(defined.filter((one) => isPlain(one) && one[0] !== "process.env.NODE_ENV")),
+  };
 }
+
+/** What webpack's or Rspack's DefinePlugin and EnvironmentPlugin put in place of names in the code. */
+function definitionsOf(plugin: any): object | undefined {
+  if (plugin?.name === "DefinePlugin") return plugin._args[0];
+  const { definitions, keys, defaultValues } = plugin ?? {};
+  const set = (key: string) => [`process.env.${key}`, JSON.stringify(process.env[key] ?? defaultValues[key])];
+  return definitions ?? (defaultValues && Object.fromEntries(keys.map(set)));
+}
+
+const flatten = (given: object, prefix = ""): [name: string, code: string][] =>
+  Object.entries(given).flatMap(([name, value]) =>
+    value && typeof value === "object" ? flatten(value, `${prefix}${name}.`) : [[prefix + name, String(value)]],
+  );
 
 async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promise<Plugin[]> {
   if (project.framework !== "vue") return [];
@@ -313,9 +343,9 @@ async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promi
   return [...plugins, vueJsx()];
 }
 
-/** Next.js runs it by itself; a Vite project has it among its own plugins. */
+/** A Vite project has it among its own plugins. */
 async function reactCompiler(project: Project, notes: string[], on?: boolean | object): Promise<Plugin | undefined> {
-  if (on === false || project.viteConfig || !("babel-plugin-react-compiler" in project.dependencies)) return;
+  if (!on) return;
   const [compiler, next = ""] = ["babel-plugin-react-compiler", "next"].map((name) =>
     packageDirectory(name, project.root),
   );
@@ -369,6 +399,8 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
       }
       if (importer === ENTRY) {
         if (path.isAbsolute(id)) return id;
+        const isOdd = () => versionOf("react-dom", project.root) !== versionOf("react", project.root);
+        if (/^react-dom\b/.test(id) && isOdd()) return fromWorkspace(id, project);
         const found = await this.resolve(id, file);
         // The project's alias for a package has been applied once already and may match its own result.
         const isFile = found && path.isAbsolute(found.id);
@@ -377,6 +409,8 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
       if (id.startsWith(".prisma/") && !(await find(id)))
         throw new UserError("Prisma's client is not generated. Run npx prisma generate, then measure again.");
       if (!importer) return null;
+      if (id === "react-native")
+        throw new NothingToMeasure(`${path.basename(importer)} uses React Native, which runs in no browser by itself.`);
       const isPackage = importer.includes("node_modules");
       const { kind } = options as { kind?: string };
       if (isPackage && kind === "require-call") return (await find(id, kind)) ?? `\0missing:${id}`;
@@ -392,7 +426,7 @@ function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachabl
         const found = await find(target);
         if (found) return found;
       }
-      return (overlay && deletedFile(id, importer, overlay)) ?? (isBare ? workspaceSource(id, importer) : undefined);
+      return (overlay && deletedFile(id, importer, overlay)) ?? (isBare ? sourceOf(id, from) : undefined);
     },
     load(id) {
       if (id === ENTRY) return entrySource(input, styles.length);
@@ -458,28 +492,33 @@ function deletedFile(id: string, importer: string, overlay: Overlay): string | u
   return file && posix(file);
 }
 
-/** React for a package that only lists it as a peer: any copy the workspace installed. */
-function fromWorkspace(id: string, { workspace }: Project): string | null {
-  const [name] = id.split("/");
-  const [sibling] = globSync(`*/*/node_modules/${name}`, { cwd: workspace });
-  const directory = packageDirectory(name!, workspace) ?? (sibling && path.join(workspace, sibling));
-  return directory ? path.join(directory, `${id.slice(name!.length + 1) || "index"}.js`) : null;
+const versionOf = (name: string, from: string) => readPackage(packageDirectory(name, from) ?? from).version;
+
+/** React for a package that only lists it as a peer: a copy the workspace installed, for react-dom one that fits its React. */
+function fromWorkspace(id: string, { root, workspace }: Project): string | null {
+  const [name = ""] = id.split("/");
+  const copies = globSync(`{,*/*/}node_modules/{,.pnpm/${name}@*/node_modules/}${name}`, { cwd: workspace });
+  const from = [...copies.map((copy) => path.join(workspace, copy, "../..")), root];
+  const isFitting = (copy: string) => versionOf(name, copy) === versionOf("react", root);
+  const directory = packageDirectory(name, from.find(isFitting) ?? from[0]!);
+  return directory ? path.join(directory, `${id.slice(name.length + 1) || "index"}.js`) : null;
 }
 
 /** A workspace sibling whose declared entry is not built yet: use its sources. */
-function workspaceSource(id: string, importer: string): string | undefined {
+function sourceOf(id: string, importer: string): string | undefined {
   const packageName = packageNameOf(id);
   const subpath = id.slice(packageName.length + 1);
   const directory = packageDirectory(packageName, path.dirname(importer));
-  if (!directory) return;
+  // The tsconfig.base.json of Nx, for a library without one of its own.
+  if (!directory) return firstExisting("", mappedPaths(id, importer).flatMap(modulesAt), isFile);
   const { source, module, main, types } = readPackage(directory);
   // What a build would write, like dist/index.mjs, has its source under src.
-  const built = subpath.replace(/^(dist|build|lib)\//, "").replace(/\.[mc]?js$/, "");
+  const built = `src/${subpath.replace(/^(dist|build|lib)\//, "").replace(/\.[mc]?js$/, "")}`;
   const stems = subpath
-    ? [`src/${built}`, subpath]
+    ? [built, built.replace(/css$/, "scss"), subpath]
     : [source, module, main, types, "src/index"].filter(Boolean).flatMap((entry: string) => {
         const stem = entry.replace(/^\.\//, "").replace(/(\.d)?\.\w+$/, "");
-        return [stem, stem.replace(/^[^/]+/, "src")];
+        return [stem, ...["src", "source"].map((folder) => stem.replace(/^[^/]+/, folder))];
       });
   return firstExisting(directory, stems.flatMap(modulesAt), isFile);
 }

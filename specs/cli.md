@@ -124,11 +124,13 @@
   one line, cut after 400 characters
   - exception messages: quoted, inner `"` as `'`, cut to 196 characters,
     base64 data URLs as `data:…`
-- values of `.env*` files above the component → `***`
+- values of `.env*` files above the component and in Vite's `envDir` → `***`
   - also URL-encoded, base64, JSON-escaped, on one line, line by line
   - cut text: also a value's beginning before `…`, from 4 chars
-  - kept: under 6 chars, plain words, numbers, names with public prefix,
-    paths in `file`
+  - kept: names with public prefix, paths in `file`; under 6 chars, numbers,
+    words under 12 letters
+  - name says secret (`*_PASSWORD`, `*_TOKEN`, `*_KEY`, `*_PIN`, …): kept only
+    under 4 chars, `true`, `false`, `test`, `root`, `admin`, part of the name
 - output of project's own config, plugins and Sass: dropped
 - `GITHUB_STEP_SUMMARY` set: counts and table appended to that file
   - `pass`: metrics barely | still over budget
@@ -136,3 +138,4 @@
   `packageManager`, if 120fps is installed there
 - browser files go to `TEMP/120f<pid>-…`; removed at end, after a hard kill
   by the next run
+- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied past 400 files

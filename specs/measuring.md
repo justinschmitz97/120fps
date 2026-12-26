@@ -24,7 +24,8 @@
     WebSocket never answered, rest 404
   - unanswered fetches, files, workers, iframes not loaded: named in note,
     also on `skip` and `error`; long parts of path with digits: `…`
-- offline by browser flag as well: no name resolves, no WebRTC, no preconnect
+- offline by browser flag as well: no name resolves, no preconnect
+- WebRTC: no ICE servers, no remote candidates
 - media play without a click; camera and microphone: fake, never the real ones
 - workers of the build run
 - WebGL or WebGPU: note that graphics card time is not counted

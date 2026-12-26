@@ -1092,7 +1092,10 @@ export default function Sdk() {
   return null;
 }
 `,
-      "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");`),
+      "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");
+    new Image().src = "/reset/SG.1234567890abcdefgh.x1y2z3a4b5";
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:count.test" }] });
+    if (peer.getConfiguration().iceServers.length) throw new Error("It would ask a server for the address.");`),
       "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
       // What public/ holds is served.
       "Price.tsx": effect(`fetch("/price.json");`),
@@ -1130,7 +1133,7 @@ export default function Sdk() {
       [
         "Stats.tsx pass 1",
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
-        "Not in the project and no network here, so what these show or do is missing: count.test.",
+        "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
       ],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
     ]);
@@ -1142,6 +1145,7 @@ export default function Sdk() {
       ...kept,
       "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
       "Card.tsx": "export default () => <p>Card</p>;\n",
+      "change.cjs": `const fs = require("node:fs"); fs.writeFileSync("a.txt", "changed"); fs.writeFileSync("other.txt", "");`,
       "vite.config.mjs": `import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 const at = (name) => new URL(name, import.meta.url);
@@ -1151,7 +1155,10 @@ fs.closeSync(file);
 fs.truncateSync(at("b.txt"));
 fs.renameSync(at("c.txt"), at("d.txt"));
 fs.rmSync(at("other.txt"), { force: true });
-execFileSync(process.execPath, ["-e", "fs.writeFileSync('other.txt', 'by another program')"]);
+const stream = fs.createWriteStream(at("a.txt"));
+await new Promise((resolve) => stream.end("changed", resolve));
+execFileSync(process.execPath, ["change.cjs"]);
+if (!fs.existsSync(at("other.txt"))) throw new Error("what a program makes for the build is not there");
 fs.writeFileSync(at("own.txt"), "");
 if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
 export default {};
@@ -1161,8 +1168,7 @@ export default {};
     expect(reports[0], output).toMatchObject({ verdict: "pass" });
     const names = Object.keys(kept);
     expect(names.map((name) => readFileSync(path.join(root, name), "utf8"))).toEqual(["a", "b", "c"]);
-    expect(existsSync(path.join(root, "other.txt"))).toBe(true);
-    expect(existsSync(path.join(root, "own.txt"))).toBe(false);
+    expect(["other.txt", "own.txt"].filter((name) => existsSync(path.join(root, name)))).toEqual([]);
   });
 
   /** A package.json per folder, so that each component is one of an app of its own. */

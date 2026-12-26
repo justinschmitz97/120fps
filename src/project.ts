@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, globSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -130,29 +130,36 @@ export function checkInstalled(project: Project): void {
   throw new UserError(`${name} is not installed in this project.`, { kind: "setup", ...installing(name, project) });
 }
 
-/** How to get a missing package. What package.json does not list may just as well be an alias. */
+/** How to get a missing package. A folder or package of the repository never comes from the registry. */
 export function installing(specifier: string, project: Project, importer = project.root): { fix?: string } {
   const { dependencies, workspace, root } = project;
   const name = packageNameOf(specifier);
   const manager = managerIn(workspace) ?? "npm";
-  // A package of the workspace has to write its own files first.
-  const manifest =
-    specifier[0] === "."
-      ? nearest(importer, ["package.json"], project)
-      : path.join(packageDirectory(name, root) ?? root, "package.json");
-  const directory = manifest && path.dirname(manifest);
-  if (directory && path.relative(directory, root).startsWith("..") && !directory.includes("node_modules")) {
-    const { scripts = {} } = readPackage(directory);
-    const script =
-      ["build", "generate", "ready", "prepare"].find((one) => one in scripts) ??
-      Object.keys(scripts).find((one) => one.startsWith("build:"));
-    const folder = posix(path.relative(workspace, directory));
+  const inWorkspace = (file: string) => posix(path.relative(workspace, file));
+  const importing = specifier[0] === "." && nearest(importer, ["package.json"], project);
+  const installed = importing ? path.dirname(importing) : packageDirectory(name, root);
+  if (installed && path.relative(installed, root).startsWith("..") && !installed.includes("node_modules")) {
+    const scripts = Object.keys(readPackage(installed).scripts ?? {});
+    const script = scripts.find((one) => one === "build") ?? scripts.find((one) => WRITES_FILES.test(one));
+    const folder = inWorkspace(installed);
     if (script) return { fix: `Build that package first, in ${folder}: ${manager} run ${script}` };
+    return { fix: `It belongs to ${folder}. Restore the file, or correct the entry in the package.json there.` };
   }
+  const links = foldersUpTo(workspace, root).map((folder) => path.join(folder, "node_modules", name));
+  const broken = links.find((one) => lstatSync(one, { throwIfNoEntry: false }) && !existsSync(one));
+  if (broken) return { fix: `Restore ${inWorkspace(path.resolve(broken, "..", readlinkSync(broken)))}, its folder.` };
   if (name in dependencies) return { fix: `Run: ${manager} install` };
+  const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
+  const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
+  if (sibling) return { fix: `List ${inWorkspace(sibling)} in package.json, then run: ${manager} install` };
+  const folder = firstExisting(root, [name, `src/${name}`, `app/${name}`]);
+  const target = folder && `"${name}/*": ["./${posix(path.relative(root, folder))}/*"]`;
+  if (target) return { fix: `Map your folder in tsconfig.json, under compilerOptions.paths: ${target}` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
   return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run: ${manager} add ${name}` } : {};
 }
+
+const WRITES_FILES = /^(generate$|ready$|prepare$|build:|compile|bundle)/;
 
 function libraryOf(file: string, dependencies: Project["dependencies"]): string {
   const [, own] = file.match(/\.(vue|svelte|astro)$/) ?? [];
@@ -205,7 +212,7 @@ export function findSetup(file: string, project: Project): string | undefined {
 
 /** Where `paths` and `baseUrl` of the nearest tsconfig or jsconfig may point for this specifier. */
 export function mappedPaths(specifier: string, importer: string): string[] {
-  const file = ["tsconfig.json", "jsconfig.json"]
+  const file = ["tsconfig.json", "jsconfig.json", "tsconfig.base.json"]
     .map((name) => ts.findConfigFile(path.dirname(importer), ts.sys.fileExists, name))
     .find(Boolean);
   if (!file) return [];
