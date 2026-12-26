@@ -32,32 +32,25 @@ export function sceneMethods(
 /** A fiber of React, one of its elements, or a vnode of Vue. */
 type Node = Record<string, any>;
 
-/** Every element in these children, and `isEmpty` for a list without rows. A row, which has a key, is looked at no further. */
-const partsOf = (children: any): Node[] => {
-  if (Array.isArray(children)) return children.length ? children.flatMap(partsOf) : [{ isEmpty: true }];
-  return children?.key === null ? [children, ...partsOf(children.props?.children)] : [];
-};
+/** Every element in these children. */
+const partsOf = (children: any): Node[] =>
+  [children].flat(Infinity).flatMap((one) => (one?.props ? [one, ...partsOf(one.props.children)] : []));
 
-/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async, and rows of a list that the component writes. */
+/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async. */
 function gaps() {
   const { measured } = window.__fps;
-  const found = { waitsFor: [] as string[], hasOthers: false, hasEmptyList: false };
+  const found = { waitsFor: [] as string[], hasOthers: false };
   const visit = (node: Node | string | null, isInside: boolean): void => {
     if (!node || typeof node !== "object") return;
-    const { type, tag, memoizedProps, suspense, patchFlag = 0 } = node;
-    const isMeasured = [type, type?.render].includes(measured);
+    const { type, tag, memoizedProps, suspense } = node;
     const children = [node.component?.subTree ?? suspense?.activeBranch ?? node.children ?? []].flat();
     for (let { child } = node; child; child = child.sibling) children.push(child);
-    // 384: Vue's mark for a `v-for`; 7: a fragment of React, whose props are its children.
-    const written = children.map((one) => (one?.tag === 7 ? one.memoizedProps : one?.memoizedProps?.children));
-    const isRowless = patchFlag > 0 && patchFlag & 384 && node.ctx?.type === measured && !children.length;
-    if (isRowless || (isMeasured && written.flatMap(partsOf).some(({ isEmpty }) => isEmpty))) found.hasEmptyList = true;
     if (isInside && (suspense?.isInFallback || (tag === 13 && node.memoizedState))) {
       const onServer = partsOf(memoizedProps?.children).filter((one) => one.type?.constructor.name === "AsyncFunction");
       return void found.waitsFor.push("", ...onServer.map((one) => one.type.name));
     }
     found.hasOthers ||= isInside && typeof type === "string";
-    for (const child of children) visit(child, isInside || isMeasured);
+    for (const child of children) visit(child, isInside || [type, type?.render].includes(measured));
   };
   const root = document.getElementById("root") as Node;
   const key = Object.keys(root).find((name) => name.startsWith("__reactContainer$"));

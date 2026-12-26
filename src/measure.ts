@@ -7,7 +7,7 @@ import { runChecks } from "./checks.js";
 import { diagnose, limitOf, type Work } from "./diagnose.js";
 import { discover, fileOld, perform, prepare, watch, type Interaction } from "./interact.js";
 import { Loader, SERVER_ONLY } from "./load.js";
-import { locateStack } from "./locate.js";
+import { locateCode, locateStack } from "./locate.js";
 import { checkInstalled, findProject, findSetup, findSidecar, posix } from "./project.js";
 import { librariesOf, synthesizeProps } from "./props.js";
 import { missingParent, outerProviders } from "./providers.js";
@@ -359,7 +359,7 @@ class Run {
   private async interact(result: Measured, interaction: Interaction): Promise<Interaction[]> {
     const { name, kind, other } = interaction;
     const revealed: Interaction[] = [];
-    let isUnchanged = false;
+    let [isUnchanged, left, codes] = [false, "", [] as string[]];
     for (let round = 0, rounds = ROUNDS.interaction; round < rounds && !this.isClear(result); round++)
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
@@ -382,9 +382,9 @@ class Run {
           }
           // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
           const isDoubtful = !round && stage === this.current && kind !== "scroll";
-          if (isDoubtful) await stage.run(watch, kind === "press");
+          if (isDoubtful) codes = await stage.run(watch, { kind, path: interaction.path });
           const cost = await stage.cost(() => result.work(stage));
-          if (isDoubtful) isUnchanged = !(await stage.run(() => window.__fps.hasChanged()));
+          if (isDoubtful) [isUnchanged, left] = await stage.run(() => [!window.__fps.hasChanged(), window.__fps.left!]);
           if (isUnchanged && other && !interaction.after) {
             // Maybe this row is the chosen one already, so the next one takes its place, in the old version too.
             for (const one of this.untried) if (one.control === other.name) one.control = name;
@@ -416,12 +416,14 @@ class Run {
       }
     if (!this.oldControls.has(name)) result.before = [];
     await this.reportErrors(name);
-    // Work that shows nothing still counts when it is much or new. Many are close to a lower limit, and chance would decide.
+    // Work that shows nothing, or leads to another page, still counts when it is much or new.
     const limit = Math.min(this.budgetOf("interaction"), DEFAULT_BUDGETS.interaction);
-    if (isUnchanged && summarize(result.after).total < limit && !looksChanged(result.after, result.before)) {
-      result.after = [];
-      this.leaveOut([interaction], "nothing in the document changed, so there is nothing to time");
-    }
+    if (summarize(result.after).total >= limit || looksChanged(result.after, result.before)) return revealed;
+    // Without a body a handler does nothing.
+    const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(this.current, code));
+    if (!left && (!isUnchanged || isHandled)) return revealed;
+    result.after = [];
+    this.leaveOut([interaction], left ? `it ${left}` : "nothing in the document changed, so there is nothing to time");
     return revealed;
   }
 
@@ -568,7 +570,6 @@ class Run {
     // What was only close to its limit was no cause to fix.
     const oldLimit = isCompared ? limitOf({ ...subject, cost: summarize(before) }) : 0;
     const hasGrown = this.report.domNodes > this.nodesBefore * 1.1;
-
     // Only a number that moved tells a change from what the profiler happened to see this time.
     return causes.flatMap((cause): Finding[] => {
       if (isFixed(cause)) return cause.ms >= oldLimit && change === "faster" ? [cause] : [];

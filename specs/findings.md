@@ -77,7 +77,7 @@
   render; cost includes its part of layout and painting
   - `styled()` in a component: place is that call
 - `remount` by keys: 0 ms for a list without keys
-  - new key each time, in the code: share of elements built anew × the metric
+  - new key each time, in a Vue template: share of elements built anew × metric
   - place: element in the loop (React), `:key` in the template (Vue)
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
@@ -124,6 +124,8 @@
   - `useMemo` only where there is none, never around a hook
   - "call once": only for a function that returns something and neither sets
     state, writes to a field, waits, nor calls anything for its effect
+    - on a list, Map or object it has made itself: no effect
+  - first value of `useState` made on that line: pass a function
   - time in a package: no pattern counts, except `cloneDeep`
   - Map or Set: search for an equal value, in a list all items share
     - list from a parameter: only if it is long

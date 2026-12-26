@@ -92,6 +92,7 @@
 ## output
 
 - text per component: verdict, metrics, findings with `file:line` and fix, notes
+  - command to run next: last note; in `--json` in `next`, not in `notes`
   - ≤ 6 findings; all in `--json`
   - 5 slowest interactions (1 on `pass`) + every failing one
   - findings: below what they explain, failing metrics first; exceptions,

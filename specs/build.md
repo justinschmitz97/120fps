@@ -205,6 +205,7 @@
 - `120fps.setup.tsx`, nearest to component, up to workspace root
   - messages name `120fps.setup.ts` in Vue projects
 - providers around root in app's entry file, with values
+  - `NextIntlClientProvider` without `locale`: left out, made-up one if needed
   - measured component is one of these files: without those it brings itself
   - outside those of setup file, which win
   - styles rendered as element, like `<CssBaseline />`, `<GlobalStyle />`

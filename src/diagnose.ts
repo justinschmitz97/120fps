@@ -201,7 +201,7 @@ function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cos
       const use = findUse(bundle, page, names);
       const count = page.counts[use?.name ?? ""] ?? 0;
       const fix = !use
-        ? `Call ${names?.join(", ")} less often, or with less to work on.`
+        ? `Call ${names?.join(", ") || name} less often, or with less to work on.`
         : count > 1
           ? `Render fewer than these ${count} <${use.name}> at once: only what is in view or open, and the rest when somebody gets there.`
           : `Render <${use.name}> only once it is in view or open, or give it less to show at once.`;
@@ -277,9 +277,11 @@ function fallbackAdvice(
     return "It runs for every change it watches: watch only the field it needs, or use a computed if it only derives a value.";
   if (name.endsWith(".render"))
     return `Keep its last result with the input on the instance and do this again only for another input, or move it out of the class if it never changes.`;
-  const isComponent = IS_COMPONENT.test(name) && !hook && stage.bundle.framework !== "vue";
+  const isComponent = /^(use)?[A-Z]\w*$/.test(name) && !hook && stage.bundle.framework !== "vue";
   const isStep = metric !== "mount" && metric !== "update";
-  const [, called] = /\b(use(?!Memo\b|Callback\b)[A-Z]\w*)\(/.exec(line) ?? [];
+  const [, called] = /\b(use(?!(?:Memo|Callback|State|Reducer|Ref)\b)[A-Z]\w*)\(/.exec(line) ?? [];
+  if (isComponent && /\buseState(<.*>)?\((?!.*=>\s*$|\(\) =>|\w*\))/.test(line))
+    return "This first value is made anew for every render and used once: pass a function, useState(() => …).";
   if (isComponent && called)
     return `The time is in ${called}(), and a useMemo cannot hold a hook: have fewer ${name} on the page at once, or give it less to work on.`;
   const isStepCode = hook === "callback" || (!hook && !isComponent && isStep);
@@ -302,10 +304,9 @@ function fallbackAdvice(
 const MEMO = "useMemo that depends on all it reads";
 const ADDS_STYLES = /insertRule|createElement\(["']style/g;
 const GIVES_BACK = /\breturn\s+[^;\s]|=>\s*[^\s{]/;
-/** It waits, calls a hook, or changes something: sets state, writes to a field or calls something without taking its answer. */
+/** It waits, calls a hook, or changes something that it has not made itself: sets state, writes to a field or calls something without taking its answer. */
 const HAS_EFFECT =
-  /\bawait\b|(?<!\.)\b(use|set)[A-Z]\w*\(|\w\.\w+ [-+*/]?= |^\s+(?!.*\.(push|forEach)\()[\w.?]+\(.*\);?$/m;
-const IS_COMPONENT = /^(use)?[A-Z]\w*$/;
+  /\bawait\b|(?<!\.)\b(?:use|set)[A-Z]\w*\(|\b(\w+)\b(?<!\b(?:const|let|var) \1\b[^=;]*= *(?:new |[[{]|.*\b(?:map|filter|slice|from)\()[^]*|\breduce(?:<.*>)?\(\(\1\b[^]*)(?:(?:\.\w+)+ [-+*/]?= |(?<=^\s+\w+)(?!.*\.(?:push|forEach)\()[\w.?]*\(.*\);?$)/m;
 const STYLE_ADVICE =
   "Reuse one class per distinct style (cache it by its declarations), or use static CSS with variables for what changes.";
 

@@ -13,7 +13,6 @@ import {
 
 const MAX_FINDINGS = 6;
 const MAX_LISTED = 40;
-
 const MAX_UNTRIED = 10;
 const MAX_NAME = 26;
 const MAX_TEXT = 400;
@@ -32,6 +31,7 @@ export const emptyReport = (file: string): Report => ({
   metrics: [],
   untried: [],
   notes: [],
+  next: [],
 });
 
 const reportAt = () =>
@@ -42,6 +42,8 @@ const SYSTEM_ERRORS: Record<string, string> = {
   ENAMETOOLONG: "The path is too long for Windows: move the project to a shorter folder.",
   ENOSPC: "The disk is full: free some space, then run it again.",
   EACCES: "No permission: give your user access to that file or folder, then run it again.",
+  ENOTDIR: "One of its folders is a file: correct the path. For the temp folder that is TEMP or TMPDIR.",
+  EROFS: "The disk is read-only: run it where you may write, and have TEMP or TMPDIR point to such a folder.",
   EPERM: "The system refused: close what holds that file, then run it again.",
 };
 
@@ -117,7 +119,8 @@ export function formatReport(report: Report, color = false): string {
     if (at) lines.push(`  at ${place(at)}`);
     if (fix) lines.push(`  → ${fix}`);
   } else lines.push(...measured(report), ...untriedLines(report));
-  if (report.notes.length) lines.push("", ...report.notes.map((note) => `  note: ${note}`));
+  const notes = [...report.notes, ...report.next];
+  if (notes.length) lines.push("", ...notes.map((note) => `  note: ${note}`));
   // A line break inside a component's text must not pass for a line of ours.
   return withoutPaint(lines.map((line) => line.replaceAll("\n", "\n    ")).join("\n"), color);
 }

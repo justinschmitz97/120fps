@@ -43,7 +43,7 @@ export interface Adapter {
   /** An excerpt of the scene's props. */
   given(scene: number): Record<string, unknown> | undefined;
   /** What is missing next to the rest of the component. */
-  gaps(): { waitsFor: string[]; hasOthers: boolean; hasEmptyList: boolean };
+  gaps(): { waitsFor: string[]; hasOthers: boolean };
   /** `size`: with this list prop (or count) at another size. */
   render(scene: number, size?: { key: string; count: number }): void;
   update(): void;
@@ -61,6 +61,8 @@ interface State {
   ready: boolean;
   /** Whether the app gets every frame, or only those that a step waits for. */
   isLive: boolean;
+  /** How the action under way left the page, like `leads to /cart`; empty when it did not. */
+  left?: string;
   scenes: Scene[];
   /** Props from a sidecar; what it leaves out is made up. */
   overrides?: Record<string, unknown>;
@@ -122,9 +124,10 @@ function takeErrors(): State["errors"] {
 }
 
 type Navigation = { navigationType: string; destination: { url: string; sameDocument: boolean } };
-/** Without a click the component itself ends the page, over and over for a user. */
+/** Without an action the component itself ends the page, over and over for a user. */
 function reportEnd(what: string): void {
-  if (!navigator.userActivation.isActive) report(new Error(`It ${what} by itself, so nobody could use it.`), String);
+  if (fps.left !== undefined) fps.left = what;
+  else report(new Error(`It ${what} by itself, so nobody could use it.`), String);
 }
 (window as unknown as { navigation: EventTarget }).navigation.addEventListener("navigate", (event) => {
   const { navigationType, destination } = event as Event & Navigation;
@@ -252,6 +255,7 @@ async function finishAnimations(): Promise<void> {
 
 type Size = Parameters<Adapter["render"]>[1];
 async function step(action: "render" | "update" | "unmount", scene = 0, size?: Size): Promise<void> {
+  fps.left = undefined;
   const act = () => {
     fps.adapter[action](scene, size);
     fps.isLate = action === "unmount";

@@ -91,8 +91,7 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
 export const STABLE_KEY = "Use a key that belongs to the item, like its id, and not its index.";
 /** Keys that are new each time, so that all items are built anew. */
 export function findNewKeys({ bundle: { files, sourceOf } }: Stage, ms: number): Candidate[] {
-  const pattern =
-    /\s(:key="[^"]*|key=\{([^{}]|\$\{[^}]*\})*(\$\{[^}]*)?)\b(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
+  const pattern = /\s:key="[^"]*\b(Math\.random|Date\.now|randomUUID|nanoid|uuid\w*|uniqueId)\(/;
   const title = "Every render rebuilds all items, because their keys are new each time";
   return files.flatMap((file): Candidate[] => {
     const index = sourceOf(file).search(pattern);

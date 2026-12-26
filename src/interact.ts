@@ -198,11 +198,11 @@ export function inOrder<T extends { look: string }>(controls: T[]): T[] {
   return sorted.sort((a, b) => lateRankOf(a) - lateRankOf(b));
 }
 
-/** Finds each control in the old version: by name, else by a text that only counts something else, else by place. */
+/** Finds each control in the old version: by name, else by a text that only counts something else, else by place, role and handler. */
 export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): void {
   const left = new Set(old);
   const byText = ({ name }: Interaction) => name.replace(/\d+/g, "#");
-  const byPlace = ({ kind, key, path }: Interaction) => `${kind} ${key} ${path}`;
+  const byPlace = ({ look, path }: Interaction) => `${look} ${path}`;
   for (const keyOf of [({ name }: Interaction) => name, byText, byPlace])
     for (const control of controls) {
       const match = !filed.has(control.name) && [...left].find((one) => keyOf(one) === keyOf(control));
@@ -247,9 +247,20 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
   return { controls: [...controls.values()], untried };
 }
 
-/** Runs in the page: from now on it notes what changes, apart from what does so without being asked. */
-export async function watch(isKey: boolean): Promise<void> {
-  const { errors, settle } = window.__fps;
+/** Runs in the page: from now on it notes what changes, apart from what does so without being asked. Returns the code of what handles the action, on its control and around it. */
+export async function watch({ kind, path }: Pick<Interaction, "kind" | "path">): Promise<string[]> {
+  const { handlersOf, settle } = window.__fps;
+  const isKey = kind === "press";
+  const control = path.reduce((parent, index) => parent?.children[index], document.body as Element | undefined);
+  const sends = isKey || (control as HTMLButtonElement | undefined)?.type === "submit";
+  const handlers = [];
+  for (let at: Element | null | undefined = control; at; at = at.parentElement) handlers.push(...handlersOf(at));
+  // The button of a library calls what the project gave it.
+  let fiber = Object.entries(control ?? {}).find(([name]) => name.startsWith("__reactFiber$"))?.[1];
+  for (; fiber; fiber = fiber.return)
+    handlers.push(...handlersOf({ __reactProps$: fiber.memoizedProps } as unknown as EventTarget));
+  const events = { hover: /^(mouse|pointer)(enter|over|move)/, press: /^(key|submit)/ }[kind as string];
+  const names = events ?? /^(click|press|select|change|input|submit|drag|drop|(mouse|pointer)(down|up))/;
   const drawn = new Set<Node>();
   // The ripple of a button lies over it and says nothing. A text that comes back was drawn twice.
   const isRipple = (node: Node) =>
@@ -269,14 +280,15 @@ export async function watch(isKey: boolean): Promise<void> {
   const look = () => new Map(Array.from(document.querySelectorAll("*"), (one) => [one, stateOf(one)]));
   const first = look();
   await settle();
-  const [before, restless, { length }] = [look(), new Set(drawn), errors];
+  const [before, restless] = [look(), new Set(drawn)];
   window.__fps.hasChanged = () => {
     observer.disconnect();
     const isEffect = ([one, state]: [Element, string]) =>
       before.has(one) && state !== before.get(one) && first.get(one) === before.get(one);
-    // A handler that only throws has an effect as well.
-    return errors.length > length || drawn.size > restless.size || [...look()].some(isEffect);
+    return drawn.size > restless.size || [...look()].some(isEffect);
   };
+  const reached = handlers.filter(([name]) => names.test(name) && (sends || name !== "submit"));
+  return reached.map(([, handler]) => String(handler));
 }
 
 function chooseNext(path: number[]) {
@@ -307,6 +319,7 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
   const point = await stage.run(
     async ({ path, kind, key, label, HINTS, TEXTS }) => {
       const { finishAnimations, labelOf, settle } = window.__fps;
+      window.__fps.left = "";
       await finishAnimations();
       if (!path.length) {
         window.scrollTo(0, 0);

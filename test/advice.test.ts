@@ -119,6 +119,14 @@ describe("the advice for a slow function", () => {
     expect(adviseOn(stage, hot({ name, ...overrides }), "click").fix).toMatch(fix);
   });
 
+  it.each([
+    ["made anew", "Array.from({ length: 9e5 })", /useState\(\(\) => …\)\.$/],
+    ["given as a function", "() => toRows()", /^Move the slow part of Grid into a useMemo/],
+  ])("says how a first state %s is made only once", (_, first, fix) => {
+    const stage = stageOf(`function Grid() {\n  const [rows] = useState(${first});\n  return rows.length;\n}`);
+    expect(adviseOn(stage, hot({ name: "Grid", lines: [[2, 1]] }), "mount").fix).toMatch(fix);
+  });
+
   it("does not tell to sort in a useMemo that is there", () => {
     const stage = stageOf("const sorted = useMemo(() => [...rows].sort(byName), [rows]);");
     const advice = adviseOn(stage, hot({ hook: "useMemo", lines: [[1, 1]] }));
@@ -155,6 +163,7 @@ describe("the advice for a slow function", () => {
       "const out = [];\nrows.forEach((row) => out.push(row));\nreturn out;",
       true,
     ],
+    ["fills a Map of its own", "  const sums = new Map();\n  sums.set(rows[0].id, 1);\n  return sums;", true],
     ["gives nothing back", "total(rows);"],
     ["sets state", "setRows(rows);\nreturn rows;"],
     ["writes to a field", "total.value = sum(rows);\nreturn rows;"],
@@ -376,9 +385,9 @@ describe("render problems", () => {
   });
 
   it.each([
-    ["React", FILE, "rows.map((row) => (\n  <li key={`${row.id}-${Math.random()}`} />\n));", 2],
+    ["React, where the page shows it", FILE, "rows.map((row) => <li key={Math.random()} />);"],
     ["Vue", "src/Rows.vue", '<li\n  v-for="row in rows"\n  :key="uuid()" />', 3],
-    ["a key that stays", FILE, "rows.map((row) => <li key={row.id}>{Math.random()}</li>);"],
+    ["a key that stays", "src/Rows.vue", '<li v-for="row in rows" :key="row.id">{{ Math.random() }}</li>'],
   ])("finds a key that is new each time: %s", (_, file, source, line?: number) => {
     const stage = stageOf(source);
     Object.assign(stage.bundle, { files: [file] });

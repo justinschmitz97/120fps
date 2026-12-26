@@ -241,8 +241,7 @@ export function scenesName(file: string, exportName?: string): string {
 
 /** `Button.120fps.tsx` or `Button.stories.tsx` beside `Button.tsx`. */
 export function findSidecar(file: string, kind: "120fps" | "stories", exportName?: string): string | undefined {
-  const name = scenesName(file, exportName);
-  const names = MODULE.map((ext) => `${name}.${kind}.${ext}`);
+  const names = MODULE.map((ext) => `${scenesName(file, exportName)}.${kind}.${ext}`);
   return firstExisting(path.dirname(file), names);
 }
 

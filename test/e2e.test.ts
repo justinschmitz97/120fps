@@ -977,7 +977,7 @@ export default function Toolbar() {
     ]);
   });
 
-  it("times only what took effect, also when its text comes back at once", async () => {
+  it("times only what took effect or ran code, also when its text comes back at once", async () => {
     const root = tempDir({
       "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
       "Effects.tsx": `import { useEffect, useRef, useState } from "react";
@@ -1053,7 +1053,7 @@ export default function Tabs() {
     const { reports } = await measure(root, ".");
     const names = reports.map(({ file, metrics }) => [file, ...metrics.slice(2).map(({ name }) => name)]);
     expect(names.toSorted()).toEqual([
-      ["Effects.tsx", 'click "Buy"'],
+      ["Effects.tsx", 'click "Buy"', 'click "Ripple"'],
       [
         "Login.tsx",
         'click "Sign in"',
@@ -1061,8 +1061,54 @@ export default function Tabs() {
         'type "password"',
         'press Enter in "email"',
         'press Enter in "password"',
+        'click "Sign in" → click "Sending"',
       ],
-      ["Tabs.tsx", 'press ArrowRight in "Views"'],
+      ["Tabs.tsx", 'press ArrowRight in "Views"', 'press Escape in "Views"'],
+    ]);
+  });
+
+  it("times what runs code without a change of the page, and only lists what leads to another one", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*" }),
+      "Quiet.tsx": `import { useEffect, useRef } from "react";
+export default function Quiet() {
+  const paper = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    let id = 0;
+    const turn = (time: number) => {
+      box.current!.style.transform = \`rotate(\${time}deg)\`;
+      id = requestAnimationFrame(turn);
+    };
+    turn(0);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return (
+    <form onSubmit={() => {}}>
+      <canvas ref={paper} />
+      <p ref={box}>Turning</p>
+      <button type="button" onClick={() => paper.current!.getContext("2d")!.fillRect(0, 0, 9, 9)}>Draw</button>
+      <button type="button" onClick={() => void fetch("/save", { method: "POST" })}>Save</button>
+      <button type="button" onClick={() => void (box.current!.style.color = "red")}>Color</button>
+      <button type="button" onClick={() => {}}>Noop</button>
+      <button type="button" onClick={() => location.assign("/orders")}>Orders</button>
+      <select aria-label="Language" onChange={(event) => (location.href = \`/\${event.target.value}/\`)}>
+        <option>en</option>
+        <option>de</option>
+      </select>
+    </form>
+  );
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Quiet.tsx");
+    const { verdict, metrics } = reports[0]!;
+    const names = metrics.slice(2).map(({ name }) => name);
+    expect([verdict, ...names.toSorted()], output).toEqual(["pass", 'click "Color"', 'click "Draw"', 'click "Save"']);
+    expect(listed(reports[0]!).toSorted(), output).toEqual([
+      'choose in "Language": it leads to /de/',
+      `click "Noop": ${NO_CHANGE}`,
+      'click "Orders": it leads to /orders',
     ]);
   });
 
@@ -1106,7 +1152,8 @@ export default function Save() {
     });
     const { reports, output } = await measure(root, "Save.tsx");
     expect(reports[0]!.metrics.at(-1), output).toMatchObject({ name: 'click "Save"', fails: false });
-    expect(reports[0]!.notes, output).toEqual(["After a change: npx 120fps Save.tsx --vs HEAD"]);
+    const { notes, next } = reports[0]!;
+    expect({ notes, next }, output).toEqual({ notes: [], next: ["After a change: npx 120fps Save.tsx --vs HEAD"] });
   });
 
   it("counts a control in thousands of rows once and still reaches what comes after them", async () => {
@@ -1205,7 +1252,6 @@ export default function Studio() {
         [
           "It draws with WebGL or WebGPU. Only main-thread time is counted, not what the graphics card does.",
           expect.stringMatching(/missing: (\/song\.mp3, \/map-worker\.mjs|\/map-worker\.mjs, \/song\.mp3)\.$/),
-          "After a change: npx 120fps Studio.tsx --vs HEAD",
         ],
       ],
     ]);
@@ -1266,6 +1312,15 @@ export default function Order() {
 export const PanelTitle = () => <b>Title</b>;
 export const PanelBody = () => <p>Body</p>;
 `,
+      // Closed at first, but no frame for its parts.
+      "Nav.tsx": `import { useState } from "react";
+export const NavItem = () => <li>Orders</li>;
+export const NavTitle = () => <b>Shop</b>;
+export function Nav() {
+  const [isOpen, setOpen] = useState(false);
+  return <nav><button onClick={() => setOpen(!isOpen)}>Text</button>{isOpen && <ul><NavItem /></ul>}</nav>;
+}
+`,
       "Reload.tsx": effect("location.reload();"),
       "Sdk.tsx": `import { useEffect } from "react";
 export default function Sdk() {
@@ -1277,11 +1332,8 @@ export default function Sdk() {
     new Image().src = "/reset/SG.1234567890abcdefgh.x1y2z3a4b5";
     const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:count.test" }] });
     if (peer.getConfiguration().iceServers.length) throw new Error("It would ask a server for the address.");`),
-      // A row that has no details is not the list, and a hidden spinner does not wait.
-      "Rows.tsx": `const Rows = ({ rows }: { rows: { tags: string[] }[] }) =>
-  <ul>{rows.map((row, at) => <li key={at}>{at}{row.tags.map((tag) => <b key={tag}>{tag}</b>)}</li>)}</ul>;
-export default () => <><i role="progressbar" hidden />{Rows({ rows: [{ tags: [] }] })}</>;
-`,
+      // A hidden spinner does not wait.
+      "Rows.tsx": `export default () => <><i role="progressbar" hidden /><ul><li>1</li></ul></>;\n`,
       "Tasks.tsx": `const tasks: string[] = [];
 export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
 `,
@@ -1310,6 +1362,7 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
       ["Meter.tsx pass 1"],
+      ["Nav.tsx pass 2"],
       [
         "Order.tsx pass 1",
         "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: \"Cannot read properties of undefined (reading 'id')\"",
@@ -1328,15 +1381,19 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
         "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
       ],
-      ["Tasks.tsx pass 3", `A list in it is empty, so what a row costs was not measured. ${stub}`],
+      ["Tasks.tsx pass 3"],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
     ]);
+    expect(byFile.find(({ file }) => file === "Go.tsx")?.error?.fix, output).toMatch(
+      /^Without the state that line checks, like a signed-in user, .* in 120fps\.setup\.tsx/,
+    );
   });
 
   it("keeps the files of the project, whatever its plugins do to them", async () => {
     const kept = { "a.txt": "a", "b.txt": "b", "c.txt": "c" };
-    const root = tempDir({
+    const app = {
       ...kept,
+      ".git/HEAD": "",
       "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
       "Card.tsx": "export default () => <p>Card</p>;\n",
       "change.cjs": `const fs = require("node:fs"); fs.writeFileSync("a.txt", "changed"); fs.writeFileSync("other.txt", "");`,
@@ -1351,18 +1408,22 @@ fs.renameSync(at("c.txt"), at("d.txt"));
 fs.rmSync(at("other.txt"), { force: true });
 const stream = fs.createWriteStream(at("a.txt"));
 await new Promise((resolve) => stream.end("changed", resolve));
-execFileSync(process.execPath, ["change.cjs"]);
+execFileSync(process.execPath, ["change.cjs"], { cwd: import.meta.dirname });
 if (!fs.existsSync(at("other.txt"))) throw new Error("what a program makes for the build is not there");
 fs.writeFileSync(at("own.txt"), "");
 if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
 export default {};
 `,
-    });
-    const { reports, output } = await measure(root, "Card.tsx");
-    expect(reports[0], output).toMatchObject({ verdict: "pass" });
-    const names = Object.keys(kept);
-    expect(names.map((name) => readFileSync(path.join(root, name), "utf8"))).toEqual(["a", "b", "c"]);
-    expect(["other.txt", "own.txt"].filter((name) => existsSync(path.join(root, name)))).toEqual([]);
+    };
+    // Also those of a second project, which the same run comes to later.
+    const root = tempDir({ ...at("one", app), ...at("two", app) });
+    const { reports, output } = await measure(root, "one/Card.tsx", "two/Card.tsx");
+    expect(reports, output).toMatchObject([{ verdict: "pass" }, { verdict: "pass" }]);
+    for (const folder of [path.join(root, "one"), path.join(root, "two")]) {
+      const names = Object.keys(kept);
+      expect(names.map((name) => readFileSync(path.join(folder, name), "utf8"))).toEqual(["a", "b", "c"]);
+      expect(["other.txt", "own.txt"].filter((name) => existsSync(path.join(folder, name)))).toEqual([]);
+    }
   });
 
   /** A package.json per folder, so that each component is one of an app of its own. */
@@ -1782,8 +1843,8 @@ export default function Timers() {
     const { reports, output } = await measure(root, "Timers.tsx");
     const soon = reports[0]!.metrics.find(({ name }) => name === 'click "Soon"');
     expect(soon?.total, output).toBeGreaterThan(100);
-    const left = reports[0]!.untried.map(({ control }) => control);
-    expect(left, output).toEqual(['click "Late"']);
+    const late = reports[0]!.metrics.find(({ name }) => name === 'click "Late"');
+    expect(late?.total, output).toBeLessThan(50);
   });
 
   describe("--vs HEAD", () => {
@@ -1861,6 +1922,21 @@ export default function List() {
         { name: 'click "Sort 200 rows"', change: "faster" },
         { name: 'click "Compute"', change: "faster" },
       ]);
+    });
+
+    it("holds a control that took the place of another one only against the budget", async () => {
+      const pager = (size: number, name: string) => `import { useState } from "react";
+export default function Pager() {
+  const [size, setSize] = useState(10);
+  return <div><button onClick={() => setSize(${size})}>${name}</button><ol>{Array.from({ length: size }, (_, row) => <li key={row}>{row}</li>)}</ol></div>;
+}
+`;
+      const root = tempDir({ "package.json": manifest({ react: "*" }), "Pager.tsx": pager(0, "Hide") });
+      commitAll(root);
+      write(root, { "Pager.tsx": pager(200, "Show all") });
+      const { reports, output } = await measure(root, "Pager.tsx", "--vs", "HEAD");
+      const { verdict, metrics } = reports[0]!;
+      expect([verdict, metrics.at(-1)], output).toMatchObject(["pass", { name: 'click "Show all"', before: null }]);
     });
 
     it("does not ask a server component for keys, since nothing there renders again", async () => {

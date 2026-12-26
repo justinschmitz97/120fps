@@ -12,6 +12,7 @@ const { KEPT_BY_120FPS: kept } = process.env;
 
 /** Plugins write type declarations and routes. Files that are there stay as they are, new ones go away at the end. */
 export function keepFiles(root: string): void {
+  process.env.KEPT_BY_120FPS = [...new Set([...roots, root])].join(path.delimiter);
   if (roots.push(root) > 1) return;
   const free = [tmpdir(), process.env.GITHUB_STEP_SUMMARY ?? tmpdir()];
   const list = path.join(tmpdir(), "created");
@@ -53,7 +54,6 @@ export function keepFiles(root: string): void {
   guard(fs.promises, "open", 0, toNowhere);
   syncBuiltinESMExports();
   if (kept) return;
-  process.env.KEPT_BY_120FPS = root;
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${import.meta.url}`;
   // Before the temp folder with the list goes.
   process.prependListener("exit", () => {
@@ -61,7 +61,7 @@ export function keepFiles(root: string): void {
     for (const file of created) fs.rmSync(file, { recursive: true, force: true });
   });
 }
-if (kept) keepFiles(kept);
+kept?.split(path.delimiter).forEach(keepFiles);
 
 /** A config that misses a variable may end the process, and with it the whole run. */
 export function withoutExit<Result>(work: Promise<Result>): Promise<Result> {
