@@ -120,8 +120,7 @@ async function findControls(NEVER: Record<string, string>) {
     if (!element.matches("[role=presentation],[tabindex='-1'],form,label") && handlerOf(element, POINTER)) return click;
     return scrollsOn(element);
   };
-  type Found = Pick<Interaction, "label" | "path" | "look"> &
-    Record<"id" | "action" | "tag" | "code" | "place", string>;
+  type Found = { path: number[] } & Record<"id" | "action" | "label" | "look" | "tag" | "code" | "place", string>;
   /** By place and action, so that the rows of a list count once. */
   const found = new Map<string, Found & { reason?: string; count: number }>();
   for (const element of document.body.querySelectorAll("*")) {
@@ -172,23 +171,22 @@ export function inOrder<T extends { look: string }>(controls: T[]): T[] {
   const rankOf = (look: string) => ORDER.findIndex((start) => look.startsWith(start));
   const seen = new Set<string>();
   let buttons = 0;
-  const ranked = controls
-    .toSorted((a, b) => rankOf(a.look) - rankOf(b.look))
-    .map((control) => {
-      const isSubmit = control.look.startsWith("click submit");
-      const isLate = seen.has(control.look) || (!isSubmit && /^click/.test(control.look) && ++buttons > 5);
-      // Each form has its own.
-      if (!isSubmit) seen.add(control.look);
-      return { control, rank: rankOf(isLate ? "late" : control.look) };
-    });
-  return ranked.sort((a, b) => a.rank - b.rank).map(({ control }) => control);
+  const sorted = controls.toSorted((a, b) => rankOf(a.look) - rankOf(b.look));
+  const late = sorted.filter(({ look }) => {
+    // Each form has its own way to send it, and hovers come last anyway.
+    const isLate = !/^(click submit|hover)/.test(look) && (seen.has(look) || (/^click/.test(look) && ++buttons > 5));
+    seen.add(look);
+    return isLate;
+  });
+  const lateRankOf = (control: T) => rankOf(late.includes(control) ? "late" : control.look);
+  return sorted.sort((a, b) => lateRankOf(a) - lateRankOf(b));
 }
 
 /** The controls a user can reach right now, the main one first, and those that are left out. */
 export async function discover(stage: Stage): Promise<{ controls: Interaction[]; untried: Report["untried"] }> {
   const { found, shortcuts } = await stage.run(findControls, NEVER);
-  const usable = inOrder(found.filter(({ reason }) => !reason));
-  const listed = [...usable, ...found.filter(({ reason }) => reason)].slice(0, 200);
+  const usable = found.filter(({ reason }) => !reason);
+  const listed = [...inOrder(usable), ...found.filter(({ reason }) => reason)].slice(0, 200);
   const timesUsed = new Map<string, number>();
   const controls = new Map<string, Interaction>();
   const untried: Report["untried"] = [];

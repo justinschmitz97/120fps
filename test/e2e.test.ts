@@ -780,6 +780,32 @@ export default function Calendar() {
     ]);
   });
 
+  it("does not count what an earlier control left on the page for a later one", async () => {
+    const root = tempDir({
+      "package.json": readFileSync(path.join(REACT, "package.json"), "utf8"),
+      "Mail.tsx": `import { useState } from "react";
+const wait = () => {
+  const end = performance.now() + 40;
+  while (performance.now() < end);
+};
+function send() {
+  document.body.append(Object.assign(document.createElement("p"), { textContent: "Sent" }));
+  document.addEventListener("click", wait);
+}
+export default function Mail() {
+  const [saved, save] = useState(0);
+  return <div><button onClick={send}>Send</button><button onClick={() => save(saved + 1)}>Save {saved}</button></div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Mail.tsx");
+    const times = reports[0]!.metrics.slice(2).map(({ name, total }) => [name, total > 30]);
+    expect(times, output).toEqual([
+      ['click "Send"', true],
+      ['click "Save 0"', false],
+    ]);
+  });
+
   it("takes the next row when the first is chosen already, and hovers last, in the old version too", async () => {
     const list = `import { useState } from "react";
 import { Tip } from "tips";

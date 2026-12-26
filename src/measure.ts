@@ -266,7 +266,7 @@ class Run {
   }
 
   private async sampleInteractions(): Promise<Measured[]> {
-    await remount(this.current);
+    let nodes = await this.countAnew();
     const { controls, untried } = await discover(this.current);
     const firsts = controls.slice(0, MAX_CONTROLS);
     this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} controls are measured`);
@@ -289,6 +289,11 @@ class Run {
           this.leaveOut([interaction], "the interactions took over a minute; run this file on its own");
           continue;
         }
+        // A toast that an earlier control left would count for this one. A component that never looks the same is let be.
+        if (nodes && (await this.countAnew()) !== nodes) {
+          for (const stage of this.sides(0)) await this.replace(stage);
+          if ((await this.countAnew()) !== nodes) nodes = 0;
+        }
         const result = unmeasured(
           "interaction",
           interaction.name,
@@ -300,8 +305,7 @@ class Run {
           },
           (stage) => perform(stage, this.controlOn(stage, interaction)!),
         );
-        const fresh = (await this.interact(result, interaction)).filter((one) => !isKnown(one));
-        revealed.push(...inOrder(fresh));
+        revealed.push(...inOrder((await this.interact(result, interaction)).filter((one) => !isKnown(one))));
         if (result.after.length) measured.push(result);
       }
       return revealed;
@@ -312,22 +316,21 @@ class Run {
       const takenFrom = ({ after }: Interaction) => seconds.filter((one) => one.after === after).length;
       // What a click opened, before what only changed; and from each first step one in turn.
       const rankOf = (one: Interaction) => Number(known.has(keysOf(one)[1]!)) * MAX_TRIED + takenFrom(one);
-      const [next] = revealed
-        .filter((one) => !isKnown(one) && takenFrom(one) < MAX_REVEALED)
-        .sort((a, b) => rankOf(a) - rankOf(b));
+      const free = revealed.filter((one) => !isKnown(one) && takenFrom(one) < MAX_REVEALED);
+      const [next] = free.sort((a, b) => rankOf(a) - rankOf(b));
       if (!next) break;
       seconds.push(next);
       for (const key of keysOf(next)) known.add(key);
     }
-    this.leaveOut(
-      revealed.filter((one) => !isKnown(one)),
-      `only ${MAX_REVEALED} controls that an action reveals and ${MAX_TRIED} in all are measured`,
-    );
+    const rest = revealed.filter((one) => !isKnown(one));
+    this.leaveOut(rest, `only ${MAX_REVEALED} controls that an action reveals and ${MAX_TRIED} in all are measured`);
     await tryEach(seconds);
     this.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
     await this.current.takeErrors();
     return measured;
   }
+
+  private countAnew = () => remount(this.current).then(() => this.current.run(() => window.__fps.domNodes()));
 
   private leaveOut(controls: Interaction[], reason: string): void {
     this.untried.push(...controls.map(({ name }) => ({ control: name, reason })));

@@ -97,6 +97,8 @@
 - first 8 measured, then ≤ 3 new ones per action that reveals them, ≤ 12 in all
   - what action opened before what only got other text; one per action in turn
 - after 60 s: rest not tried
+- page has other number of nodes after remount than at start, such as toast of
+  earlier control: new page first, on both sides; not when new page differs too
 - same control in every row of list counts once, before any limit; so do > 8
   equal siblings
   - rows: > 8 siblings, or ≥ 3 with same class and number of children
