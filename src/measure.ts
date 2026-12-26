@@ -35,7 +35,7 @@ interface MeasureOptions {
   progress?(step: string): void;
 }
 
-const ROUNDS = 12;
+const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction: 5 };
 const WARMUP_ROUNDS = 2;
 const PHASE_LIMIT_MS = 4000;
 const MAX_CONTROLS = 8;
@@ -43,7 +43,6 @@ const MAX_REVEALED = 3;
 /** Counts, not the clock, decide what is tried, so that every run measures the same. */
 const MAX_TRIED = 12;
 const INTERACTIONS_LIMIT_MS = 60_000;
-const INTERACTION_ROUNDS = 5;
 const DIAGNOSED_INTERACTIONS = 2;
 /** Beyond, every mount takes seconds and gigabytes. */
 const MAX_NODES = 100_000;
@@ -76,9 +75,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     // After an early error the browser may still be starting, and nobody should wait for that.
     const device = await Promise.race([options.device, undefined]);
     if (device && (await Promise.race([device.isWarm, false]))) {
-      const rounds = { mount: ROUNDS, update: ROUNDS, interaction: INTERACTION_ROUNDS };
       const browserVersion = device.browser.version();
-      report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds };
+      report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds: ROUNDS };
     }
     if (device?.note) report.notes.unshift(device.note);
     if (device?.failure && report.error) report.error = describeError(device.failure);
@@ -198,7 +196,7 @@ class Run {
   private async sample(one: Measured): Promise<void> {
     const deadline = Date.now() + PHASE_LIMIT_MS;
     const needed = this.before ? 5 : 3;
-    const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS);
+    const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS[one.kind]);
     for (let round = -WARMUP_ROUNDS; isGoing(round) && !this.isClear(one); round++)
       for (const stage of this.sides(round)) {
         if ((await one.prepare(stage)) === false) continue;
@@ -325,7 +323,7 @@ class Run {
     const { name, kind, other } = interaction;
     const revealed: Interaction[] = [];
     let isUnchanged = false;
-    for (let round = 0, rounds = INTERACTION_ROUNDS; round < rounds && !this.isClear(result); round++)
+    for (let round = 0, rounds = ROUNDS.interaction; round < rounds && !this.isClear(result); round++)
       for (let stage of this.sides(round)) {
         if (!this.controlOn(stage, interaction)) continue;
         try {
@@ -559,13 +557,7 @@ class Run {
     // Keys only matter when something renders again, which a server component never does.
     const found = report.findings.filter(({ id }) => id !== "remount" || !report.notes.includes(SERVER_ONLY));
     if (this.before) for (const finding of found) finding.status ??= "new";
-    // Apart, so that a cause that is gone does not hide the one that took its place on the same line.
-    report.findings = STATUS.flatMap((status) =>
-      mergeFindings(
-        found.filter((one) => one.status === status),
-        failing,
-      ),
-    );
+    report.findings = mergeFindings(found, failing);
     const isBug = ({ id, at }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at);
     // Next to an older version the causes of a metric fail through its number, the rest when it is new.
     const isAdded = ({ id, metric, ms, status }: Finding) =>
@@ -590,19 +582,10 @@ export function toMetric({ name, kind, after, before }: Measured, budgets: Parti
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
   // Next to an older version the default budgets do not count, so a slow legacy component does not block every change.
   const hasBudget = !comparison || budgets[kind] !== undefined;
-  const spread = spreadOf(after);
   // Two runs on a quiet machine can differ by a tenth, and nobody should have to look into that.
   const isOver = total - budget > (comparison ? 0 : budget / 10);
-  return {
-    name,
-    kind,
-    total,
-    layout,
-    spread,
-    budget,
-    ...comparison,
-    fails: comparison?.change === "slower" || (hasBudget && isOver),
-  };
+  const fails = comparison?.change === "slower" || (hasBudget && isOver);
+  return { name, kind, total, layout, spread: spreadOf(after), budget, ...comparison, fails };
 }
 
 function summarize(samples: Sample[]): Sample {
@@ -623,13 +606,15 @@ export function mergeFindings(findings: Finding[], failing: string[]): Finding[]
   };
   // Which line of a function is the slowest may change from one metric to the next.
   const about = ({ at, title, subject }: Finding) => subject ?? (at ? `${at.file}:${at.line}` : title);
-  const groups = Map.groupBy(findings, (finding) => `${finding.id} ${about(finding)}`);
+  // By status too, so that a cause that is gone does not hide the one that took its place on the same line.
+  const groups = Map.groupBy(findings, (finding) => `${finding.status} ${finding.id} ${about(finding)}`);
+  const place = ({ finding }: { finding: Finding }) => STATUS.indexOf(finding.status);
   return [...groups.values()]
     .map((group) => {
       const { subject, ...worst } = group.reduce((a, b) => (b.ms > a.ms ? b : a));
       const also = [...new Set(group.map(({ metric }) => metric))].filter((metric) => metric !== worst.metric);
       return { finding: { ...worst, also }, rank: Math.max(...group.map(rank)) };
     })
-    .sort((a, b) => b.rank - a.rank || b.finding.ms - a.finding.ms)
+    .sort((a, b) => place(a) - place(b) || b.rank - a.rank || b.finding.ms - a.finding.ms)
     .map(({ finding }) => finding);
 }

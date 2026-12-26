@@ -146,16 +146,17 @@ function providerOwner(fiber: Fiber, context: unknown): number {
   return owner ? typeId(componentOf(owner)!) : -1;
 }
 
-function contextChange(prev: Fiber, next: Fiber): { change: "none" | "identity" | "value"; provider: number } {
+/** The component that provides a new value which looks like the old one; "value" when it does not. */
+function contextChange(prev: Fiber, next: Fiber): number | "value" | undefined {
   let a = prev.dependencies?.firstContext;
   let b = next.dependencies?.firstContext;
   let provider: number | undefined;
   for (; a && b; a = a.next, b = b.next) {
     if (Object.is(a.memoizedValue, b.memoizedValue)) continue;
-    if (!looksSame(a.memoizedValue, b.memoizedValue)) return { change: "value", provider: -1 };
+    if (!looksSame(a.memoizedValue, b.memoizedValue)) return "value";
     provider = providerOwner(next, a.context);
   }
-  return provider === undefined ? { change: "none", provider: -1 } : { change: "identity", provider };
+  return provider;
 }
 
 /** The source of the effects that ran after the last render. */
@@ -170,14 +171,13 @@ function effectsOf(prev: Fiber): string[] {
 
 function hasNewState(prev: Fiber, next: Fiber): boolean {
   // useDeferredValue and forceUpdate change no state, but leave a lane on the fiber.
-  return hookStateChanged(prev, next) || (prev.lanes && contextChange(prev, next).change === "none");
+  return hookStateChanged(prev, next) || (prev.lanes && contextChange(prev, next) === undefined);
 }
 
 /** Whether the page shows something else from here down although no state asked for it: rows that were changed in place. */
 function showsOther(next: Fiber): boolean {
   const { alternate: prev, memoizedProps: props } = next;
-  const isAsked =
-    prev && componentOf(next) && (hasNewState(prev, next) || contextChange(prev, next).change === "value");
+  const isAsked = prev && componentOf(next) && (hasNewState(prev, next) || contextChange(prev, next) === "value");
   if (!prev || isAsked || (prev.child === next.child && prev.memoizedProps === props)) return false;
   // Elements in it follow below.
   const own = Object.keys(typeof next.type === "string" ? props : {}).filter(
@@ -195,7 +195,7 @@ function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number
   const before = prev.memoizedProps ?? {};
   const after = fiber.memoizedProps ?? {};
   const keys = Object.keys({ ...before, ...after }).filter((key) => !Object.is(before[key], after[key]));
-  const { change, provider } = contextChange(prev, fiber);
+  const context = contextChange(prev, fiber);
   const render: RenderRecord = {
     type: typeId(type),
     name: nameOf(fiber),
@@ -210,12 +210,12 @@ function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number
   else if (
     isInside &&
     String(keys) !== "children" &&
-    change !== "value" &&
+    context !== "value" &&
     keys.every((key) => looksSame(before[key], after[key])) &&
     !showsOther(fiber)
   )
-    render.wasted = change === "identity" ? "context" : keys.length ? "identity" : "parent";
-  if (render.wasted === "context") render.parents = [provider];
+    render.wasted = context !== undefined ? "context" : keys.length ? "identity" : "parent";
+  if (render.wasted && typeof context === "number") render.parents = [context];
   return render;
 }
 
