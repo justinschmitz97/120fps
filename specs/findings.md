@@ -8,7 +8,7 @@
 - causes searched for: every failing metric, mount, update, 2 slowest
   interactions
   - with old version: see comparing
-  - share of a function near that limit: up to 4× the samples
+  - share of a function near that limit, or < 30 samples: up to 4× the samples
 - same cause in several metrics: one finding, its metric is the one it costs
   the most
   - function: same file and name, whatever its slowest line, one advice

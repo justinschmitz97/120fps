@@ -51,6 +51,8 @@ const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
 const MAX_GAP = 5000;
+/** With fewer samples a share is chance: a starved machine takes three per round in place of hundreds. */
+const FEW_SAMPLES = 30;
 
 type Step = (stage: Stage) => Promise<unknown>;
 /** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. */
@@ -66,10 +68,11 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
   let total = 0;
   let rendering = 0;
   let rounds = 0;
+  let seen = 0;
   /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time: within three standard deviations of what so many samples see. */
   const isUnclear = ({ time }: { time: number }) =>
     Math.abs(time - total * limit) < 3 * Math.sqrt(total * limit * SAMPLE_MICROSECONDS);
-  const patience = () => (rounds < 3 || [...hot.values()].some(isUnclear) ? 4 : 1);
+  const patience = () => (rounds < 3 || (limit && seen < FEW_SAMPLES) || [...hot.values()].some(isUnclear) ? 4 : 1);
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: SAMPLE_MICROSECONDS });
   for (; rounds < MAX_ROUNDS * patience() && total < ENOUGH_MICROSECONDS * patience(); rounds++) {
@@ -90,6 +93,7 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
       if (/^\((idle|program|root)\)$/.test(callFrame.functionName)) continue;
       total += time;
       const ticked = positionTicks.reduce((sum, { ticks }) => sum + ticks, 0);
+      seen += ticked;
       const spent = positionTicks.map(({ line, ticks }) => ({
         at: locate(callFrame.url, line - 1),
         time: (time * ticks) / ticked,
@@ -134,7 +138,8 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
   const toMs = (time: number) => (time / rounds / 1000) * factor;
   for (const [name, time] of packages) packages.set(name, toMs(time));
   const shares = new Map(ranked(inclusive, total));
-  return { functions, ms: toMs(total), packages, shares, rendering: rendering / total };
+  // Seen in no sample, it is no slow function, and what is left is the framework.
+  return { functions, ms: toMs(total), packages, shares, rendering: total ? rendering / total : 1 };
 }
 
 export const placeOf = (asset: string, offset: number) => `${asset}:${offset}`;

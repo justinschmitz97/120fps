@@ -3,7 +3,7 @@ import type { Stage } from "../src/browser.js";
 import { adviseOn, findSlowFunctions } from "../src/diagnose.js";
 import { findImport, findTags, loadLess } from "../src/locate.js";
 import { mergeFindings } from "../src/measure.js";
-import { REACTIVITY, type HotFunction } from "../src/profile.js";
+import { profile, REACTIVITY, type HotFunction } from "../src/profile.js";
 import { findRenderProblems } from "../src/renders.js";
 import type { Commit, RenderRecord } from "../src/runtime/page.js";
 
@@ -247,6 +247,15 @@ it("shows each function once, with the metric it costs the most, wherever its sl
     { ...found("update", 30, 6, ":3"), subject: undefined, also: ["mount"] },
     { ...found("mount", 9, 6, ":5"), subject: undefined, also: [] },
   ]);
+});
+
+it("keeps looking when a busy machine takes no samples, and then leaves the time to React", async () => {
+  const asked: string[] = [];
+  const send = async (method: string) => (asked.push(method), { profile: { nodes: [], timeDeltas: [] } });
+  const stage = { ...stageOf(""), cdp: { send }, device: { factor: 1 } } as unknown as Stage;
+  const { functions, rendering } = await profile(stage, async () => {}, undefined, 0.2);
+  expect({ functions, rendering }).toEqual({ functions: [], rendering: 1 });
+  expect(asked.filter((method) => method === "Profiler.start")).toHaveLength(20);
 });
 
 describe("render problems", () => {
