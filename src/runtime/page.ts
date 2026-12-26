@@ -305,6 +305,9 @@ function unknownTags(): string[] {
 
 const CONTAINERS = "dialog,[role$=dialog],[role=listbox],[role=menu],[role=tablist],ul,ol,table";
 function labelOf(element: Element): string {
+/** The names that icon sets give in classes: `lucide-plus`, `fa-solid fa-xmark`, `i-tabler:x`. */
+const ICON =
+  /class="[^"]*\b(?:lucide|tabler(?:-icon)?|anticon|mdi|pi|fa|ri|bi)[-:](?!solid|regular|brands|icon)([a-z][\w-]+)/;
   const field = element as HTMLInputElement;
   const ids = element.getAttribute("aria-labelledby")?.split(" ") ?? [];
   const labelledBy = ids.map((id) => document.getElementById(id)?.textContent).join(" ");
@@ -324,6 +327,7 @@ function labelOf(element: Element): string {
     field.name ||
     // Counted up by React, in letters too: `:rq:`, `_r_q_`.
     (/[\d:«]|_r_/.test(element.id) ? "" : element.id);
+    (!isContainer && ICON.exec(element.outerHTML)?.[1]) ||
   // Made-up props leave these behind, and nobody calls a control that.
   return text.replace(/(\bundefined\b|\[object Object\]|\s)+/g, " ").trim();
 }

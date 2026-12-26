@@ -125,8 +125,10 @@
   timed
 - every control left out: in `untried` with name and reason
   - no listener, disabled, repeated row, covered, beyond limits, no effect,
-    drop target, hover of a library, upload, keyboard shortcuts of project
-- name: accessible name ≤ 40 chars, else tag or role and `file:line` of handler
+    drop target, hover of a library, upload, keyboard shortcuts of project,
+    its double-clicks, context menus, wheel and touch events
+- name: accessible name ≤ 40 chars, else name of its icon in an icon set, else
+  tag or role and `file:line` of handler
   - dialog and list: never named by their content
 - found again by place and text, words with digits aside; else tried on new
   page; still not there: left out
