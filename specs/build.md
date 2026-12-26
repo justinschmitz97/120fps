@@ -137,7 +137,7 @@
 - Pinia: one store set active as soon as `pinia` loads
 - build reaches `import "server-only"` → `skip`
 - page fails to load, and a project file pulls in Node's modules: `skip`,
-  names file
+  names file; the same for a call into them while rendering
 
 ## global styles
 

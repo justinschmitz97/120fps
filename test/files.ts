@@ -35,8 +35,7 @@ interface Result {
 
 /** The built command line as a user starts it. */
 export function run(cwd: string, args: string[], { env = {}, timeout = 500_000 } = {}): Promise<Result> {
-  // Vitest sets NODE_ENV, which no user's shell does.
-  const { GITHUB_STEP_SUMMARY: _, NODE_ENV: __, ...inherited } = process.env;
+  const { GITHUB_STEP_SUMMARY: _, ...inherited } = process.env;
   return new Promise((resolve) =>
     execFile(
       process.execPath,

@@ -254,10 +254,10 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
     generateBundle(_, output) {
       if (googleFonts.size)
         notes.push(
-          `There is no network while measuring, so these fonts of next/font/google show in a fallback font: ${[...googleFonts].join(", ")}. It is the first of their \`fallback\` option, else sans-serif, serif or monospace.`,
+          `There is no network while measuring, so these fonts of next/font/google show in a fallback font: ${[...googleFonts].sort().join(", ")}. It is the first of their \`fallback\` option, else sans-serif, serif or monospace.`,
         );
       const used = Object.values(output).flatMap((item) =>
-        item.type === "chunk" ? [...actions].flatMap((id) => item.modules[id]?.renderedExports ?? []) : [],
+        item.type === "chunk" ? [...actions].sort().flatMap((id) => item.modules[id]?.renderedExports ?? []) : [],
       );
       if (used.length)
         notes.push(

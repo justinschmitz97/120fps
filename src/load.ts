@@ -111,7 +111,9 @@ export class Loader {
     const { serverFile } = stage.bundle;
     // What an empty stand-in for `fs` leads to; a complaint of the app's own reads differently.
     const isForServer = /is not (defined|a function|a constructor)|undefined|Cannot find module/;
-    if (serverFile && !scenes && error && isForServer.test(error.message))
+    // While rendering, only a message with the stand-in's name is surely about that.
+    const reason = scenes ? /__vite_browser_external/ : isForServer;
+    if (serverFile && error && reason.test(error.message))
       throw new NothingToMeasure(
         `${posix(path.relative(input.project.root, serverFile))} needs Node.js (${error.message}), so this component cannot run in a browser. ${measureInstead(input.file, input.project)}`,
       );

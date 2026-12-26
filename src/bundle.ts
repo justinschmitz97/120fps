@@ -137,6 +137,8 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
 
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const { project } = input;
+  // Vite goes by it, too, and the shell may have another one.
+  process.env.NODE_ENV = "production";
   const { vite, isOlder } = await loadVite(project, notes);
   const own = await userConfig(vite, project, notes).catch((error): OwnConfig => {
     const name = path.basename(project.viteConfig ?? bundlerConfig(project) ?? "package.json");
@@ -204,6 +206,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       },
     },
   };
+  const noted = notes.length;
   const building = vite.build(config).catch((error) => {
     const { plugin, hook } = error.errors?.[0] ?? error;
     const index = ownPlugins?.findIndex(({ name }) => name === plugin) ?? -1;
@@ -217,7 +220,9 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     });
   });
   try {
-    const [{ output }] = [await building].flat() as [Rollup.RollupOutput];
+    // Files load side by side, so what is noted about them comes in another order each time.
+    const built = await building.finally(() => notes.push(...notes.splice(noted).sort()));
+    const [{ output }] = [built].flat() as [Rollup.RollupOutput];
     return assemble(output, input, reachable, notes, path.resolve(project.appRoot, own.publicDir || "public"));
   } catch (error) {
     if (!frame?.without) throw error;

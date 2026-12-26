@@ -1079,9 +1079,13 @@ export default function Fonts() {
       "clerk/package.json": manifest({ "@clerk/nextjs": "*", "@inertiajs/react": "*", react: "*" }),
       ...at("clerk", installed("@clerk/nextjs", 'export const kept = "kept";\n')),
       ...at("clerk", installed("@inertiajs/react", 'export const Link = "a";\n')),
-      "clerk/Account.tsx": `import { kept, useUser } from "@clerk/nextjs";
-import { Link, usePage } from "@inertiajs/react";
-export default () => <Link href={usePage().url}>{useUser().user.firstName} {kept.toUpperCase()}</Link>;
+      // Clerk loads after Inertia, and is still the first in the report.
+      "clerk/Name.tsx": `import { kept, useUser } from "@clerk/nextjs";
+export default () => <b>{useUser().user.firstName} {kept.toUpperCase()}</b>;
+`,
+      "clerk/Account.tsx": `import { Link, usePage } from "@inertiajs/react";
+import Name from "./Name";
+export default () => <Link href={usePage().url}><Name /></Link>;
 `,
       "gatsby/package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
       "gatsby/Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
@@ -1338,18 +1342,20 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       "package.json": manifest({ react: "*" }),
       "Server.tsx": "export default async function Server() {\n  return <p>Server</p>;\n}\n",
       "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
+      "Read.tsx": `import fs from "node:fs";\nexport default () => <p>{fs.readFileSync("a.txt", "utf8")}</p>;\n`,
       "Solid.tsx": `import { createSignal } from "solid-js";\nexport default () => <p />;\n`,
       "angular/package.json": manifest({ "@angular/core": "*" }),
       "angular/card.ts": `import { Component } from "@angular/core";\n`,
     });
-    const names = ["Server.tsx", "Files.tsx", "Solid.tsx", "angular/card.ts"];
+    const names = ["Server.tsx", "Files.tsx", "Read.tsx", "Solid.tsx", "angular/card.ts"];
     const { code, reports, output } = await measure(root, ...names);
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([
       expect.stringMatching(/^Server\.tsx skip .*async server component/),
       expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
-      expect.stringMatching(/^Solid\.tsx skip .*Solid component/),
-      expect.stringMatching(/^angular\/card\.ts skip .*Angular component/),
+      expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
+      expect.stringMatching(/^Solid\.tsx skip .* written for Solid\./),
+      expect.stringMatching(/^angular\/card\.ts skip .* written for Angular\./),
     ]);
     expect(code, output).toBe(2);
   });
