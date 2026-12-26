@@ -4,6 +4,7 @@
 
 - file, `file#Export`, folder or glob; several allowed
   - a file that exists wins over `#`
+  - `#Export` on a folder or glob: error, exit 2
 - no target: compares components changed since `--vs` ref, default `HEAD`
 - tests, stories, sidecars, setup files: left out unless only such are named
   - their number is named in the first report's notes

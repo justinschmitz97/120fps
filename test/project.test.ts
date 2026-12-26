@@ -638,6 +638,7 @@ describe("finding the props a user wrote", () => {
     ["the component itself", undefined, "stories", "data-table.stories.tsx"],
     ["the component by name", "DataTable", "stories", "data-table.stories.tsx"],
     ["another export", "Row", "120fps", "Row.120fps.tsx"],
+    ["the default export by that name", "default", "stories", "data-table.stories.tsx"],
     ["another export without any", "Row", "stories", undefined],
   ] as const)("for %s", (_, exportName, kind, expected) => {
     const found = findSidecar(path.join(directory, "data-table.tsx"), kind, exportName);
@@ -648,6 +649,7 @@ describe("finding the props a user wrote", () => {
 it.each([
   ["app/blog/[slug]/Post.tsx", "/blog/1"],
   ["app/(shop)/Cart.tsx", "/"],
+  ["app/[locale]/Nav.tsx", "/en"],
   ["pages/users/[id].tsx", "/users/1"],
   ["components/Card.tsx", "/"],
 ])("knows the route of %s", (file, address) => {
@@ -655,8 +657,10 @@ it.each([
     "app/blog/[slug]/page.tsx": "",
     "pages/users/[id].tsx": "",
     "app/docs/[[...path]]/page.tsx": "",
+    "app/[locale]/page.tsx": "",
   });
-  expect(routeOf(path.join(root, file), root)).toEqual({ path: address, params: { slug: "1", id: "1", path: ["1"] } });
+  const params = { slug: "1", id: "1", path: ["1"], locale: "en" };
+  expect(routeOf(path.join(root, file), root)).toEqual({ path: address, params });
 });
 
 it("compiles a stylesheet for Tailwind with what only the bundler can resolve", async () => {
@@ -739,7 +743,7 @@ describe("finding what an error says is missing around a component", () => {
     "org.jsx": `import { createContext, useContext } from "react";
 const Org = createContext(null);
 export function OrgProvider({ children }) { return <Org.Provider value={{}}>{children}</Org.Provider>; }
-export function useOrg() {
+export const useOrg = () => {
   const org = useContext(Org);
   if (!org) throw new Error("no organisation");
   const items = org.items;

@@ -81,6 +81,25 @@ describe("props made up from types", () => {
     expect(props.link.to).toBe("#");
   });
 
+  it("reads snake_case like camelCase and leaves what would hide or spoil the content", () => {
+    const { props } = scenesOf<Record<string, string> & { priceRange: object; emailError?: string }>(
+      component(
+        "{ currency_code: string; balance: string; priceRange: { min: string; max: string }; query: string; emailError?: string }",
+      ),
+    );
+    expect(props).toEqual({ currency_code: "USD", balance: "3", priceRange: { min: "3", max: "3" }, query: "" });
+  });
+
+  it.each([
+    ["JSX.Element", "preserve"],
+    ["React.ReactElement", "preserve"],
+    ["JSX.Element", "react-jsx"],
+  ])("makes an element for a global %s that no import brings in, with jsx %s", (type, jsx) => {
+    const files = { "tsconfig.json": `{ "compilerOptions": { "jsx": "${jsx}" } }` };
+    const { props } = scenesOf(component(`{ trigger: ${type} }`), "Subject.tsx", files);
+    expect(props.trigger).toEqual(h("span", null));
+  });
+
   it.each([
     ["0 | 1 | 2 | 12", 1],
     [`"loading" | "error" | "success"`, "success"],
@@ -316,6 +335,31 @@ describe("props made up from types", () => {
     expect(props.view).toBe("list");
     expect(props.tasks.map(({ status }) => status).slice(0, 3)).toEqual(["open", "done", "open"]);
     expect(Object.keys(props.config)).toHaveLength(20);
+  });
+
+  it("lets untyped code pass a check for a role and read the key of a column", () => {
+    const { props } = scenesOf<{ user: { roles: string }; columns: { key: string }[]; search: string }>(
+      `export default function Subject({ user, columns, search }) {
+        if (!user?.roles.includes("admin")) return null;
+        return columns.map((column) => column.key + search.toLowerCase());
+      }`,
+      "Subject.jsx",
+    );
+    expect(props.user.roles).toBe("admin");
+    expect(props.columns[1]!.key).toBe("id-1");
+    expect(String(props.search)).toBe("");
+  });
+
+  it("opens what a boolean is named to open, and labels a chart that a library types", () => {
+    const files = {
+      "node_modules/chart/index.d.ts":
+        "export interface Data<Label> { labels?: Label[]; title?: string; datasets: { data: number[] }[] }",
+    };
+    const source = `import type { Data } from "chart";\n${component("{ data: Data<string>; openPopover: boolean; isModalOpen: boolean }")}`;
+    const { props } = scenesOf<{ data: { labels: string[] } }>(source, "Subject.tsx", files);
+    expect(props).toMatchObject({ openPopover: true, isModalOpen: true });
+    expect(props.data.labels).toHaveLength(3);
+    expect(props.data).not.toHaveProperty("title");
   });
 
   it("writes a Sanity reference that the image builder can read", () => {

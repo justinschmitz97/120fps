@@ -1053,7 +1053,7 @@ export default function Studio() {
 }
 `,
       "Close.tsx": effect("window.close();"),
-      "Frame.tsx": `export const Frame = ({ gap = 1 }: { gap?: number }) => <div style={{ padding: gap }} />;
+      "Frame.tsx": `export const Frame = ({ children }: { children?: import("react").ReactNode }) => <div>{children}</div>;
 export const FrameTitle = () => <b>Title</b>;
 export const FrameBody = () => <p>Body</p>;
 `,
@@ -1241,7 +1241,7 @@ export default () => {
 `,
       "clerk/Account.tsx": `import { Link, usePage } from "@inertiajs/react";
 import Name from "./Name";
-export default () => <Link href={usePage().url}><Name /></Link>;
+export default () => <Link href={usePage().url}><Name />{usePage().props.auth.user.name}</Link>;
 `,
       "gatsby/package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
       "gatsby/Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";

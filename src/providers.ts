@@ -278,7 +278,7 @@ function vueParent(message: string, { file, project, providers }: BundleInput): 
 /** The hook that runs at this place, or the one it belongs to. */
 function hookAt({ file, line }: Location): string | undefined {
   const above = readFileSync(file, "utf8").split("\n", line).join("\n");
-  return above.match(/\buse(?!Context\b)[A-Z]\w*(?=[(<])/g)?.at(-1);
+  return above.match(/\buse(?!Context\b)[A-Z]\w*(?=[(<]| = (async )?\()/g)?.at(-1);
 }
 
 const CONTEXT_READ =

@@ -13,7 +13,7 @@ const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}
 
 /** The page data comes from Laravel or Rails; the rest of the library works without them. */
 const inertia = (name: string) => `export * from "${name}"; import { anyValue } from ${VALUES};
-const page = anyValue("page"); const props = new Proxy({ errors: {}, flash: {} }, { get: (own, key) => own[key] ?? page[key] });
+const page = anyValue("inertia"); const props = new Proxy({ errors: {}, flash: {} }, { get: (own, key) => own[key] ?? page[key] });
 export const usePage = () => ({ props, url: PATH, component: "", version: "" }); export const Head = () => null;`;
 
 /** Its own hooks and components, signed in with a made-up user in place of the script they load from the network. */
@@ -122,9 +122,10 @@ export function routeOf(file: string, root: string) {
   const segments = folder.split("/").filter((segment) => segment && !/^[(@_]/.test(segment));
   const params = globSync("{,src/}{app,pages}/**/[[]*", { cwd: root }).flatMap((route) => {
     const [, rest, name] = path.basename(route).match(/^\[+(\.{3})?([\w-]+)/) ?? [];
-    return name ? [[name, rest ? ["1"] : "1"]] : [];
+    return name ? [[name, rest ? ["1"] : /^(lang|locale)$/.test(name) ? "en" : "1"]] : [];
   });
-  return { path: `/${segments.join("/").replace(/\[[^/]+/g, "1")}`, params: Object.fromEntries(params) };
+  const address = segments.join("/").replace(/\[(lang|locale)\]|\[[^/]+/g, (_, language) => (language ? "en" : "1"));
+  return { path: `/${address}`, params: Object.fromEntries(params) };
 }
 
 /** Globals that a browser extension, Electron's preload script or Tauri sets, as far as this project has them. */

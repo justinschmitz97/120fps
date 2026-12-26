@@ -7,7 +7,7 @@ import type { BundleInput } from "./bundle.js";
 import type { Overlay } from "./compare.js";
 import { argument, COMMAND, madeUpEnv, sourceFiles } from "./env.js";
 import { locateStack } from "./locate.js";
-import { measureInstead, posix, setupName, type Project } from "./project.js";
+import { findPreview, measureInstead, posix, setupName, type Project } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { explainError, isProvider, ownProvider, addKnownProvider } from "./providers.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
@@ -31,6 +31,8 @@ type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>
 
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT = /load|progress|skeleton|spinner|sign|log-?(in|out)|auth|alert|error|empty|found|toast|offline/i;
+
+const PREVIEW_SETUP = /decorators|initialGlobals|loaders/;
 
 export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
 /** Hooks and handlers only work in client components. */
@@ -104,6 +106,16 @@ export class Loader {
       // The first scene is the typical one; a clearly slower one is where the problem is.
       const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
       const chosen = slowest.cost > typical.cost * 1.25 + 4 ? slowest : typical;
+      // `<Card>` or `<Tabs>` around a made-up text is no scene of its parts.
+      const { parts = [], props } = this.made;
+      const hasSlots =
+        parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
+      const isFrame =
+        hasSlots && chosen.nodes <= 5 && props.every(([name, value]) => name === "children" && value === '"Text"');
+      if (isFrame && !input.sidecar && !input.stories) {
+        await stage.close();
+        throw this.explain(input);
+      }
       stage.scene = chosen.index;
       await this.describe(input, stage, scenes, chosen);
       return { stage, nodes: chosen.nodes, input };
@@ -198,6 +210,9 @@ export class Loader {
     const source = /\.[mc]?jsx?$/.test(input.file) ? "how its code uses them" : "its types";
     report.props = made.props.length ? `made up from ${source}` : "none";
     if (given) report.props = path.basename((input.sidecar ?? input.stories)!);
+    const preview = given && input.stories ? findPreview(input.project) : undefined;
+    if (preview && !input.shell?.has(preview) && PREVIEW_SETUP.test(readFileSync(preview, "utf8")))
+      report.notes.push(`The story renders without the decorators, loaders and globals of ${relative(preview)}.`);
 
     // Requests that nobody answers are the reason then, and named in a note of their own.
     if (scene.lacks && !IS_MEANT.test(input.file) && !stage.requests.size)

@@ -1,6 +1,6 @@
 import path from "node:path";
 import ts = require("typescript");
-import { IMAGE, isDate, PIXEL } from "./runtime/values.js";
+import { camelCase, IMAGE, isDate, PIXEL, QUERY } from "./runtime/values.js";
 import { virtualScript, VUE_PROPS } from "./vue-sfc.js";
 import type { Overlay } from "./compare.js";
 import { captured, measureInstead, packageDirectory, packageEntry, posix, type Project } from "./project.js";
@@ -37,13 +37,14 @@ export const ICON = `(p) => h("svg", { width: 16, height: 16, viewBox: "0 0 16 1
 export const TEXT_ELEMENT = `h("span", null, "Text")`;
 /** Props that change what a component is, or that only repeat another prop. */
 const SKIPPED =
-  /^(ref|key|as|asChild|render|component|className|classNames|style|sx|css|slots?|slotProps|default[A-Z].*|data-.*|aria-.*|dangerouslySetInnerHTML|errors?|errorMessage)$/;
-const OPEN = /^(is|default)?(open|opened|visible|show|shown|expanded)$/i;
+  /^(ref|key|as|asChild|render|component|className|classNames|style|sx|css|slots?|slotProps|default[A-Z].*|data-.*|aria-.*|dangerouslySetInnerHTML|errors?|errorMessage|(?!on[A-Z]|show|with)\w+(Error|_error)(Message)?)$/;
+const OPEN = /^((is|default)?(open(ed)?|visible|shown?|expanded)|(open|show)(Modal|Popover)|is(Modal|Dialog)Open)$/i;
 
 /** Megabytes of declarations to parse that decide no prop, apart from a few names. */
 const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]index)\.d\.ts$/;
 const BROWSER = `interface File { name: string } interface Blob { size: number } interface URL { href: string }
-interface Element { id: string } interface HTMLElement extends Element {} interface Event { type: string }`;
+interface Element { id: string } interface HTMLElement extends Element {} interface Event { type: string }
+declare namespace JSX { interface Element { props: object } }`;
 
 /** With `overlay`, from the files as they were in an old version; with scenes of its own the file may export anything. */
 export function synthesizeProps(
@@ -146,12 +147,13 @@ export function compilerOptions(file: string, project: Project): ts.CompilerOpti
   // Vite's tsconfig.json only names one for the app and one for its own config.
   const { options = {} } = [...referenced, own].find((one) => one?.options.paths) ?? own ?? {};
   return {
-    jsx: ts.JsxEmit.ReactJSX,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     target: ts.ScriptTarget.ESNext,
     esModuleInterop: true,
     ...options,
+    // Loads React's types, which a global `React.ReactElement` needs; Next.js has "preserve".
+    jsx: ts.JsxEmit.ReactJSX,
     strict: true,
     allowJs: true,
     types: [],
@@ -530,8 +532,9 @@ class ValueWriter {
     const fields = properties.slice(0, 40).flatMap((property) => {
       if (property.name.startsWith("__@")) return [];
       const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
-      if (isOptional(property) && (inner.getCallSignatures().length || within.length > 2 || isFromPackage(property)))
-        return [];
+      // Without its `labels`, Chart.js draws nothing of a chart's data.
+      const isExtra = isFromPackage(property) && property.name !== "labels";
+      if (isOptional(property) && (inner.getCallSignatures().length || within.length > 2 || isExtra)) return [];
       const value = next(inner, rangeName(property.name, inner, properties));
       return value === undefined ? [] : [`${JSON.stringify(property.name)}: ${value}`];
     });
@@ -596,9 +599,9 @@ const isRecursive = (type: ts.Type, seen: ts.Type[]) => seen.filter((outer) => o
 
 /** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */
 function comparedLiterals(body: string): string {
-  const found = [...body.matchAll(/(?<!typeof )(?<![\w.])(?:\w+\??\.)*(\w+)\s*===?\s*["']([^"'\n]*)["']/g)].map(
-    ([, name, value]) => [name!, value!],
-  );
+  // `roles.includes("admin")` looks for it too; only a plural, since `url.includes("youtube")` is no whole value.
+  const looksFor = /(?<!typeof )(?<![\w.])(?:\w+\??\.)*(\w+)(?:\s*===?\s*|(?<=s)\??\.includes\()["']([^"'\n]*)["']/g;
+  const found = [...body.matchAll(looksFor)].map(([, name, value]) => [name!, value!]);
   for (const block of body.split(/\bswitch\s*\(/).slice(1)) {
     const [, name] = block.match(/^(?:\w+\??\.)*(\w+)\)/) ?? [];
     if (name) found.push(...captured(block, /\bcase\s+["']([^"'\n]*)["']/g).map((value) => [name, value]));
@@ -609,15 +612,17 @@ function comparedLiterals(body: string): string {
   return JSON.stringify(Object.fromEntries(byName.map(([name, pairs]) => [name, pairs.map(([, value]) => value)])));
 }
 
-function namedString(name: string, inList: boolean): string {
+function namedString(key: string, inList: boolean): string {
+  const name = camelCase(key);
   // Sanity's image builder refuses any other form of a reference.
   if (name === "_ref") return `"image-0000-16x16-png"`;
   if (IMAGE.test(name)) return JSON.stringify(PIXEL);
+  if (!inList && QUERY.test(name)) return `""`;
   if (/currency(Code)?$/i.test(name)) return `"USD"`;
   if (/(locale|language|lang)$/i.test(name)) return `"en-US"`;
   if (/country(Code)?$/i.test(name)) return `"US"`;
   if (/time_?zone$/i.test(name)) return `"UTC"`;
-  if (/(amount|price|total|cost)$/i.test(name)) return inList ? "`${i + 1}`" : `"3"`;
+  if (/(amount|price|total|cost|balance|quantity|qty)$|^(min|max)$/i.test(name)) return inList ? "`${i + 1}`" : `"3"`;
   // Absolute, since `new URL(href)` takes nothing else.
   if (/(url|website|href)$/i.test(name)) return inList ? "`https://example.com/${i}`" : `"https://example.com/"`;
   if (/(link|path)$/i.test(name) || /^to$|To$/.test(name)) return inList ? "`#${i}`" : `"#"`;
