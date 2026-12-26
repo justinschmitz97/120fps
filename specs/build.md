@@ -150,6 +150,8 @@
   - `assets/css/tailwind.css` of the project, else Tailwind's own, loaded first
   - no `postcss.config`: Tailwind with `tailwind.config`, scans the app folders
 - Vue compiler: the project's, also when pnpm hides it from the root
+- `nuxt.config` with `preprocessorOptions`: run, `vite.css` ones applied
+  - cannot load: built without them, with note
 - Tailwind 4: compiled before Vite's `@import` step
   - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note
@@ -158,9 +160,14 @@
 - stylesheet that is not there, behind an alias too: left out, with note
   - one a plugin makes up under another name, like `uno.css`: kept
 - stylesheet that does not compile: error, exit 2, `file:line` + cause
+  - undefined Sass variable: named, with `additionalData`
+  - package it needs is missing: install command
   - missing font file, remote `@import`: no error
 - `@import` of CSS that does not resolve: names it and stylesheet that has it
 - `<html>` + `<body>`: `class`, `lang`, `dir`, `data-*`
+  - code for one fails in the page: left out, note names file + attribute
+- Vue plugins of the entry: set up one by one, inside their `if`
+  - one fails: note names it
   - from `index.html` | `public/index.html`, without placeholders; not in Next.js
   - from root layout | `_document` | entry file: values and spreads
     - needs parameter, `await` or a hook: left out

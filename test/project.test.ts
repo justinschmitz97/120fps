@@ -20,6 +20,7 @@ import {
 import { addKnownProvider, allProviders, explainError, outerProviders, ownProvider } from "../src/providers.js";
 import { pathToFileURL } from "node:url";
 import { routeOf } from "../src/shims.js";
+import { nuxtStyleOptions } from "../src/nuxt.js";
 import { loadPostcss, tailwindPlugin } from "../src/postcss.js";
 import { writeSidecar } from "../src/sidecar.js";
 import { write, tempDir } from "./files.js";
@@ -263,6 +264,42 @@ describe("building the way the project's own bundler does", { timeout: 60_000 },
     });
     const { assets } = await build(root, "src/Card.vue");
     expect([...assets].find(([name]) => name.endsWith(".css"))?.[1]).toContain(".by-the-config");
+  });
+
+  it("hands Sass and Less what nuxt.config writes for them", async () => {
+    const root = tempDir({
+      "package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "nuxt.config.ts": `export default defineNuxtConfig({ vite: { css: { preprocessorOptions: { scss: { additionalData: "$brand: red;" } } } } });`,
+    });
+    const options = await nuxtStyleOptions(vite, findProject(path.join(root, "Card.vue")), []);
+    expect(options).toEqual({ preprocessorOptions: { scss: { additionalData: "$brand: red;" } } });
+  });
+
+  it.each([
+    [
+      "the Sass variable that nothing defines",
+      `throw new Error("Undefined variable.\\n  ╷\\n3 │   color: $brand;\\n  │          ^^^^^^\\n  ╵")`,
+      { message: "Build failed: Sass does not know $brand.", fix: expect.stringContaining("additionalData") },
+    ],
+    [
+      "the package to install",
+      `throw new Error('postcss plugin "nope" from postcss.config.js is not installed')`,
+      { message: expect.stringContaining("is not installed"), fix: expect.stringMatching(/ add nope$/) },
+    ],
+  ])("names %s when a stylesheet does not compile", async (_, thrown, expected) => {
+    const root = tempDir({
+      "package.json": react(),
+      "postcss.config.mjs": `export default { plugins: [{ postcssPlugin: "strict", Once() { ${thrown}; } }] };`,
+      "src/index.css": ".a {}\n",
+      "src/main.jsx": `import "./index.css";`,
+      "index.html": `<script type="module" src="/src/main.jsx"></script>`,
+      "src/Card.jsx": `export default () => <p />;`,
+    });
+    const error = await build(root, "src/Card.jsx").then(
+      () => undefined,
+      (failure: { message: string; details: { fix?: string } }) => failure,
+    );
+    expect({ message: error?.message, fix: error?.details.fix }).toEqual(expected);
   });
 
   it("gives a static image its size as Next does, to require() too", async () => {

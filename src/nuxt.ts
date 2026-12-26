@@ -1,8 +1,9 @@
 import { existsSync, globSync } from "node:fs";
 import path from "node:path";
-import type { Plugin } from "vite";
+import type { Plugin, UserConfig } from "vite";
 import { exportsOf } from "./compare.js";
 import { contentOf, filesIn } from "./env.js";
+import { keepFiles, withoutExit } from "./guard.js";
 import { firstExisting, importPackage, mappedPaths, packageDirectory, posix, type Project } from "./project.js";
 import { routeOf } from "./shims.js";
 
@@ -45,6 +46,22 @@ export const addColors = async () => {
   const shade = (name, color) => (step) => \`--ui-color-\${name}-\${step}:var(--color-\${color === "neutral" ? "old-neutral" : color}-\${step},\${colors?.[color]?.[step]});\`;
   const rules = Object.entries(useAppConfig().ui?.colors ?? {}).map(([name, color]) => \`--ui-\${name}:var(--ui-color-\${name}-500);\` + [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(shade(name, color)).join(""));
   document.head.append(Object.assign(document.createElement("style"), { textContent: \`:root{\${rules.join("")}}\` })); };`;
+
+/** What `nuxt.config` hands to Sass and Less, like the variables every component may use. */
+export async function nuxtStyleOptions(vite: typeof import("vite"), { root, workspace }: Project, notes: string[]) {
+  const file = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
+  // Run only for them: the rest of the config needs Nuxt.
+  if (!file || !contentOf(file)!.includes("preprocessorOptions")) return;
+  keepFiles(workspace);
+  try {
+    Object.assign(globalThis, { defineNuxtConfig: (config: object) => config });
+    const loaded = await withoutExit(vite.loadConfigFromFile({} as never, file, root, "silent"));
+    const config = loaded?.config as { vite?: UserConfig } | undefined;
+    return { preprocessorOptions: config?.vite?.css?.preprocessorOptions };
+  } catch (error) {
+    notes.push(`Built without the style options of ${path.basename(file)}: ${(error as Error).message}`);
+  }
+}
 
 type Source = Record<"from" | "name", string>;
 

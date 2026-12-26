@@ -9,7 +9,7 @@ import type { Overlay } from "./compare.js";
 import { keepFiles, withoutExit } from "./guard.js";
 import { contentOf, environment, filesIn, isFile } from "./env.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
-import { nuxtPlugin } from "./nuxt.js";
+import { nuxtPlugin, nuxtStyleOptions } from "./nuxt.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import {
   findGlobalImports,
@@ -258,7 +258,9 @@ async function userConfig(vite: typeof import("vite"), project: Project, notes: 
       notes.push("Built without babel.plugins of package.json.");
     const next = await nextConfig(vite, project);
     if (next) notes.push(...next.notes);
-    return next?.config ?? { resolve: { alias: await bundlerAliases(project, notes) } };
+    if (next) return next.config;
+    const css = await nuxtStyleOptions(vite, project, notes);
+    return { resolve: { alias: await bundlerAliases(project, notes) }, ...(css && { css }) };
   }
   keepFiles(project.workspace);
   const env = { command: "build", mode: "production" } as const;
@@ -666,7 +668,7 @@ function explain(error: unknown, input: BundleInput): UserError {
   const placed = errors.find((candidate) => candidate.id && candidate.loc?.line);
   const [, file = placed?.id, line = placed?.loc!.line] =
     text.match(/\[ ([^\]\n]+?):(\d+):\d+ \]/) ??
-    text.match(/^\s*(\S.*\.s[ac]ss) (\d+):\d+ /m) ??
+    text.match(/^\s*(\S.*\.(?:s[ac]ss|vue)) (\d+):\d+ /m) ??
     text.match(/(\S+\.(?:css|less)):(\d+):\d+: /) ??
     [];
   const reason = reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "");
@@ -678,8 +680,17 @@ function explain(error: unknown, input: BundleInput): UserError {
     file && !file.startsWith("\\0")
       ? { file: path.resolve(project.root, pathOf(file)), line: Number(line) }
       : sheet && { file: path.resolve(pathOf(sheet)), line: lineOf(sheet, named) || 1 };
-  return new UserError(`Build failed: ${reason}`, {
+  // Sass only marks the name, under the line that uses it.
+  const [, used = "", indent = "", mark = ""] =
+    text.match(/Undefined variable\.[^]*?\d+ [│|](.*)\n *[│|]( *)(\^+)/) ?? [];
+  const variable = used.slice(indent.length, indent.length + mark.length);
+  const missingPackage = /(?:dependency|plugin) "([^"]+)".*not (?:found|installed)|Cannot find package '([^']+)'/;
+  const wanted = reason.match(missingPackage)?.slice(1).find(Boolean);
+  const define =
+    "Define it, or load the file that does with additionalData: css.preprocessorOptions.scss in vite.config (under vite in nuxt.config), sassOptions in next.config.";
+  return new UserError(`Build failed: ${variable ? `Sass does not know ${variable}.` : reason}`, {
     ...(at && { at }),
-    ...(sheet && { fix: "Correct the stylesheet, then measure again." }),
+    ...(sheet && { fix: variable ? define : "Correct the stylesheet, then measure again." }),
+    ...(wanted && installing(wanted, project)),
   });
 }
