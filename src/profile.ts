@@ -1,0 +1,242 @@
+import path from "node:path";
+import ts = require("typescript");
+import type { Stage } from "./browser.js";
+import { posix } from "./project.js";
+import { functionNode, once, rolesOf } from "./syntax.js";
+import type { Location } from "./types.js";
+
+export interface HotFunction {
+  name: string;
+  at: Location;
+  /** Time by line, the slowest first. */
+  lines: [line: number, share: number][];
+  /** Share of all script time spent in this function and the library or browser calls it makes itself. */
+  share: number;
+  /** The packages and browser functions it called, the slowest first. */
+  calls: [name: string, share: number][];
+  /** The one that took most of that time. */
+  via?: string;
+  /** The hook it runs in, or `callback` when the browser called and not the framework. */
+  hook?: string;
+  hookAt?: Location;
+}
+
+type Culprit = Omit<HotFunction, "share" | "lines" | "calls">;
+
+interface Frame {
+  name: string;
+  at?: ReturnType<Stage["bundle"]["locate"]>;
+  /** Where it starts in the output. */
+  place: string;
+}
+
+export interface Profiled {
+  /** The slowest first. */
+  functions: HotFunction[];
+  /** Time in JavaScript for one round, on the reference device. */
+  ms: number;
+  /** The part of it that runs in each project file and in what a package imported there brings along. */
+  packages: Map<string, number>;
+  /** Share of all script time by the line of the output where a function starts, with everything it calls. */
+  shares: Map<string, number>;
+  /** Share of the framework itself, so not of the project, packages or the browser. */
+  rendering: number;
+}
+
+export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
+/** From this share on, one line or call stands for all the time of a function. */
+export const CLEAR_SHARE = 0.4;
+export const REACTIVITY = "@vue/reactivity";
+const MAX_ROUNDS = 5;
+const ENOUGH_MICROSECONDS = 60_000;
+const SAMPLE_MICROSECONDS = 100;
+const MAX_GAP = 5000;
+/** With fewer samples a share is chance: of a small step, a starved machine takes three per round in place of twenty. */
+const FEW_SAMPLES = 30;
+
+type Step = (stage: Stage) => Promise<unknown>;
+/** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. */
+export async function profile(stage: Stage, work: Step, prepare: Step = async () => {}, limit = 0): Promise<Profiled> {
+  const { cdp, bundle } = stage;
+  const { factor } = stage.device;
+  const hot = new Map<string, Culprit & { time: number; calls: Map<string, number>; lines: Map<number, number> }>();
+  const packages = new Map<string, number>();
+  const inclusive = new Map<string, number>();
+  const importOf = (name: string) => (FRAMEWORK.test(name) ? name : (bundle.packages.get(name)?.through ?? name));
+  const locate = (url: string, line: number, column?: number) =>
+    URL.canParse(url) ? bundle.locate(new URL(url).pathname, line, column) : undefined;
+  let total = 0;
+  let rendering = 0;
+  let rounds = 0;
+  let seen = 0;
+  /** Close to `limit`, the share from which on a function counts, it takes more to be on the same side every time: within three standard deviations of what so many samples see. */
+  const isUnclear = ({ time }: { time: number }) =>
+    Math.abs(time - total * limit) < 3 * Math.sqrt(total * limit * SAMPLE_MICROSECONDS);
+  const patience = () => (rounds < 3 || (limit && seen < FEW_SAMPLES) || [...hot.values()].some(isUnclear) ? 4 : 1);
+  await cdp.send("Profiler.enable");
+  await cdp.send("Profiler.setSamplingInterval", { interval: SAMPLE_MICROSECONDS });
+  for (; rounds < MAX_ROUNDS * patience() && total < ENOUGH_MICROSECONDS * patience(); rounds++) {
+    await prepare(stage);
+    // Coverage throws optimized code away. The profiler blames the caller for code that was optimized before it started.
+    await cdp.send("Profiler.startPreciseCoverage", { callCount: true });
+    await cdp.send("Profiler.stopPreciseCoverage");
+    await cdp.send("Profiler.start");
+    await work(stage);
+    const { nodes, samples = [], timeDeltas = [] } = (await cdp.send("Profiler.stop")).profile;
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const parents = new Map(nodes.flatMap(({ id, children = [] }) => children.map((child) => [child, id])));
+    const times = new Map<number, number>();
+    // A longer gap is the profiler itself getting started, not what this one sample saw.
+    samples.forEach((id, index) => add(times, id, Math.max(0, Math.min(MAX_GAP, timeDeltas[index]!))));
+    for (const [id, time] of times) {
+      const { callFrame, positionTicks = [] } = nodeById.get(id)!;
+      if (/^\((idle|program|root)\)$/.test(callFrame.functionName)) continue;
+      total += time;
+      const ticked = positionTicks.reduce((sum, { ticks }) => sum + ticks, 0);
+      seen += ticked;
+      const spent = positionTicks.map(({ line, ticks }) => ({
+        at: locate(callFrame.url, line - 1),
+        time: (time * ticks) / ticked,
+      }));
+      // By line, since the top level of all packages is a single function of the bundle.
+      for (const { at, time } of spent) if (at) add(packages, importOf(at.external ?? posix(at.file)), time);
+
+      const stack: Frame[] = [];
+      for (let node = nodeById.get(id); node; node = nodeById.get(parents.get(node.id)!)) {
+        const { functionName, url, lineNumber, columnNumber } = node.callFrame;
+        const place = URL.canParse(url) ? placeOf(new URL(url).pathname, lineNumber) : "";
+        const name = functionName.replace(/\$\d+$/, "");
+        const head = locate(url, lineNumber, columnNumber);
+        // Vue starts what it makes of <script setup> with one or two lines of its own.
+        const isOwnVue = (at: Frame["at"]) => !!at && !at.external && at.file.endsWith(".vue");
+        const lines = name === "setup" && !isOwnVue(head) ? [1, 2] : [];
+        const body = lines.map((line) => locate(url, lineNumber + line)).find(isOwnVue);
+        stack.push({ name, place, at: body ?? head });
+      }
+      const ours = stack.filter((frame) => frame.at && !isFramework(frame));
+      for (const place of new Set(ours.map(({ place }) => place))) add(inclusive, place, time);
+      if (isFramework(stack.find((frame) => frame.at) ?? stack[0]!)) rendering += time;
+      const culprit = findCulprit(stack, bundle);
+      if (!culprit) continue;
+      const { name, at, via } = culprit;
+      const key = `${at.file}:${at.line}:${name}`;
+      const entry = hot.get(key) ?? { ...culprit, time: 0, calls: new Map(), lines: new Map() };
+      hot.set(key, entry);
+      entry.time += time;
+      if (via !== undefined) add(entry.calls, via, time);
+      else for (const line of spent) if (line.at?.file === at.file) add(entry.lines, line.at.line, line.time);
+    }
+  }
+  await cdp.send("Profiler.disable");
+  const functions = [...hot.values()]
+    .sort((a, b) => b.time - a.time)
+    .map(({ time, ...entry }) => {
+      const calls = ranked(entry.calls, time);
+      const [via] = calls.find(([, share]) => share > CLEAR_SHARE) ?? [];
+      return { ...entry, share: time / total, lines: ranked(entry.lines, time), calls, via };
+    });
+  const toMs = (time: number) => (time / rounds / 1000) * factor;
+  for (const [name, time] of packages) packages.set(name, toMs(time));
+  const shares = new Map(ranked(inclusive, total));
+  // A slow function would have been seen, so what is left is the framework.
+  return { functions, ms: toMs(total), packages, shares, rendering: total ? rendering / total : 1 };
+}
+
+export const placeOf = (asset: string, offset: number) => `${asset}:${offset}`;
+
+function add<Key>(times: Map<Key, number>, key: Key, time: number): void {
+  times.set(key, (times.get(key) ?? 0) + time);
+}
+
+const ranked = <Key>(times: Map<Key, number>, whole: number) =>
+  [...times].map(([key, time]): [Key, number] => [key, time / whole]).sort(([, a], [, b]) => b - a);
+
+const isFramework = ({ at }: Frame) => at?.external !== REACTIVITY && FRAMEWORK.test(at?.external ?? "");
+
+/** The innermost function of the project before the framework, for a stack that starts with the innermost call. */
+function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefined {
+  const own = stack.findIndex((frame) => isFramework(frame) || (frame.at && !frame.at.external));
+  if (own < 0 || isFramework(stack[own]!)) {
+    const isDeep = stack.some(({ name, at }) => name === "traverse" && at?.external === REACTIVITY);
+    const at = isDeep && once(bundle, "deep watcher", () => deepWatcher(bundle));
+    return at ? { name: `The deep watcher in ${path.parse(at.file).base}`, at, hook: "deep watcher" } : undefined;
+  }
+  const end = stack.findIndex((frame, index) => index > own && isFramework(frame));
+  const callers = stack
+    .slice(own, end < 0 ? undefined : end)
+    .flatMap(({ name, at, place }) =>
+      at && !at.external ? [once(bundle, place + name, () => describe(bundle, name, at))] : [],
+    );
+  // A callback, like the one for map(), is part of the function around it.
+  const { name, at } = callers.find(({ kind }) => kind !== CALLBACK) ?? callers[0]!;
+  const library = stack.slice(0, own).findLast(({ at }) => at?.external)?.at?.external;
+  const hook = callers.find(({ kind }) => HOOKS.includes(kind ?? ""));
+  return {
+    name,
+    at,
+    hookAt: hook?.at,
+    via: own ? (library ?? stack[0]!.name) : undefined,
+    hook: hook?.kind ?? (end < 0 ? CALLBACK : undefined),
+  };
+}
+
+/** What makes a watcher a deep one, and a package that hands on what it is asked for may do so; or a whole reactive(). */
+const DEEP =
+  /\bdeep\b(?=\s*[:=,}])(?!\s*[:=]\s*(?:false|!1))|\bwatch(?:\$\d+)?\((\w+),(?!(?:(?!\bwatch(?:\$\d+)?\()[^])*\bdeep\b)/g;
+/** The only one in the whole output; of several nobody knows which one took the time. */
+function deepWatcher({ assets, locate }: Stage["bundle"]): Location | undefined {
+  const [found, another] = [...assets].flatMap(([asset, content]) => {
+    const text = asset.endsWith(".js") ? content.toString() : "";
+    return [...text.matchAll(DEEP)]
+      .filter(([, source]) => !source || new RegExp(`\\b${source} = .*\\breactive(\\$\\d+)?\\(`).test(text))
+      .map(({ index }) => text.slice(0, index).split("\n"))
+      .map((lines) => locate(asset, lines.length - 1, lines.at(-1)!.length))
+      .filter((at) => at && !FRAMEWORK.test(at.external ?? ""));
+  });
+  return another || found?.external ? undefined : found;
+}
+
+/** "An effect in useCards.ts" for a function that has no name of its own. */
+function describe(bundle: Stage["bundle"], name: string, at: Location): { name: string; at: Location; kind?: string } {
+  const { base, ext } = path.parse(at.file);
+  const lines = bundle.sourceOf(at.file).split("\n");
+  const text = lines[at.line - 1] ?? "";
+  if (ext === ".vue" && name === "setup" && !/\bsetup\b\s*[(:]/.test(text))
+    return { name: `The setup of ${base}`, at, kind: "setup" };
+  if (ext === ".vue" && !name && /^\s*</.test(text)) {
+    const line = lines.findIndex((text) => text.startsWith("<template")) + 1;
+    return { name: `The template of ${base}`, at: { ...at, line } };
+  }
+  const node = functionNode(bundle, at, name);
+  const roles = node ? rolesOf(node) : [];
+  const known = KINDS.slice(bundle.framework === "vue" ? 0 : ONLY_VUE).find(([pattern]) =>
+    roles.some((role) => pattern.test(role)),
+  )?.[1];
+  const owner = node && ts.isClassLike(node.parent) && node.parent.name;
+  // The callback of `watch(…, { immediate: true })` is called "watch.immediate".
+  if (name && !name.startsWith("watch.")) return { name: owner ? `${owner.text}.${name}` : name, at, kind: known };
+  // Inside of memo() or in a file that shares its names with another it has only that of its variable.
+  const [, , variable] = (!known && node && KEPT_IN.exec(textBefore(node))) || [];
+  if (variable) return { name: variable, at, kind: known };
+  const kind = known ?? CALLBACK;
+  return { name: `${/^[aeiou]/.test(kind) ? "An" : "A"} ${kind} in ${base}`, at, kind };
+}
+
+const KEPT_IN = /^(export )?const (\w+(?=[^=]* =$)|[A-Z]\w*(?=[^=]* = [\w.<>(]+\($))/;
+/** Its statement up to it. */
+const textBefore = (node: ts.Node) =>
+  node.getSourceFile().text.slice(ts.findAncestor(node, ts.isStatement)!.getStart(), node.getStart()).trimEnd();
+
+const CALLBACK = "callback";
+const HOOKS = ["effect", "useMemo", "computed", "setup", "watcher"];
+/** What holds others comes first: a computed may be called `created`. */
+const KINDS: [RegExp, string][] = [
+  [/^computed\w*$/, "computed"],
+  [/^watch/, "watcher"],
+  [/^(setup|data|(onB|b)efore(Create|Mount)|created)$/, "setup"],
+  [/^(onM|m)ounted$|^(onU|u)pdated$/, "effect"],
+  [/^use\w*Effect$/, "effect"],
+  [/^useMemo$/, "useMemo"],
+  [/^on[A-Z]/, "event handler"],
+];
+const ONLY_VUE = 4;

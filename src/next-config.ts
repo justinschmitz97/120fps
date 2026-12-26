@@ -1,0 +1,97 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Alias } from "vite";
+import { withLimit } from "./browser.js";
+import { keepFiles, withoutExit } from "./guard.js";
+import { firstExisting, nearest, NEXT_CONFIGS, posix, readPackage, type Project } from "./project.js";
+
+export const toAliases = (given: object, root: string): Alias[] =>
+  Object.entries(given).flatMap(([find, target]) => {
+    const value = typeof target === "string" ? target : target?.browser;
+    return typeof value === "string"
+      ? { find, replacement: value.startsWith(".") ? path.resolve(root, value) : value }
+      : [];
+  });
+
+const LOADER = /[\w@.-]+-loader\b|@(?!svgr|tailwindcss)[\w-]+\/(webpack|loader)\b/g;
+const DONE_BY_VITE = /^(next-.*|(babel|ts|swc|esbuild|css|style|sass|less|postcss|file|url|vue)-)loader$|^mini-css/;
+
+export const otherLoaders = (rules: unknown): string[] =>
+  [...new Set(JSON.stringify(rules ?? []).match(LOADER))].filter((name) => !DONE_BY_VITE.test(name));
+
+/** Enough of webpack's own config for the usual recipes to run on, SVGR's included. */
+function webpackSettings(config: any, dir: string) {
+  const images = { test: /\.(svg|png|jpe?g)$/, loader: "next-image-loader", issuer: {}, resourceQuery: { not: [] } };
+  const resolve = { alias: {}, fallback: {}, extensions: [] };
+  const module = { rules: [images] };
+  const given = { context: dir, resolve, module, plugins: [], externals: [], experiments: {}, optimization: {} };
+  const webpack = new Proxy({}, { get: () => class {} });
+  const app = { distDir: ".next", ...config };
+  const options = { isServer: false, dev: false, dir, config: app, defaultLoaders: { babel: {} }, webpack };
+  try {
+    return config.webpack?.(given, options) ?? given;
+  } catch {}
+}
+
+/** Vite hands a config function one argument and Next.js two, so a file of ours calls it. */
+function callerOf(file: string, workspace: string): string {
+  const { type } = readPackage(path.dirname(nearest(path.dirname(file), ["package.json"], { workspace })!));
+  const ext = type === "module" || /\.m[jt]s$/.test(file) ? "mjs" : "cts";
+  const caller = path.join(mkdtempSync(path.join(tmpdir(), `120f${process.pid}-`)), `next-config.${ext}`);
+  const code = `import * as given from ${JSON.stringify(posix(file))};
+const config = given.default?.default ?? given.default ?? given;
+export default () => typeof config === "function" ? config("phase-production-build", { defaultConfig: {} }) : config;`;
+  writeFileSync(caller, code);
+  return caller;
+}
+
+const configs: Record<string, ReturnType<typeof readConfig>> = {};
+/** The project's next.config, read once for all builds of this run. */
+export const nextConfig = (vite: typeof import("vite"), project: Project) =>
+  (configs[project.root] ??= readConfig(vite, project));
+
+/** As far as a Vite build can follow it; nothing without one. */
+async function readConfig(vite: typeof import("vite"), { root, workspace }: Project) {
+  const file = firstExisting(root, NEXT_CONFIGS);
+  if (!file) return;
+  keepFiles(workspace);
+  const [env, write] = [process.env, process.stdout.write];
+  // Next.js has read the .env files by the time it reads its config.
+  process.env = { NODE_ENV: "production", SKIP_ENV_VALIDATION: "1", ...vite.loadEnv("production", root, "") };
+  // What the config prints must not end up in the report.
+  process.stdout.write = process.stderr.write.bind(process.stderr);
+  try {
+    const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
+    const loaded = await withoutExit(withLimit(loading, "it", 10_000));
+    const config: any = loaded?.config ?? {};
+    const webpack = webpackSettings(config, root);
+    const turbopack = config.turbopack ?? config.experimental?.turbo;
+    const leftOut = [
+      ...(webpack ? [] : ["webpack()"]),
+      ...(config.images ? ["images"] : []),
+      ...["styledComponents", "emotion", "define"].filter((name) => config.compiler?.[name]),
+      ...(config.experimental?.swcPlugins ? ["swcPlugins"] : []),
+      ...(webpack?.plugins.length ? ["webpack plugins"] : []),
+      ...otherLoaders([webpack?.module.rules, turbopack?.rules]),
+    ];
+    const notes = leftOut.length ? [`Built without ${leftOut.join(", ")} of ${path.basename(file)}.`] : [];
+    const { prependData, additionalData = prependData, loadPaths = [], includePaths = [] } = config.sassOptions ?? {};
+    const sass = { additionalData, loadPaths: [...loadPaths, ...includePaths].map((dir) => path.resolve(root, dir)) };
+    // The config may set some of these itself.
+    const shared = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("NEXT_PUBLIC_")));
+    const defined = Object.entries({ __NEXT_ROUTER_BASEPATH: config.basePath ?? "", ...shared, ...config.env });
+    return {
+      notes,
+      config: {
+        resolve: { alias: toAliases({ ...webpack?.resolve.alias, ...turbopack?.resolveAlias }, root) },
+        define: Object.fromEntries(defined.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])),
+        css: { preprocessorOptions: { scss: sass, sass } },
+        reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler ?? false) as boolean | object,
+      },
+    };
+  } finally {
+    process.env = env;
+    process.stdout.write = write;
+  }
+}

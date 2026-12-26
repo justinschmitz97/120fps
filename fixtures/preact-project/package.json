@@ -1,9 +1,0 @@
-{
-  "name": "preact-project-fixture",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "preact": "^10.24.0",
-    "react-dom": "npm:preact/compat"
-  }
-}

@@ -1,7 +1,0 @@
-:root {
-  --accent: #0af;
-}
-
-.token-swatch {
-  background: var(--accent);
-}

@@ -1,0 +1,98 @@
+/** Stand-ins for props that have no type: guesses from the name, and otherwise an object that copes with most uses. */
+
+const LIST =
+  /(items|options|data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
+const TEXT =
+  /^(name|title|label|text|value|content|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
+const NUMBER =
+  /(count|total|price|amount|quantity|index|size|progress|percent|score|rating|average|(percent|us|cover|(?<![a-z]))age|width|height|length|page|pages|step|max|min|duration|delay)$/i;
+const DATE_WORD =
+  /(date|time|timestamp|deadline|birthday|since|until|updated|created|joined|expires|expiry|due|modified|published|_at|_on)$|^(date|start$|end$|day$|month$)/i;
+export const IMAGE =
+  /^(src|srcset)$|(image|avatar|photo|picture|logo|poster|thumbnail|cover)(url|src|uri)?$|[a-z]Src$/i;
+export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+const FLAG =
+  /^(is|has|can|should|show|hide)[A-Z]|^(disabled|loading|active|checked|selected|open|error|completed|done)$/;
+/** Calls the harness, React and Vue make to find out what an object is. */
+const PROBED =
+  /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|key|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
+
+export function isDate(name: string): boolean {
+  return (
+    /[a-z](At|On)$|^check(In|Out|_in|_out)$|^last(Seen|Login|Active|Activity|Visit|Sync|Run|Used)$/.test(name) ||
+    DATE_WORD.test(name)
+  );
+}
+
+/** The literals the code compares a name with. */
+type Compared = Record<string, string[]>;
+
+/** What `name` says about a value; `list` when the code calls a list method on it; `depth` counts the values around it. */
+export function anyValue(name: string, index = 0, list = LIST.test(name), depth = 0, compared: Compared = {}): unknown {
+  if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
+  if (name === "children") return "Text";
+  if (!list && Object.hasOwn(compared, name)) return compared[name]![index % compared[name]!.length];
+  // Code that walks a tree would never get to the end of one that grows while it is read.
+  const length = depth ? (depth < 3 ? 3 : 0) : 20;
+  const itemName = name.replace(/s$/, "") || name;
+  if (list) return Array.from({ length }, (_, item) => itemValue(itemName, item, depth + 1, compared));
+  if (/^[A-Z]\w*$|[iI]con$|[cC]omponent$/.test(name)) return () => null;
+  if (FLAG.test(name)) return false;
+  if (isDate(name)) return new Date(1.7e12 + index * 864e5).toISOString().slice(0, /^month$/i.test(name) ? 7 : 24);
+  if (NUMBER.test(name)) return index + 1;
+  if (IMAGE.test(name)) return PIXEL;
+  if (name === "link") return "#";
+  if (/(url|website|href)$/i.test(name)) return `https://example.com/${index}`;
+  if (/^(id|key)$|(_id|Id)$/.test(name)) return `id-${index}`;
+  if (/colou?r$/i.test(name)) return "#3366ff";
+  if (/currency$/i.test(name)) return "USD";
+  const text = `${name} ${index + 1}`;
+  return TEXT.test(name) ? text : unknownValue(text, name, index, depth, compared);
+}
+
+/** `messages` may be texts as well as objects, so an item is both. */
+function itemValue(name: string, index: number, depth: number, compared: Compared): unknown {
+  const value = anyValue(name, index, false, depth, compared);
+  return typeof value === "string" ? unknownValue(value, name, index, depth, compared) : value;
+}
+
+/** Renders as text, answers string and list methods, and makes up every field that is read from it. */
+function unknownValue(text: string, name: string, index: number, depth: number, compared: Compared): unknown {
+  const fields = new Map<string | symbol, unknown>();
+  // What the report shows of this value: the fields that were read, or the list.
+  const data: Record<string, unknown> = {};
+  let items: unknown;
+  let isText = false;
+  const list = () => (items ??= anyValue(name, 0, true, depth, compared));
+  const read = (field: string | symbol): unknown => {
+    // Rendered or printed, it is the text to whoever looks, whatever else is read from it.
+    isText ||= field === Symbol.toPrimitive || field === Symbol.iterator;
+    if (field === Symbol.toPrimitive) return (hint: string) => (hint === "number" ? index + 1 : text);
+    // React renders an iterable, but refuses an object.
+    if (field === Symbol.iterator) return () => [text][Symbol.iterator]();
+    if (field === "at120fps") return (other: number) => itemValue(name, other, depth, compared);
+    if (field === "read120fps") return isText ? {} : (items ?? data);
+    if (typeof field === "symbol" || PROBED.test(field)) return undefined;
+    if (field in String.prototype) return fieldOf(text, field);
+    if (field in Number.prototype) return fieldOf(index + 1, field);
+    // `entries` in `{ heading, entries }` is data, although arrays have a method of that name.
+    if (field in Array.prototype && !LIST.test(field)) return fieldOf(list(), field);
+    return (data[field] = anyValue(field, index, undefined, depth, compared));
+  };
+  return new Proxy(
+    {},
+    {
+      has: (_, field) => field === "at120fps",
+      get(_, field) {
+        if (!fields.has(field)) fields.set(field, read(field));
+        return fields.get(field);
+      },
+    },
+  );
+}
+
+/** Methods work without the value they come from. */
+function fieldOf(value: unknown, name: string): unknown {
+  const field = (value as Record<string, unknown>)[name];
+  return typeof field === "function" ? field.bind(value) : field;
+}

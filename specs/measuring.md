@@ -1,0 +1,151 @@
+# measuring
+
+## page
+
+- Windows: Chrome sandbox on, so a killed run leaves no process
+- `CHROME_PATH`, else Playwright Chromium, Chrome, Edge, installed Chromium
+  - none: Chromium downloaded once; progress line every 4 s
+  - no download: one error with reason and next step, exit 2
+    - Linux: command that adds the browser's system libraries, exact version
+  - died | opened > 60 pages: new one before next page
+  - `CHROME_PATH` does not start: note with path, reason, browser used
+- fonts not loaded within 2 s: note that fallback fonts were measured
+- production build, one page per version
+- frames drawn as fast as possible, not at 60 Hz
+- animations, except during idle check:
+  - CSS animations + transitions paused
+  - finite ones finished before next sample
+  - `requestAnimationFrame` callbacks: only in the 2 frames after each step
+- idle check counts busy time, and page changes: reported if > 30 per second, or
+  in 90 % of the frames of a `requestAnimationFrame` loop
+  - looks for 250 ms and 3 frames, at most 2.5 s
+- no network beyond build and `public/`:
+  - other images answered with pixel, videos and sounds with silence, fetch and
+    WebSocket never answered, rest 404
+  - unanswered fetches, files, workers, iframes not loaded: named in note,
+    also on `skip` and `error`; long parts of path with digits: `…`
+- offline by browser flag as well: no name resolves, no WebRTC, no preconnect
+- media play without a click; camera and microphone: fake, never the real ones
+- workers of the build run
+- WebGL or WebGPU: note that graphics card time is not counted
+- page > 1.5 GB, ArrayBuffers included, or crashed twice: `error`, page closed
+  - < 1.5 times over it: garbage collected, looked at once more
+  - page busy > 0.7 s: size as system reports it
+- shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
+  parts, unless a request is open
+- then one note, unless file name says so, such as `Skeleton.tsx`:
+  - only a loading state; not when a request is open, which has its own note
+  - only a request to sign in, without fields
+  - only a message that data is missing or failed to load
+- navigation, new tabs and iframes blocked; no `document.startViewTransition`
+- `location.reload()` or `window.close()` without a click: exception
+- exception with "undefined" after a stubbed server action: note with line
+- exception from package alone, after component was removed: ignored
+- `120fps.setup.tsx`: exported `setup()` runs before first render
+  - Vue: exported `install(app)` gets app
+
+## report
+
+- `fail`: metric clearly over budget, `error`, `hang`, `leak`, or
+  `idle-work` with a line of the project
+  - with `--vs`: metric slower, or new finding that no metric stands for
+- JSON `environment.browserVersion`: of the browser that measured
+- over budget by ≤ 10 % of it: `pass`, one note
+  - not for metrics compared with an old version
+
+## cost
+
+- main-thread CPU ms of script, style, layout and paint until page idle
+  - no waiting for compositor, GPU or other programs
+  - with timers ≤ 500 ms that step sets, such as debounce:
+    run right after step, `Date.now()` + `performance.now()` jump ahead
+  - without: longer timers, timers set by timers, idle callbacks
+- multiplied by device factor: fixed workload against mid-range phone
+  - workload: list of 270 rows built, laid out, removed; a busy machine slows it
+    down as much as components, JSON or sums much less
+  - runs after every sample; mean of last 8 counts
+- empty step subtracted
+
+## metrics
+
+- mount: into empty page, median of 12 rounds after 2 warm-ups
+- update: parent renders again with equal props, 12 rounds
+  - Next.js file in `app` without `"use client"`, hook or handler: left out, note
+- interaction: click, key press, drag, scroll or hover, 5 rounds, fresh mount
+  each time
+- spread: width of middle half of rounds
+  - > 4 ms and > 40 % of number, ≥ 5 rounds: note
+- over budget, but < 2 times: measured again, lower number counts
+- no more rounds after 3, not with `--vs`:
+  - below 5 ms and 1/8 of budget
+  - over 2 times the budget, spread < 10 %
+- > 100,000 nodes: `large-dom` fails at once, nothing else measured
+- mount and update stop early after 4 s each, with ≥ 3 rounds (`--vs`: ≥ 5)
+
+## interactions
+
+- choice depends on page only: same page → same controls, every run
+- order: submit, typing, 5 clicks, arrow keys and `<select>`, drag, Enter and
+  Escape, scrolling, other clicks, hovers
+  - `<select>`: next option, `input` + `change` event; no key, same on every system
+  - arrow keys: `listbox`, `menu`, `tablist`, `combobox`, `tab`, `menuitem` with
+    key handler
+  - dialog: Escape; `listbox`, `menu`, `tablist`: Escape too
+- first 8 measured; + ≤ 3 new ones per action that reveals them, ≤ 12 in all
+- after 60 s: rest not tried
+- same control in every row of list counts once, before any limit; so do > 8
+  equal siblings
+  - rows: > 8 siblings, or ≥ 3 with same class and number of children
+  - fields: only with same name; checkbox ≠ radio button
+  - row where it changes nothing, like the chosen one: next row instead
+- one control may get several actions: click, scroll and hover
+- hover: elements with a `mouseenter`, `mouseover` or `mousemove` handler, or its
+  pointer event, of project; what it reveals is not tried
+  - second round < 10 ms and < 1/4 of budget, no `--vs`: only that one counts
+  - at a point where nothing covers it, like a click
+- clicks: only where control or something around it listens; at point where
+  nothing covers it
+- hidden checkbox or radio: its visible label
+- text fields: first letter, or third if that shows more nodes, or as many and
+  costs more; then, with key handler or form's submit handler: Enter, Escape
+- date and time fields: hold valid value, then ArrowUp
+- submit and Enter: fields of form filled first until browser accepts them:
+  required boxes and lists, `min`, `max`, simple `pattern`
+  - no value fits: left out, names field
+- drag: draggable element, by pointer to first of its list; first one to last
+- scrolling: vertical containers; page and horizontal ones with scroll listener
+- before clicking into what opened: its transitions finished
+- click, key, drag or hover: no change on page, no error, median < 16 ms → not
+  timed
+- every control left out: in `untried` with name and reason
+  - no listener, disabled, repeated row, covered, beyond limits, no effect,
+    drop target, hover of a library, upload, keyboard shortcuts of project
+- name: accessible name ≤ 40 chars, else tag or role and `file:line` of handler
+  - dialog and list: never named by their content
+- found again by place and text, words with digits aside; else tried on new
+  page; still not there: left out
+- new after an action: other text or handler, so `Next` → `Finish` counts
+  - in rows of list, hovered or without text: other place or handler
+- `untried`: 200 at most
+
+## when a component does not mount
+
+In this order, until one works:
+
+1. with providers around app root, see build; then without
+2. empty or minified error: development build, then production again
+3. provider named by error message (router, query, …)
+4. React: provider or parent component named by error message
+5. made up props instead of stories
+
+- else `error` with message, `file:line` and next step
+  - renders nothing, throws nothing, no sidecar: `skip`
+    - same for elements without text, media, color, border or icon
+  - file exports ≥ 2 parts, no scene: `skip` names the parts and the sidecar to
+    write
+  - same with providers around app root, throws without them: `skip`
+- no answer within 15 s: hang
+  - located with debugger
+  - in one scene of several: scene left out, with note
+- Vue component nobody registered (tag browser does not know): note names it;
+  nothing else rendered: `error`

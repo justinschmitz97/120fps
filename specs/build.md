@@ -1,0 +1,235 @@
+# build
+
+## project
+
+- root: nearest folder with `package.json`, `vite.config.*` or `next.config.*`
+- workspace root: topmost `package.json`, no higher than repo's `.git`
+- framework, first match:
+  - extension `.vue`, `.svelte`, `.astro`
+  - first import from `react`, `preact`, `vue`, `solid-js`, `lit` |
+    `@jsxImportSource`
+  - dependencies: `react`, then `vue` | `nuxt`, then `preact`, then others
+  - none: React
+- Solid, Svelte, Astro, Angular, Lit: `skip`, names library
+- Vue 2, Yarn PnP (`.pnp.cjs`): refused before build, names version |
+  `nodeLinker`
+- project's own React, Preact or Vue, never one bundled with 120fps
+- no `vite.config`: `@vitejs/plugin-vue` bundled with 120fps, project's
+  `vue/compiler-sfc`
+  - `vue` not installed: refused, names command of lockfile's package manager
+- React 16 + 17: old `ReactDOM.render`; no `react/jsx-runtime`: `createElement`
+- Preact: `preact/compat` for `react` + `react-dom`; no findings about renders
+
+## bundler
+
+- Vite in production mode; project's own if ≥ 8 and `vite.config` exists
+  - older one: bundled Vite, note names both versions; default import of a
+    CommonJS package as before Vite 8: its `default`
+  - output stays in memory, never written into project
+- JSX in `.js`: compiled whatever `jsx` of tsconfig says, not in Vue
+- `postcss.config` plugin: package, file inside one, like
+  `tailwindcss/nesting`, or path
+- own `vite.config`: loaded, without:
+  - `build`, `server`, `base`, `test`
+  - deploy, check, report and whole-build framework plugins
+- config fails to load: built without it, with note
+- own plugin fails in `buildStart`, like a PHP generator: built without it,
+  with note
+  - build then misses a file: plugin's error shown
+- no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
+  - tsconfig `paths` + `baseUrl`
+  - `resolve.alias` + `source.alias` of `webpack.config`, `rspack.config`,
+    `rsbuild.config`, object | function
+  - `alias` of `package.json` (Parcel)
+  - import with nothing but types: dropped, also under `verbatimModuleSyntax`
+  - `react-native-web` in dependencies: used for `react-native`
+    - `.web.*` files first
+  - React Compiler when `babel-plugin-react-compiler` in dependencies
+  - loaders of webpack config, `plugins` of Babel config: named in note
+- `next.config`: run once per root, 10 s limit, output dropped
+  - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
+  - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
+  - applied: `env`, `basePath`, `NEXT_PUBLIC_*` it sets in `process.env`,
+    `sassOptions` (`additionalData`, include + load paths),
+    `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
+  - `reactCompiler`: off unless set, options passed on
+  - named in note: `images`, `compiler.styledComponents` | `emotion`
+    | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
+  - cannot load: built without it, with note
+- JSON turned into code by a project plugin: read as code
+- own plugins' `closeBundle`: not called
+- `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
+  code: error, names file
+- `.jsx` + `.tsx` in Vue projects, never React's runtime
+  - project's `@vitejs/plugin-vue-jsx`; missing: error with install command
+- `process.exit()` in `next.config` or `vite.config`: counts as failed to load
+- built `.js` of the repository with source map: findings name the source
+  - map is no valid JSON: ignored
+- PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
+- `@svgr/webpack` | `react-scripts`: `.svg` imports as component
+- Prisma client not generated: message says to run `npx prisma generate`
+
+## variables
+
+- from `.env` files: `NEXT_PUBLIC_*`, `REACT_APP_*`, `PUBLIC_*`, `GATSBY_*`,
+  `EXPO_PUBLIC_*`, `BUN_PUBLIC_*` in `process.env`
+  - `import.meta.env`: Vite's prefix; no `vite.config`: `PUBLIC_*` +
+    `BUN_PUBLIC_*` too
+  - `PUBLIC_URL`: empty unless set
+- example value of `*_URL` that is no address: `https://example.invalid`
+- names no `.env` file sets: values of `.env.example` | `.sample` | `.template`
+  (app and workspace root), in both; note
+- mount fails: once more with made-up values for variables the sources read;
+  note names them
+  - `*URL`, `*URI`, `*ENDPOINT`: `https://example.invalid`
+  - `*_KEY`, `*_SECRET`, `*_TOKEN`, `*_ID`: text
+  - `SKIP_ENV_VALIDATION`: `1`
+- value without public prefix in a real `.env` never enters the bundle
+- unbuilt workspace package: sources used, `dist/x.css` | `.mjs` → `src/x`
+  - folder without `index` is no source
+- `@/` + `~/` without config: `src/`, `app/`, root
+- missing package that `node_modules` code requires: throws when required
+- bundle: no line holds code of two source lines of the project
+- config + plugins write below workspace root:
+  - existing files stay unchanged, new ones deleted at exit
+  - `node_modules` exempt; commands they start are not watched
+- import that does not resolve: message names importer, line and next step
+  - `install` | `add` with the lockfile's package manager
+  - unbuilt workspace package: its `build`, `generate`, `ready`, `prepare` or
+    `build:*` script
+  - tsconfig `paths` to a missing file: names the target
+
+## stand-ins
+
+- common `next/*` modules
+- Gatsby: static queries get made-up data, with note
+  - images of `gatsby-plugin-image`: empty boxes of their size
+- Next.js + Nuxt routes
+  - parameters: `[name]` below `app` | `pages` = `"1"`, `[...name]` = `["1"]`
+  - `usePathname`: route of file's own folder, else `/`; other names: undefined
+- Vue Router: each `:name` of `path: "…"` in files or folders named `*rout*`,
+  and of `pages/[name].vue`, is `"1"`
+- TanStack Start server functions: never answer, count as open
+- Docusaurus: `@site/*`, `@theme/*` (`src/theme`, then theme-classic),
+  `@docusaurus/*`, own config; no page context, so whole pages fail
+- `window.docusaurus`, `chrome` + `browser` (extension packages), names of
+  `exposeInMainWorld` (Electron), Tauri's internals: one object that
+  answers nothing, with note
+- `dotenv/config`: empty
+- Clerk (React), Inertia `usePage` + `Head`: made-up user and page, with note
+  - the rest of the package stays
+- Nuxt's `#app` + auto-imports, also in `.vue` files of its modules
+  - `.nuxt` in project root | one folder below
+  - `#build/…`: file in `.nuxt`; not on disk → `#app` stand-in
+  - `useAppConfig`: app's own config
+  - color mode: light
+  - `@nuxtjs/i18n`: `useI18n` of vue-i18n with one locale, paths as they are
+  - Nuxt UI: colors of app config; UnoCSS module: its Vite plugin
+  - component without a stand-in, like `NuxtLayout`: only its content
+  - `NuxtImg`, `NuxtPicture` of `@nuxt/image`: plain `<img>`
+- images, links and routers render, but navigate nowhere
+- Next static image import: `src`, `width`, `height`, `blurDataURL`
+  - size cannot be read, like pointer of Git LFS: without it, note names file
+- `next/font`, also from packages like `geist`: `className`, `variable`, `style`
+  - local: project's files loaded
+  - Google: family `__Name` then `fallback` | generic family; note names fonts
+- `"use server"` files: every export does nothing, note names those in use
+- Pinia: one store set active as soon as `pinia` loads
+- build reaches `import "server-only"` → `skip`
+- page fails to load, and a project file pulls in Node's modules: `skip`,
+  names file; the same for a call into them while rendering
+
+## global styles
+
+- stylesheets + i18n imports of entry file, its imports, Storybook preview
+  - entry is a Next.js `layout`: all layouts around the file, outer first
+- stylesheets linked in `index.html` | listed in `nuxt.config`
+  - none found: conventional one, like `src/index.css` or `app/globals.css`
+- Tailwind 4: compiled before Vite's `@import` step
+  - aliases like `#build/ui.css`: resolved by the bundler
+- Tailwind project, no global stylesheet loads Tailwind: note
+- package of a workspace without global stylesheet, component with classes and
+  without a stylesheet of its own: note
+- stylesheet that is not there, behind an alias too: left out, with note
+  - one a plugin makes up under another name, like `uno.css`: kept
+- stylesheet that does not compile: error, exit 2, `file:line` + cause
+  - missing font file, remote `@import`: no error
+- `@import` of CSS that does not resolve: names it and stylesheet that has it
+- `<html>` + `<body>`: `class`, `lang`, `dir`, `data-*`
+  - from `index.html` | `public/index.html`, without placeholders
+  - from root layout | `_document` | entry file: values and spreads
+    - needs parameter, `await` or a hook: left out
+    - `cn(…)`, `[…].filter(…).join(" ")` or template with such a part: the other
+      parts of the class
+    - code it needs does not build or throws: left out, with note
+  - several root layouts: nearest above component, else first, with note
+- stylesheet links to other hosts in these files: note names them
+
+## providers
+
+- `120fps.setup.tsx`, nearest to component, up to workspace root
+  - messages name `120fps.setup.ts` in Vue projects
+- providers around root in app's entry file, with values
+  - measured component is one of these files: without those it brings itself
+  - outside those of setup file, which win
+  - styles rendered as element, like `<CssBaseline />`, `<GlobalStyle />`
+    - in `a ? b : c`: those of `c`, if it has providers
+  - providers in both halves of `a ? b : c`: those of `c`
+  - Vue: plugins + `app.config.globalProperties` of entry file
+  - Vue: `…Provider`, `v-app`, `UApp` in template of
+    `App.vue`, with fixed values and imports as props
+  - mount fails with them: tried with Vue's plugins only, then without
+  - theme provider left out: note names it, unless setup file exists
+- added only when mount fails:
+  - library named in error:
+    - React Router (made-up loader data), TanStack Query, next-auth (made-up
+      user), React Hook Form, react-admin (no records), LiveKit (not
+      connected), nuqs
+    - TanStack Router hook without a match: route the component names, loader
+      data made up
+    - next-intl, react-intl, vue-i18n (also `$t` missing): texts of
+      `{locales,messages,lang,translations}/en…json`, else keys
+    - Vue: Unhead
+  - React: parent component named by error, props made up from its types
+    - hook that is `null`: `useSession` → `SessionProvider`
+    - hook whose context is empty: `…Provider` exported beside it
+    - module of part or hook first: `MenuItem` within `Menu` →
+      project's `DropdownMenu` beside `DropdownMenuItem`
+    - else exported anywhere in project, also as `Aside.Provider = …`
+    - not a `…Provider`: `open`, and inside parents added before
+  - Vue: component named by "must be used within X", open: project's
+    `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
+- React, always, without note:
+  - TanStack Router, Docusaurus' router
+  - next-i18next with the English texts, if `i18next` + `react-i18next`
+    resolve from root
+- Vue, always, without note:
+  - Vue Router installed and app's own not applied: empty router
+  - `push` + `replace` stay on page, unknown route name resolves to `/`
+  - Nuxt: `$route`, `$router`, `$config`, `$colorMode`
+  - component with `async setup`: `<Suspense>` around it
+  - Quasar CLI: Quasar with all its components, `quasar.css`
+- lazily loaded pages of route tables: left out
+  - component shows `RouterView`: kept
+- left out: providers with values from function parameters or `await`
+- mounted once and kept; provider cost not measured
+- note names additions and what they lack
+
+## errors
+
+- `file:line` in project and next step, where known
+- missing provider: names context | key | library provider, prints setup file
+  with `FILL_IN` where value is unknown
+  - `useLoaderData`: setup with a router whose loader returns real data
+- error thrown by the setup file: says so
+- nothing shows
+  - `<NuxtPage>`, `<RouterView>`, `<Outlet>`: `skip`, names a page to measure
+  - `<Navigate>`, `redirect()`, `navigate()`, `router.push()`: `skip`, names
+    line + condition, says to set that state in the setup file
+    - only if called while mounting, not by a handler
+- component Nuxt does not know: `npx nuxi prepare`
+- `X is not defined`: set `globalThis.X` in the setup file
+- invalid element type: names the import that does not exist
+- no prop near the failing line: advises the setup file, not props
+- missing package, missing React or Vue 3, missing `extends` of tsconfig:
+  named as such

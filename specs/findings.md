@@ -1,0 +1,117 @@
+# findings
+
+## rules
+
+- metric cause: ≥ 5 % of metric, and
+  - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms
+  - metric fails: ≥ 1 ms
+- causes searched for: every failing metric, mount, update, 2 slowest
+  interactions
+  - with old version: see comparing
+  - share of a function near that limit, or < 30 samples: up to 4× the samples
+- same cause in several metrics: one finding, its metric is the one it costs
+  the most
+  - function: same file and name, whatever its slowest line, one advice
+- cost of a slow function: charged to components calling it, never to others
+  that render beside it
+- cost of a render: its part of the script time React itself took; time that
+  belongs to no function and not to React is charged to nobody
+- no place known: none shown; > 100,000 nodes: line 1 of the file
+- place: in project, never inside package
+  - several with the same code: the one kept in a variable of that name
+- advice: only what the code proves, else names the condition
+- slow function, place: first that applies
+  - effect without a dependency list: that effect
+  - line of the pattern to change, if it holds > 20 % of the time
+  - line with > 40 %
+  - call into package, else first line
+- library call: charged to project function making it, place: the call
+- callback without name: charged to named function, effect or `useMemo`
+  around it; one kept in a variable, also inside `memo()`: that name
+- function has no pattern in > 20 % of its time: general advice
+- failing metric, causes explain less than half
+  - every package with ≥ 25 % of the unexplained time, at its only element,
+    else import
+  - no such package: component that is ≥ 40 % of all components and elements,
+    at its JSX
+  - note with split into script, layout, painting and what to try for the
+    largest; node count alone explains nothing
+
+## ids
+
+| id | means |
+|---|---|
+| `hot-function` | function takes the time, or a package behind one import |
+| `layout-thrash` | > 10 layouts, > 15 % of the time, in a function that reads sizes |
+| `style-injection` | slow function that adds style rules |
+| `wasted-renders` | same output rendered again: new prop, context value or parent |
+| `remount` | component defined while rendering, key changes for same data, list ≥ 10 without keys (not in server components) |
+| `cascade` | effect of the project sets state, so it renders again |
+| `large-dom` | > 1,500 nodes |
+| `superlinear` | exponent of time or of script alone ≥ 1.35 over last step of 50, 200, 800 items, ≥ 20 ms |
+| `leak` | interval or `window`/`document` listener left by each of 4 mounts, or a loop of frames or timeouts |
+| `idle-work` | > 100 ms per second busy (at most 1,000), or page changed > 30 times per second, without input |
+| `heavy-import` | ≥ 300 kB (unminified): package that runs ≥ 5 ms on load, or file of the project |
+| `error` | step throws; note instead: asks for provider or parent, rejects a value as invalid, no project code in stack |
+| `hang` | update or interaction never ends |
+
+- `cascade`: React only
+- `wasted-renders`, Vue: one prop gets the same new value in all rows, at least
+  half of them show the same as before; place is the prop
+- `wasted-renders`, React:
+  - prop: place is where it is written, past wrappers of packages
+  - context: place is the `value` of the provider
+  - something below shows other content, or state asked for it: not wasted
+  - handler made in a loop: one above it that gets the item
+  - advice that adds `memo()`: replace shown data, never change it in place
+  - component of a package without `memo()`: not reported
+  - failing update, nothing else explains it: `memo()` around the component, if
+    that saves ≥ 25 %: time of React and of what rendered, not of frames
+    - has `memo()` already, or did not render: not reported
+- `remount` by keys: 0 ms for a list without keys
+  - new key each time, Vue: share of elements built anew × the metric
+  - place: element in the loop (React), `:key` in the template (Vue)
+- `large-dom`: place is the item of the longest list, else its component
+  - longest: most items of all lists with ≥ half the nodes of the largest
+  - several elements could be the item: the one whose attributes it has, else
+    its component
+- `cascade`: place is the effect; cost is what rendered a second time
+  - advice by what effect reads (browser, storage, subscription) and by where
+    else the state is set
+  - effect reads a ref or the page: keep it, `useLayoutEffect` or CSS
+  - effect sets a flag to `true`: keep it, `memo()` what renders alike
+- `layout-thrash`: advice reads what a write changes after that write
+- `heavy-import`: place is the import statement, `* as` before others, never
+  a type import; cost is its code running once
+  - `await import()` in a handler or async function; for rendering, a lazy
+    component in a file of its own
+  - `* as` used as a whole: import by name
+  - package has a file of that name: import from it
+- `leak` left by a package: end it by what it offers, else update it
+  - loop: one per mount, starts itself again for 5 s after the last unmount,
+    with frames running; ends sooner: an animation
+  - a loop that was there before: not counted, keeps running
+- `idle-work`: renders with animations and frames paused, then lets them run
+  - quiet again within 5 s: not reported
+  - timers and frames stopped by where they started, up to 4,
+  those that run most often first; place is the one that calms the page
+  - else function with > 40 % of the time, else none
+- search for causes fails: numbers and what it found until then stay, note
+- `superlinear`: needs list or count prop; not for self-rendering scenes
+  - counts stop once one takes > 500 ms
+  - script alone: only with project function that takes ≥ half of what is
+    beyond linear growth
+- fix text follows code: `Intl`, deep clone, nested search, sort, styles
+  - `Intl.Collator` only for `localeCompare()` with options, else sort once
+  - effect of React without a list of dependencies: says so, also for `cascade`
+  - Vue: `computed`, `onUnmounted`; slow expression of a template: its line
+    - time in reading all a deep `watch()` watches: its line, if the
+      whole output has only one, packages included
+    - setup, watcher, effect: own words; tracking of reactive data: `shallowRef`
+  - function called for every frame: draw less, only on change
+  - `useMemo` only where there is none
+  - time in a package: no pattern counts, except `cloneDeep`
+  - Map or Set: search for an equal value, in a list all items share
+    - list from a parameter: only if it is long
+    - list grows in the loop: kept next to it
+    - no loop in the function: only if it runs for many items

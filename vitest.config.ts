@@ -1,29 +1,17 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
-export default defineConfig({
-  test: {
-    include: ["test/**/*.test.ts"],
-    testTimeout: 30000,
-    projects: [
-      {
-        test: {
-          name: "unit",
-          include: ["test/unit/**/*.test.ts"],
-          testTimeout: 30000,
-          poolOptions: { forks: { maxForks: 6 }, threads: { maxThreads: 6 } },
+export default defineConfig(({ mode }) => ({
+  test:
+    mode === "frameworks"
+      ? // Installs the packed package into projects from the registry, so it is not part of the normal run.
+        { include: ["test/frameworks.ts"], testTimeout: 600_000, hookTimeout: 600_000 }
+      : {
+          include: ["test/*.test.ts"],
+          globalSetup: "test/setup.ts",
+          testTimeout: 120_000,
+          hookTimeout: 120_000,
+          // Per file, and every one of these is a browser: more than half the cores starves them.
+          maxConcurrency: Math.min(5, Math.ceil(availableParallelism() / 2)),
         },
-      },
-      {
-        test: {
-          name: "e2e",
-          include: ["test/e2e/**/*.test.ts"],
-          // A full analyze pass is 15-25s of real work in a CPU-throttled
-          // browser. At 30s any contention between parallel files tipped
-          // unrelated tests into timeouts that looked like product failures.
-          testTimeout: 120000,
-          poolOptions: { forks: { maxForks: 6 }, threads: { maxThreads: 6 } },
-        },
-      },
-    ],
-  },
-});
+}));
