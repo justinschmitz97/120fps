@@ -71,7 +71,7 @@ export function recordLoaded(): boolean {
 
 /** Between a file and whoever wants it. */
 const PASSES_ON =
-  /^node:|[\\/]node_modules[\\/](typescript|fast-glob|@nodelib[\\/][^\\/]+|graceful-fs)[\\/](?!.*[\\/]node_modules[\\/])/;
+  /^node:|[\\/]node_modules[\\/](typescript|tinyglobby|fdir|fast-glob|@nodelib[\\/][^\\/]+|graceful-fs)[\\/](?!.*[\\/]node_modules[\\/])/;
 /** They read a file again for each build, Tailwind 3 when it has changed. What Vue's plugin keeps is for its dev server. */
 const READS_ANEW =
   /[\\/]node_modules[\\/]((rolldown-)?vite|@vitejs[\\/]plugin-vue|sass|tailwindcss|@tailwindcss[\\/]node|playwright-core)[\\/](?!.*[\\/]node_modules[\\/])/;

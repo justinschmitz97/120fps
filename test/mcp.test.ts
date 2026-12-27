@@ -264,6 +264,7 @@ export default () => ({ env: { WORK: readFileSync("work.txt", "utf8") } });`,
       "that Tailwind 3 loads while it builds",
       {
         ...TAILWIND_3,
+        "app/next.config.mjs": nextWith(0),
         "app/postcss.config.cjs": `module.exports = { plugins: [require("tailwindcss")({ file: __dirname + "/tailwind.config.ts" })] };`,
         "app/tailwind.config.ts": `exports.from = require("../ui/preset.ts").from;`,
         "ui/preset.ts": `exports.from = "one";`,
@@ -482,10 +483,15 @@ const Once = (root, { result }) => {
   root.first.append({ prop: "--searched", value: globSync("*.jsx").join("") });
   result.messages.push({ type: "dir-dependency", plugin: "search", dir: process.cwd(), glob: "*.jsx" });
 };
-export default { plugins: [{ postcssPlugin: "search", Once }] };`;
-      const searched = setup({ "postcss.config.mjs": searching });
+export default { postcssPlugin: "tailwindcss", Once };`;
+      const searched = setup({
+        ...installed("tailwindcss", searching, { type: "module", version: "3.4.0", main: "index.js" }),
+        "postcss.config.mjs": `import search from "tailwindcss";\nexport default { plugins: [search] };`,
+      });
       await searched.expectToPass("Card.jsx", cardThatExpects("a", "1", "Card.jsx"));
+      const before = searched.workers();
       await searched.expectToPass("New.jsx", cardThatExpects("a", "2", "Card.jsxNew.jsx"));
+      expect(searched.workers()).toEqual(before);
     },
   );
 
