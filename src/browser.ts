@@ -39,6 +39,7 @@ const MAX_PAGES = 60;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
 const REFERENCE_MS = 13;
+const RECENT = 8;
 
 /** Runs in the page. JSON or sums in its place are slowed down by a busy machine much less than components are. */
 function drawList(): void {
@@ -86,7 +87,8 @@ export class Device {
   private async warmUp(): Promise<boolean> {
     this.cdp = await this.pacer.newCDPSession(await this.pacer.newPage());
     await countCpuTime(this.cdp);
-    for (let run = 0; run < 12; run++) await this.pace();
+    await this.pace(4);
+    await this.pace(RECENT);
     return true;
   }
 
@@ -99,15 +101,18 @@ export class Device {
   }
 
   /** Repeated after every sample: a busy machine slows down both alike, so that it cancels out. */
-  async pace(): Promise<void> {
+  async pace(times = 1): Promise<void> {
     const before = await counters(this.cdp);
-    await this.cdp.send("Runtime.evaluate", { expression: `(${drawList})()` });
-    this.paces.push(((await counters(this.cdp)).TaskDuration - before.TaskDuration) * 1000);
+    // Not one by one, since a build in this process holds up every answer; and apart, since only a task that is over counts.
+    const expression = `(async () => { for (let left = ${times}; left--; left && (await new Promise((done) => setTimeout(done)))) (${drawList})(); })()`;
+    await this.cdp.send("Runtime.evaluate", { expression, awaitPromise: true });
+    const ms = ((await counters(this.cdp)).TaskDuration - before.TaskDuration) * 1000;
+    this.paces.push(...Array.from({ length: times }, () => ms / times));
   }
 
   /** The mean, since short bursts of other programs reach the samples in between as well. */
   get factor(): number {
-    const recent = this.paces.slice(-8);
+    const recent = this.paces.slice(-RECENT);
     return (REFERENCE_MS * recent.length) / recent.reduce((sum, ms) => sum + ms, 0);
   }
 
@@ -175,25 +180,27 @@ export class Stage {
   }
 
   static async open(starting: Soon<Device>, building: Soon<Bundle>, maxBytes = PAGE_BYTES): Promise<Stage> {
+    let stage!: Stage;
     const newPage = async () => {
       const device = await starting;
       const permissions = ["clipboard-read", "clipboard-write"];
       const context = await device.newContext({ viewport: { width: 1280, height: 800 }, permissions });
       const page = await context.newPage();
-      return { device, context, page, cdp: await context.newCDPSession(page) };
+      const cdp = await context.newCDPSession(page);
+      // For the whole context, so that a new tab stays offline as well; it may be gone before `close`.
+      context.on("page", (popup) => void popup.close().catch(() => {}));
+      // Nothing asks the network for anything before the page goes to the bundle.
+      await context.routeWebSocket(/.*/, (socket) => void stage.network.missing.add(new URL(socket.url()).host));
+      await context.route("**/*", (route) => stage.network.answer(route));
+      await page.addInitScript(pageScript());
+      await countCpuTime(cdp);
+      return { device, page, cdp };
     };
-    const [bundle, { device, context, page, cdp }] = await Promise.all([building, newPage()]);
-    const stage = new Stage(page, cdp, bundle, device);
-    const { network } = stage;
-    await page.addInitScript(pageScript());
-    // For the whole context, so that a new tab stays offline as well; it may be gone before `close`.
-    context.on("page", (popup) => void popup.close().catch(() => {}));
-    await context.routeWebSocket(/.*/, (socket) => void network.missing.add(new URL(socket.url()).host));
-    await context.route("**/*", (route) => network.answer(route));
-    await countCpuTime(cdp);
+    const [bundle, { device, page, cdp }] = await Promise.all([building, newPage()]);
+    stage = new Stage(page, cdp, bundle, device);
     await page.goto(ORIGIN, { waitUntil: "domcontentloaded" });
     page.on("request", (request) => {
-      if (request.isNavigationRequest() && request.frame() !== page.mainFrame()) network.noteFrame(request);
+      if (request.isNavigationRequest() && request.frame() !== page.mainFrame()) stage.network.noteFrame(request);
     });
     // It ends with an error once the page is closed.
     watchMemory(page, cdp, device.browser, maxBytes, (reason) => stage.fail(reason))

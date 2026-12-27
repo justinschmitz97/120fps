@@ -17,17 +17,12 @@ export function syntaxError(file: string, { messageText, start, file: source }: 
   });
 }
 
-/** Reads only what can decide the props of `entry`, which stands for the script of `vueFile` if there is one. */
-export function createProgram(entry: string, project: Project, overlay?: Overlay, vueFile?: string): ts.Program {
-  const options = compilerOptions(vueFile ?? entry, project);
+/** Reads each file and package.json only once, and no documentation. */
+export function createHost(options: ts.CompilerOptions, project: Project): ts.CompilerHost {
   const host = ts.createCompilerHost(options);
-  const { readFile, fileExists, getSourceFile } = host;
+  const { getSourceFile } = host;
   const cache = ts.createModuleResolutionCache(project.root, host.getCanonicalFileName, options);
-  const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
-  // Made up front, since TypeScript keeps quiet about a file it cannot read.
-  const script = vueFile && virtualScript(read(vueFile) ?? "", project.root);
-  host.readFile = (name) => (script && name === entry ? script : read(name));
-  host.fileExists = (name) => name === entry || fileExists(name);
+  host.getModuleResolutionCache = () => cache;
   host.jsDocParsingMode = ts.JSDocParsingMode.ParseNone;
   host.getSourceFile = (name, language, ...rest) => {
     const parsed =
@@ -36,16 +31,40 @@ export function createProgram(entry: string, project: Project, overlay?: Overlay
     if (parsed?.isDeclarationFile) declarations.set(name, parsed);
     return parsed;
   };
+  return host;
+}
+
+/** Reads only what can decide the props of `entry`, which stands for the script of `vueFile` if there is one. */
+export function createProgram(entry: string, project: Project, overlay?: Overlay, vueFile?: string): ts.Program {
+  const options = compilerOptions(vueFile ?? entry, project);
+  const host = createHost(options, project);
+  const { readFile, fileExists } = host;
+  const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
+  // Made up front, since TypeScript keeps quiet about a file it cannot read.
+  const script = vueFile && virtualScript(read(vueFile) ?? "", project.root);
+  host.readFile = (name) => (script && name === entry ? script : read(name));
+  host.fileExists = (name) => name === entry || fileExists(name);
   host.resolveModuleNameLiterals = (literals, importer, redirected, options, source) => {
     const from = overlay?.origin(path.normalize(importer)) ?? importer;
     const names = source.isDeclarationFile ? undefined : namesOutsideBodies(source);
     return literals.map((literal) => {
       if (names && !bringsOneOf(names, literal)) return { resolvedModule: undefined };
-      const mode = ts.getModeForUsageLocation(source, literal, options);
-      return ts.resolveModuleName(literal.text, from, options, host, cache, redirected, mode);
+      return resolveModule(literal, from, options, host, source, redirected);
     });
   };
   return ts.createProgram([entry], options, host);
+}
+
+export function resolveModule(
+  literal: ts.StringLiteralLike,
+  from: string,
+  options: ts.CompilerOptions,
+  host: ts.CompilerHost,
+  source: ts.SourceFile,
+  redirected?: ts.ResolvedProjectReference,
+) {
+  const mode = ts.getModeForUsageLocation(source, literal, options);
+  return ts.resolveModuleName(literal.text, from, options, host, host.getModuleResolutionCache?.(), redirected, mode);
 }
 
 /** The types of React and the browser stay the same from one component to the next. */
