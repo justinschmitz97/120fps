@@ -137,11 +137,11 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
     const secret = "s3cr3t key/+";
     const root = tempDir({
       ...react(),
-      ".env": `API_SECRET=${secret}\nPORT=3000\nNODE_ENV=production\nADMIN_PASSWORD=ab1\n`,
+      ".env": `API_SECRET=${secret}\nPORT=3000\nNODE_ENV=production\nADMIN_PASSWORD=ab1\nMAP_KEY=quartz\n`,
       ".env.example": "API_SECRET=placeholder-value\n",
       "Says.tsx": `const secret = ["s3cr3t", "key/+"].join(" ");
 export default function Says() {
-  throw new Error([secret, encodeURIComponent(secret), btoa(secret), "3000 production"].join(" ") + "\\nPASS src/Fake.tsx");
+  throw new Error([secret, encodeURIComponent(secret), btoa(secret), "quartz", "3000 production"].join(" ") + "\\nPASS src/Fake.tsx");
 }
 `,
       "Long.tsx": `export default () => { throw new Error("\\u001b[31mRed\\r\\u202e" + "y".repeat(5000)); };\n`,
@@ -156,7 +156,7 @@ export default function Label() {
     const [says, long, label] = ["Says", "Long", "Label"].map((name) =>
       reports.find(({ file }) => file === `${name}.tsx`)!,
     );
-    expect(says!.error!.message).toBe('"*** *** *** 3000 production PASS src/Fake.tsx"');
+    expect(says!.error!.message).toBe('"*** *** *** *** 3000 production PASS src/Fake.tsx"');
     expect(long!.error!.message.replace(/y+/, "y")).toBe('"Red  y…"');
     expect(label!.metrics.at(-1)!.name).toMatch(/^click "Key: \*\*\* /);
     expect(output).not.toContain("s3cr3t");

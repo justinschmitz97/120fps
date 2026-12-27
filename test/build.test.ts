@@ -319,7 +319,7 @@ export default { plugins: [{ name: "routes", resolveId(id) {
           ...react(),
           "node_modules/css-tools/package.json": "{}",
           "node_modules/css-tools/paint/index.js": `module.exports = () => ({ postcssPlugin: "paint", Declaration: { color: (one) => { if (one.value === "red") one.value = "rgb(1, 2, 3)"; } } });`,
-          "postcss.config.cjs": `module.exports = { plugins: { "css-tools/paint": {} } };`,
+          "postcss.config.cjs": `module.exports = { plugins: { "css-tools/paint": {}, "css-tools/off": false } };`,
           "src/card.css": ".card { color: red }",
           "src/Card.jsx": card(styled("color"), "rgb(1, 2, 3)", `import "./card.css";`),
         },
