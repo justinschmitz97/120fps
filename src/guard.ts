@@ -1,16 +1,12 @@
-import commands from "node:child_process";
 import fs, { existsSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isFile } from "./files.js";
-import { KEPT } from "./scratch.js";
 
 const roots: string[] = [];
 const created: string[] = [];
 const isInside = (file: string, directory: string) => !/^\.\.|^\w:|^\\\\/.test(path.relative(directory, file));
-const isCreated = (file: string) => created.some((known) => isInside(file, known));
 // Asked for each time, since the run moves the temp folder after this file is loaded.
 const free = () => [tmpdir(), process.env.GITHUB_STEP_SUMMARY ?? tmpdir()];
 const list = () => path.join(tmpdir(), "created");
@@ -36,9 +32,8 @@ export function keepFiles(root: string): void {
   const toNowhere: Instead = ([, ...options], original) => original(devNull, ...options);
   for (const name of ["open", "openSync", "createWriteStream"]) guard(fs, name, 0, toNowhere);
   guard(fs.promises, "open", 0, toNowhere);
-  if (kept) return syncBuiltinESMExports();
-  for (const name of ["execSync", "execFileSync", "spawnSync"]) guardCommand(name);
   syncBuiltinESMExports();
+  if (kept) return;
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${import.meta.url}`;
   // Before the temp folder with the list goes.
   process.prependListener("exit", () => {
@@ -48,10 +43,10 @@ export function keepFiles(root: string): void {
 }
 
 function mayChange(target: unknown, isCreating: boolean): boolean {
-  if (isRestoring || (typeof target !== "string" && !(target instanceof URL))) return true;
+  if (typeof target !== "string" && !(target instanceof URL)) return true;
   const file = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
   const isKept = roots.some((root) => isInside(file, root)) && !/[\\/]node_modules([\\/]|$)/.test(file);
-  if (!isKept || free().some((known) => isInside(file, known)) || isCreated(file)) return true;
+  if (!isKept || [...free(), ...created].some((known) => isInside(file, known))) return true;
   if (existsSync(file)) return false;
   if (!isCreating) return true;
   let top = file;
@@ -74,75 +69,6 @@ function guard(owner: object, name: string, position: number, instead: Instead):
   };
   Reflect.set(owner, name, guarded);
 }
-
-/** What a command of the build had written, and what is there again as it was before. */
-export const restored = new Set<string>();
-export const REPLACED = path.join(KEPT, "replaced");
-/** Node programs have the guards above, and Git is asked for the commit. */
-const HARMLESS = /^("[^"]*[\\/]|\S*[\\/])?(git|node)(\.exe)?"?(\s[^&|;>]*)?$/;
-let isRestoring = false;
-const { execFileSync } = commands;
-
-/** Other programs write past the guards, so what was there before comes back as soon as they are done. */
-function guardCommand(name: string): void {
-  const original: Write = Reflect.get(commands, name);
-  Reflect.set(commands, name, function (this: unknown, ...args: Args) {
-    if (HARMLESS.test(args.slice(0, 2).filter(Boolean).flat().join(" "))) return original.apply(this, args);
-    const before = roots.map(unsaved);
-    try {
-      return original.apply(this, args);
-    } finally {
-      isRestoring = true;
-      try {
-        before.forEach((contents, index) => contents && restore(roots[index]!, contents));
-      } finally {
-        isRestoring = false;
-      }
-    }
-  });
-}
-
-const gitIn = (root: string, ...args: string[]) =>
-  execFileSync("git", ["-C", root, ...args], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 });
-
-const MAX_BYTES = 10 * 2 ** 20;
-
-/** All that Git could not bring back, with its content unless it is a folder, gone or huge. None without Git. */
-function unsaved(root: string): Map<string, Buffer | undefined> | undefined {
-  const list = (...args: string[]) => gitIn(root, "ls-files", "-z", "--others", "--exclude-standard", ...args);
-  try {
-    const names = `${list("--modified")}${list("--ignored", "--directory")}`.split("\0").filter(Boolean);
-    const contentOf = (file: string) =>
-      isFile(file) && fs.statSync(file).size < MAX_BYTES ? fs.readFileSync(file) : undefined;
-    return new Map(names.map((name) => [name, contentOf(path.join(root, name))]));
-  } catch {
-    // No repository.
-    return;
-  }
-}
-
-function restore(root: string, before: Map<string, Buffer | undefined>): void {
-  const after = unsaved(root);
-  for (const name of after ? new Set([...before.keys(), ...after.keys()]) : []) {
-    const file = path.join(root, name);
-    const known = before.get(name);
-    if (before.has(name) ? !known || after?.get(name)?.equals(known) : isCreated(file)) continue;
-    const isTracked = gitIn(root, "ls-files", "--", `:(literal)${name}`).length > 0;
-    // A folder or a submodule.
-    if (existsSync(file) ? !isFile(file) : !known && !isTracked) continue;
-    const content = known ?? (isTracked ? gitIn(root, "cat-file", "--filters", `:./${name}`) : undefined);
-    // Whoever saved a file at that very moment finds it there.
-    const copy = path.join(REPLACED, name);
-    fs.mkdirSync(path.dirname(copy), { recursive: true, mode: 0o700 });
-    if (existsSync(file)) fs.copyFileSync(file, copy);
-    restored.add(name);
-    if (content) {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, content);
-    } else created.push(file);
-  }
-}
-
 kept?.split(path.delimiter).forEach(keepFiles);
 
 /** For work that must not overlap: each starts once the last one is over. */

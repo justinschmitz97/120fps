@@ -292,41 +292,6 @@ while (performance.now() < end);
     expect(reports[0]!.metrics[0], output).toMatchObject({ name: "mount", change: "slower" });
   });
 
-  it("leaves uncommitted work as it is when a command of the build writes over it", async () => {
-    const config = `import { execSync } from "node:child_process";
-execSync("echo export default null > made.js");
-for (const name of ["clean.txt", "edited.txt", "staged.txt", "new.txt", ".env.local"]) execSync("echo lost > " + name);
-export default {};
-`;
-    const files = {
-      "clean.txt": "clean\n",
-      "edited.txt": "old\n",
-      "staged.txt": "old\n",
-      ".gitignore": ".env.local\n",
-    };
-    const root = commitAll(tempDir({ ...react(), ...files, "vite.config.js": config, "Card.tsx": PLAIN }));
-    const work = { "edited.txt": "edited\n", "staged.txt": "staged\n", "new.txt": "new\n", ".env.local": "A=1\n" };
-    write(root, { ...work, "Card.tsx": `import "./made.js";\n${PLAIN}` });
-    git(root, "add", "staged.txt");
-    const state = () => [
-      git(root, "status", "--porcelain", "--ignored"),
-      ...Object.keys({ ...files, ...work }).map((name) => readFileSync(path.join(root, name), "utf8")),
-    ];
-    const before = state();
-    const { reports, output } = await measure(root, "Card.tsx", "--vs", "HEAD");
-    expect(state(), output).toEqual(before);
-    expect(reports[0], output).toMatchObject({
-      verdict: "pass",
-      notes: [
-        expect.stringMatching(
-          /^Your build runs a command that writes \.env\.local, clean\.txt, edited\.txt, made\.js, new\.txt, staged\.txt: all is as before again, .* is in .*replaced\.$/,
-        ),
-      ],
-    });
-    const [, folder = ""] = / is in (.*)\.$/.exec(reports[0]!.notes[0]!) ?? [];
-    expect(readFileSync(path.join(folder, "clean.txt"), "utf8")).toMatch("lost");
-  });
-
   it("sees an edit between two measurements of the same process", async () => {
     const card = (name: string) => `import { useEffect } from "react";
 export default function Card() {

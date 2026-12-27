@@ -162,6 +162,5 @@
 - compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied at 2,000 files
 - `TEMP/120fps-kept`: results for the next run; over the limit the oldest go
   - `old-builds`, 20 MB: see comparing
-  - `replaced`: newest version per file, see build
   - `react-compiler`, 10 MB: one per file content, path, options and versions of
     compiler and Babel

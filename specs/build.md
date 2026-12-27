@@ -120,14 +120,7 @@
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
-  - also in Node programs they start, not in workers
-  - other program run by `execSync`, `execFileSync`, `spawnSync`, in a Git
-    repository: once done, tracked, untracked and ignored files get their
-    content back, new ones are deleted at exit, with note
-    - its versions: `TEMP/120fps-kept/replaced`
-    - left out: files ≥ 10 MB, folders that are ignored as a whole, submodules,
-      `git` commands
-  - other program started without waiting for it: not covered
+  - also in Node programs they start; not in workers or other programs
   - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step
   - `install` | `add` with the lockfile's package manager
