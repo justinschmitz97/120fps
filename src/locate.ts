@@ -119,7 +119,7 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
   const isShown = (name: string) => /^(use)?[A-Z]/.test(name) && !RegExp(`\\b${name}\\.\\w+\\(`).test(source);
   // A component, a hook, or what is called while the file loads.
   if (names.some((name) => isShown(name) || new RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
-    return `This needs ${used} to show up, so move the part with it ${lazily}.`;
+    return `This ${/^use[A-Z]/.test(used) ? `calls ${used} while rendering` : `needs ${used} to show up`}, so move the part with it ${lazily}.`;
   return `Load ${used} once it is needed: with await import("${from}") in a handler or an async function; if rendering needs it, move that part ${lazily}.`;
 }
 

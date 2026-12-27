@@ -159,7 +159,7 @@ export default function Card() {
       },
     ));
 
-  const HEAVY = `const end = performance.now() + 60;\nwhile (performance.now() < end);\nconst text = ["${"x".repeat(400_000)}"];\nexport const z = { object: () => text.length }; export const Table = () => text.length; export default z; export const object = () => text.length;`;
+  const HEAVY = `const end = performance.now() + 60;\nwhile (performance.now() < end);\nconst text = ["${"x".repeat(400_000)}"];\nexport const z = { object: () => text.length }; export const Table = () => text.length; export default z; export const object = () => text.length; export const useBig = () => text.length;`;
   it("names what of a large package an import could leave out", () =>
     expectCauses(
       {
@@ -176,6 +176,10 @@ export default function Card() {
         Called: [
           `import { Table } from "big";\nexport default () => <button onClick={() => {\n  document.title = String(Table.call(null));\n}}>Save</button>;\n`,
           [["heavy-import", 'from "big"', /→ Load Table once it is needed: with await import\("big"\)/]],
+        ],
+        Hooked: [
+          `import { useBig } from "big";\nexport default () => <p>{useBig()}</p>;\n`,
+          [["heavy-import", 'from "big"', /→ This calls useBig while rendering, so move the part with it/]],
         ],
         Loading: [
           `import {\n  Table,\n} from "big";\nexport const width = Table();\nexport default () => <p>{width}</p>;\n`,
