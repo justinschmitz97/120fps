@@ -22,16 +22,21 @@ export function assemble(
   const sheets = [...assets.keys()].flatMap((name) =>
     name.endsWith(".css") ? `<link rel="stylesheet" href="${name}">` : [],
   );
+  const served = [...(project.framework.served?.(project) ?? []), { from: publicDir, at: "/" }];
   const isOwn = (id: string) => path.isAbsolute(id) && !packageOf(id);
   return {
     assets,
-    publicFile: (name) => {
-      const file = path.join(publicDir, name);
-      return overlay?.read(file) ?? (isFile(file) ? readFileSync(file) : undefined);
-    },
+    publicFile: (name) =>
+      served
+        .map(({ from, at }) => ({ from, rest: path.posix.relative(at, name) }))
+        .map(({ from, rest }) => (rest.startsWith("..") ? "" : path.join(from, rest)))
+        .map((file) => overlay?.read(file) ?? (isFile(file) ? readFileSync(file) : undefined))
+        .find(Boolean),
     packages: weigh(output, reachable),
     // What the page asks for later, and what is not known, tells the versions apart as well.
-    fingerprint: [fingerprintOf(output), ...missed, ...changedIn(publicDir, overlay)].join(" "),
+    fingerprint: [fingerprintOf(output), ...missed, ...served.flatMap(({ from }) => changedIn(from, overlay))].join(
+      " ",
+    ),
     missed,
     notes,
     serverFile: [...reachable].find(([id]) => id.includes("__vite-browser-external"))?.[1].importer,
@@ -52,7 +57,7 @@ export function assemble(
 }
 
 const changedIn = (folder: string, overlay?: Overlay) =>
-  overlay?.changed.filter((file) => file.startsWith(folder + path.sep)) ?? [];
+  overlay?.changed.filter((file) => file === folder || file.startsWith(folder + path.sep)) ?? [];
 
 /** Vue names the scope of a file after all of its text, comments included. */
 function fingerprintOf(output: Output): string {

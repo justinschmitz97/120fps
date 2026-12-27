@@ -6,6 +6,7 @@ import type { Component } from "../renders.js";
 import type { Bundle, BundleInput, Import, Location, Project, Provider } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import type { Facts } from "./facts.js";
+import { angular } from "./angular.js";
 import { lit } from "./lit.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
@@ -50,8 +51,16 @@ export interface Framework extends Facts {
   arrange?(given: Record<"shells" | "providers" | "data", Provider[]>, input: BundleInput): Provider[];
   /** The parent that a part asks for by an error, when the project or a library has it. */
   parentOf?(message: string, input: BundleInput, at?: Location): Provider | undefined;
+  /** What an error names that nobody provides. */
+  asksFor?(message: string, input: BundleInput): { key: string; file?: string } | undefined;
   /** What this file of the app puts around its pages: a script that exports `__wrap` as a provider, or for a file with markup another one with a slot. */
   shell?(file: AppFile, project: Project): string | undefined;
+  /** The folder of the app that shows this file, where that is not the one with the package.json. */
+  appRoot?(file: string, workspace: string): string | undefined;
+  /** Folders and files that the app serves beside its public folder, and at which address. */
+  served?(project: Project): { from: string; at: string }[];
+  /** The file that starts the app, where a setting names it. */
+  entry?(project: Project): string | undefined;
   /** Besides the app's entry and what that imports, the files around this one in the app, outermost first. */
   layoutsOf?(file: string, project: Project): string[];
   /** Global styles that no import names. */
@@ -93,6 +102,8 @@ export interface Framework extends Facts {
     memo: string;
     /** Where to end what a component starts, before "call …" or "remove …". */
     cleanup: string;
+    /** For parts of a package that take the time and are not found in the markup by their names. */
+    fewer?(names: string[]): string;
     /** What loads a component late, after "load that with". */
     lazy: string;
     /** For a function that rendering calls every time. */
@@ -105,4 +116,4 @@ export interface Framework extends Facts {
 export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
-export const FRAMEWORKS: Framework[] = [react, vue, preact, lit, solid, svelte];
+export const FRAMEWORKS: Framework[] = [react, vue, preact, lit, solid, svelte, angular];

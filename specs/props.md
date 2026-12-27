@@ -63,6 +63,8 @@ First match wins:
 - filters and `can|has|is` callbacks: return `true`
 - library's own objects: made by library itself, once, outside measured time
   - `Dayjs`, `Moment`
+  - classes of RxJS and Angular's forms, by where the type is declared, not by
+    its name; also from a package that pnpm hides; not found: plain object
   - `@tanstack/react-table` 8 and 9: table, column, row, cell, header; one column
     per field of row type, else `id`, `name`, `status`; version 9 with project's
     exported `features`

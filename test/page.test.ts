@@ -887,10 +887,9 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       "umi/Page.tsx": `import { request } from "@umijs/max";\nexport default () => <p>{typeof request}</p>;\n`,
       "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
       "Read.tsx": `import fs from "node:fs";\nexport default () => <p>{fs.readFileSync("a.txt", "utf8")}</p>;\n`,
-      "angular/package.json": manifest({ "@angular/core": "*" }),
-      "angular/card.ts": `import { Component } from "@angular/core";\n`,
+      "Card.astro": `<p>Hi</p>\n`,
     });
-    const names = ["Server.tsx", "Cookies.tsx", "Slow.tsx", "umi/Page.tsx", "Files.tsx", "Read.tsx", "angular/card.ts"];
+    const names = ["Server.tsx", "Cookies.tsx", "Slow.tsx", "umi/Page.tsx", "Files.tsx", "Read.tsx", "Card.astro"];
     const { code, reports, output } = await measure(root, ...names);
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([
@@ -900,7 +899,7 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       expect.stringMatching(/^umi\/Page\.tsx skip .* only the build of Umi replaces @umijs\/max/),
       expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
       expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
-      expect.stringMatching(/^angular\/card\.ts skip .* written for Angular\./),
+      expect.stringMatching(/^Card\.astro skip .* written for Astro\./),
     ]);
     expect(code, output).toBe(2);
   });

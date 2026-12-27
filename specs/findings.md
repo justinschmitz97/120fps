@@ -28,7 +28,7 @@
     same kind: by file and line
 - cost of a slow function: charged to components calling it, never to others
   - time on a line that calls another slow function by name: that function's
-  that render beside it
+    that render beside it
   - component that renders for nothing: `wasted-renders` only
 - cost of a render: its part of the script time React itself took; time that
   belongs to no function and not to React is charged to nobody
@@ -71,21 +71,21 @@
 
 ## ids
 
-| id | means |
-|---|---|
-| `hot-function` | function takes the time, or a package behind one import |
-| `layout-thrash` | > 10 layouts, > 15 % of the time, in a function that reads sizes |
-| `style-injection` | slow function that adds style rules |
-| `wasted-renders` | same output rendered again: new prop, context value or parent |
-| `remount` | component defined while rendering, key changes for same data, list ≥ 10 without keys (not in server components) |
-| `cascade` | effect of the project sets state, so it renders again |
-| `large-dom` | > 1,500 nodes, or list that takes the time |
-| `superlinear` | exponent of time or of script alone ≥ 1.35 over last step of 50, 200, 800 items, ≥ 20 ms |
-| `leak` | interval or `window`/`document` listener left by each of 4 mounts, or a loop of frames or timeouts |
-| `idle-work` | > 100 ms per second busy (at most 1,000), or page changed > 30 times per second, without input |
-| `heavy-import` | ≥ 300 kB (unminified): package that runs ≥ 5 ms on load, or file of the project |
-| `error` | step throws; note instead: asks for provider or parent, rejects a value as invalid, no project code in stack |
-| `hang` | update or interaction takes over 15 s or never ends |
+| id                | means                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| `hot-function`    | function takes the time, or a package behind one import                                                         |
+| `layout-thrash`   | > 10 layouts, > 15 % of the time, in a function that reads sizes                                                |
+| `style-injection` | slow function that adds style rules                                                                             |
+| `wasted-renders`  | same output rendered again: new prop, context value or parent                                                   |
+| `remount`         | component defined while rendering, key changes for same data, list ≥ 10 without keys (not in server components) |
+| `cascade`         | effect of the project sets state, so it renders again                                                           |
+| `large-dom`       | > 1,500 nodes, or list that takes the time                                                                      |
+| `superlinear`     | exponent of time or of script alone ≥ 1.35 over last step of 50, 200, 800 items, ≥ 20 ms                        |
+| `leak`            | interval or `window`/`document` listener left by each of 4 mounts, or a loop of frames or timeouts              |
+| `idle-work`       | > 100 ms per second busy (at most 1,000), or page changed > 30 times per second, without input                  |
+| `heavy-import`    | ≥ 300 kB (unminified): package that runs ≥ 5 ms on load, or file of the project                                 |
+| `error`           | step throws; note instead: asks for provider or parent, rejects a value as invalid, no project code in stack    |
+| `hang`            | update or interaction takes over 15 s or never ends                                                             |
 
 - `cascade`: React only
 - `wasted-renders`, Vue: one prop gets the same new value in all rows, at least
@@ -157,7 +157,7 @@
   - quiet again within 5 s: not reported
   - only attributes change, ≤ 100 ms per second: `ms` 0, does not fail
   - timers and frames stopped by where they started, up to 4,
-  those that run most often first; place is the one that calms the page
+    those that run most often first; place is the one that calms the page
   - else function with > 40 % of the time, else none
 - search for causes fails: numbers and what it found until then stay, note
 - `superlinear`: needs list or count prop; not for self-rendering scenes

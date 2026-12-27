@@ -15,7 +15,7 @@
     else first of the list below, whatever the order of the imports
   - dependencies: `react`, then `vue` | `nuxt`, then `preact`, `solid-js`, others
   - none: React
-- Astro, Angular: `skip`, names library
+- Astro: `skip`, names it
 - Vue 2: refused before build, names version
 - Yarn PnP: packages found through `pnpapi`; `.pnp.cjs`, but not started by
   Yarn: refused before build, names command

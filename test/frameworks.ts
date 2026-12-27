@@ -19,6 +19,8 @@ const PROJECTS: Record<string, [component: string, slowFunction: string]> = {
   lit: ["src/components/Slow.ts", "src/lib/total.ts"],
   solid: ["src/components/Slow.tsx", "src/lib/total.ts"],
   svelte: ["src/lib/Slow.svelte", "src/lib/total.ts"],
+  angular: ["src/app/Slow.ts", "src/app/total.ts"],
+  "angular-17": ["src/app/Slow.ts", "src/app/total.ts"],
   "webpack-react": ["src/components/Slow.tsx", "src/lib/total.ts"],
 };
 

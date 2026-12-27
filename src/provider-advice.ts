@@ -62,7 +62,7 @@ export function explainError(message: string, input: BundleInput, at?: Location)
     const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
     return `Nothing here defines ${undefinedName}, which your app's build or a plugin does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;
   }
-  const context = at && contextAt(message, at, project);
+  const context = project.framework.asksFor?.(message, input) ?? (at && contextAt(message, at, project));
   if (context) return provideContext(context, where, project);
   const given = at && hookProvider(message, at, project);
   if (given) return wrapIn(given, where, project);

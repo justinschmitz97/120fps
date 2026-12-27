@@ -33,4 +33,9 @@ export const SVELTE = {
   core: /^svelte$/,
 } satisfies Facts;
 
-export const FACTS: Facts[] = [REACT, VUE, LIT, SOLID, SVELTE];
+export const ANGULAR = {
+  marks: /@angular\/core[^]*@Component\(/,
+  core: /^(@angular\/(animations|common|compiler|core|forms|platform-browser(-dynamic)?|router)|zone\.js)$/,
+} satisfies Facts;
+
+export const FACTS: Facts[] = [REACT, VUE, LIT, SOLID, SVELTE, ANGULAR];

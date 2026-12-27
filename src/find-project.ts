@@ -7,11 +7,6 @@ import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { HOST, NEXT_CONFIGS, parseTsconfig } from "./project.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
-/** What 120fps knows by name only. */
-const OTHERS: Record<string, string> = {
-  "@angular/core": "Angular",
-};
-
 const VITE_CONFIGS = ["js", "mjs", "ts", "cjs", "mts", "cts"].map((ext) => `vite.config.${ext}`);
 
 export function findProject(file: string): Project {
@@ -45,7 +40,8 @@ export function findProject(file: string): Project {
   if (oldest && Number(major) < oldest)
     throw new UserError(`This project has ${name} ${version}. 120fps needs ${name} ${oldest}.`);
   framework.checkVersion?.(root, dependencies);
-  return { root, appRoot: root, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
+  const appRoot = framework.appRoot?.(file, workspace) ?? root;
+  return { root, appRoot, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
 }
 
 /** Only the name of one that is not supported. */
@@ -54,7 +50,7 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   const byEnding = FRAMEWORKS.find((one) => ending && one.ending === ending);
   if (byEnding) return byEnding;
   if (ending === "astro") return "Astro";
-  const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
+  const names = FRAMEWORKS.flatMap(({ packages }) => packages);
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
   const marked = FRAMEWORKS.find(({ marks }) => marks?.test(source));
   const isScript = /^[jt]s$/.test(ending);
@@ -65,7 +61,7 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   const isPreact = "preact" in dependencies && !("react" in dependencies);
   const whose = (name: string) => {
     const own = name === "react" && isPreact ? "preact" : name;
-    return FRAMEWORKS.find(({ packages }) => packages.includes(own)) ?? OTHERS[own] ?? own;
+    return FRAMEWORKS.find(({ packages }) => packages.includes(own))!;
   };
   const among = (found: string[]) => [...new Set(names.filter((name) => found.includes(name)).map(whose))];
   const { jsx, imports, types } = writtenIn(file, source);

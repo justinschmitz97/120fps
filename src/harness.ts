@@ -129,7 +129,11 @@ async function resolveForEntry(context: Rollup.PluginContext, id: string, { file
   const found = await context.resolve(id, file);
   // The project's alias for a package has been applied once already and may match its own result.
   const isFound = found && path.isAbsolute(found.id);
-  return (isFound ? found : await context.resolve(id, ENTRY)) ?? fromWorkspace(id, project);
+  if (isFound) return found;
+  // What a made-up value needs may be a package that pnpm keeps for others.
+  const hidden = packageDirectory(packageNameOf(id), project.root);
+  const inHidden = () => hidden && context.resolve(id, path.join(hidden, "package.json"));
+  return (await context.resolve(id, ENTRY)) ?? (await inHidden()) ?? fromWorkspace(id, project);
 }
 
 /** For the project's own files what Vite does not know: old places, aliases of frameworks, packages that are not built. */

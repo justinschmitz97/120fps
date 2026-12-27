@@ -1,5 +1,5 @@
 import ts = require("typescript");
-import { captured, posix } from "./files.js";
+import { captured, packageOf, posix } from "./files.js";
 import { namedNumber, namedString } from "./named-values.js";
 import { packageDirectory, packageEntry } from "./packages.js";
 import { BLANK, ICON, type PropCode } from "./prop-code.js";
@@ -47,6 +47,18 @@ export function rangeName(name: string, type: ts.Type, siblings: ts.Symbol[]): s
   const isEnd = /^(from|to)$/.test(name) && type.flags & ts.TypeFlags.String;
   return isEnd && ["from", "to"].every((end) => siblings.some((one) => one.name === end)) ? `${name}Date` : name;
 }
+
+/** Of packages whose objects nothing else can stand in for. */
+const CLASSES: Record<string, [from: string, make: (library: string, value: string) => string]> = {
+  Observable: ["rxjs", (library, value) => `${library}.of(${value})`],
+  Subject: ["rxjs", (library) => `new (${library}.Subject)()`],
+  BehaviorSubject: ["rxjs", (library, value) => `new (${library}.BehaviorSubject)(${value})`],
+  TemplateRef: ["@angular/core", () => "null"],
+  ElementRef: ["@angular/core", () => `{ nativeElement: document.createElement("div") }`],
+  ViewContainerRef: ["@angular/core", () => "null"],
+  FormControl: ["@angular/forms", (library, value) => `new (${library}.FormControl)(${value})`],
+  FormGroup: ["@angular/forms", (library) => `new (${library}.FormGroup)({})`],
+};
 
 export class ValueWriter {
   /** Inside a list the generated code can count with `i`. */
@@ -187,6 +199,10 @@ export class ValueWriter {
     if (/^(ReadonlySet|Set|Iterable)$/.test(text)) return `new Set(${this.list(within, () => entry(first, "id"))})`;
     if (/^(ReactElement|Element|VNode|ReactPortal)$/.test(text) && type.getProperty("props")) return TEXT_ELEMENT;
     if (/^(RefObject|MutableRefObject)$/.test(text)) return "{ current: null }";
+    const [from = "", make] = CLASSES[type.symbol?.name ?? ""] ?? [];
+    const isDeclaredIn = (one: ts.Declaration) => packageOf(one.getSourceFile().fileName) === from;
+    if (make && type.symbol.declarations?.some(isDeclaredIn) && packageDirectory(from, this.directory))
+      return make(`lib("${from}")`, (first && next(first)) ?? "undefined");
     return this.libraryObject(type);
   }
 
