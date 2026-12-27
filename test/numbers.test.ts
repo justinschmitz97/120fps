@@ -1,0 +1,110 @@
+import { expect, it } from "vitest";
+import { bytesOf } from "../src/browser.js";
+import { looksChanged, withStatus } from "../src/compare.js";
+import { mergeFindings, toMetric } from "../src/measure.js";
+import { closeCalls } from "../src/report.js";
+import type { Finding } from "../src/types.js";
+
+// The rules that no run shows for certain, since its numbers differ from those of the next one.
+
+const samples = (...totals: number[]) => totals.map((total) => ({ total, script: total, layout: 0, layouts: 0 }));
+const around = (center: number) =>
+  samples(...[0, 1, -1, 2, -2, 1, 0, -1, 2, 0, 1, -2].map((offset) => center + offset * center * 0.01));
+const mixed = [samples(10, 30, 14, 26, 18, 22, 34, 12), samples(32, 12, 28, 16, 24, 20, 10, 30)];
+const stray = [samples(20, 21, 19, 20, 500, 20), samples(20, 21, 19, 20, 20, 21)];
+
+it.each([
+  ["the same numbers", "same pass", around(20), around(20)],
+  ["clearly slower", "slower fail", around(40), around(20)],
+  ["clearly faster", "faster pass", around(20), around(40)],
+  ["noise that mixes both sides", "same pass", ...mixed],
+  ["one outlier", "same pass", ...stray],
+  ["1 ms more in a tiny component", "same pass", around(2.1), around(1.1)],
+  ["over 2 ms more in a tiny component", "slower fail", around(2.9), around(0.4)],
+  ["less than 1 ms more", "same pass", around(3.2), around(2.3)],
+  ["half as much again, but less than 2 ms", "same pass", around(3.9), around(2.6)],
+  ["less than 2 ms more", "same pass", around(11.8), around(10)],
+  ["less than 10 % more", "same fail", around(215), around(200)],
+  ["a jump with one stray round", "slower fail", samples(44, 45, 43, 44, 46), samples(2, 2, 50, 2, 2)],
+  ["a jump seen in only three rounds", "slower fail", samples(200, 201, 202), samples(100, 101, 102)],
+  ["a little over the budget", "undefined pass, close by 4 ms", around(54), []],
+  ["clearly over it", "undefined fail, close by 7 ms", around(57), []],
+  ["far over it", "undefined fail", samples(40, 50, 70, 80, 90), []],
+  ["a little over it and no slower than before", "same pass, close by 4 ms", around(54), around(54)],
+  ["clearly over it and no slower than before", "same fail, close by 7 ms", around(57), around(57)],
+])("judges %s: %s", (_, expected, after, before) => {
+  const budgets = { mount: 50 };
+  const metric = toMetric({ name: "mount", kind: "mount", after, before } as never, budgets);
+  const close = closeCalls([metric], budgets) || "";
+  const by = /by \d+ ms/.exec(close)?.[0];
+  expect(`${metric.change} ${metric.fails ? "fail" : "pass"}${by ? `, close ${by}` : ""}`).toBe(expected);
+});
+
+it("asks for a closer look before it is certain, but not on two samples", () => {
+  expect(looksChanged(samples(13, 14, 15), samples(10, 11, 12))).toBe(true);
+  expect(looksChanged(samples(40, 41), samples(10, 11))).toBe(false);
+});
+
+const cause = (id: Finding["id"], title: string, ms = 40, file = "Table.tsx"): Finding => {
+  return { id, title, ms, metric: "", fix: "", at: { file, line: 1 } };
+};
+const leak = (kind: string, file?: string) => cause("leak", `Every mount leaves a ${kind} behind`, 0, file);
+const nested = (name: string, ms?: number) =>
+  cause("superlinear", `Cost grows faster than \`rows\`: 4× the …, mostly in ${name}`, ms);
+const unnamed = {
+  ...cause("superlinear", "Cost grows faster than `rows`: 4× the items take 6× as long"),
+  at: undefined,
+};
+const heavy = (name: string, size = 400) => cause("heavy-import", `Pulls in ${size} kB of ${name} (unminified)`);
+const wasted = (name: string, times = 400) => cause("wasted-renders", `${name} re-renders ${times}× with nothing …`);
+const [now, once] = ["setInterval", '"resize" listener'];
+
+it.each([
+  ["the same function", "remaining", nested("findRow"), nested("findRow")],
+  ["another function", "new", nested("sortRows"), nested("findRow")],
+  ["one that was not seen before", "remaining", nested("findRow"), unnamed],
+  ["one that is not seen now", "remaining", unnamed, nested("findRow")],
+  ["the same one at twice its cost", "new", nested("findRow", 90), nested("findRow")],
+  ["the same one on a slower page", "remaining", nested("findRow", 76), nested("findRow")],
+  ["another component in the same file", "new", wasted("Cell"), wasted("Row")],
+  ["another part of the same .vue file", "new", nested("The setup of A.vue"), nested("The template of A.vue")],
+  ["a component that renders less often", "remaining", wasted("Row", 80), wasted("Row")],
+  ["another kind of leak in the same file", "new", leak(now), leak(once)],
+  ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
+  ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
+  ["a leak in a file that has moved", "remaining", leak(now, "new/size.ts"), leak(now, "size.ts")],
+  ["the same leak in another file", "new", leak(now, "Row.tsx"), leak(now, "size.ts")],
+])("calls a cause next to that of the old version: %s is %s", (_, status, after, before) => {
+  const origin = (file: string) => (file === "new/size.ts" ? "size.ts" : file);
+  const found = withStatus([after], [before], origin).map(({ status, title }) => [status, title]);
+  const isGone = status === "new" && after.ms === before.ms;
+  expect(found).toEqual([[status, after.title], ...(isGone ? [["fixed", before.title]] : [])]);
+});
+
+it("lists a function once, with the metric it costs the most, or the first one when they are close", () => {
+  const found = (metric: string, ms: number, subject: string) => ({
+    ...cause("hot-function", subject, ms),
+    metric,
+    subject,
+  });
+  const [mount, other] = [found("mount", 90, "a"), found("mount", 40, "b")];
+  const listed = (...findings: Finding[]) =>
+    mergeFindings(findings, []).map(({ metric, ms, also }) => `${metric} ${ms} also ${also}`);
+  expect(listed(mount, other, found("update", 95, "a"), found("update", 20, "b"))).toEqual([
+    "mount 90 also update",
+    "mount 40 also update",
+  ]);
+  expect(listed(found("mount", 20, "a"), found("update", 90, "a"))).toEqual(["update 90 also mount"]);
+});
+
+it.each([
+  ["ps on Linux", "    1  688\n  123  1368\n  124  4212\n"],
+  ["ps on macOS", "    1  22336\n  123   1368\n12345 432912\n"],
+  ["tasklist in English", '"chrome.exe","1123","Console","1","5 K"\r\n"chrome.exe","123","Console","1","1,368 K"\r\n'],
+  [
+    "tasklist in French",
+    '"chrome.exe","123","Console","1","1\u202f368 K"\r\n"chrome.exe","124","Console","1","9 K"\r\n',
+  ],
+])("reads the memory of one process from %s", (_, rows) => {
+  expect(bytesOf(123, rows)).toBe(1368 * 1024);
+});

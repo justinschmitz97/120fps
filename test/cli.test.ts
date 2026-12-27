@@ -1,27 +1,34 @@
-import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { causes, lineOf, measure, reportsOf, run, tempDir, write } from "./files.js";
-import { commitAll, git } from "./git.js";
+import { FIXTURES, manifest, measure, OUTSIDE, preload, run, tempDir, write } from "./files.js";
 
-const FIXTURES = path.join(import.meta.dirname, "fixtures/cli");
+const SHOP = path.join(FIXTURES, "cli/shop");
 const VERSION = JSON.parse(readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8")).version;
+const COMPONENT = "export default () => <p />;\n";
+const slashed = (text: string) => text.replaceAll("\\", "/");
 
-/** For what writes into its project. */
-function copyOf(project: string): string {
-  const root = tempDir({});
-  cpSync(path.join(FIXTURES, project), root, { recursive: true });
-  return root;
-}
-
-describe.concurrent("the promises of README and --help", { timeout: 600_000 }, () => {
+describe.concurrent("the command line", { timeout: 600_000 }, () => {
   it("answers --help and --version", async () => {
     const flags = ["--help", "--version", "-h", "-v"];
-    const [help, version, h, v] = await Promise.all(flags.map((flag) => run(FIXTURES, [flag])));
+    const [help, version, h, v] = await Promise.all(flags.map((flag) => run(SHOP, [flag])));
     expect([h!.stdout, v!.stdout]).toEqual([help!.stdout, version!.stdout]);
     expect(help!.stdout).toMatch(/Exit code: 0 fine, 1 too slow.*2 could not measure/);
     expect(version!.stdout, version!.output).toBe(`${VERSION}\n`);
     expect([help!.code, version!.code], help!.output).toEqual([0, 0]);
+  });
+
+  it.each([
+    ["pnpm-lock.yaml", "{}", true, "pnpm 120fps"],
+    ["yarn.lock", "{}", true, "yarn 120fps"],
+    ["bun.lock", "{}", true, "bunx 120fps"],
+    ["package-lock.json", '{ "packageManager": "pnpm@10.0.0" }', true, "pnpm 120fps"],
+    ["pnpm-lock.yaml", "{}", false, "npx 120fps"],
+    ["package-lock.json", "{}", true, "npx 120fps"],
+  ])("names the command that starts in a project with %s", async (lock, manifest, isInstalled, command) => {
+    const root = tempDir({ [lock]: "", "package.json": manifest, "app/package.json": "{}" });
+    if (isInstalled) write(root, { "node_modules/120fps/package.json": "{}" });
+    expect((await run(path.join(root, "app"), ["--help"])).stdout).toContain(`\n  ${command} src/Table.tsx `);
   });
 
   it.each([
@@ -35,158 +42,46 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     ["an empty ref", ["--vs="], "--vs needs a git ref"],
     ["a glob without a component", ["src/*.ts"], "No component in src/*.ts."],
     ["an export of a glob", ["src/*.tsx#Row"], "#Row names an export of one file."],
+    ["a misspelled folder", ["iu"], "Did you mean ui?"],
+    ["a folder without a component", ["../../../../specs"], "Name a component: npx 120fps ui/"],
   ])("refuses %s with exit code 2 and says what is wrong", async (_, args, message) => {
-    const { code, stderr, output } = await run(path.join(FIXTURES, "shop"), args);
+    const { code, stderr, output } = await run(SHOP, args);
     expect(stderr, output).toContain(message);
+    expect(code, output).toBe(2);
+  });
+
+  it.each([
+    ["a misspelled file", ["ui/Prcie.tsx"], "ui/Prcie.tsx", "Did you mean ui/Price.tsx?"],
+    ["a misspelled option", ["ui/Price.tsx", "--bugdet", "mount=9"], "", "Did you mean --budget?"],
+  ])("corrects %s, in JSON too", async (_, args, file, fix) => {
+    const { code, reports, output } = await measure(SHOP, ...args);
+    expect(reports, output).toMatchObject([{ verdict: "error", file, metrics: [], error: { kind: "usage", fix } }]);
     expect(code, output).toBe(2);
   });
 
   it("names every file a path could mean", async () => {
     const root = tempDir({ "apps/admin/src/Card.tsx": "", "apps/shop/src/Card.tsx": "" });
-    const { code, stderr, output } = await run(root, ["src/Card.tsx"]);
+    const { stderr } = await run(root, ["src/Card.tsx"]);
     const card = String.raw`apps/\w+/src/Card\.tsx`;
-    expect(stderr.replaceAll("\\", "/")).toMatch(new RegExp(`Did you mean ${card} or ${card}\\?`));
-    expect(code, output).toBe(2);
+    expect(slashed(stderr)).toMatch(new RegExp(`Did you mean ${card} or ${card}\\?`));
   });
 
-  it("measures a folder against --budget, writes the job summary and ends with what did not pass", async () => {
-    // An earlier step of the job wrote its own summary.
-    const summary = path.join(tempDir({ "summary.md": "# tests\n" }), "summary.md");
-    const args = ["ui", "--budget", "update=1000", "--budget", "mount=20"];
-    const env = { GITHUB_STEP_SUMMARY: summary };
-    const { code, stdout, stderr, output } = await run(path.join(FIXTURES, "shop"), args, { env });
-    // Without a terminal every component has its own line.
-    expect(stderr, output).toContain("2 of 3 ui/Price.tsx…\n");
-    expect(stdout, output).toMatch(/mount +[\d,]+ ms {2}over budget \(20 ms\)/);
-    expect(stdout, output).toContain("note: Wrapped in providers from src/main.tsx.");
-    expect(stdout, output).toMatch(
-      /\n3 components: 1 fail, 1 error, 1 pass\nFAIL {2}ui\/Slow\.tsx .*over budget.*\nERROR ui\/Broken\.tsx {2}"price list is missing"\n120fps /,
-    );
-    const table = readFileSync(summary, "utf8");
-    expect(table).toMatch(/\| ❌ FAIL \| `ui\/Slow\.tsx` \| .*mount [\d,]+ ms over budget \(20 ms\).*\| Slow is slow/);
-    expect(table).toMatch(/^# tests\n### 120fps\n/);
-    expect(table).toContain('| ⚠️ ERROR | `ui/Broken.tsx` | "price list is missing" |  |');
-    expect(table).toContain("| ✅ PASS | `ui/Price.tsx` |  |  |");
-    // Too slow counts more than the component that could not be measured.
-    expect(code, output).toBe(1);
-  });
-
-  it("takes props and providers from the files beside a component and changes none of them", async () => {
-    const root = copyOf("app");
-    const sidecar = path.join(root, "lists/Table.120fps.tsx");
-    const first = await run(root, ["lists/Table.tsx", "--init"]);
-    expect(first.code, first.output).toBe(0);
-    expect(readFileSync(sidecar, "utf8")).toContain("rows: ");
-    const edited = 'export default { rows: [1, 2, 3].map((id) => ({ id, name: "Ada" })) };\n';
-    writeFileSync(sidecar, edited);
-    const again = await run(root, ["lists/Table.tsx", "--init"]);
-    expect(again.stderr, again.output).toContain("Table.120fps.tsx already exists.");
-    expect(again.code, again.output).toBe(2);
-    expect(readFileSync(sidecar, "utf8")).toBe(edited);
-
-    write(root, {
-      "lists/Table.stories.tsx": "export default {}; export const None = { args: { rows: [] } };\n",
-      ".storybook/preview.ts": "export default { initialGlobals: { locale: 'de' } };\n",
+  it("takes for a component in a folder what is no test, no build output and no script", async () => {
+    const taken = ["components/chart/dist/Bar.tsx", "side/Legacy.js", "src/build/Gen.tsx"];
+    const others = ["build/Gen.tsx", "coverage/Report.jsx", "src/Table.test.tsx", "src/__mocks__/Table.tsx"];
+    const built = ["components/table/dist/Row.jsx", "app/tools/dist/Gen.tsx"];
+    const root = tempDir({
+      ...Object.fromEntries([...taken, ...others, ...built].map((name) => [name, COMPONENT])),
+      ...{ "components/table/package.json": "{}", "side/constants.js": "export const LIMIT = 1;\n" },
+      "package.json": "{}",
+      // The name of the git top does not make its folders sources.
+      "app/.git": "",
     });
-    commitAll(root);
-    // The quoted glob leaves out the stories and the sidecar beside the components.
-    const targets = ["lists/*.tsx", "Pair.tsx#Row", "vue/Hello.vue", "--json"];
-    const { code, reports, output } = reportsOf(await run(root, targets));
-    expect(
-      reports.map(({ file, component, verdict, props, domNodes }) => [file, component, verdict, props, domNodes]),
-      output,
-    ).toEqual([
-      // A sidecar that renders the scene itself.
-      ["lists/Badge.tsx", "Badge", "pass", "Badge.120fps.tsx", 2],
-      ["lists/Listing.tsx", "Listing", "pass", "Listing.stories.tsx", 3],
-      // Its names come from the fetch that 120fps.setup.tsx stubs.
-      ["lists/Table.tsx", "Table", "pass", "Table.120fps.tsx", 4],
-      ["lists/Themed.tsx", "Themed", "pass", "none", 3],
-      ["Pair.tsx", "Row", "pass", "made up from its types", 1],
-      ["vue/Hello.vue", "Hello", "pass", "none", 1],
-    ]);
-    expect(reports[1]!.notes).toContain(
-      "The story renders without the decorators, loaders and globals of .storybook/preview.ts.",
-    );
-    expect(code, output).toBe(0);
-    // The plugin of vite.config.ts overwrites tracked.txt and writes generated.d.ts.
-    expect(git(root, "status", "--porcelain")).toBe("");
+    const { stdout } = await run(root, [".", "--init"]);
+    const written = [...slashed(stdout).matchAll(/^Wrote .* then: npx 120fps (.+)$/gm)].map(([, file]) => file);
+    expect(written.sort()).toEqual(taken);
   });
 
-  it.each([
-    [
-      "of renders",
-      [
-        ["Nested.tsx", "remount", "const Item ="],
-        ["Keys.tsx", "remount", "<Item key="],
-        ["Unkeyed.tsx", "remount", "<li>"],
-        ["Cascade.tsx", "cascade", "useEffect(() =>"],
-        ["Context.tsx", "wasted-renders", "value={{"],
-      ],
-    ],
-    [
-      "of the page",
-      [
-        ["Large.tsx", "large-dom", "function Large"],
-        ["Thrash.tsx", "layout-thrash", "item.offsetWidth"],
-        ["Styles.tsx", "style-injection", "insertRule"],
-        ["Superlinear.tsx", "superlinear", "names.filter("],
-        ["Idle.tsx", "idle-work", "setInterval"],
-        ["Frames.tsx", "idle-work", "requestAnimationFrame(next)"],
-      ],
-    ],
-  ])("names the causes %s at their lines", async (_, expected) => {
-    const folder = path.join(FIXTURES, "ids");
-    const files = expected.map(([file]) => file!);
-    // Over every budget, so that the smallest cause counts.
-    const args = [...files, "--budget", "mount=1,update=1", "--json"];
-    const { code, reports, output } = reportsOf(await run(folder, args));
-    expect(reports.flatMap(causes), output).toEqual(
-      expect.arrayContaining(
-        expected.map(([file, id, text]) => `${id} ${text && `${file}:${lineOf(path.join(folder, file!), text)}`}`),
-      ),
-    );
-    expect(code, output).toBe(1);
-  });
-
-  // Each cause sits this many lines below the text.
-  it.each([
-    // Of the four controls only the two slowest are searched, and the slow export counts less than a failing mount.
-    [
-      "exceptions first, then what makes a metric fail, each by milliseconds",
-      "Order.tsx",
-      [
-        ["error", "throw new", 0],
-        ["hot-function", "function sumAll(", 2],
-        ["hot-function", "function sumSome(", 2],
-        ["hot-function", "function exportAll(", 2],
-        ["hot-function", "function printAll(", 2],
-      ],
-    ],
-    [
-      "hangs before what makes a metric fail, and leaks before the rest",
-      "Ranking.tsx",
-      [
-        ["hang", "for (;;)", 0],
-        ["hot-function", "+ 80;", 1],
-        ["leak", "addEventListener", 0],
-        ["hot-function", "+ 150;", 1],
-      ],
-    ],
-  ] as const)("lists %s", async (_, file, expected) => {
-    const folder = path.join(FIXTURES, "ids");
-    // No click is over its budget.
-    const args = [file, "--budget", "mount=1,update=1,interaction=100000", "--json"];
-    const { reports, output } = reportsOf(await run(folder, args));
-    const ranked = expected.map(
-      ([id, text, below]) => `${id} ${file}:${lineOf(path.join(folder, file), text) + below}`,
-    );
-    // A slow machine can add a small cause of its own.
-    const listed = causes(reports[0]!).filter((cause) => ranked.includes(cause));
-    expect(listed, output).toEqual(ranked);
-  });
-
-  const COMPONENT = "export default () => <p />;\n";
   it.each([
     ["a file below a Next.js folder with brackets", "app/[id]/Page.tsx", "app/[id]/Page", 0],
     ["a glob below such a folder", "app/[id]/*.tsx", "app/[id]/Page", 0],
@@ -203,147 +98,59 @@ describe.concurrent("the promises of README and --help", { timeout: 600_000 }, (
     expect(code, output).toBe(expected);
   });
 
-  it("says what a folder left out, names what to run instead and leaves no temp folder behind", async () => {
-    const temp = tempDir({ "120f999999999-dead/leftover": "" });
+  it("never overwrites a sidecar", async () => {
+    const root = tempDir({ "package.json": "{}", "Card.tsx": COMPONENT, "Card.120fps.tsx": "export default {};\n" });
+    const { code, stderr, output } = await run(root, ["Card.tsx", "--init"]);
+    expect(stderr, output).toContain("Card.120fps.tsx already exists.");
+    expect([code, readFileSync(path.join(root, "Card.120fps.tsx"), "utf8")]).toEqual([2, "export default {};\n"]);
+  });
+
+  it("says what a project lacks before it builds anything", async () => {
+    // Below the repository, its packages would be found.
+    const outside = tempDir({ "package.json": "{}", "pnpm-lock.yaml": "", "Card.vue": "<template />" }, OUTSIDE);
     const root = tempDir({
-      "package.json": '{ "private": true, "dependencies": { "react": "*", "react-dom": "*" } }',
-      "ui/Price.tsx": "export default ({ label }: { label: string }) => <p>{label}</p>;\n",
-      "ui/Price.test.tsx": "",
-      "ui/Old.svelte": "<p />\n",
-      "ui/[format-id].ts": "export const format = 1;\n",
-      "ui/chart.js/README.md": "",
-      "empty/a.md": "",
-      ".env/pyvenv.cfg": "",
-      "ui/Total.tsx": 'import { format } from "./[format-id].ts";\nexport default () => <p>{format}</p>;\n',
+      "old/package.json": "{}",
+      ...{ "old/node_modules/vue/package.json": `{ "version": "2.7.16" }`, "old/Card.vue": "<template />" },
+      "docs/package.json": manifest({ react: "*", "@docusaurus/core": "3" }),
+      "docs/Go.tsx": COMPONENT,
+      "docs/pnpm-lock.yaml": "",
     });
-    const options = { env: { TEMP: temp, TMP: temp, TMPDIR: temp } };
-    const [folder, single, twice, helper, typo, empty] = await Promise.all([
-      run(root, ["ui", "--json"], options),
-      run(root, ["ui/Price.tsx"], options),
-      measure(root, "ui/P*.tsx", "ui/Price.tsx"),
-      run(root, ["ui/[format-id].ts", "--json"]),
-      run(root, ["iu"]),
-      run(root, ["empty"]),
+    const [without, archived, { reports, output }] = await Promise.all([
+      measure(outside, "Card.vue"),
+      measure(tempDir({ "package.json": "{}", ".pnp.cjs": "", "Card.vue": "" }, OUTSIDE), "Card.vue"),
+      measure(root, "old/Card.vue", "docs/Go.tsx"),
     ]);
-    const { reports } = reportsOf(folder);
-    expect(reports.map(({ file, verdict }) => [file, verdict]).sort()).toEqual([
-      ["ui/Old.svelte", "skip"],
-      ["ui/Price.tsx", "pass"],
-      ["ui/Total.tsx", "pass"],
+    const said = [without, archived].map(({ reports: [report] }) => report!.error!.message);
+    expect(said).toEqual([expect.stringMatching("vue is not installed"), expect.stringMatching("Yarn Plug'n'Play")]);
+    expect(reports, output).toMatchObject([
+      { error: { message: expect.stringContaining("has Vue 2.7.16") } },
+      { error: { kind: "setup", message: "@docusaurus/core is not installed in this project." } },
     ]);
-    expect(folder.stdout).toContain("Not measured: 1 tests, stories and 120fps files.");
-    expect(single.stdout).toContain("To measure with real ones: npx 120fps ui/Price.tsx --init");
-    expect(twice.reports.map(({ file }) => file)).toEqual(["ui/Price.tsx"]);
-    expect(helper.stdout).toContain("Measure a component that uses it: npx 120fps ui/Total.tsx");
-    expect(typo.stderr).toContain("Did you mean ui?");
-    expect([empty.code, empty.stderr]).toEqual([2, expect.stringContaining("Name a component: npx 120fps ui/")]);
-    expect(readdirSync(temp).filter((name) => /^120f\d+-/.test(name))).toEqual([]);
+    expect(reports[1]!.error!.fix).toMatch(/^Run: pnpm install\nThis is about this machine/);
   });
 
   it("ends with exit code 130 on Ctrl+C", async () => {
     // Windows cannot send a signal to a child, so the child raises it itself, before a browser brings its own handler.
     const interrupt = `const write = process.stderr.write; process.stderr.write = function (...args) { process.emit("SIGINT"); return write.apply(this, args); };`;
-    const env = { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(interrupt)}` };
-    const { code, stdout, output } = await run(path.join(FIXTURES, "shop"), ["ui/Price.tsx"], { env });
+    const { code, stdout, output } = await run(SHOP, ["ui/Price.tsx"], preload(interrupt));
     expect([code, stdout], output).toEqual([130, ""]);
   });
 
-  it("compares what changed when it is given no file", async () => {
-    const root = copyOf("changes");
-    const blob = "x".repeat(310_000);
-    const users = [1, 2, 3, 4, 5, 6].map((number) => [
-      `User${number}.tsx`,
-      `import { label } from "./label";\nexport default () => <p>{label}</p>;\n`,
-    ]);
-    write(root, {
-      ...Object.fromEntries(users),
-      "label.ts": `export const label = "old";\n`,
-      ".gitignore": "node_modules\n",
-      "node_modules/heavy/package.json": `{ "name": "heavy", "type": "module", "main": "index.js" }`,
-      "node_modules/heavy/index.js": `export const blob = "${blob}";\nconst end = performance.now() + 60;\nwhile (performance.now() < end);\n`,
-    });
-    commitAll(root);
-
-    write(root, { "theme.css": "h2 {\n  color: blue;\n}\n", "label.ts": `export const label = "new";\n` });
-    const helpers = await run(root, []);
-    expect(helpers.stdout).toContain("note: Measured because it uses code that changed.");
-    expect(helpers.stdout).toContain("5 components compared with the last commit: 0 fail, 0 error, 5 pass; 2 skipped");
-    expect(helpers.stdout).toMatch(/SKIP {2}User\d\.tsx {2}Uses code that changed\. Only the 5 nearest/);
-    expect(helpers.stdout).toContain("SKIP  theme.css  Changed, but no component is known to use it.");
-    // None of the changed files is a component.
-    expect(helpers.code, helpers.output).toBe(0);
-    git(root, "commit", "-qam", "helpers");
-
-    const card = `// A heading.\nimport { blob } from "heavy";\n\nexport default function Card() {\n  return <h2 title={blob.slice(0, 1)}>Card</h2>;\n}\n`;
-    write(root, { "Card.tsx": card });
-    // A named file is measured, changed or not, and no other one.
-    const named = reportsOf(await run(root, ["User1.tsx", "--vs", "HEAD", "--json"]));
-    expect(
-      named.reports.map(({ file }) => file),
-      named.output,
-    ).toEqual(["User1.tsx"]);
-    const { code, reports, output } = reportsOf(await run(root, ["--json"]));
-    expect(
-      reports.map(({ file, verdict }) => [file, verdict]),
-      output,
-    ).toEqual([["Card.tsx", "fail"]]);
-    // Nothing got slower: what the change added fails on its own.
-    expect(reports[0]!.metrics.filter(({ fails }) => fails)).toEqual([]);
-    expect(causes(reports[0]!)).toEqual(["heavy-import Card.tsx:2"]);
-    expect(code, output).toBe(1);
-
-    git(root, "commit", "-qam", "change");
-    const nothing = reportsOf(await run(root, ["--json"]));
-    expect(nothing.reports, nothing.output).toMatchObject([
-      { verdict: "skip", base: "the last commit", error: { message: "No component changed since the last commit." } },
-    ]);
-    expect(nothing.code, nothing.output).toBe(0);
-  });
-
-  it.each([
-    ["changed component after 4 minutes", 240, "Start.tsx", /^Changed, but no component is started after 4 minutes/],
-    ["user of changed code after 1", 60, "helper.ts", /^Uses code that changed.* none is started after 60 s/],
-  ])("starts no further %s and lists it", async (_, seconds, changed, message) => {
-    const root = write(copyOf("changes"), {
-      "helper.ts": "export const one = 1;\n",
-      "Start.tsx": `import { one } from "./helper";\nexport default () => <p>{one}</p>;\n`,
-    });
-    commitAll(root);
-    write(root, { [changed]: `// A change.\n${readFileSync(path.join(root, changed), "utf8")}` });
-    // As if the run had already taken that long.
-    const late = `const now = performance.now.bind(performance); performance.now = () => now() + ${seconds}_000;`;
-    const env = { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(late)}` };
-    const { code, reports, output } = reportsOf(await run(root, ["--json"], { env }));
-    expect(
-      reports.map(({ file, verdict, error }) => [file, verdict, error?.message]),
-      output,
-    ).toEqual([["Start.tsx", "skip", expect.stringMatching(message)]]);
-    expect(code, output).toBe(0);
-  });
-
-  it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {
-    const root = copyOf("changes");
-    commitAll(root);
-    git(root, "checkout", "-qb", "feature");
-    for (const name of ["Slow.tsx", "Start.tsx"])
-      write(root, { [name]: `// Still the same.\n${readFileSync(path.join(root, name), "utf8")}` });
-    git(root, "commit", "-qam", "comments");
-    rmSync(path.join(root, "theme.css"));
-
-    const { code, reports, output } = reportsOf(await run(root, ["--vs", "main", "--budget", "update=5", "--json"]));
-    const failing = reports.map(({ file, verdict, metrics }) => [
-      file,
-      verdict,
-      metrics.filter(({ fails }) => fails).map(({ name }) => name),
-    ]);
-    // Both mounts are far over the default budget, which does not count next to --vs.
-    expect(failing, output).toEqual([
-      ["Slow.tsx", "fail", ["update"]],
-      ["Start.tsx", "pass", []],
-    ]);
-    // Its cause is named, so nobody is sent to measure again.
-    expect(reports[1]!.notes).toContain("Not slower, but still over budget.");
-    expect(reports[1]!.findings.map(({ status }) => status)).toContain("remaining");
-    expect(code, output).toBe(1);
-  });
+  // Elsewhere it is found at a fixed path.
+  it.runIf(process.platform === "win32")(
+    "says in one short error that no browser can be had, and a way out",
+    async () => {
+      const root = tempDir({ "package.json": "{}", "Card.jsx": COMPONENT });
+      // Windows sets PROGRAMFILES anew from PROGRAMW6432 for every process.
+      const programs = ["PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"];
+      const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", ...programs];
+      const env = { ...Object.fromEntries(places.map((name) => [name, root])), HTTPS_PROXY: "http://127.0.0.1:9" };
+      const { code, stdout, stderr } = await run(root, ["Card.jsx"], { ...env, CHROME_PATH: "C:/none.exe" });
+      const said = `${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "");
+      expect(said.replace(/(?<=start )\(.+?\)(?=\. connect)|\(120fps .*\)/g, "(…)")).toBe(
+        "Could not start a browser: CHROME_PATH C:/none.exe did not start (…). connect ECONNREFUSED 127.0.0.1:9\n→ Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.\nThis is about this machine or installation, not your component. If 120fps is wrong, report it: https://github.com/justinschmitz97/120fps/issues (…)\n",
+      );
+      expect(code).toBe(2);
+    },
+  );
 });

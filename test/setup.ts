@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, globSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { SCRATCH, VUE_SCRATCH } from "./files.js";
+import { OUTSIDE, SCRATCH } from "./files.js";
 
 const repository = path.dirname(import.meta.dirname);
 
@@ -13,16 +13,27 @@ function isRunning(pid: number): boolean {
   }
 }
 
+/** Compiling anew what did not change takes as long as all the quick tests. */
+function isBuilt(): boolean {
+  const timeOf = (file: string) => statSync(path.join(repository, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  const sources = globSync("src/**/*.ts", { cwd: repository });
+  const built = sources.map((file) => file.replace(/^src(.*)ts$/, "dist$1js"));
+  return Math.min(...built.map(timeOf)) >= Math.max(...["tsconfig.json", ...sources].map(timeOf));
+}
+
 export default function setup() {
   // A run that was killed never got to remove its own.
-  for (const parent of [SCRATCH, VUE_SCRATCH].map((directory) => path.dirname(directory)))
-    for (const run of existsSync(parent) ? readdirSync(parent) : [])
-      if (/^\d+$/.test(run) && !isRunning(Number(run)))
-        rmSync(path.join(parent, run), { recursive: true, force: true });
+  for (const folder of [SCRATCH, OUTSIDE]) {
+    const [parent, prefix] = [path.dirname(folder), path.basename(folder).replace(/\d+$/, "")];
+    for (const name of existsSync(parent) ? readdirSync(parent) : []) {
+      const pid = name.startsWith(prefix) && /^\d+$/.exec(name.slice(prefix.length))?.[0];
+      if (pid && !isRunning(Number(pid))) rmSync(path.join(parent, name), { recursive: true, force: true });
+    }
+  }
   const run = (...command: string[]) => execFileSync(process.execPath, command, { cwd: repository, stdio: "inherit" });
-  run("node_modules/typescript/bin/tsc");
+  if (!isBuilt()) run("node_modules/typescript/bin/tsc");
   // Not a full build, since that empties the folder other runs are using.
   if (!existsSync(path.join(repository, "dist/vendor")))
     run("node_modules/vite/bin/vite.js", "build", "--config", "vendor.config.js");
-  return () => [SCRATCH, VUE_SCRATCH].forEach((directory) => rmSync(directory, { recursive: true, force: true }));
+  return () => [SCRATCH, OUTSIDE].forEach((folder) => rmSync(folder, { recursive: true, force: true }));
 }
