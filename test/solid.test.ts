@@ -249,12 +249,34 @@ export default function Late(props: { rows: string[] }) {
       "work.ts": WORK.replace("1e6", "3e6"),
       "Once.tsx": late("<p>{total(props.rows)}</p>"),
       "Twice.tsx": late("<p><b>{total(props.rows)}</b> <i>{total(props.rows)}</i></p>"),
+      "PerRow.tsx": `import { For } from "solid-js";
+import { work } from "./work";
+let isLate = false;
+const total = (size: number) => (isLate ? work(size) : size);
+function Row(props: { row: string; all: string[] }) {
+  return <li>{props.row} {total(props.all.length)}</li>;
+}
+export default function PerRow(props: { rows: string[] }) {
+  isLate = false;
+  setTimeout(() => (isLate = true));
+  return <ul><For each={props.rows}>{(row) => <Row row={row} all={props.rows} />}</For></ul>;
+}
+`,
+      // Without data there is no update.
+      "AtFirst.tsx": `import { For } from "solid-js";
+import { work } from "./work";
+const Row = (props: { row: string }) => <li>{props.row} {work(9)}</li>;
+export default () => <ul><For each={["a", "b", "c", "d", "e", "f", "g", "h"]}>{(row) => <Row row={row} />}</For></ul>;
+`,
     });
-    const { reports, output } = await measure(root, "Once.tsx", "Twice.tsx", "--budget", "update=1");
+    const files = ["Once.tsx", "Twice.tsx", "PerRow.tsx", "AtFirst.tsx"];
+    const { reports, output } = await measure(root, ...files, "--budget", "update=1,mount=1");
     const fixes = Object.fromEntries(reports.map(({ file, findings }) => [file, findings[0]?.fix]));
     expect(fixes, output).toEqual({
       "Once.tsx": expect.stringMatching(/^Do less here, or give it less to work on/),
       "Twice.tsx": expect.stringMatching(/^Call \w+ in a createMemo/),
+      "PerRow.tsx": expect.stringMatching(/^Call \w+ in a createMemo/),
+      "AtFirst.tsx": expect.stringMatching(/^It runs for several places or rows/),
     });
   });
 
@@ -285,6 +307,7 @@ export default function Total(props: { rows: string[] }) {
       "index.html": '<div id="root"></div><script type="module" src="/src/main.tsx"></script>',
       "src/cart.tsx": `import { createContext, createSignal, useContext, type ParentProps } from "solid-js";
 export const CartContext = createContext<{ items: string[] }>();
+export const Words = createContext<{ hello: string }>();
 const Theme = createContext<() => string>();
 export function ThemeProvider(props: ParentProps) { const [color] = createSignal("red"); return <${provider("Theme")} value={color}>{props.children}</${provider("Theme")}>; }
 export const useTheme = () => useContext(Theme)!;
@@ -292,16 +315,16 @@ export const useTheme = () => useContext(Theme)!;
       "src/App.tsx": "export default () => <p>App</p>;\n",
       "src/main.tsx": `import { render } from "${version === 1 ? "solid-js/web" : jsx}";
 import App from "./App";
-import { CartContext, ThemeProvider } from "./cart";
+import { CartContext, ThemeProvider, Words } from "./cart";
 const cart = { items: ["Pen", "Cup"] };
-render(() => <ThemeProvider><${provider("CartContext")} value={cart}><App /></${provider("CartContext")}></ThemeProvider>, document.getElementById("root")!);
+render(() => <ThemeProvider><${provider("CartContext")} value={cart}><${provider("Words")} value={{ hello: "Hello" }}><App /></${provider("Words")}></${provider("CartContext")}></ThemeProvider>, document.getElementById("root")!);
 `,
       "src/List.tsx": `import { createSignal, For, useContext } from "solid-js";
-import { CartContext, useTheme } from "./cart";
+import { CartContext, useTheme, Words } from "./cart";
 export default function List(props: { title: string }) {
   const [on, setOn] = createSignal(false);
   const [cart, color] = [useContext(CartContext)!, useTheme()];
-  return <section style={{ color: color() }}><h2>{props.title}</h2><ul><For each={cart.items}>{(item) => <li>{item}</li>}</For></ul><button onClick={() => setOn(!on())}>{on() ? "On" : "Off"}</button></section>;
+  return <section style={{ color: color() }}><h2>{useContext(Words)!.hello} {props.title}</h2><ul><For each={cart.items}>{(item) => <li>{item}</li>}</For></ul><button onClick={() => setOn(!on())}>{on() ? "On" : "Off"}</button></section>;
 }
 `,
     });
@@ -638,9 +661,13 @@ export default function Panel(props: { title: string; footer: JSX.Element }) {
       module: "esnext",
       target: "esnext",
     };
+    const typed = (shown: string, imports = "") => `import type { ReactNode } from "react";
+${imports}export default (props: { title: string; extra?: ReactNode }) => <p class="typed">{${shown}}</p>;
+`;
     const root = project(
       {
         "Plain.tsx": `export default () => <p class="plain">Plain</p>;\n`,
+        "Typed.tsx": typed("props.title"),
         // As Vite's templates have it.
         "tsconfig.json": JSON.stringify({ files: [], references: [{ path: "./tsconfig.app.json" }] }),
         "tsconfig.app.json": JSON.stringify({ compilerOptions }),
@@ -654,17 +681,21 @@ export default function Panel(props: { title: string; footer: JSX.Element }) {
 import { useState } from "react";
 export default () => <p>{useState(1)[0]} {typeof createSignal}</p>;
 `,
+      "react/Mixed.tsx": typed("createSignal(props.title)[0]()", `import { createSignal } from "solid-js";\n`),
       // A project in JavaScript has no tsconfig.
       "react/old/jsconfig.json": JSON.stringify({ compilerOptions }),
       "react/old/Card.jsx": `export default () => <p class="card">Card</p>;\n`,
     });
-    const files = ["Plain.tsx", "react/Hooked.tsx", "react/Bridge.tsx", "react/old/Card.jsx"];
+    const inReact = ["Hooked.tsx", "Bridge.tsx", "Mixed.tsx", "old/Card.jsx"].map((name) => `react/${name}`);
+    const files = ["Plain.tsx", "Typed.tsx", ...inReact];
     const { reports, output } = await measure(root, ...files);
     const said = Object.fromEntries(reports.map(({ file, verdict, update }) => [file, `${verdict}, ${update}`]));
     expect(said, output).toEqual({
       "Plain.tsx": "pass, changed data",
+      "Typed.tsx": "pass, changed data",
       "react/Hooked.tsx": "pass, undefined",
       "react/Bridge.tsx": "pass, undefined",
+      "react/Mixed.tsx": "pass, changed data",
       "react/old/Card.jsx": "pass, changed data",
     });
   });

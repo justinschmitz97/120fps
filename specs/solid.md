@@ -33,6 +33,7 @@
 
 - setup file, app's shell and stories as in React; shell made inside `render`,
   with the component in a getter
+  - Solid 2: also a tag whose only attribute is `value`, like `<Words value>`
 - known: `@solidjs/router`, `@solidjs/meta`, `@tanstack/solid-query`
 - Solid 2 names no context in its error: library whose import is used on that
   line
@@ -53,9 +54,10 @@
 - kinds: `createMemo`, `createComputed`, `createProjection`, `createSelector` →
   memo; `createEffect`, `createRenderEffect`, `createTrackedEffect`, `onMount`,
   `onSettled` → effect
-- advice: `createMemo` for steps, and for an update if its result is needed in a
-  loop or by the same call twice, also through callers; else and for mount do
-  less, since a memo takes as long; `onCleanup`, `lazy`; never to avoid a render
+- advice: `createMemo` for steps, and for mount and update if its result is
+  needed in a loop, by the same call twice, or in a component used in a loop or
+  twice, also through callers; else do less, since a memo takes as long;
+  `onCleanup`, `lazy`; never to avoid a render
 - time in `@solidjs/signals` below a function that reads: counts for that
   function; Solid 1: not, setting a store draws in the same file
 - function that somebody wrote on the line before JSX: not part of the JSX

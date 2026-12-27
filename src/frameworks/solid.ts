@@ -21,6 +21,12 @@ const SHELL = {
   children: "{props.children}",
 };
 
+/** In Solid 2 a context is a tag itself, whatever its name: `<Words value={…}>`. */
+function isContext({ tagName, attributes }: ts.JsxOpeningElement): boolean {
+  const [given, another] = attributes.properties;
+  return /^[A-Z]/.test(tagName.getText()) && given?.name?.getText() === "value" && !another;
+}
+
 /** They take routes and not the component as children, so the page has one of its own. */
 const ROUTERS = ["Router", "HashRouter", "MemoryRouter", "StaticRouter"];
 
@@ -78,7 +84,7 @@ const h = elementsWith(solid.createComponent);`,
   },
   shell(file, project) {
     const present = new Set([...file.present, ...ROUTERS]);
-    const code = shellOf({ ...file, present }, SHELL);
+    const code = shellOf({ ...file, present }, isFirst(project) ? SHELL : { ...SHELL, isContext });
     for (const name of present) if (!ROUTERS.includes(name)) file.present.add(name);
     return code;
   },
@@ -123,9 +129,11 @@ const h = elementsWith(solid.createComponent);`,
     // Nothing calls a component again, so there is no result to keep.
     if (!hook && /^[A-Z]\w*$/.test(name))
       return `${name} runs once for each one on the page: move what is the same for all of them out of it, and what the first view does not need into a handler.`;
+    if (!hook && isMount && isShared(bundle, hot))
+      return `It runs for several places or rows: where the result is the same for all of them, compute it once in a ${MEMO} above them. Else do less here for the first view, or do it where the data is loaded.`;
     // The first time a memo takes just as long.
     if (!hook && isMount)
-      return `Do less here for the first view, or do it where the data is loaded. A ${MEMO} only helps if several places or rows show the same result, or against updates.`;
+      return `Do less here for the first view, or do it where the data is loaded. A ${MEMO} only helps if several places or rows show the same result.`;
   },
   words: {
     provide(key, value, project) {
@@ -138,20 +146,23 @@ const h = elementsWith(solid.createComponent);`,
     cleanup: "In onCleanup,",
     lazy: "lazy(() => import(…)) inside a <Suspense>, in Solid 2 a <Loading>, which shows a placeholder first",
     once: (name) =>
-      `Call ${name} in a ${MEMO}, for a list in one for all rows: it keeps the result until something changes that it read.`,
+      `Call ${name} in a ${MEMO}, for the rows of a list in one above it that they all read: it keeps the result until something changes that it read.`,
   },
 };
 
-/** Whether an update needs its result more than once: for each row, or by the same call in another place. */
+/** Whether its result is needed more than once: for each row, or by the same call or component in another place. */
 function isShared(bundle: Bundle, { name, at }: { name: string; at?: Location }, seen = [name]): boolean {
   const trees = bundle.files.filter((file) => /\.[jt]sx?$/.test(file)).map((file) => parse(bundle, file));
   const calls = trees.flatMap((tree) => nodesIn(tree, ts.isCallExpression)).filter((one) => callee(one) === name);
+  const elements = trees.flatMap((tree) => nodesIn(tree, ts.isJsxOpeningLikeElement));
+  const tags = elements.filter(({ tagName }) => tagName.getText() === name);
   const isHere = (node: ts.Node) => node.getSourceFile().fileName === at?.file && isAround(node, at.line);
   const inJsx = trees.flatMap((tree) => nodesIn(tree, ts.isJsxExpression)).filter(isHere);
-  const spots: ts.Node[] = calls.length ? calls : inJsx;
-  if (new Set(calls.map((one) => one.getText())).size < calls.length) return true;
+  const uses = [...calls, ...tags];
+  const spots: ts.Node[] = uses.length ? uses : inJsx;
+  if (tags.length > 1 || new Set(calls.map((one) => one.getText())).size < calls.length) return true;
   if (spots.some((one) => loopsAround(one).length > 0)) return true;
-  // The function that calls it may be the one that is called more often.
+  // The function or component around it may be the one that is used more often.
   const callers = spots.flatMap((one) =>
     nameOf(ts.findAncestor(one, (node) => ts.isFunctionLike(node) && !!nameOf(node))),
   );
