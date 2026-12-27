@@ -51,7 +51,7 @@ export function synthesizeProps(
   const [broken] = /\.[mc]?jsx?$/.test(file) || declared ? [] : program.getSyntacticDiagnostics(source);
   if (broken) throw syntaxError(file, broken);
 
-  const picked = pickComponent(source, checker, declared ? PROPS : requested, hasScenes);
+  const picked = pickComponent(source, checker, project, declared ? PROPS : requested, hasScenes);
   if (!picked) return { exportName: path.basename(file).replace(/\..*$/, ""), source: "[]", props: [], fallbacks: 0 };
   const { name, type, code, parts } = picked;
   const propCode = new PropCode(type, code);

@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts = require("typescript");
 import { adviseAlternative } from "./entry.js";
-import { NothingToMeasure, UserError } from "./types.js";
+import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 const isComponentName = (name: string) => /^[A-Z]/.test(name) && !/^[A-Z0-9]+_/.test(name);
 const simplified = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -61,7 +61,13 @@ function whyNoComponent(base: string, exports: ts.Symbol[], checker: ts.TypeChec
     : `${base} exports no component. Measure a component that uses it.`;
 }
 
-export function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, requested?: string, hasScenes = false) {
+export function pickComponent(
+  source: ts.SourceFile,
+  checker: ts.TypeChecker,
+  project: Project,
+  requested?: string,
+  hasScenes = false,
+) {
   const base = path.basename(source.fileName);
   const module = checker.getSymbolAtLocation(source);
   const exports = module ? checker.getExportsOfModule(module) : [];
@@ -86,7 +92,7 @@ export function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, re
   const declaration = type.getCallSignatures()[0]?.declaration;
   if (declaration && ts.getCombinedModifierFlags(declaration as ts.Declaration) & ts.ModifierFlags.Async)
     throw new NothingToMeasure(
-      `${requested ?? base} is an async server component, which cannot run in a browser. ${adviseAlternative(source.fileName)}`,
+      `${requested ?? base} is an async server component, which cannot run in a browser. ${adviseAlternative(source.fileName, project)}`,
     );
   const chosen = exports.find((symbol) => symbol.name === name);
   const parts = requested ? [] : names.filter((other) => other !== name && other.startsWith(name));

@@ -4,7 +4,6 @@ import { argument, COMMAND } from "./command.js";
 import { modulesAt } from "./component-files.js";
 import { captured, filesIn, firstExisting, isFile, SCRIPT } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
-import { findProject } from "./find-project.js";
 import type { Project } from "./types.js";
 
 export const ANY_SCRIPT = `{${SCRIPT}}`;
@@ -58,7 +57,7 @@ export function findEntry(project: Project): string | undefined {
 }
 
 /** What to measure in place of a component that only runs on the server. */
-export function adviseAlternative(file: string, project = findProject(file)): string {
+export function adviseAlternative(file: string, project: Project): string {
   const files = new Set([file]);
   // A Set is walked to its end, so this follows what the imports import.
   for (const one of files) for (const next of localImports(one, project)) files.add(next);
