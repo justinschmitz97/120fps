@@ -319,6 +319,14 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
   return { people, isAdmin: true };
 };
 `,
+        "static/logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="321" height="9"></svg>`,
+        "src/routes/logo/+page.svelte": `<script lang="ts">
+  let width = $state(0);
+</script>
+
+<img src="/logo.svg" alt="Logo" onload={(event) => (width = (event.currentTarget as HTMLImageElement).naturalWidth)} />
+{#if width === 321}<p>Loaded</p>{/if}
+`,
         "src/routes/admin/+page.svelte": sees(`import { SECRET } from "$env/static/private";`, "SECRET", ""),
       });
       await passAll(root, {
@@ -342,8 +350,10 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
           "Not Found",
         ]),
       });
-      const { reports } = await measure(root, "src/routes/admin/+page.svelte");
-      expect(reports.map(shown)).toEqual([
+      const { reports, output } = await measure(root, "src/routes/logo/+page.svelte", "src/routes/admin/+page.svelte");
+      const [secret, logo] = byName(reports);
+      expect(logo!.domNodes, output).toBe(2);
+      expect([shown(secret!)]).toEqual([
         [
           "src/routes/admin/+page.svelte skip",
           expect.stringMatching(
