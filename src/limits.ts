@@ -15,6 +15,7 @@ export const ALWAYS_FAILS: string[] = ["error", "hang", "leak", "style-injection
 /** Beyond, every mount takes seconds and gigabytes. */
 export const MAX_NODES = 50_000;
 export const HANG_MS = 15_000;
+export const TOO_LONG = `takes over ${HANG_MS / 1000} s`;
 /** Shares: of that time in which it computed, of the time below which it only waits, of the processors that are free meanwhile. After the last one nobody waits any longer. */
 export const HUNG = { computed: 0.9, working: 0.2, free: 0.1, latestMs: 60_000 };
 /** ArrayBuffers do not count towards the limit of the heap, and a page without a limit takes the machine with it. */
@@ -32,9 +33,9 @@ export const MIN_CHANGE = { ms: 2.5, share: 0.1, tiny: { ms: 1.5, times: 2.5 } }
 export const CERTAIN = 2.57;
 export const SUSPICIOUS = 1.3;
 /** From so many rounds on the slowest quarter may be left out. That makes both sides look steadier, so it takes more to be certain. */
-export const WITHOUT_SLOWEST = { rounds: 8, times: 1.17 };
-/** Times the other side, for components too slow for many rounds. */
-export const JUMP = 1.5;
+export const WITHOUT_SLOWEST = { rounds: 8, share: 0.25, times: 1.17 };
+/** Times the other side, for components too slow for many rounds; from so many on without the slowest and the fastest. */
+export const JUMP = { times: 1.5, trimmedFrom: 5 };
 /** What a cause may cost more than before and still be the same. Rendered only three times, the same long list takes one page almost twice as long as the next. */
 export const SAME_COST = { times: 1.5, superlinear: 2, ms: 2 };
 /** Times each limit of a finding where a version is only asked what comes close to it. */
@@ -44,6 +45,8 @@ export const MORE_NODES = 1.1;
 /** So few of the old nodes are left that somebody may miss them. */
 export const FAR_FEWER = { times: 0.7, nodes: 10 };
 
+/** The slowest of them have their causes explained. */
+export const DIAGNOSED_INTERACTIONS = 2;
 /** What a cause has to cost: nobody goes after less than 5 ms in a metric that passes. */
 const CAUSE = { share: 0.05, failing: 1, passing: 5 };
 /** What a fix has to save to be worth it, in a metric that passes. */
@@ -54,6 +57,8 @@ export const ALMOST_AS_MUCH = 0.75;
 export const CLEAR_SHARE = 0.4;
 /** Of a metric, when a package or a render has to explain what no function does. */
 export const NOTABLE_SHARE = 0.25;
+/** From this share on, a list is what the page shows, or a change what its rows show. */
+export const MOST = 0.5;
 /** Of a metric that no cause explains. */
 export const UNEXPLAINED = 0.5;
 export const LARGE_DOM = 1500;
@@ -78,6 +83,8 @@ export const HEAVY = { bytes: 300_000, ms: 5 };
 /** Rounds of each metric at most. */
 export const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction: 5 };
 export const WARMUP_ROUNDS = 2;
+/** Interactions of a component. Counts and not the clock decide, so that every run measures the same; the clock only ends what would take for ever. */
+export const TRIED = { first: 8, revealed: 6, all: 12, latestMs: 60_000 };
 /** After so long no further round starts, so that a slow component does not take for ever. */
 export const PHASE_LIMIT_MS = 4000;
 /** Rounds before a number can be clear: on its own, and next to an old version. */
@@ -95,6 +102,8 @@ export const FAR_FEWER_OLD_NODES = 0.5;
 export const IDLE_WINDOW_MS = 250;
 /** The page has become quiet when so little of its work is left once a timer is stopped. */
 export const QUIET_SHARE = 0.5;
+/** Of what runs most often, so many are stopped to see whether the page gets quiet. */
+export const MAX_STOPPED = 4;
 /** Confetti and numbers that count up end by themselves until then. */
 export const LONGEST_ANIMATION_MS = 5000;
 
@@ -102,6 +111,8 @@ export const LONGEST_ANIMATION_MS = 5000;
 export const SCALING_COUNTS = [50, 200, 800];
 /** Four times the items can take sixteen times as long, so stop well before it feels frozen. */
 export const SCALING_STOP_MS = 500;
+/** Rounds for each number of items, fewer when they add up to so many milliseconds. */
+export const SCALING_ROUNDS = { most: 3, spentMs: 300 };
 /** Of the growth that is not even: a function with so much of it explains it. */
 export const EXPLAINED_GROWTH = 0.5;
 /** More renders than this count as a render without end. */

@@ -14,6 +14,7 @@ import {
   PHASE_LIMIT_MS,
   ROUNDS,
   STEADY,
+  TOO_LONG,
   WARMUP_ROUNDS,
 } from "./limits.js";
 import { locateStack } from "./locate.js";
@@ -195,7 +196,8 @@ export class Versions {
 
   /** The page is stuck, so it is replaced; a second try under the debugger shows where it loops. */
   async reportHang({ name, prepare, work }: Measured, old: Stage | null = this.before ?? null): Promise<void> {
-    const inBoth = `${name} takes over 15 s or never ends, in the old version too.`;
+    const title = `${name} ${TOO_LONG} or never ends`;
+    const inBoth = `${title}, in the old version too.`;
     const attempt = async (stage: Stage) => {
       if ((await prepare(stage)) !== false) await work(stage);
     };
@@ -207,7 +209,6 @@ export class Versions {
       return void this.report.notes.push(inBoth);
     }
     const at = await this.current.stuckAt(() => attempt(this.current));
-    const title = `${name} takes over 15 s or never ends`;
     this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix: ENDLESS_LOOP, at });
     await this.replace(this.current);
   }

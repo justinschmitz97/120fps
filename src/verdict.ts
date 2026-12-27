@@ -1,6 +1,6 @@
 import { compareSamples } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
-import { ALMOST_AS_MUCH, ALWAYS_FAILS, DEFAULT_BUDGETS, OVER_BUDGET } from "./limits.js";
+import { ALMOST_AS_MUCH, ALWAYS_FAILS, DEFAULT_BUDGETS, MIN_ROUNDS, OVER_BUDGET } from "./limits.js";
 import { hasBudget } from "./report.js";
 import { spreadOf, summarize } from "./samples.js";
 import type { Budgets, Finding, Metric, MetricKind, Overlay, Report, Sample } from "./types.js";
@@ -14,7 +14,7 @@ export interface Sampled {
 
 export function toMetric({ name, kind, after, before }: Sampled, budgets: Partial<Budgets>): Metric {
   const { total, layout } = summarize(after);
-  const comparison = before.length > 2 ? compareSamples(after, before) : undefined;
+  const comparison = before.length >= MIN_ROUNDS.alone ? compareSamples(after, before) : undefined;
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
   const isOver = hasBudget({ kind, ...comparison }, budgets) && total > budget * OVER_BUDGET;
   const fails = comparison?.change === "slower" || isOver;

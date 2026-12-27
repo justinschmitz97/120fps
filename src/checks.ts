@@ -10,6 +10,7 @@ import {
   LOOP_SHARE,
   IDLE_WINDOW_MS,
   LONGEST_ANIMATION_MS,
+  MAX_STOPPED,
   QUIET_SHARE,
 } from "./limits.js";
 import { findImport, findTags, adviseLighterImport, locateCode, locateStack } from "./locate.js";
@@ -18,9 +19,6 @@ import { findNewKeys, STABLE_KEY } from "./renders.js";
 import { median } from "./samples.js";
 import { measureScaling } from "./scaling.js";
 import type { Finding, Location, Scaling } from "./types.js";
-
-/** Of what runs most often, so many are stopped to see whether the page gets quiet. */
-const MAX_STOPPED = 4;
 
 interface Checks {
   scaling?: Scaling;

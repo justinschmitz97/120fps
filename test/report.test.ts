@@ -208,6 +208,23 @@ export default function Label() {
     );
   });
 
+  it("takes a plain word for a secret when its variable is called like one", () => {
+    const words = {
+      ...{
+        MAPS_KEY: "platypus",
+        GATE_PIN: "walruses",
+        GATE_CODE: "elephant",
+        MAPS_TOKEN: "antelope",
+        ID_SALT: "goldfish",
+      },
+      ...{ MAIL_AUTH: "hedgehog", MAIL_COOKIE: "squirrel", MAIL_CREDENTIAL: "kangaroo", ERROR_DSN: "flamingo" },
+    };
+    const env = Object.entries({ ...words, APP_NAME: "elephants" }).map(([name, value]) => `${name}=${value}\n`);
+    const root = tempDir({ ".env": env.join("") });
+    expect(secretsAbove(path.join(root, "A.tsx"))).toEqual(expect.arrayContaining(Object.values(words)));
+    expect(secretsAbove(path.join(root, "A.tsx"))).not.toContain("elephants");
+  });
+
   const refuse = (error: string) =>
     preload(
       `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; fs.mkdtempSync = () => { throw ${error}; }; syncBuiltinESMExports();`,

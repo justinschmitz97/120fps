@@ -4,12 +4,11 @@ import type { Stage } from "./browser.js";
 import { findHeavyImports, runChecks } from "./checks.js";
 import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
-import { ASKED_CLOSER, CLOSE_CALL, limitOf, MORE_NODES, relevantMs } from "./limits.js";
+import { ASKED_CLOSER, CLOSE_CALL, DIAGNOSED_INTERACTIONS, limitOf, MORE_NODES, relevantMs } from "./limits.js";
 import { fastestOf, summarize } from "./samples.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
-const DIAGNOSED_INTERACTIONS = 2;
 /** Two pages only look for causes at once when they do not take each other's processor. */
 const HAS_ROOM = availableParallelism() >= 4;
 /** Causes that are the same in every run, unlike what the profiler happens to see. */

@@ -7,7 +7,7 @@ import { noteFewer } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { posix } from "./files.js";
 import { Interactions } from "./interactions.js";
-import { MAX_NODES, ROUGH, ROUNDS } from "./limits.js";
+import { MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { collectGarbage } from "./memory.js";
 import { checkInstalled } from "./packages.js";
@@ -252,7 +252,7 @@ function addNotes({ current, before, gone, idle, report, budgets }: Versions, me
   );
   const rough = report.metrics.filter(
     ({ total, spread }, index) =>
-      (measured[index]?.after.length ?? 0) > 3 && spread > Math.max(ROUGH.ms, total * ROUGH.share),
+      (measured[index]?.after.length ?? 0) > MIN_ROUNDS.alone && spread > Math.max(ROUGH.ms, total * ROUGH.share),
   );
   const notes = [
     ...report.notes,

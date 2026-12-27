@@ -1,18 +1,13 @@
 import { HangError, type Stage } from "./browser.js";
 import { looksChanged, noteFewer } from "./compare.js";
 import { discover, fileOld, perform, prepare, type Interaction } from "./interact.js";
-import { DEFAULT_BUDGETS, MIN_ROUNDS, relevantMs, ROUNDS } from "./limits.js";
+import { DEFAULT_BUDGETS, MIN_ROUNDS, relevantMs, ROUNDS, TRIED } from "./limits.js";
 import { locateCode } from "./locate.js";
 import { isReplaced } from "./renamed.js";
 import { isClearlySlower, summarize } from "./samples.js";
 import type { Report, Sample } from "./types.js";
 import { remount, type Measured, type Versions } from "./versions.js";
 
-const MAX_CONTROLS = 8;
-const MAX_REVEALED = 6;
-/** Counts, not the clock, decide what is tried, so that every run measures the same. */
-const MAX_TRIED = 12;
-const LIMIT_MS = 60_000;
 const NEVER_THE_SAME = "its text, its place or whether it is disabled changes with each page load";
 
 interface Trial {
@@ -39,7 +34,7 @@ export class Interactions {
   private readonly old = new Map<string, Interaction>();
   private readonly untried: Report["untried"] = [];
   private readonly measured: Measured[] = [];
-  private readonly deadline = Date.now() + LIMIT_MS;
+  private readonly deadline = Date.now() + TRIED.latestMs;
   /** A click does not add to the list what was there before it. */
   private atStart: string[] = [];
   private readonly known = new Set<string>();
@@ -55,8 +50,8 @@ export class Interactions {
     const { versions, known } = this;
     this.nodes = this.nodesAtStart = await this.countAnew();
     const { controls, untried } = await discover(versions.current);
-    const firsts = controls.slice(0, MAX_CONTROLS);
-    this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} are tried`);
+    const firsts = controls.slice(0, TRIED.first);
+    this.leaveOut(controls.slice(TRIED.first), `only the first ${TRIED.first} are tried`);
     this.untried.push(...untried);
     this.atStart = [...controls.map(({ name }) => name), ...untried.map(({ control }) => control)];
     for (const key of controls.flatMap(keysOf)) known.add(key);
@@ -67,9 +62,9 @@ export class Interactions {
       versions.gone.push(...gone.map(({ name }) => name));
     }
     const revealed = await this.tryEach(firsts);
-    const seconds = this.pick(revealed, MAX_TRIED - firsts.length);
+    const seconds = this.pick(revealed, TRIED.all - firsts.length);
     const rest = revealed.filter((one) => !this.isKnown(one));
-    this.leaveOut(rest, `only ${MAX_REVEALED} per action and ${MAX_TRIED} in all are tried`);
+    this.leaveOut(rest, `only ${TRIED.revealed} per action and ${TRIED.all} in all are tried`);
     await this.tryEach(seconds);
     versions.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
     await versions.current.takeErrors();
@@ -87,8 +82,8 @@ export class Interactions {
     const picked: Interaction[] = [];
     while (picked.length < count) {
       const takenFrom = ({ after }: Interaction) => picked.filter((one) => one.after === after).length;
-      const rankOf = (one: Interaction) => Number(this.known.has(keysOf(one)[1])) * MAX_TRIED + takenFrom(one);
-      const free = revealed.filter((one) => !this.isKnown(one) && takenFrom(one) < MAX_REVEALED);
+      const rankOf = (one: Interaction) => Number(this.known.has(keysOf(one)[1])) * TRIED.all + takenFrom(one);
+      const free = revealed.filter((one) => !this.isKnown(one) && takenFrom(one) < TRIED.revealed);
       const [next] = free.sort((a, b) => rankOf(a) - rankOf(b));
       if (!next) break;
       picked.push(next);
