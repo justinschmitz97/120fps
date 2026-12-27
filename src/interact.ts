@@ -113,7 +113,7 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
   if (interaction.kind === "hover") hoverPoints.set(stage, [point.x, point.y]);
   else await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
   if (interaction.text) await withLimit(stage.page.keyboard.type(interaction.text), interaction.name);
-  await stage.run(() => window.__fps.settle());
+  await stage.run(() => window.__fps.settle(true));
   return true;
 }
 
