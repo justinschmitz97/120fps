@@ -59,7 +59,7 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
     notes.push(`${name} could not be loaded, built without it: ${reasonOf(error, project)}`);
     return {};
   });
-  project.appRoot = own.root ?? project.root;
+  project.appRoot = own.root ?? project.appRoot;
   const styles = findGlobalImports(project, input.file);
   const moduleCss = nuxtTailwind(input);
   if (moduleCss) styles.unshift({ specifier: posix(moduleCss.sheet), importer: moduleCss.sheet });

@@ -15,7 +15,7 @@ import type { Project, Vite } from "./types.js";
 
 /** Plugins that take over the whole build, write into the project or only matter for deployment. */
 const FOREIGN_PLUGINS =
-  /react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject/i;
+  /react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject|dynamic-base/i;
 
 export type OwnConfig = Omit<UserConfig, "plugins"> & {
   plugins?: Plugin[];
@@ -38,6 +38,7 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
     if (!plugin) continue;
     // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
     plugin.closeBundle = undefined;
+    forgive(plugin, notes);
     // Vite marks these objects, and a package of the workspace may bring another Vite that cannot work with the marks.
     for (const hook of ["resolveId", "load", "transform"] as const)
       if (typeof plugin[hook] === "object") Object.assign(plugin, { [hook]: { ...plugin[hook] } });
@@ -48,6 +49,23 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
     ...config,
     ...(root && { root: path.resolve(project.root, root) }),
     plugins: flat.filter((plugin): plugin is Plugin => !!plugin && !FOREIGN_PLUGINS.test(plugin.name)),
+  };
+}
+
+/** What a plugin asks of the app's finished files, like a certain entry, does not hold for this page. */
+function forgive(plugin: Plugin, notes: string[]): void {
+  const { generateBundle: own } = plugin;
+  const { handler = own, ...rest } = typeof own === "object" ? own : {};
+  if (typeof handler !== "function") return;
+  plugin.generateBundle = {
+    ...rest,
+    async handler(...given) {
+      try {
+        await handler.apply(this, given);
+      } catch (error) {
+        notes.push(`Built without what ${plugin.name} does with the finished files: ${(error as Error).message}`);
+      }
+    },
   };
 }
 

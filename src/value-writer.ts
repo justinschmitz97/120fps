@@ -1,8 +1,9 @@
 import ts = require("typescript");
-import { captured, posix } from "./files.js";
+import { captured, packageOf, posix } from "./files.js";
 import { namedNumber, namedString } from "./named-values.js";
 import { packageDirectory, packageEntry } from "./packages.js";
 import { BLANK, ICON, type PropCode } from "./prop-code.js";
+import { UNREAD } from "./program.js";
 import { UNSET } from "./runtime/values.js";
 
 /** The packages and files whose exports a scene list takes with `lib(from)`. */
@@ -12,7 +13,8 @@ export const TEXT_ELEMENT = `h("span", null, "Text")`;
 export const OPEN =
   /^((is|default)?(open(ed)?|visible|shown?|expanded)|(open|show)(Modal|Popover)|is\w+(Open|Visible))$/i;
 
-const COMPONENT_TYPE = /^((Function|Functional|Define)?Component|Component(Type|Class)|FC|ElementType)$/;
+const COMPONENT_TYPE =
+  /^((Function|Functional|Define|Parent|Void|Flow|Valid)?Component|Component(Type|Class)|FC|ElementType)$/;
 const MAX_DEPTH = 5;
 const TEXT_LIKE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.Index;
 const NOTHING =
@@ -27,6 +29,8 @@ type Next = (type: ts.Type, name?: string) => string | undefined;
 
 export const listsIn = (source: string) => source.split("Array.from(").length;
 export const isOptional = (property: ts.Symbol) => !!(property.flags & ts.SymbolFlags.Optional);
+/** The page's own, which nobody can make up, and no data with a field like it. */
+const isPageNode = ({ symbol }: ts.Type) => symbol?.name === "Node" && isInFile(symbol, UNREAD).includes(true);
 const nameOf = (type: ts.Type) => (type.aliasSymbol ?? type.symbol)?.name ?? "";
 /** A tree one level deep is enough to render the recursive part. */
 const isRecursive = (type: ts.Type, seen: ts.Type[]) => seen.filter((outer) => outer === type).length > 1;
@@ -43,6 +47,18 @@ export function rangeName(name: string, type: ts.Type, siblings: ts.Symbol[]): s
   const isEnd = /^(from|to)$/.test(name) && type.flags & ts.TypeFlags.String;
   return isEnd && ["from", "to"].every((end) => siblings.some((one) => one.name === end)) ? `${name}Date` : name;
 }
+
+/** Of packages whose objects nothing else can stand in for. */
+const CLASSES: Record<string, [from: string, make: (library: string, value: string) => string]> = {
+  Observable: ["rxjs", (library, value) => `${library}.of(${value})`],
+  Subject: ["rxjs", (library) => `new (${library}.Subject)()`],
+  BehaviorSubject: ["rxjs", (library, value) => `new (${library}.BehaviorSubject)(${value})`],
+  TemplateRef: ["@angular/core", () => "null"],
+  ElementRef: ["@angular/core", () => `{ nativeElement: document.createElement("div") }`],
+  ViewContainerRef: ["@angular/core", () => "null"],
+  FormControl: ["@angular/forms", (library, value) => `new (${library}.FormControl)(${value})`],
+  FormGroup: ["@angular/forms", (library) => `new (${library}.FormGroup)({})`],
+};
 
 export class ValueWriter {
   /** Inside a list the generated code can count with `i`. */
@@ -86,7 +102,8 @@ export class ValueWriter {
       const keys = checker.getPropertiesOfType((type as ts.IndexType).type).map((key) => key.name);
       if (keys.length) return isInList ? `${JSON.stringify(keys)}[i % ${keys.length}]` : JSON.stringify(keys[0]);
     }
-    if (flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Index)) return namedString(name, isInList);
+    if (flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Index))
+      return this.code.isTag(name) ? `"div"` : namedString(name, isInList);
     if (flags & ts.TypeFlags.NumberLike) return namedNumber(name, isInList);
     if (flags & ts.TypeFlags.BigIntLike) return "1n";
   }
@@ -104,6 +121,7 @@ export class ValueWriter {
     if (primitive) return next(primitive);
     if (checker.isTupleType(type) || checker.isArrayType(type)) return this.listOrTuple(type, name, within);
     if (type.getProperty("$$typeof")) return ICON;
+    if (isPageNode(type)) return this.untyped(name, within.length);
     if (type.getProperty("_$litType$")) return TEXT_ELEMENT;
     const [signature] = type.getCallSignatures();
     // Svelte's, which only its compiler may call.
@@ -181,6 +199,10 @@ export class ValueWriter {
     if (/^(ReadonlySet|Set|Iterable)$/.test(text)) return `new Set(${this.list(within, () => entry(first, "id"))})`;
     if (/^(ReactElement|Element|VNode|ReactPortal)$/.test(text) && type.getProperty("props")) return TEXT_ELEMENT;
     if (/^(RefObject|MutableRefObject)$/.test(text)) return "{ current: null }";
+    const [from = "", make] = CLASSES[type.symbol?.name ?? ""] ?? [];
+    const isDeclaredIn = (one: ts.Declaration) => packageOf(one.getSourceFile().fileName) === from;
+    if (make && type.symbol.declarations?.some(isDeclaredIn) && packageDirectory(from, this.directory))
+      return make(`lib("${from}")`, (first && next(first)) ?? "undefined");
     return this.libraryObject(type);
   }
 
@@ -257,7 +279,10 @@ function exportedValue({ symbol }: ts.Type): string | undefined {
 }
 
 function canBeText(type: ts.Type, members: ts.Type[]): boolean {
-  const isElement = members.some(({ symbol }) => symbol?.name === "ReactElement");
+  const holds = (name: string) => members.some(({ symbol }) => symbol?.name === name);
+  const isElement = holds("ReactElement");
+  // Of Solid, whose own union has numbers in it as well.
+  if (holds("ArrayElement")) return true;
   if (isElement && members.some((member) => member.flags & ts.TypeFlags.String)) return true;
   return /^(ReactNode|ReactChild|VNodeChild|Slot)$/.test(nameOf(type));
 }

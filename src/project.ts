@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts = require("typescript");
 import { moduleEndings } from "./component-files.js";
-import { firstExisting, nearest } from "./files.js";
+import { firstExisting, nearest, SCRIPT } from "./files.js";
 import { keep } from "./stale.js";
 import type { Project } from "./types.js";
 
@@ -20,10 +20,14 @@ export function findSetup(file: string, project: Project): string | undefined {
 
 export const nuxtConfig = (root: string) => firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
 
-const HOST: ts.ParseConfigHost = {
+export const HOST: ts.ParseConfigHost = {
   ...ts.sys,
   // Listing the files it includes takes half a second for a whole project.
   readDirectory: () => [],
+  fileExists(file) {
+    keep(file);
+    return ts.sys.fileExists(file);
+  },
   readFile(file) {
     // Stylesheets are kept, and its paths decide what they are made of.
     keep(file);
@@ -60,6 +64,8 @@ export function sidecarStem(file: string, exportName?: string): string {
 }
 
 export function findSidecar(file: string, kind: "120fps" | "stories", exportName?: string): string | undefined {
-  const names = moduleEndings().map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
+  // Stories that are markup themselves export nothing.
+  const endings = kind === "stories" ? SCRIPT : moduleEndings();
+  const names = endings.map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
   return firstExisting(path.dirname(file), names);
 }

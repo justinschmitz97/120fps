@@ -39,7 +39,7 @@ export type Compared = Record<string, string[]> & { [DATA]?: Set<string> };
 const DAY_MS = 864e5;
 /** What the end or the beginning of a name says about its value. */
 const BY_NAME: [names: { test(name: string): boolean }, value: (index: number, name: string) => unknown][] = [
-  [/^[A-Z]\w*$|[iI]con$|[cC]omponent$/, () => () => null],
+  [/^[A-Z](?![A-Z\d]*_[A-Z\d_]*$)\w*$|[iI]con$|[cC]omponent$/, () => () => null],
   [FLAG, () => false],
   [
     { test: looksLikeDate },
@@ -104,6 +104,9 @@ function unknownValue(text: string, name: string, index: number, depth: number, 
     if (field === "at120fps") return (other: number) => itemValue(name, other, depth, compared);
     if (field === "read120fps") return isText ? {} : (items ?? data);
     if (typeof field === "symbol" || PROBED.test(field)) return undefined;
+    // Only a list is copied as a whole, as Solid does before it shows one.
+    if (field === "slice")
+      return (...of: number[]) => (of[0] || of.length > 1 ? text.slice(...of) : (list() as unknown[]).slice());
     if (field in String.prototype) return fieldOf(text, field);
     if (field in Number.prototype) return fieldOf(index + 1, field);
     // `entries` in `{ heading, entries }` is data, although arrays have a method of that name.
@@ -113,8 +116,11 @@ function unknownValue(text: string, name: string, index: number, depth: number, 
   return new Proxy(
     {},
     {
-      has: (_, field) => field === "at120fps",
-      get(_, field) {
+      has: (own, field) =>
+        field === "at120fps" || (typeof field === "string" && field in Array.prototype) || Object.hasOwn(own, field),
+      get(own, field) {
+        // What a store of Solid has put on it.
+        if (Object.hasOwn(own, field)) return Reflect.get(own, field);
         if (!fields.has(field)) fields.set(field, read(field));
         return fields.get(field);
       },

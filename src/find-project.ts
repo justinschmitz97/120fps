@@ -4,16 +4,8 @@ import ts = require("typescript");
 import { ancestors, captured, firstExisting, nearest } from "./files.js";
 import { FRAMEWORKS, type Framework } from "./frameworks/index.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
-import { NEXT_CONFIGS } from "./project.js";
+import { HOST, NEXT_CONFIGS, parseTsconfig } from "./project.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
-
-/** What 120fps knows by name only. */
-const OTHERS: Record<string, string> = {
-  "solid-js": "Solid",
-  svelte: "Svelte",
-  "@angular/core": "Angular",
-  lit: "Lit",
-};
 
 const VITE_CONFIGS = ["js", "mjs", "ts", "cjs", "mts", "cts"].map((ext) => `vite.config.${ext}`);
 
@@ -38,45 +30,87 @@ export function findProject(file: string): Project {
       `${path.basename(file)} is written for ${framework}. 120fps measures ${known} components.`,
     );
   }
-  const { name, oldest } = framework;
+  const { name, oldest, ending } = framework;
+  if (framework.hasOnlyMarkup && /\.[jt]sx$/.test(file))
+    throw new NothingToMeasure(`${path.basename(file)} is no ${name} component, those are in .${ending} files.`);
   const [id] = framework.packages;
   const installed = oldest && packageDirectory(id, root);
   const version = installed ? readPackage(installed).version : (dependencies[id] ?? "");
   const [, major] = /^\D*(\d+)\./.exec(version) ?? [];
   if (oldest && Number(major) < oldest)
     throw new UserError(`This project has ${name} ${version}. 120fps needs ${name} ${oldest}.`);
-  return { root, appRoot: root, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
+  framework.checkVersion?.(root, dependencies);
+  const appRoot = framework.appRoot?.(file, workspace) ?? root;
+  return { root, appRoot, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
 }
 
 /** Only the name of one that is not supported. */
 function frameworkOf(file: string, dependencies: Project["dependencies"]): Framework | string {
   const ending = path.extname(file).slice(1);
-  const written = FRAMEWORKS.find((one) => ending && one.ending === ending);
-  if (written) return written;
-  if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
-  const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
+  const byEnding = FRAMEWORKS.find((one) => ending && one.ending === ending);
+  if (byEnding) return byEnding;
+  if (ending === "astro") return "Astro";
+  const names = FRAMEWORKS.flatMap(({ packages }) => packages);
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const named =
-    importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name)) ??
-    names.find((name) => name in dependencies) ??
-    "react";
+  const marked = FRAMEWORKS.find(({ marks }) => marks?.test(source));
+  const isScript = /^[jt]s$/.test(ending);
+  // Beside JSX it is there for its styles.
+  const isAside = (name: string) =>
+    !isScript && !marked && FRAMEWORKS.some(({ marks, packages }) => marks && packages.includes(name));
   // Through an alias, React's imports lead to Preact.
-  const isPreact = named === "react" && "preact" in dependencies && !("react" in dependencies);
-  const own = isPreact ? "preact" : named;
-  return FRAMEWORKS.find(({ packages }) => packages.includes(own)) ?? OTHERS[own] ?? own;
+  const isPreact = "preact" in dependencies && !("react" in dependencies);
+  const whose = (name: string) => {
+    const own = name === "react" && isPreact ? "preact" : name;
+    return FRAMEWORKS.find(({ packages }) => packages.includes(own))!;
+  };
+  const among = (found: string[]) => [...new Set(names.filter((name) => found.includes(name)).map(whose))];
+  const { jsx, imports, types } = writtenIn(file, source);
+  if (names.includes(jsx)) return whose(jsx);
+  const amongImports = (found: string[]) => among(found.filter((name) => !SAYS_NOTHING.test(name) && !isAside(name)));
+  const imported = amongImports(imports);
+  if (!imported.length && isScript && marked) return marked;
+  // A type alone may come from the framework of another tool, so all that is installed is asked as well.
+  const possible = new Set([...amongImports(types), ...among(Object.keys(dependencies))]);
+  const [first, ...others] = imported.length ? imported : possible;
+  // A component of one may hold a part made with another.
+  const written = others.length ? whose(jsxSource(file)) : first;
+  return others.find((one) => one === written) ?? first ?? whose("react");
+}
+
+/** Whose JSX the nearest tsconfig or jsconfig says that the file has; Storybook brings React into projects that have none of it. */
+function jsxSource(file: string): string {
+  const [config] = ["tsconfig.json", "jsconfig.json"]
+    .flatMap((name) => ts.findConfigFile(path.dirname(file), HOST.fileExists, name) ?? [])
+    .sort((a, b) => path.dirname(b).length - path.dirname(a).length);
+  if (!config) return "";
+  const { options, projectReferences = [] } = parseTsconfig(config);
+  // As in Vite's templates, whose tsconfig.json only names two others.
+  const others = projectReferences.map((one) => ts.resolveProjectReferencePath(one)).filter(HOST.fileExists);
+  const sources = [options, ...others.map((one) => parseTsconfig(one).options)].map((one) => one.jsxImportSource);
+  return packageNameOf(sources.find(Boolean) ?? "");
 }
 
 /** Svelte's components are all in `.svelte`, and any file of a Nuxt app may import from it. */
 const SAYS_NOTHING = /^(svelte|nuxt)$/;
 
-/** The packages, without what strings and comments say. */
-function importedBy(file: string, source: string): string[] {
+/** The packages it imports, without what strings and comments say, those only for types, and the one its own comment names for its JSX. */
+function writtenIn(file: string, source: string): { jsx: string; imports: string[]; types: string[] } {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
   const code = tree.statements.find((statement) => !ts.isExpressionStatement(statement));
   const head = source.slice(0, code?.getStart(tree));
-  const specifiers = tree.statements.flatMap((statement) => {
-    const from = ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement);
-    return from && statement.moduleSpecifier ? [(statement.moduleSpecifier as ts.StringLiteral).text] : [];
-  });
-  return [...captured(head, /@jsxImportSource\s+([@\w/-]+)/g), ...specifiers].map(packageNameOf);
+  const [imports, types]: [string[], string[]] = [[], []];
+  for (const statement of tree.statements) {
+    if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+    const from = statement.moduleSpecifier && packageNameOf((statement.moduleSpecifier as ts.StringLiteral).text);
+    if (from) (isOnlyForTypes(statement) ? types : imports).push(from);
+  }
+  const [jsx = ""] = captured(head, /@jsxImportSource\s+([@\w/-]+)/g);
+  return { jsx: packageNameOf(jsx), imports, types };
+}
+
+function isOnlyForTypes(statement: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  if (ts.isExportDeclaration(statement)) return statement.isTypeOnly;
+  const { isTypeOnly, name, namedBindings } = statement.importClause ?? {};
+  const named = !name && namedBindings && ts.isNamedImports(namedBindings) ? namedBindings.elements : [];
+  return !!isTypeOnly || (named.length > 0 && named.every((one) => one.isTypeOnly));
 }

@@ -45,7 +45,12 @@ jobs:
           - tanstack-start
           - react-router
           - preact-vite
+          - lit
           - webpack-react
+          - solid
+          - svelte
+          - angular
+          - angular-17
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -57,6 +62,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
       - run: pnpm test:frameworks
+        env:
+          PROJECT: ${{ matrix.project }}
+      # Its tests take both versions of the framework from its project.
+      - if: matrix.project == 'lit'
+        run: |
+          npm ci --prefix test/frameworks/lit
+          npm ci --prefix test/frameworks/lit/version-2
+          pnpm exec vitest run test/lit.test.ts
+        env:
+          PROJECT: lit
+      # The tests of a framework take its packages from its project.
+      - run: npm ci --prefix test/frameworks/$PROJECT && pnpm exec vitest run $PROJECT
+        if: contains(fromJSON('["solid", "svelte", "angular"]'), matrix.project)
         env:
           PROJECT: ${{ matrix.project }}
 

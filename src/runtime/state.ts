@@ -84,9 +84,13 @@ export interface Adapter {
   tree?(): PageNode;
   /** Handlers of an element that listeners on it do not show; those of React are known. */
   handlers?(target: object): [name: string, handler: unknown][];
+  /** Whether listeners of this element may be those that the framework adds on behalf of others. */
+  isDelegate?(target: object): boolean;
   /** `size`: with this list prop (or count) at another size. */
   render(scene: number, size?: Size): void;
   update(): void;
+  /** Whether an update has anything to change in what is shown; absent when it always runs. */
+  hasUpdate?(): boolean;
   unmount(): void;
 }
 

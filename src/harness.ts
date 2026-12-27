@@ -129,7 +129,11 @@ async function resolveForEntry(context: Rollup.PluginContext, id: string, { file
   const found = await context.resolve(id, file);
   // The project's alias for a package has been applied once already and may match its own result.
   const isFound = found && path.isAbsolute(found.id);
-  return (isFound ? found : await context.resolve(id, ENTRY)) ?? fromWorkspace(id, project);
+  if (isFound) return found;
+  // What a made-up value needs may be a package that pnpm keeps for others.
+  const hidden = packageDirectory(packageNameOf(id), project.root);
+  const inHidden = () => hidden && context.resolve(id, path.join(hidden, "package.json"));
+  return (await context.resolve(id, ENTRY)) ?? (await inHidden()) ?? fromWorkspace(id, project);
 }
 
 /** For the project's own files what Vite does not know: old places, aliases of frameworks, packages that are not built. */
@@ -215,13 +219,14 @@ function entrySource(input: BundleInput, styleCount: number): string {
   const { file, project, exportName, setup, stories, sidecar, libraries, frame } = input;
   const { id, imports, given } = project.framework;
   const providers = allProviders(input);
-  const parts = Object.entries({ module: file, setup, stories, sidecar }).filter(([, target]) => target);
+  // The setup file first: it may define what a module reads as soon as it is loaded.
+  const parts = Object.entries({ setup, module: file, stories, sidecar }).filter(([, target]) => target);
   const name = JSON.stringify(exportName);
   const fields = [
     given(project),
     // Without JSX, runtimes need no more than the component, and the bundle leaves out what only other exports use.
     project.framework.h && !isMarkup(file) ? `module: { default: module[${name}] ?? module.default }` : "module",
-    ...parts.slice(1).map(([part]) => part),
+    ...parts.flatMap(([part]) => (part === "module" ? [] : part)),
     `exportName: ${name}`,
     `libraries: { ${libraries.map((library, index) => `${source(library)}: library${index}`).join(", ")} }`,
     `providers: [${providers.map(({ wrap }) => wrap).join()}]`,

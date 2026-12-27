@@ -189,7 +189,8 @@ export function findPackages({ bundle }: Stage, page: Overview, profiled: Profil
       const [{ at, names } = {}] = imports;
       const count = page.counts[use?.name ?? ""] ?? 0;
       const fix = !use
-        ? `Call ${names?.join(", ") || name} less often, or with less to work on.`
+        ? (bundle.framework.words.fewer?.(names ?? [name]) ??
+          `Call ${names?.join(", ") || name} less often, or with less to work on.`)
         : count > 1
           ? `Render fewer than these ${count} <${use.name}> at once: only what is in view or open, and the rest when somebody gets there.`
           : advisePackageUse(bundle, use, metric);

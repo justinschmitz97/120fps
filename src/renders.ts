@@ -178,18 +178,23 @@ function adviseEffect(code: string, call: string, source: string): string {
     : "Compute the value while rendering (in a useMemo if it is expensive) and drop this state; what else the effect does stays.";
 }
 
+const listOf = (keys: string[]) => keys.map((key) => `\`${key}\``).join(", ");
+
 function describeWaste({ stage, component }: Context, render: RenderRecord, times: number) {
   const { at, name: ownName } = component(render.type);
   const name = render.name || ownName;
   const title = `${name} re-renders ${times}× with nothing new to show`;
-  if (render.wasted === "context") return describeContext(stage, render.parents.map(component), title);
+  const around = render.parents.map(component);
+  if (render.wasted === "context") return describeContext(stage, around, title);
+  const own = stage.bundle.framework.adviseWaste?.(stage, name, render.keys, around);
+  if (own)
+    return { title: `${title}: ${own.by} passes a new ${listOf(render.keys)} each time`, fix: own.fix, at: own.at };
   // memo() cannot be put around a component of a package.
   if (!at && !render.isMemo) return;
   if (render.wasted === "parent") return { title, fix: stage.bundle.framework.words.skip?.(name) ?? "", at };
-  const parents = render.parents.map(component);
   const [prop = ""] = render.keys.filter((key) => key !== "children");
-  const passed = lineOfProp(stage, parents, prop, (tag) => tag === name);
-  const list = render.keys.map((key) => `\`${key}\``).join(", ");
+  const passed = lineOfProp(stage, around, prop, (tag) => tag === name);
+  const list = listOf(render.keys);
   const isHandler = /^on[A-Z]/.test(prop);
   // A hook cannot be called in there, and a handler that closes over state is a new one after each change of it.
   const keep =
@@ -199,7 +204,7 @@ function describeWaste({ stage, component }: Context, render: RenderRecord, time
   const memo = render.isMemo ? `, so that the memo() around it works.` : ` and wrap ${name} in memo(). ${IN_PLACE}`;
   const state = isHandler ? " Set state from the old one, setX((old) => …), so that it does not depend on it." : "";
   return {
-    title: `${title}: ${(passed?.by ?? parents[0])?.name ?? "its parent"} passes a new ${list} each time`,
+    title: `${title}: ${(passed?.by ?? around[0])?.name ?? "its parent"} passes a new ${list} each time`,
     fix: `${keep}${memo}${state}`,
     at: passed?.at ?? at,
   };

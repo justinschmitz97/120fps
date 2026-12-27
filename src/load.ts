@@ -184,7 +184,7 @@ export class Loader {
   private nextAttempt(input: BundleInput, hasLoaded: boolean, error?: Thrown, at?: Location) {
     if (error) {
       const { message } = error;
-      if (input.development === undefined && /^"?\d*"?$|minified|errors\.md#\d/i.test(message))
+      if (input.development === undefined && /^"?(NG0?)?\d*"?$|minified|errors\.md#\d|svelte\.dev\/e\//i.test(message))
         return { development: true };
       const providers = addKnownProvider(message, input);
       if (providers) return { providers };
@@ -193,7 +193,8 @@ export class Loader {
       if (Object.keys(madeUp).length) return { madeUp };
       const own = input.project.framework.parentOf?.(message, input, at);
       // The part asks for its parent first and then for what lies between them.
-      if (own) return { providers: isProvider(own.from) ? [own, ...input.providers] : [...input.providers, own] };
+      const others = input.providers.filter(({ from }) => from !== own?.from);
+      if (own) return { providers: isProvider(own.from) ? [own, ...others] : [...others, own] };
     }
     if (!input.stories) return;
     const reason = `${path.basename(input.stories)} did not render (${error?.message ?? "empty"})`;
@@ -205,7 +206,7 @@ export class Loader {
   private async loadInApp(input: BundleInput): Promise<Mounted | undefined> {
     if (this.triedShell) return;
     this.triedShell = true;
-    const { shell: found = new Map<string, string>(), themes } = findAppShell(input.project);
+    const { shell: found = new Map<string, string>(), themes } = findAppShell(input.project, input.file);
     this.themes = themes;
     // What the measured component puts around its own content must not come twice.
     const others = [...found].filter(([file]) => path.resolve(file) !== path.resolve(input.file));

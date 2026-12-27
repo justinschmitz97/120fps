@@ -78,6 +78,8 @@ export interface Report {
   scene: string;
   domNodes: number;
   metrics: Metric[];
+  /** What the update is; absent when the parent rendered again with the same props. */
+  update?: string;
   scaling?: Scaling;
   findings: Finding[];
   /** Controls that were found, but not measured. */
@@ -192,6 +194,8 @@ export interface Provider {
   wrap: string;
   /** What it imports of a file that does not export it. */
   exposes?: { file: string; name: string };
+  /** It has gone around the others a second time. */
+  again?: boolean;
 }
 
 export interface Bundle {

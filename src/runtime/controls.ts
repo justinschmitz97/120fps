@@ -1,7 +1,7 @@
 import { finishAnimations } from "./clock.js";
 import { handlersOf } from "./listeners.js";
-import { labelOf } from "./look.js";
-import { closestTo, elementsIn, hostOf, outsideOf, parentOf, partsOf } from "./shadow.js";
+import { labelOf, textIn } from "./look.js";
+import { closestTo, elementsIn, hostOf, isWithin, outsideOf, parentOf, partsOf } from "./shadow.js";
 
 const POINTER = /^(click|(pointer|mouse)(down|up)|touchstart)$/;
 const HOVER = /^(mouse|pointer)(enter|over|move)/;
@@ -61,10 +61,11 @@ function isVisible(element: Element): boolean {
   return hasSize && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
 }
 
+const boxAround = (element: Element | null): Element | null =>
+  element && (handlerOf(element, POINTER) ? element : boxAround(outsideOf(element)));
+
 /** Some libraries make the field of a select transparent, and the box around it is what gets clicked. */
 function boxesOfSelects(): Set<Element | null> {
-  const boxAround = (element: Element | null): Element | null =>
-    element && (handlerOf(element, POINTER) ? element : boxAround(outsideOf(element)));
   const fields = elementsIn(document, "[role=combobox]");
   const transparent = fields.filter((field) => field.checkVisibility() && !isVisible(field));
   return new Set(transparent.map((field) => boxAround(outsideOf(field))));
@@ -127,21 +128,53 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
 }
 
 const HIDDEN = "[aria-hidden=true],[inert]";
+const OFF = `${HIDDEN},:disabled,[aria-disabled=true]`;
 
-/** Of a custom element it is the button inside that gets clicked, and tells its host. */
+/** Wherever `freeSpot` would click the element, it clicks the control: the same click twice. */
+function covers(control: Element, element: Element): boolean {
+  const { left, right, top, bottom } = control.getBoundingClientRect();
+  const { x, y, width, height } = element.getBoundingClientRect();
+  // An inline element is as high as its font, so that a rim of it can show above or below a button.
+  const [rimX, rimY] = [Math.max(width / 10, 4), Math.max(height / 10, 4)];
+  const isAcross = left <= x + rimX && right >= x + width - rimX;
+  return isAcross && top <= y + rimY && bottom >= y + height - rimY;
+}
+
+/** Whether there is nothing to read but the name of the field, its hint, and what it has opened. */
+function isAllAbout(field: Element, element: Element): boolean {
+  const plain = (text = "") => text.replace(/\s+/g, " ").trim();
+  const [said, name] = [plain(textIn(element) ?? ""), labelOf(field)];
+  const hint = (field.getRootNode() as Document).getElementById(field.getAttribute("aria-describedby") ?? "");
+  // A component may show a picture beside the field, which says nothing either.
+  if (!said) return !element.shadowRoot;
+  const isOpen = field.matches("[aria-expanded=true]") && said.startsWith(name);
+  return isOpen || [name, plain(`${name} ${hint?.textContent}`)].includes(said);
+}
+
+/** Whether a click on what is inside of a web component is surely the same one. In doubt both get measured, since a click that is left out hides what it costs. */
 function isShell(element: Element): boolean {
-  const inner =
-    element.shadowRoot && elementsIn(element.shadowRoot, "button,a[href],input,select,textarea,summary,label");
-  const isControl = (one: Element) =>
-    isVisible(one) && !closestTo(one, HIDDEN) && (!(one instanceof HTMLLabelElement) || !!one.control);
-  return !!inner?.some((one) => isControl(one) && sizeOf(one) > sizeOf(element) / 2);
+  const { shadowRoot } = element;
+  if (!shadowRoot && !hostOf(element)) return false;
+  const inside = (css: string) =>
+    elementsIn(shadowRoot ?? element, css).filter((one) => isVisible(one) && !closestTo(one, OFF));
+  // The box around the field of a select opens it, and the component hears of that.
+  const isBoxed = (box: Element | null) =>
+    shadowRoot ? !!box && box !== element && isWithin(box, element) : box === element;
+  if (inside("[role=combobox]").some((field) => isBoxed(boxAround(field)) && isAllAbout(field, element))) return true;
+  const boxes = "input:is([type=checkbox],[type=radio])";
+  const isTicked = (one: Element) => !(one instanceof HTMLLabelElement) || !!one.control?.matches(boxes);
+  return (
+    !!shadowRoot && inside(`button,a[href],summary,${boxes},label`).some((one) => isTicked(one) && covers(one, element))
+  );
 }
 
-/** `clientWidth` is 0 for inline elements, and that is what custom elements are unless they say otherwise. */
-function sizeOf(element: Element): number {
-  const { width, height } = element.getBoundingClientRect();
-  return width * height;
-}
+/** A label in a web component that no `for` ties to its field, so that it sets the focus itself. */
+const isNaming = (label: Element | null) =>
+  !!label?.id &&
+  !!hostOf(label) &&
+  elementsIn(label.getRootNode() as ShadowRoot, `[aria-labelledby~="${CSS.escape(label.id)}"]`).some((one) =>
+    one.matches(FIELDS),
+  );
 
 function isClicked(element: Element, role: string): boolean {
   if (isShell(element)) return false;
@@ -149,7 +182,7 @@ function isClicked(element: Element, role: string): boolean {
   if (element.matches("summary,input[type=checkbox],input[type=radio]")) return true;
   // What lies around a dialog only watches for clicks next to it, and a label passes them on to its field.
   const label = (hostOf(element) ? element.closest("label") : element) as HTMLLabelElement | null;
-  const isAround = element.matches("[role=presentation],[tabindex='-1'],form") || !!label?.control;
+  const isAround = element.matches("[role=presentation],[tabindex='-1'],form") || !!label?.control || isNaming(label);
   return !isAround && !!handlerOf(element, POINTER);
 }
 

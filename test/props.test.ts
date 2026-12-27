@@ -53,6 +53,17 @@ describe("--init writes props that make the component show something", () => {
         link: { to: "#" },
       },
     ],
+    // Neither a node of the page nor a class for the styles.
+    Pods: [
+      "data whose fields are called like those of the page",
+      component(
+        '{ pod: { nodeName: string; status: "Running" | "Failed"; restarts: number }; class?: { pupils: string[] } }',
+      ),
+      {
+        pod: { nodeName: text, status: "Running", restarts: expect.any(Number) },
+        class: { pupils: expect.arrayContaining([text]) },
+      },
+    ],
     Snakes: [
       "snake_case like camelCase, and nothing that would hide or spoil the content",
       component(
@@ -82,10 +93,36 @@ describe("--init writes props that make the component show something", () => {
       component("{ mark?: string; name: string }", '{ mark = "(", name }'),
       { name: text },
     ],
+    Element: [
+      "the name of an element to what the code makes one with",
+      `import { createElement } from "react";
+export default function Subject({ tag, badge }: { tag: string; badge: string }) { return createElement(tag, null, badge); }`,
+      { tag: "div", badge: text },
+    ],
+    Badge: [
+      "a text to a tag that only shows",
+      component("{ tag: string; priceTag: string }", "{ tag, priceTag }"),
+      { tag: expect.not.stringMatching(/^div$/), priceTag: expect.not.stringMatching(/^div$/) },
+    ],
+    Anchor: [
+      "something that answers to an element of the page",
+      component("{ container: HTMLDivElement; anchor: HTMLButtonElement | null }"),
+      { container: expect.anything(), anchor: expect.anything() },
+    ],
     Snippets: [
       "an object of the project that only shares the name of Svelte's",
       `interface Snippet { id: string; code: string }\n${component("{ snippet: Snippet }")}`,
       { snippet: { id: "id-0", code: text } },
+    ],
+    Streams: [
+      "an object of the project that only shares the name of a class of RxJS",
+      `type Observable = { id: string } & { code: string }\n${component("{ stream: Observable }")}`,
+      { stream: { id: "id-0", code: text } },
+    ],
+    Feeds: [
+      "an object in place of a class of RxJS that only another package can load",
+      `import type { Feed } from "feeds";\n${component("{ feed: Feed }")}`,
+      { feed: { id: "id-0", entries: expect.any(Object) } },
     ],
     Shared: [
       "values to types that a file with markup exports",
@@ -152,6 +189,11 @@ function Home(props: { title: string }) { return null; }`;
       ...Object.fromEntries(files),
       ...installed("chart", "", { types: "index.d.ts" }),
       "node_modules/chart/index.d.ts": chart,
+      ...installed("feeds", "", { types: "index.d.ts" }),
+      "node_modules/feeds/index.d.ts": `import type { Observable } from "rxjs";\nexport interface Feed { id: string; entries: Observable<string> }\n`,
+      ...installed("feeds/node_modules/rxjs", "", { types: "index.d.ts" }),
+      "node_modules/feeds/node_modules/rxjs/index.d.ts":
+        "export declare class Observable<T> { last: T; subscribe(next: (value: T) => void): void }\n",
       "Elements.tsx": `import type { ComponentType, ReactNode } from "react";\n${component(
         "{ trigger: JSX.Element; other: React.ReactElement; children: ReactNode; icon: ComponentType<{ className?: string }> }",
       )}`,

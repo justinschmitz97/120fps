@@ -19,6 +19,18 @@ export const useText = () => { const texts = useContext(Texts); if (!texts) thro
   ),
 };
 
+/** Each of the two hooks throws outside its provider, and the providers may ask for each other. */
+const twoProviders = (shopNeeds: string, userNeeds: string) => ({
+  ...react(),
+  "around.jsx": `${context}const Shop = createContext("");
+const User = createContext("");
+export const useShop = () => { const shop = useContext(Shop); if (!shop) throw new Error("useShop must be used within a ShopProvider"); return shop; };
+export const useUser = () => { const user = useContext(User); if (!user) throw new Error("useUser must be used within a UserProvider"); return user; };
+export function ShopProvider({ children }) { ${shopNeeds} return <Shop.Provider value="Acme">{children}</Shop.Provider>; }
+export function UserProvider({ children }) { ${userNeeds} return <User.Provider value="Ada">{children}</User.Provider>; }`,
+  "Card.jsx": `import { useShop, useUser } from "./around";\nexport default function Card() {\n  const shop = useShop();\n  const user = useUser();\n  return <p>{shop} {user}</p>;\n}\n`,
+});
+
 describe.concurrent("what a component has around it in its app", { timeout: 600_000 }, () => {
   describeApps("is found by what its error asks for: in the project, in the package of the hook, in a known library", {
     "a provider of the project": {
@@ -64,6 +76,13 @@ export const useCart = () => { const limit = useContext(Cart); if (!limit) throw
         "pass",
         from("CartProvider"),
       ],
+      // The one found first has to go around the one that needs it.
+      needed: [twoProviders("", "useShop();"), "pass", from("ShopProvider"), from("UserProvider")],
+      eachOther: [
+        twoProviders("useUser();", "useShop();"),
+        "error",
+        expect.stringMatching(/use(Shop|User) must be used within a \1Provider/),
+      ],
       // Three builds: the last one does not only leave development mode.
       unreadable: [
         {
@@ -107,6 +126,41 @@ export const useOrg = () => {
         },
         "pass",
         from("OrgProvider"),
+      ],
+      // It can do without the one that is read last.
+      optional: [
+        {
+          ...react(),
+          "Card.jsx": `${context}const Needed = createContext(null);
+const Extra = createContext(null);
+export default function Card() {
+  const needed = useContext(Needed);
+  const extra = useContext(Extra);
+  if (!(needed instanceof Map)) throw new Error("Card must be used within Cards");
+  return <p>{extra}</p>;
+}
+`,
+        },
+        "error",
+        expect.stringMatching(
+          /^"Card must be used within Cards" at optional\/Card\.jsx:7 → Nothing here provides Needed of Card\.jsx\./,
+        ),
+      ],
+      worded: [
+        {
+          ...react(),
+          "Card.jsx": `${context}const Cards = createContext(null);
+export default function Card() {
+  const cards = useContext(Cards);
+  if (!(cards instanceof Map)) {
+    throw new Error("Card works only if it is inside of Cards");
+  }
+  return <p>{cards.size}</p>;
+}
+`,
+        },
+        "error",
+        expect.stringMatching(/ at worded\/Card\.jsx:6 → Nothing here provides Cards of Card\.jsx\./),
       ],
       // The same message from a place that has its context.
       other: [

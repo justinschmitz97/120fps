@@ -649,7 +649,10 @@ class Element120 extends HTMLElement {
   type = "";
   constructor() {
     super();
-    this.attachShadow({ mode: "open" }).innerHTML = ${JSON.stringify(inside)};
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = ${JSON.stringify(inside)};
+    for (const one of root.querySelectorAll<HTMLElement>("[data-click]"))
+      one.addEventListener("click", new Function("event", one.dataset.click!) as EventListener);
   }
 }
 customElements.define("${tag}", Element120);
@@ -667,6 +670,43 @@ export default function Page() {
         `<div style="width:300px;height:200px"><slot></slot><button>x</button></div>`,
         "onClick={add}",
         "Rome",
+      ),
+      // Below, the component or row has a click that its control, however big or alike, does not pass on.
+      "Panel.tsx": element(
+        "panel-120",
+        `<style>:host{display:block;width:300px}</style><div style="width:300px;height:200px"><slot></slot><button data-click="event.stopPropagation()" style="width:300px;height:150px">more</button></div>`,
+        "onClick={add}",
+        "Rome",
+      ),
+      "Buy.tsx": element(
+        "buy-120",
+        `<style>:host{display:block;width:300px}</style><div style="width:300px;height:200px"><button data-click="event?.stopPropagation(); event.target.title += 'x'">Buy</button></div>`,
+        "onClick={add}",
+      ),
+      "Link.tsx": element("link-120", `<style>:host{display:block}</style><a href="/item">Item</a>`, "onClick={add}"),
+      "Order.tsx": element(
+        "order-120",
+        `<style>:host{display:block}</style><div role="combobox" tabindex="0" data-click="event.stopPropagation(); event.target.title += 'x'">State</div><p>Rome</p>`,
+        "onClick={add}",
+      ),
+      "Off.tsx": element(
+        "off-120",
+        `<div style="padding:9px" data-click="event.currentTarget.title += 'x'"><input role="combobox" disabled aria-label="State"></div>`,
+      ),
+      "Photo.tsx": element(
+        "photo-120",
+        `<style>:host{display:block;width:300px}</style><div style="width:300px;height:200px"><button aria-label="Like" data-click="event.target.title += 'x'"><svg width="9" height="9"></svg></button></div>`,
+        "onClick={add}",
+      ),
+      "Find.tsx": element(
+        "find-120",
+        `<div style="width:300px;height:200px"><slot></slot><input role="combobox" aria-label="Find"></div>`,
+        `onClick={({ nativeEvent }) => nativeEvent.composedPath()[0].localName !== "input" && add()}`,
+        "Rome",
+      ),
+      "Row.tsx": element(
+        "row-120",
+        `<div style="width:300px;padding:9px" data-click="event.currentTarget.title += 'x'"><div role="combobox" tabindex="0" aria-label="State" style="height:40px" data-click="event.stopPropagation(); event.target.title += 'x'">open</div><p>Rome</p></div>`,
       ),
       "Slotted.tsx": element(
         "slotted-120",
@@ -719,17 +759,60 @@ export default () => <Button onPress={() => { let sum = 0; for (let i = 0; i < 4
       ).replace(/<div>(.*)<\/div>/, "<form onSubmit={(event) => event.preventDefault()}>$1</form>"),
     });
     const { reports, output } = await measure(root, ".");
+    const idle = (name: string) => `click "${name}": nothing in the document changed, so there is nothing to time`;
     const only = (name: string) => [[`click "${name}"`], []];
     expect(stepsOf(reports), output).toEqual({
       "Card.tsx": [['click "Romex"', 'click "x"'], []],
-      "Drawn.tsx": only("Draw"),
+      "Buy.tsx": [['click "Buy"', 'click "Buy" (2)'], []],
+      "Drawn.tsx": [['click "Draw"', 'click "Draw" (2)'], []],
+      "Find.tsx": [['type "Find"', 'click "Rome"'], [idle("Find")]],
       "Hidden.tsx": only("Dark"),
       "Labelled.tsx": only("Wifi"),
+      "Link.tsx": [['click "Item"'], ['click "Item" (2): it leads to /item']],
+      "Off.tsx": [["click <div>", 'click <div> → click "x"'], ['type "State": disabled']],
+      "Order.tsx": [['click "State"', 'click "State Rome"'], []],
+      "Panel.tsx": [['click "Romemore"'], [idle("more")]],
+      "Photo.tsx": [["click <photo-120> (Photo.tsx:18)", 'click "Like"'], []],
+      "Row.tsx": [['click "State"', 'click "open Rome"'], []],
       "Send.tsx": only("Send"),
       "Slotted.tsx": only("Save"),
       "Transparent.tsx": only("Agree"),
       "Wrapped.tsx": only("Compute"),
     });
+  });
+
+  it("open the select of a web component once, by its field, and pick from what fades in", async () => {
+    const root = tempDir({
+      ...react(),
+      "Pick.tsx": `import { useState } from "react";
+class Select120 extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = \`<style>:host, .box, .field { display: block; width: 200px } .box { padding: 12px 0 }</style>
+      <label id="name">Color</label>
+      <div class="box"><input class="field" role="combobox" readonly aria-labelledby="name" aria-describedby="hint"></div>
+      <p id="hint">The one of the door</p>
+      <div role="listbox" hidden><div role="option">Red</div></div>\`;
+    const [label, box, list] = ["label", ".box", "[role=listbox]"].map((css) => root.querySelector<HTMLElement>(css)!);
+    label!.addEventListener("click", () => root.querySelector("input")!.focus());
+    box!.addEventListener("mousedown", () => {
+      list!.hidden = false;
+      root.querySelector("input")!.ariaExpanded = "true";
+      list!.animate([{ opacity: 0 }, { opacity: 1 }], 900);
+    });
+    list!.addEventListener("mouseup", () => (root.querySelector("input")!.value = "Red"));
+  }
+}
+customElements.define("select-120", Select120);
+export default function Pick() {
+  const [count, setCount] = useState(0);
+  return <div><select-120 onClick={() => setCount(count + 1)} /><p>{count}</p></div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports), output).toEqual({ "Pick.tsx": [['click "Color"', 'click "Color" → click "Red"'], []] });
   });
 
   it("read the page as before when a shadow root is closed or comes late", async () => {

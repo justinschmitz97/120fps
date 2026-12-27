@@ -15,8 +15,9 @@ FAIL src/InvoiceTable.tsx
      → Create the Intl.DateTimeFormat at the top level of the module, ...
 ```
 
-React, Preact and Vue, in Vite, Next.js, Nuxt, Astro or webpack. Needs
-Node ≥ 22.12 and installed dependencies.
+React, Preact, Vue, Svelte 5, Solid, Lit and Angular (17 and newer), in Vite,
+Next.js, Nuxt, SvelteKit, Astro, webpack or the Angular CLI. Needs Node ≥ 22.12
+and installed dependencies.
 
 ## use
 
@@ -112,6 +113,28 @@ import { createPinia } from "pinia";
 export const install = (app) => app.use(createPinia());
 ```
 
+Contexts of Lit, in `120fps.setup.ts`, and what goes around the element:
+
+```ts
+import { html } from "lit";
+import { themeContext } from "./src/theme";
+
+export const contexts = new Map([[themeContext, { color: "red" }]]);
+export default (content) => html`<div class="dark">${content}</div>`;
+```
+
+What a Svelte component gets from `getContext()`, in `120fps.setup.ts`:
+
+```ts
+export const context = new Map([["cart", { items: [] }]]);
+```
+
+Angular providers in `120fps.setup.ts`:
+
+```ts
+export const providers = [{ provide: API_URL, useValue: "/api" }];
+```
+
 ## exit codes
 
 - `0`: fine
@@ -123,12 +146,22 @@ Skipped changes are listed and leave the exit code.
 
 ## limits
 
-- Skipped: Svelte, Solid, Angular, Node.js code, async server components,
+- Skipped: Node.js code, async server components,
   components that show nothing with made-up props (`--init` helps).
+- Svelte: `update` changes the data of the props, since nothing renders a
+  component again; effects and derived values that run for nothing are not
+  found.
+- Angular: a page inside `<router-outlet>` is not shown, `scripts` of
+  `angular.json` and a webpack configuration of your own
+  (`customWebpackConfig`) are not used, needless change detection is not reported,
+  named slots of `<ng-content select>` stay empty, a story counts with its
+  `args` only, a default export of the setup file is ignored.
 - Run code generators like `prisma generate` first.
 - Yarn Plug'n'Play: install it, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
 - `CHROME_PATH`: browser to use offline.
+- Solid: `update` changes the data of the props, since nothing renders a
+  component again; memos and effects that run for nothing are not found.
 - Times: scaled to a mid-range phone, runs differ by 5 to 15 %.
 
 More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),

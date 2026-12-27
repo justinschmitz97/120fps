@@ -105,7 +105,7 @@ export function labelOf(element: Element): string {
 }
 
 /** What is read, with its blocks apart, or how its icon is called. SVG elements have no innerText. */
-function textIn(element: Element): string | null | undefined {
+export function textIn(element: Element): string | null | undefined {
   const text = element instanceof HTMLElement ? textOf(element).trim() : element.textContent;
   const icon = element.querySelector("img[alt],svg[aria-label],svg title");
   return text || icon?.getAttribute("alt") || icon?.getAttribute("aria-label") || icon?.textContent;

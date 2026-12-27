@@ -8,13 +8,14 @@
 - no target: compares components changed since `--vs` ref, default `HEAD`
 - tests, stories, sidecars, setup files: left out unless only such are named
   - their number is named in the first report's notes
-- `.svelte`, `.astro` in folders, globs and changes: listed as `skip`
+- `.astro` in folders, globs and changes: listed as `skip`
 - skipped unless named as file: `__tests__`, `__mocks__`, `node_modules`,
   `.next`, `.nuxt`, `build`, `dist`, `coverage` outside `src`, `app`,
   `components`
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
-- `.js` counts as component only when it contains JSX
+- `.js` counts as component only when it contains JSX or an element of Lit, `.ts`
+  only the latter
 - no git, component or `package.json` here: says to run in the project folder
 - missing file or folder: error names the closest existing one
   - same path in several folders: names up to 5

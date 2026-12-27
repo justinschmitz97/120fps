@@ -62,7 +62,7 @@ export function explainError(message: string, input: BundleInput, at?: Location)
     const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
     return `Nothing here defines ${undefinedName}, which your app's build or a plugin does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;
   }
-  const context = at && contextAt(message, at, project);
+  const context = project.framework.asksFor?.(message, input) ?? (at && contextAt(message, at, project));
   if (context) return provideContext(context, where, project);
   const given = at && hookProvider(message, at, project);
   if (given) return wrapIn(given, where, project);
@@ -81,20 +81,21 @@ const specifierOf = (root: string, file: string) => `./${pathIn(root, file).repl
 function provideContext(
   { key, field, fields = [], file }: Context,
   where: string,
-  { framework, root }: Project,
+  project: Project,
   lead = "Nothing here provides",
 ): string {
+  const { framework, root } = project;
   const names = field ? [field] : fields;
   const value = names.length ? `{ ${names.map((name) => `${name}: FILL_IN`).join(", ")} }` : "FILL_IN";
   const place = file && pathIn(root, file);
   const isExported = !file || new RegExp(`export\\b[^;=]*\\b${key}\\b`).test(readFileSync(file, "utf8"));
   const needs = [lead && `${lead} ${key}${place ? ` of ${place}` : ""}.`, isExported ? "" : `Export ${key} there.`];
-  const code = framework.words.provide(key, value);
+  const code = framework.words.provide(key, value, project);
   return [...needs, snippet(where, key, file ? specifierOf(root, file) : "", code)].filter(Boolean).join(" ");
 }
 
-function wrapIn({ name, from }: { name: string; from: string }, where: string, { root }: Project): string {
-  const code = `default ({ children }) => <${name} {...FILL_IN}>{children}</${name}>`;
+function wrapIn({ name, from }: { name: string; from: string }, where: string, { framework, root }: Project): string {
+  const code = framework.words.around?.(name) ?? `default ({ children }) => <${name} {...FILL_IN}>{children}</${name}>`;
   const specifier = path.isAbsolute(from) ? specifierOf(root, from) : from;
   return `It needs ${name}. ${snippet(where, name, specifier, code)}`;
 }

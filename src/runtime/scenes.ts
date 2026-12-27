@@ -154,7 +154,7 @@ export function resize(props: Props, key: string, size: number): Props {
 }
 
 /** `value` + `onChange`, `open` + `onOpenChange`, …: the parent holds the state, so a scene has to as well. */
-export function controlledProps(props: Props, set: (change: Props) => void): Props {
+export function controlledProps(props: Props, set: (change: Props) => void, events = ["onChange"]): Props {
   const handlers: Props = {};
   const control = (key: string, handler: string) => {
     const original = handlers[handler] ?? props[handler];
@@ -167,6 +167,6 @@ export function controlledProps(props: Props, set: (change: Props) => void): Pro
     };
   };
   for (const key of Object.keys(props)) control(key, `on${key.charAt(0).toUpperCase()}${key.slice(1)}Change`);
-  for (const key of ["checked", "value"]) control(key, "onChange");
+  for (const key of ["checked", "value"]) for (const event of events) control(key, event);
   return handlers;
 }
