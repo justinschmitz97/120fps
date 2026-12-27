@@ -127,6 +127,22 @@ export default function Card() {
           /^"Card must be used within Cards" at optional\/Card\.jsx:7 → Nothing here provides Needed of Card\.jsx\./,
         ),
       ],
+      worded: [
+        {
+          ...react(),
+          "Card.jsx": `${context}const Cards = createContext(null);
+export default function Card() {
+  const cards = useContext(Cards);
+  if (!(cards instanceof Map)) {
+    throw new Error("Card works only if it is inside of Cards");
+  }
+  return <p>{cards.size}</p>;
+}
+`,
+        },
+        "error",
+        expect.stringMatching(/ at worded\/Card\.jsx:6 → Nothing here provides Cards of Card\.jsx\./),
+      ],
       // The same message from a place that has its context.
       other: [
         {

@@ -29,7 +29,8 @@ export function createHost(options: ts.CompilerOptions, project: Project, overla
   const host = ts.createCompilerHost(options);
   const { getSourceFile, readFile, fileExists } = host;
   const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
-  const isInMarkup = (name: string) => !!markupOf(name) && !fileExists(name) && fileExists(markupOf(name));
+  const isInMarkup = (name: string) =>
+    !!markupOf(name) && fileExists(markupOf(name)) && ![name, `${markupOf(name)}.js`].some(fileExists);
   host.readFile = (name) => (isInMarkup(name) ? asModule(read(markupOf(name)) ?? "") : read(name));
   host.fileExists = (name) => fileExists(name) || isInMarkup(name);
   const cache = ts.createModuleResolutionCache(project.root, host.getCanonicalFileName, options);

@@ -110,7 +110,7 @@ export function contextAt(message: string, { file, line }: Location, project: Pr
     if (field) return subject === variable || failing.includes(`${variable}.${field}`);
     return (
       /\bthrow\b/.test(failing) &&
-      new RegExp(`\\b${variable}\\b`).test(/\bif\b/.test(failing) ? failing : `${lines[line - 2]} ${failing}`)
+      new RegExp(`\\b${variable}\\b`).test(/\bif\s*\(/.test(failing) ? failing : `${lines[line - 2]} ${failing}`)
     );
   };
   const [, ofClass] = /\bcontextType\s*=\s*([\w$]+)/.exec(source) ?? [];
