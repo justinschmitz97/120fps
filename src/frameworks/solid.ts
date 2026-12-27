@@ -1,14 +1,16 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import type { Plugin } from "vite";
-import { RUNTIME, source } from "../files.js";
+import { posix, RUNTIME, source, sourceFiles } from "../files.js";
+import { contextAt } from "../missing-provider.js";
 import { importPackage, installing, packageDirectory, readPackage } from "../packages.js";
 import { lineOf, nodesIn, parse } from "../syntax.js";
 import { UserError, type Bundle, type BundleInput, type Location, type Project } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { SOLID } from "./facts.js";
 import type { Framework } from "./index.js";
-import { react } from "./react.js";
+import { react, wrapIn } from "./react.js";
 
 const MEMO = "createMemo";
 
@@ -48,8 +50,10 @@ const h = elementsWith(solid.createComponent);`,
     },
   ],
   arrange: ({ shells, providers, data }) => [...providers, ...shells, ...data],
-  parentOf(...asked) {
-    const parent = react.parentOf?.(...asked);
+  parentOf(message, input, at) {
+    const own = react.parentOf?.(message, input, at);
+    const giver = !own && at && giverOf(message, at, input.project);
+    const parent = giver ? wrapIn(giver, input) : own;
     return parent && { ...parent, wrap: parent.wrap.replace("React.createElement(", "h(") };
   },
   shell(file, project) {
@@ -96,6 +100,17 @@ const h = elementsWith(solid.createComponent);`,
       `Call ${name} in a ${MEMO}, for a list in one for all rows: it keeps the result until something changes that it read.`,
   },
 };
+
+/** The component that gives a context its value, as a popover does for its parts. */
+function giverOf(message: string, at: Location, project: Project) {
+  const context = contextAt(message, at, project);
+  if (!context?.file) return;
+  for (const file of sourceFiles("**/*.{tsx,jsx}", project.root)) {
+    const [before = "", after] = readFileSync(file, "utf8").split(new RegExp(`<${context.key}(?:\\.Provider)?\\s`));
+    const name = after && before.match(/(?<=^export (?:default )?(?:function|const) )[A-Z]\w*/gm)?.at(-1);
+    if (name) return { name, file, from: posix(file) };
+  }
+}
 
 const JSX = "The JSX of";
 const ROW = "A row in";

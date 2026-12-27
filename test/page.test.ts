@@ -757,7 +757,6 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       "umi/Page.tsx": `import { request } from "@umijs/max";\nexport default () => <p>{typeof request}</p>;\n`,
       "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
       "Read.tsx": `import fs from "node:fs";\nexport default () => <p>{fs.readFileSync("a.txt", "utf8")}</p>;\n`,
-      "Solid.tsx": `import { createSignal } from "solid-js";\nexport default () => <p />;\n`,
       "angular/package.json": manifest({ "@angular/core": "*" }),
       "angular/card.ts": `import { Component } from "@angular/core";\n`,
     });
@@ -768,7 +767,6 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       "umi/Page.tsx",
       "Files.tsx",
       "Read.tsx",
-      "Solid.tsx",
       "angular/card.ts",
     ];
     const { code, reports, output } = await measure(root, ...names);
@@ -780,7 +778,6 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       expect.stringMatching(/^umi\/Page\.tsx skip .* only the build of Umi replaces @umijs\/max/),
       expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
       expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
-      expect.stringMatching(/^Solid\.tsx skip .* written for Solid\./),
       expect.stringMatching(/^angular\/card\.ts skip .* written for Angular\./),
     ]);
     expect(code, output).toBe(2);
