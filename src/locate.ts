@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import type { Stage } from "./browser.js";
-import { packageDirectory } from "./project.js";
+import { packageDirectory } from "./packages.js";
 import { elementsOf, functionNode, isItem, lineOf } from "./syntax.js";
-import type { Location } from "./types.js";
+import type { Bundle, Location } from "./types.js";
+
+type On = { bundle: Bundle };
 
 /** Functions carry their exact source, which places them in the output, with lines from zero, and so in the sources. */
-export function findCode({ bundle }: Stage, code: string, name?: string) {
+export function findCode({ bundle }: On, code: string, name?: string) {
   const scripts = [...bundle.assets].filter(([asset]) => asset.endsWith(".js"));
   const found = scripts.flatMap(([asset, text]) => {
     const parts = code ? text.toString().split(code).slice(0, -1) : [];
@@ -18,28 +19,28 @@ export function findCode({ bundle }: Stage, code: string, name?: string) {
     /(\w+)(\$\d+)? = [^\n]*$/.exec(before.slice(before.lastIndexOf("\n") + 1))?.[1] === name?.replace(/\$\d+$/, "");
   const [match, another] = found.length > 1 && name !== undefined ? found.filter(isNamed) : found.slice(0, 1);
   if (!match || another) return;
-  const [last, ...above] = match.before.split("\n").reverse();
-  return { asset: match.asset, line: above.length, at: bundle.locate(match.asset, above.length, last!.length) };
+  const [last = "", ...above] = match.before.split("\n").reverse();
+  return { asset: match.asset, line: above.length, at: bundle.locate(match.asset, above.length, last.length) };
 }
 
-export function locateCode(stage: Stage, code: string): Location | undefined {
+export function locateCode(stage: On, code: string): Location | undefined {
   const { at } = findCode(stage, code) ?? {};
   return at?.external ? undefined : at;
 }
 
-/** The innermost project frame of a stack trace from the page. */
-export function locateStack(stage: Stage, stack: string): Location | undefined {
-  for (const [, asset, line, column] of stack.matchAll(/http:\/\/localhost(\/[^\s:)]+):(\d+):(\d+)/g)) {
-    const found = stage.bundle.locate(asset!, Number(line) - 1, Number(column) - 1);
+export function locateStack(stage: On, stack: string): Location | undefined {
+  for (const [, asset = "", line, column] of stack.matchAll(/http:\/\/localhost(\/[^\s:)]+):(\d+):(\d+)/g)) {
+    const found = stage.bundle.locate(asset, Number(line) - 1, Number(column) - 1);
     if (found && !found.external) return found;
   }
 }
 
 /** The function that starts on this line with its last one, or all of a template or <script setup>. */
-export function functionAt({ bundle }: Stage, at: Location, name = ""): string {
+export function functionAt({ bundle }: On, at: Location, name = ""): string {
   const all = bundle.sourceOf(at.file).split("\n");
   const lines = all.slice(at.line - 1);
-  if (lines[0]?.startsWith("<template") || name.startsWith("The setup")) return lines.join("\n").split("\n</")[0]!;
+  if (lines[0]?.startsWith("<template") || name.startsWith("The setup"))
+    return lines.join("\n").replace(/\n<\/.*/s, "");
   const node = functionNode(bundle, at, name);
   return lines.slice(0, node ? lineOf(node, node.end) - at.line + 1 : 1).join("\n");
 }
@@ -50,7 +51,7 @@ export const lineIn = ({ file, line }: Location, source: string, index: number):
 });
 
 /** Where a template or JSX has this tag: in the component `owner`, or in the whole project. */
-export function findTags(bundle: Stage["bundle"], tag: string, owner?: Location) {
+export function findTags(bundle: Bundle, tag: string, owner?: Location) {
   if (!/^[\w.]+$/.test(tag)) return [];
   // The lower-case spelling of a single word is a native element.
   const kebab = tag.replace(/(?<=[a-z\d])(?=[A-Z])/g, "-").toLowerCase();
@@ -72,27 +73,27 @@ export function findTags(bundle: Stage["bundle"], tag: string, owner?: Location)
 
 /** As they are called on the page: `@click` is `onClick` there. Directives and the key are not among them. */
 export const attributesOf = (tag: string) =>
-  [...tag.matchAll(/\s(@?):?(?!v-|key=|ref=)([\w-]+)[\w.]*=/g)].map(([, at, name]) =>
-    at ? `on${name![0]!.toUpperCase()}${name!.slice(1)}` : name!,
+  [...tag.matchAll(/\s(@?):?(?!v-|key=|ref=)([\w-]+)[\w.]*=/g)].map(([, at, name = ""]) =>
+    at ? `on${name.charAt(0).toUpperCase()}${name.slice(1)}` : name,
   );
 
 /** The statement that brings a package or project file into the bundle; one that takes everything comes first. */
-export function findImport({ files, sourceOf }: Stage["bundle"], target: string) {
+export function findImport({ files, sourceOf }: Bundle, target: string) {
   const isTarget = (from: string) =>
     path.isAbsolute(target) ? path.parse(from).name === path.parse(target).name : `${from}/`.startsWith(`${target}/`);
   const found = files.flatMap((file) =>
-    [...sourceOf(file).matchAll(IMPORT)].flatMap(({ index, 0: statement, 1: clause, 2: from }) => {
+    [...sourceOf(file).matchAll(IMPORT)].flatMap(({ index, 0: statement, 1: clause, 2: from = "" }) => {
       const parts = (clause ?? "").split(/[{},]/).map((part) => part.trim());
-      const names = parts.filter((part) => part && !part.startsWith("type ")).map((part) => part.split(" as ").at(-1)!);
-      if (!isTarget(from!) || (clause && !names.length)) return [];
+      const names = parts.filter((part) => part && !part.startsWith("type ")).map((part) => part.replace(/.* as /, ""));
+      if (!isTarget(from) || (clause && !names.length)) return [];
       const at = lineIn({ file, line: 1 }, sourceOf(file), index + statement.length);
-      return [{ at, names, from: from!, takesAll: !!clause?.includes("*") }];
+      return [{ at, names, from, takesAll: !!clause?.includes("*") }];
     }),
   );
   return found.find(({ takesAll }) => takesAll) ?? found[0];
 }
 
-export function loadLess(statement: ReturnType<typeof findImport>, bundle: Stage["bundle"]): string {
+export function adviseLighterImport(statement: ReturnType<typeof findImport>, bundle: Bundle): string {
   const { at, names = [], from = "", takesAll } = statement ?? {};
   if (!at) return "Load it only when it is needed, with import().";
   // Of `z.object` the bundler already keeps only `object`.

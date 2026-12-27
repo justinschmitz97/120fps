@@ -1,0 +1,156 @@
+import { HangError, type Stage } from "./browser.js";
+import { isSamePlace, looksChanged } from "./compare.js";
+import type { Work } from "./diagnose.js";
+import { DEFAULT_BUDGETS, FAR_TOO_SLOW, relevantMs, RETRIED } from "./limits.js";
+import { locateStack } from "./locate.js";
+import { missingParent } from "./missing-provider.js";
+import { spreadOf, summarize } from "./samples.js";
+import { ENDLESS_LOOP, type Budgets, type MetricKind, type Overlay, type Report } from "./types.js";
+import { toMetric, type Sampled } from "./verdict.js";
+
+export const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction: 5 };
+const WARMUP_ROUNDS = 2;
+const PHASE_LIMIT_MS = 4000;
+
+export type Measured = Work & Sampled;
+
+export const unmount = (stage: Stage) => stage.step("unmount");
+export const remount = (stage: Stage) => unmount(stage).then(() => render(stage));
+const render = (stage: Stage) => stage.step("render", stage.scene);
+
+export const RENDERS: Omit<Measured, "after" | "before">[] = [
+  { kind: "mount", name: "mount", prepare: unmount, work: render },
+  { kind: "update", name: "update", prepare: remount, work: (stage) => stage.step("update") },
+];
+
+/** The component as it is and, when asked to compare, as it was: measured side by side. */
+export class Versions {
+  constructor(
+    public current: Stage,
+    public before: Stage | undefined,
+    readonly budgets: Partial<Budgets>,
+    readonly report: Report,
+    private readonly changes?: Overlay,
+  ) {}
+
+  readonly budgetOf = (kind: MetricKind) => this.budgets[kind] ?? DEFAULT_BUDGETS[kind];
+  /** Where the old version had a file that is somewhere else by now. */
+  readonly origin = (file: string) => this.changes?.origin(file) ?? file;
+
+  /** Both in turns, so that a busy moment of the machine hits both. */
+  sides(round = 0): Stage[] {
+    if (!this.before) return [this.current];
+    return round % 2 ? [this.before, this.current] : [this.current, this.before];
+  }
+
+  async replace(stage: Stage): Promise<Stage> {
+    const fresh = await stage.reopen();
+    if (stage === this.before) this.before = fresh;
+    else this.current = fresh;
+    return fresh;
+  }
+
+  async replaceAll(): Promise<void> {
+    for (const stage of this.sides()) await this.replace(stage);
+  }
+
+  async sample(one: Measured): Promise<void> {
+    const deadline = Date.now() + PHASE_LIMIT_MS;
+    const needed = this.before ? 5 : 3;
+    const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS.mount);
+    for (let round = -WARMUP_ROUNDS; isGoing(round) && !this.isClear(one); round++)
+      for (const stage of this.sides(round)) {
+        if ((await one.prepare(stage)) === false) continue;
+        const cost = await stage.cost(() => one.work(stage));
+        if (round >= 0 || (!this.before && cost.total > FAR_TOO_SLOW))
+          one[stage === this.current ? "after" : "before"].push(cost);
+      }
+  }
+
+  /** So far from its budget that another round would change nothing. */
+  isClear({ kind, after }: Measured): boolean {
+    if (this.before) return false;
+    if (after.length < 3) return after.some(({ total }) => total > FAR_TOO_SLOW);
+    const budget = this.budgetOf(kind);
+    // The first interaction runs cold.
+    const warm = after.slice(Number(kind === "interaction"));
+    const { total } = summarize(warm);
+    const isFar = total > budget * 2 || (kind === "interaction" && total < budget / 4);
+    return total < relevantMs(budget) / 2 || (isFar && warm.length > 2 && spreadOf(warm) < Math.max(1, total / 10));
+  }
+
+  private async resample(one: Measured): Promise<Pick<Measured, "after" | "before">> {
+    const again: Measured = { ...one, after: [], before: [] };
+    try {
+      await this.sample(again);
+      return again;
+    } catch (error) {
+      if (!(error instanceof HangError)) throw error;
+      await this.replaceAll();
+      return { after: [], before: [] };
+    }
+  }
+
+  /** Looks twice at what decides the verdict: at what seems to have changed, and at what is not far over its budget. */
+  async confirm(measured: Measured[]): Promise<void> {
+    const suspects = measured.filter(({ after, before }) => looksChanged(after, before));
+    // Two pages with the same code can differ, so a change has to show up again on new ones, whose samples replace the first.
+    if (suspects.length) await this.replaceAll();
+    for (const suspect of suspects) {
+      const { after, before } = await this.resample(suspect);
+      if (after.length && before.length) Object.assign(suspect, { after, before });
+      else
+        this.report.notes.push(`${suspect.name} could not be measured a second time, so its change is not confirmed.`);
+    }
+    // A busy moment of the machine only ever adds time, so of several numbers over the limit the lowest is the best one.
+    for (const one of measured.filter((one) => !suspects.includes(one)))
+      for (const times of RETRIED) {
+        const { total, budget, fails, change } = toMetric(one, this.budgets);
+        if (!fails || change === "slower" || total > budget * times) break;
+        const again = await this.resample(one);
+        if (again.after.length && summarize(again.after).total < total) Object.assign(one, again);
+      }
+  }
+
+  /** Errors the old version throws as well are not the change's fault. */
+  async reportErrors(metric: string): Promise<void> {
+    const { notes, findings } = this.report;
+    const thrownBy = async (stage: Stage) =>
+      (await stage.takeErrors()).map(({ message, stack }) => ({ message, at: locateStack(stage, stack) }));
+    const known = this.before ? await thrownBy(this.before) : [];
+    const error = (await thrownBy(this.current)).find(
+      (one) => !known.some((old) => old.message === one.message && isSamePlace(one, old, this.origin)),
+    );
+    if (!error) return;
+    const { message, at } = error;
+    const useless = "so its number is not usable";
+    if (missingParent(message).name) notes.push(`${metric} needs what the app has around it, ${useless}: ${message}`);
+    // Forms and clients check what they get, and that was made up.
+    else if (/\binvalid|\bmust be\b|\bis required\b/i.test(message))
+      notes.push(`${metric} does not accept the made-up values, ${useless}. Give it real ones with --init: ${message}`);
+    else if (!at)
+      notes.push(`${metric} throws inside a library, maybe since the app around it is missing, ${useless}: ${message}`);
+    else {
+      const fix = "Fix the exception; the numbers for this step are not usable.";
+      const title = `${metric} throws: ${message || "an error without a message"}`;
+      findings.push({ id: "error", metric, ms: 0, title, fix, at });
+    }
+  }
+
+  /** The page is stuck, so it is replaced; a second try under the debugger shows where it loops. */
+  async reportHang({ name, prepare, work }: Measured, old: Stage | null = this.before ?? null): Promise<void> {
+    const attempt = async (stage: Stage) => {
+      if ((await prepare(stage)) !== false) await work(stage);
+    };
+    await this.replace(this.current);
+    const thrown = old && (await attempt(old).catch((error: unknown) => error));
+    if (old && thrown instanceof HangError) {
+      await this.replace(old);
+      return void this.report.notes.push(`${name} takes over 15 s or never ends, in the old version too.`);
+    }
+    const at = await this.current.stuckAt(() => attempt(this.current));
+    const title = `${name} takes over 15 s or never ends`;
+    this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix: ENDLESS_LOOP, at });
+    await this.replace(this.current);
+  }
+}

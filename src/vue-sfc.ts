@@ -1,9 +1,11 @@
 import { createRequire } from "node:module";
 import ts = require("typescript");
-import { captured, packageDirectory } from "./project.js";
+import { captured } from "./files.js";
+import { packageDirectory } from "./packages.js";
 import { UserError } from "./types.js";
 
 type Text = { content: string };
+
 interface TemplateNode {
   tag?: string;
   /** Without a value: `<slot v-if="…">` or `<slot :name="…">`, which say `arg` and `exp` instead. */
@@ -152,7 +154,6 @@ function optionOf(options: ts.Expression | undefined, key: string): ts.Expressio
   return fields.find(({ name }) => name.getText() === key)?.initializer;
 }
 
-/** `String`, `[String, Number]` or `Array as PropType<Row[]>`. */
 function runtimeType(type: ts.Expression | undefined): string {
   if (!type) return "any";
   if (ts.isAsExpression(type))

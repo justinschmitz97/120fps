@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { filesIn } from "./env.js";
-import { captured, findEntry, findPage, findPreview, localImports, posix, setupName, type Project } from "./project.js";
+import { findEntry, findPreview, localImports } from "./entry.js";
+import type { Project } from "./types.js";
 import { vueWrapper } from "./vue-sfc.js";
 
 /** The app's theme providers, and whether they need nothing that only the running app knows. */
@@ -10,8 +10,7 @@ export type Themes = Map<ts.JsxOpeningElement, boolean>;
 const PROVIDER = /(Providers?|Router|Theme|Store|Context)$/;
 /** Styles for the whole page that libraries like styled-components and MUI render as an element. */
 const GLOBAL_STYLES = /^(CssBaseline|\w*(Global|Base|Normalize|Reset)(Styles?|Css|CSS))$/;
-const SYNTAX_ONLY: ts.CompilerOptions = { allowJs: true, noResolve: true, noLib: true, types: [] };
-const ATTRIBUTE = /^(class|className|lang|dir|data-[\w-]+)$/;
+export const SYNTAX_ONLY: ts.CompilerOptions = { allowJs: true, noResolve: true, noLib: true, types: [] };
 
 /** Reads the providers around the app's root: for its entry file and what that imports, a module that wraps any component. */
 export function findAppShell(project: Project): { shell?: Map<string, string>; themes: Themes } {
@@ -39,92 +38,9 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
   return { ...(sources.size && { shell: sources }), themes };
 }
 
-/** A module that gives `<html>` and `<body>` what `index.html`, the root layout or `_document` write on them. When its other code may fail, `without` tells the user so. */
-export function findDocumentAttributes(project: Project, notes: string[], component: string) {
-  const page = findPage(project);
-  const pattern = "{,src/}{app/{,*/,*/*/}layout,pages/_document}.{tsx,jsx,js}";
-  const layouts = filesIn(project.root, pattern);
-  const isAround = (layout: string) => component.startsWith(path.dirname(layout) + path.sep);
-  const rankOf = (layout: string) => (isAround(layout) ? -layout.length : layout.length);
-  layouts.sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
-  const files = [page ?? [], layouts, findEntry(project) ?? []].flat();
-  const hidden = /<!--[^]*?-->|<script\b[^>]*[^/]>[^]*?<\/script>/g;
-  const texts = new Map(files.map((file) => [file, readFileSync(file, "utf8").replace(hidden, "")]));
-  const sheet = /<link\b(?=[^>]*(?:stylesheet|fonts\.googleapis\.com\/\w))[^>]*?href=["']((?:https?:)?\/\/[^"'?]+)/g;
-  const remote = [...new Set(captured([...texts.values()].join(), sheet))].join(", ");
-  if (remote)
-    notes.push(
-      `There is no network while measuring, so these stylesheets are missing: ${remote}. To include them, install them as packages and import them.`,
-    );
-  const tags = /<(html|body)\s((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
-  const blocks = [...(texts.get(page!) ?? "").matchAll(tags)].map(([, tag, written]) => {
-    // Placeholders are filled by the server or the bundler.
-    const pairs = written!.matchAll(/([\w-]+)=(?:(["'])((?:(?!\2|<%|\{\{|%\w+%)[^])*)\2|([^\s"'%<{]+))/g);
-    const attributes = Object.fromEntries([...pairs].map(([, name, , quoted, bare]) => [name, quoted ?? bare]));
-    return `__put("${tag}", ${JSON.stringify(attributes)});`;
-  });
-  const top = new Set<ts.Statement>();
-  const roots = [...texts].filter(([file, text]) => /\.[jt]sx?$/.test(file) && /<(html|Html|body)\b/.test(text));
-  const relative = (file: string) => posix(path.relative(project.root, file));
-  for (const [file] of roots) {
-    const program = ts.createProgram([file], SYNTAX_ONLY);
-    const [tree, checker] = [program.getSourceFile(file)!, program.getTypeChecker()];
-    const visit = (node: ts.Node) => {
-      node.forEachChild(visit);
-      if (!ts.isJsxOpeningLikeElement(node)) return;
-      const tag = node.tagName.getText().toLowerCase();
-      if (tag !== "html" && tag !== "body") return;
-      const body = ts.findAncestor(node, ts.isFunctionLike)?.getChildren().find(ts.isBlock);
-      // A hook's answer is there only while the app renders.
-      const isOwn = (one: ts.Statement) => ts.isVariableStatement(one) && !/\buse([A-Z]\w*)?\(/.test(one.getText());
-      const scope = [...tree.statements, ...(body?.statements.filter(isOwn) ?? [])];
-      // Of `cn("a", isDark && "dark")` the first part is known.
-      const known = (value: ts.Node): ts.Node[] => {
-        if (declarationsFor([value], scope, checker)) return [value];
-        if (ts.isArrayLiteralExpression(value)) return value.elements.flatMap(known);
-        const callee = ts.isCallExpression(value) ? value.expression.getText() : "";
-        // `["a", isDark && "dark"].filter(Boolean).join(" ")`
-        if (/\.(filter|join)$/.test(callee)) return known(value.getChildAt(0).getChildAt(0));
-        if (ts.isCallExpression(value) && /^(cn|cx|clsx|class[nN]ames|tw(Merge|Join))$/.test(callee))
-          return value.arguments.flatMap(known);
-        if (!ts.isTemplateExpression(value)) return [];
-        return [value.head, ...value.templateSpans.flatMap((span) => [span.expression, span.literal])].flatMap(known);
-      };
-      for (const attribute of node.attributes.properties) {
-        const name = ts.isJsxSpreadAttribute(attribute) ? "" : attribute.name.getText();
-        const given = ts.isJsxSpreadAttribute(attribute) ? attribute.expression : attribute.initializer;
-        const value = given && ts.isJsxExpression(given) ? given.expression : given;
-        if (!value || (name && !ATTRIBUTE.test(name))) continue;
-        const parts = known(value);
-        const isWhole = parts[0] === value;
-        // Half of a language or of a theme's name would be a wrong one.
-        if (!parts.length || (!isWhole && !name.startsWith("class"))) continue;
-        const needed = declarationsFor(parts, scope, checker)!;
-        for (const statement of needed) if (statement.parent === tree) top.add(statement);
-        const inside = needed.filter((statement) => statement.parent !== tree).map((statement) => statement.getText());
-        const code = parts.map((one) => (ts.isTemplateLiteralToken(one) ? JSON.stringify(one.text) : one.getText()));
-        const joined = isWhole ? code[0] : `[${code.join()}].filter((part) => typeof part === "string").join(" ")`;
-        const object = name ? `{ "${name}": ${joined} }` : joined;
-        const failed = `Measured without what ${relative(file)} writes on <${tag}>${name && ` as ${name}`}, which fails here. If it matters, set it in ${setupName(project)}.`;
-        blocks.push(
-          `try {\n${inside.join("\n")}\n__put("${tag}", ${object});\n} catch (error) { __fps.notes.push(${JSON.stringify(failed)} + " " + error.message); }`,
-        );
-      }
-    };
-    visit(tree);
-    if (blocks.length && roots.length > 1 && !isAround(file))
-      notes.push(`Of ${roots.length} files that write <html> or <body>, ${relative(file)} is the one used here.`);
-    if (blocks.length) break;
-  }
-  if (!blocks.length) return;
-  const statements = [...top].map((statement) => statement.getText());
-  const put = `const __put = (tag, attributes) => { for (const [name, value] of Object.entries(attributes)) if (${ATTRIBUTE}.test(name) && /^(string|number)$/.test(typeof value)) document.querySelector(tag).setAttribute(name.replace("className", "class"), value); };`;
-  // In the folder of the last file read, so that the layout's relative imports resolve.
-  const from = [...top][0]?.getSourceFile().fileName ?? project.appRoot + "/index.html";
-  const id = posix(path.join(path.dirname(from), "120fps.tsx"));
-  const without = `Measured without what ${relative(from)} writes on <html> and <body>, since that does not run in a browser.`;
-  return { id, source: [...statements, put, ...blocks].join("\n"), without: top.size ? without : undefined };
-}
+export const bodyAround = (node: ts.Node): ts.Statement[] => [
+  ...(ts.findAncestor(node, ts.isFunctionLike)?.getChildren().find(ts.isBlock)?.statements ?? []),
+];
 
 /** `present` has the providers that files further out already bring. */
 function reactShell(
@@ -141,8 +57,7 @@ function reactShell(
   const sheets = globalStyles(tree).filter((element) => !present.has(element.tagName.getText()));
   const [first] = [...chain, ...sheets];
   if (!first) return;
-  const body = ts.findAncestor(first, ts.isFunctionLike)?.getChildren().find(ts.isBlock);
-  const scope = [...tree.statements, ...(body?.statements.filter(ts.isVariableStatement) ?? [])];
+  const scope = [...tree.statements, ...bodyAround(first).filter(ts.isVariableStatement)];
   // What depends on the entry's own function, like its parameters or an await, cannot be carried over.
   const isUsable = (node: ts.Node) => !!declarationsFor([node], scope, checker);
   const usable = chain.filter(isUsable);
@@ -154,7 +69,7 @@ function reactShell(
   if (!usable.length && !usableSheets.length) return;
   const all = [...usable, ...usableSheets];
   for (const element of all) present.add(element.tagName.getText());
-  const included = declarationsFor(all, scope, checker)!;
+  const included = declarationsFor(all, scope, checker) ?? [];
   const content = `${usableSheets.map((element) => element.getText()).join("")}{children}`;
   const textOf = (isTop: boolean) =>
     included
@@ -220,14 +135,23 @@ function vueShell(tree: ts.SourceFile, checker: ts.TypeChecker): string | undefi
   };
   visit(tree);
   if (!calls.length) return;
-  const top = declarationsFor(used, scope, checker)!.map((statement) => statement.getText());
+  const top = (declarationsFor(used, scope, checker) ?? []).map((statement) => statement.getText());
   return `${top.join("\n")}\nexport const __wrap = (app) => {\n${calls.join("\n")}\n};`;
 }
 
 const BROWSER_GLOBALS = /^(undefined|window|document|localStorage|sessionStorage|navigator|location|matchMedia)$/;
 
+/** The name of a declaration, a field or an element of HTML refers to nothing. */
+function isOnlyName(node: ts.Identifier): boolean {
+  const { parent, text } = node;
+  if (ts.isShorthandPropertyAssignment(parent)) return false;
+  if ((parent as ts.NamedDeclaration).name === node) return true;
+  if (ts.isBindingElement(parent)) return parent.propertyName === node;
+  return (ts.isJsxOpeningLikeElement(parent) || ts.isJsxClosingElement(parent)) && /^[a-z]/.test(text);
+}
+
 /** The statements that declare what `nodes` use, and what these use in turn; undefined when something comes from elsewhere. */
-function declarationsFor(
+export function declarationsFor(
   nodes: readonly ts.Node[],
   scope: ts.Statement[],
   checker: ts.TypeChecker,
@@ -237,13 +161,9 @@ function declarationsFor(
     const isAvailable = (node: ts.Node): boolean => {
       if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return true;
       if (!ts.isIdentifier(node)) return !ts.forEachChild(node, (child) => !isAvailable(child));
+      if (isOnlyName(node)) return true;
       const { parent, text } = node;
-      const isShorthand = ts.isShorthandPropertyAssignment(parent);
-      const isTag = ts.isJsxOpeningLikeElement(parent) || ts.isJsxClosingElement(parent);
-      // The name of a declaration, a field or an element of HTML refers to nothing.
-      if ((parent as ts.NamedDeclaration).name === node && !isShorthand) return true;
-      if ((ts.isBindingElement(parent) && parent.propertyName === node) || (isTag && /^[a-z]/.test(text))) return true;
-      const symbol = isShorthand
+      const symbol = ts.isShorthandPropertyAssignment(parent)
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(node);
       const [declaration] = symbol?.declarations ?? [];

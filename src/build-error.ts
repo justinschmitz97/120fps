@@ -1,0 +1,128 @@
+import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import { contentOf, filesIn, pathIn, pathOf, posix } from "./files.js";
+import { installing } from "./packages.js";
+import { mappedPaths } from "./project.js";
+import { UserError, type BundleInput, type Location, type Project } from "./types.js";
+
+interface BuildError extends Error {
+  id?: string;
+  loc?: { line: number };
+}
+
+export const plainText = (error: unknown) =>
+  stripVTControlCharacters(String((error as Error | undefined)?.message ?? error));
+
+const NO_REASON = /:undefined:\w+$|^((Build|Transform) failed with|\[plugin [^\]]+\]( .*\.\w+(\?\S*)?(:\d+)*)?$)/;
+
+export function reasonOf(error: unknown, { root }: Project): string {
+  const lines = plainText(error)
+    .replace(/^[^]*\nCaused by:/, "")
+    .split("\n")
+    .map((line) => line.trim());
+  const reason = lines.find((line) => line && !NO_REASON.test(line)) ?? "";
+  // The importer is a copy of the config that Vite deletes, under another name in every run.
+  return reason
+    .replace(/^((\w*Error: )|\[[^\]]+\]\s*)+/, "")
+    .replace(/ imported from .*\.timestamp-.*$/, "")
+    .replaceAll(root + path.sep, "")
+    .replaceAll(`${posix(root)}/`, "");
+}
+
+/** The first line of the file that has one of these texts, or 0. */
+const lineOf = (file: string, texts: string[]) =>
+  (contentOf(pathOf(file)) ?? "").split("\n").findIndex((line) => texts.some((text) => line.includes(text))) + 1;
+
+/** Vite logs who imports a missing stylesheet; the error it throws next names neither. */
+export function failOnMissingSheet(logged: string, project: Project): void {
+  const [, specifier, directory] = plainText(logged).match(/resolve `@import "(.+)"` from (.+)/) ?? [];
+  if (!specifier || !directory) return;
+  const error = unresolvedImport(specifier, filesIn(directory, "*.{css,s[ac]ss,less,vue}"), project);
+  const importer = pathIn(project.root, error.details.at?.file ?? directory);
+  throw Object.assign(error, { message: `${importer}: ${error.message}` });
+}
+
+export function unresolvedImport(specifier: string, importers: string[], project: Project): UserError {
+  const quoted = [`"${specifier}"`, `'${specifier}'`];
+  const file = importers.map(pathOf).find((id) => path.isAbsolute(id) && lineOf(id, quoted));
+  const at = file && { file, line: lineOf(file, quoted) };
+  const question = at ? ". Is it installed, generated or built?" : " from this package. Is it installed?";
+  const [mapped] = file && specifier[0] !== "." ? mappedPaths(specifier, file) : [];
+  // With nothing but a baseUrl, every package counts as mapped onto its own name.
+  const isMapped = mapped && !posix(mapped).endsWith(`/${specifier}`);
+  return new UserError(`"${specifier}" does not resolve${question}`, {
+    ...(at && { at }),
+    ...installing(specifier, project, file && path.dirname(file)),
+    ...(isMapped && { fix: `tsconfig.json maps it to ${pathIn(project.root, mapped)}, which does not exist.` }),
+  });
+}
+
+export function explain(error: unknown, input: BundleInput): UserError {
+  // Rolldown hands on what a plugin threw in a list of its own.
+  const errors = [error, ...((error as { errors?: unknown[] }).errors ?? [])] as BuildError[];
+  const thrown = errors.find((candidate) => candidate instanceof UserError);
+  // Rollup puts the plugin in front of the message and the file below it.
+  if (thrown) return Object.assign(thrown, { message: reasonOf(thrown, input.project) });
+  return explainText(plainText(error), input) ?? explainSource(error, errors, input.project);
+}
+
+function explainText(text: string, { project, file }: BundleInput): UserError | undefined {
+  const [, extended] =
+    text.match(/failed to resolve "extends":"([^"]+)"|Failed to load tsconfig '([^']+)'/)?.filter(Boolean) ?? [];
+  if (extended)
+    return new UserError(`The tsconfig.json needs ${extended}, which does not exist.`, {
+      fix: extended.includes(".nuxt/")
+        ? "Run: npx nuxt prepare"
+        : "Run the script that writes it, like the project's postinstall.",
+    });
+  const [, missing, importer = file] =
+    text.match(/Could not resolve ['"]([^'"]+)['"](?: (?:from|in) ['"]?([^\s'"]+))?/i) ??
+    text.match(/find stylesheet to import[^]*?["']([^"'\n]+)["'][^]*?\n +(\S.*\.s[ac]ss) \d/) ??
+    [];
+  if (missing) return unresolvedImport(missing, [path.resolve(importer)], project);
+  const [, command, written = ""] = text.match(/Command failed: (.+)([^]*?)(?=\n +at |$)/) ?? [];
+  if (!command) return;
+  // The reason comes last; cmd.exe needs two lines for it.
+  const reason = written.trim().split(/\s*\n/).slice(-2).join(" ");
+  const message = `A command that your build runs failed: ${command}${reason && `. ${reason}`}`;
+  return new UserError(message, { kind: "setup", fix: `Run it in your project folder to see more: ${command}` });
+}
+
+const DEFINE =
+  "Define it, or load the file that does with additionalData: css.preprocessorOptions.scss in vite.config (under vite in nuxt.config), sassOptions in next.config.";
+const MISSING_PACKAGE = /(?:dependency|plugin) "([^"]+)".*not (?:found|installed)|Cannot find package '([^']+)'/;
+
+function explainSource(error: unknown, errors: BuildError[], project: Project): UserError {
+  const text = plainText(error);
+  const reason = reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "");
+  const sheet = errors.find(({ id }) => /\.(css|s[ac]ss|less)$/.test(id ?? ""))?.id;
+  const at = placeOf(text, errors, project) ?? (sheet && lineInSheet(sheet, reason));
+  // Sass only marks the name, under the line that uses it.
+  const [, used = "", indent = "", mark = ""] =
+    text.match(/Undefined variable\.[^]*?\d+ [│|](.*)\n *[│|]( *)(\^+)/) ?? [];
+  const variable = used.slice(indent.length, indent.length + mark.length);
+  const wanted = reason.match(MISSING_PACKAGE)?.slice(1).find(Boolean);
+  return new UserError(`Build failed: ${variable ? `Sass does not know ${variable}.` : reason}`, {
+    ...(at && { at }),
+    ...(sheet && { fix: variable ? DEFINE : "Correct the stylesheet, then measure again." }),
+    ...(wanted && installing(wanted, project)),
+  });
+}
+
+/** Plugins name the place; Rolldown, Sass and PostCSS only have it in the text. */
+function placeOf(text: string, errors: BuildError[], project: Project): Location | undefined {
+  const placed = errors.find(({ id, loc }) => id && loc?.line);
+  const [, file = placed?.id, line = placed?.loc?.line] =
+    text.match(/\[ ([^\]\n]+?):(\d+):\d+ \]/) ??
+    text.match(/^\s*(\S.*\.(?:s[ac]ss|vue)) (\d+):\d+ /m) ??
+    text.match(/(\S+\.(?:css|less)):(\d+):\d+: /) ??
+    [];
+  // Escaped like this, it is a module of ours or of a plugin.
+  if (file && !file.startsWith("\\0")) return { file: path.resolve(project.root, pathOf(file)), line: Number(line) };
+}
+
+/** A stylesheet's error often has no line: the name it complains about leads there. */
+function lineInSheet(sheet: string, reason: string): Location {
+  const [, ...named] = reason.match(/(?:^|\s)[`'"]([^`'"]+)[`'"]/) ?? [];
+  return { file: path.resolve(pathOf(sheet)), line: lineOf(sheet, named) || 1 };
+}

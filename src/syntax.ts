@@ -1,11 +1,10 @@
 import ts = require("typescript");
-import type { Stage } from "./browser.js";
-import type { Location } from "./types.js";
+import type { Bundle, Location } from "./types.js";
 
-type Bundle = Stage["bundle"];
 type Element = ts.JsxOpeningLikeElement;
 
 const answers = new WeakMap<Bundle, Map<string, unknown>>();
+
 /** Thousands of frames of a profile ask the same about the few files of a bundle. */
 export function once<Answer>(bundle: Bundle, question: string, find: () => Answer): Answer {
   const known = answers.get(bundle) ?? new Map<string, unknown>();
@@ -14,7 +13,6 @@ export function once<Answer>(bundle: Bundle, question: string, find: () => Answe
   return known.get(question) as Answer;
 }
 
-/** Of a .vue file only the scripts, on their own lines. */
 export function parseText(file: string, text: string): ts.SourceFile {
   const outside = file.endsWith(".vue") ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
   const code = text.replace(outside, (part) => part.replace(/./g, " "));
@@ -47,7 +45,7 @@ export function functionNode(bundle: Bundle, { file, line }: Location, name = ""
   return found.find((node) => node.name?.getText() === name.split(".").at(-1)) ?? found[0];
 }
 
-const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())![0];
+const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())?.[0] ?? "";
 
 /** What a function is kept under or handed to, itself first: `total` and `computed` for a computed property. */
 export function rolesOf(node: ts.Node): string[] {

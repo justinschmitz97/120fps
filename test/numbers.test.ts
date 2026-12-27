@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import { bytesOf } from "../src/browser.js";
 import { looksChanged, withStatus } from "../src/compare.js";
-import { mergeFindings, toMetric } from "../src/measure.js";
+import { bytesOf } from "../src/memory.js";
 import { closeCalls } from "../src/report.js";
 import type { Finding } from "../src/types.js";
+import { mergeFindings, toMetric } from "../src/verdict.js";
 
 // The rules that no run shows for certain, since its numbers differ from those of the next one.
 
