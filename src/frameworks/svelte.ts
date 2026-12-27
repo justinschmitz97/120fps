@@ -105,7 +105,7 @@ export const svelte: Framework = {
     const isScript = [...source.matchAll(SCRIPT)].some(
       ({ index, 0: text }) => start >= index && start < index + text.length,
     );
-    if (!name && isReactive(source.slice(0, start) + line))
+    if (!name && isScript && isReactive(source.slice(0, start) + line, source))
       return { name: `A reactive statement in ${base}`, at, kind: "reactive statement" };
     if (name || isScript) return;
     if (/\bon:?\w+=\{[^}]*=>/.test(line)) return { name: `A handler in the markup of ${base}`, at, kind: "callback" };
@@ -129,8 +129,10 @@ export const svelte: Framework = {
   },
 };
 
-/** Whether its last line begins with `$:`, or stands in a `$: { … }` that is still open. */
-function isReactive(text: string): boolean {
+/** Whether its last line begins with `$:`, or stands in a `$: { … }` that is still open. The function that the compiler makes of one begins on the line before, where nobody wrote a function. */
+function isReactive(text: string, source: string): boolean {
+  const line = text.slice(text.lastIndexOf("\n") + 1);
+  if (!/=>|\bfunction\b/.test(line)) return /^[ \t]*\$:/m.test(source);
   const [statement] = /^[ \t]*\$:(?![^]*\n[ \t]*\$:)[^]*/m.exec(text) ?? [];
   if (!statement) return false;
   const count = (bracket: RegExp) => statement.match(bracket)?.length ?? 0;

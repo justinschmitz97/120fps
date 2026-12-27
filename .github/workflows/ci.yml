@@ -46,6 +46,7 @@ jobs:
           - react-router
           - preact-vite
           - webpack-react
+          - svelte
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -57,6 +58,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
       - run: pnpm test:frameworks
+        env:
+          PROJECT: ${{ matrix.project }}
+      # The tests of a framework take its packages from its project.
+      - run: npm ci --prefix test/frameworks/$PROJECT && pnpm exec vitest run $PROJECT
+        if: matrix.project == 'svelte'
         env:
           PROJECT: ${{ matrix.project }}
 

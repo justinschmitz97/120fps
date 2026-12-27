@@ -8,7 +8,7 @@
 - no target: compares components changed since `--vs` ref, default `HEAD`
 - tests, stories, sidecars, setup files: left out unless only such are named
   - their number is named in the first report's notes
-- `.svelte`, `.astro` in folders, globs and changes: listed as `skip`
+- `.astro` in folders, globs and changes: listed as `skip`
 - skipped unless named as file: `__tests__`, `__mocks__`, `node_modules`,
   `.next`, `.nuxt`, `build`, `dist`, `coverage` outside `src`, `app`,
   `components`

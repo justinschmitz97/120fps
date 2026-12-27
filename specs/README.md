@@ -12,18 +12,21 @@ covering it; delete removed behavior from spec.
 | [measuring](measuring.md) | `measure.ts`, `load.ts`, `try-scenes.ts`, `failure.ts`, `describe-scene.ts`, `browser.ts`, `launch.ts`, `network.ts`, `progress.ts`, `memory.ts`, `versions.ts`, `samples.ts`, `interact.ts`, `interactions.ts`, `runtime/` |
 | [findings](findings.md) | `limits.ts`, `verdict.ts`, `causes.ts`, `diagnose.ts`, `advice.ts`, `heavy-parts.ts`, `own-options.ts`, `renders.ts`, `profile.ts`, `locate.ts`, `syntax.ts`, `checks.ts`, `scaling.ts`, `leaks.ts` |
 | [comparing](comparing.md) | `compare.ts`, `renamed.ts`, `changes.ts`, `component-files.ts`, `import-graph.ts`, `git.ts` |
+| [svelte](svelte.md) | `frameworks/svelte.ts`, `svelte-props.ts`, `svelte-kit.ts`, `svelte-shell.ts`, `runtime/svelte.ts`, `runtime/svelte-context.ts` |
 
 ## limits
 
 - needs: Node ≥ 22.12, installed dependencies, `package.json`
   - `--vs` | no target: git repository with commit
-- supported: React ≥ 16, Preact, Vue 3
-  - refused: Vue 2
+- supported: React ≥ 16, Preact, Vue 3, Svelte 5
+  - refused: Vue 2, Svelte ≤ 4
   - Yarn Plug'n'Play: only as dev dependency, started by Yarn; tried with
     React, Vue, Vite and Tailwind 4, not with Next.js, Nuxt
-  - skipped: Svelte, Solid, Astro, Angular, Lit components
+  - skipped: Solid, Astro, Angular, Lit components
   - Vue: no finding for effects that set state
   - Preact: no findings about renders
+  - Svelte: update = changed data, since no component runs again; no findings
+    about effects and derived values that run for nothing
 - browser only, skipped: async server components, server-only code, Node.js code
 - no network, no login: stub `fetch` | session in setup file
 - Umi: no own support; runtime config, like theme, not applied

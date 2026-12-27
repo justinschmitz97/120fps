@@ -1,0 +1,500 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  byName,
+  causes,
+  commitAll,
+  installed,
+  lineOf,
+  manifest,
+  measure,
+  reasons,
+  run,
+  shown,
+  tempDir,
+  write,
+  type Files,
+} from "./files.js";
+import type { Report } from "../src/types.js";
+
+const PROJECT = path.join(import.meta.dirname, "frameworks/svelte");
+const PACKAGES = path.join(PROJECT, "node_modules");
+const isInstalled = existsSync(path.join(PACKAGES, "svelte"));
+
+/** Long enough to be the cause on any machine. */
+const WORK = `export function work(n: number) {
+  for (let i = 0; i < 1e6; i++) n = (n * 31 + i) % 1000003;
+  return n;
+}
+`;
+
+/** With the packages of the project next to this file; \`left\`: those it does not have. */
+function project(files: Files, dependencies: Files = {}, left: string[] = []): string {
+  const root = tempDir({ "package.json": manifest({ svelte: "*", ...dependencies }), "work.ts": WORK, ...files });
+  const link = (name: string) =>
+    symlinkSync(path.join(PACKAGES, name), path.join(root, "node_modules", name), "junction");
+  mkdirSync(path.join(root, "node_modules", "@sveltejs"), { recursive: true });
+  const names = readdirSync(PACKAGES).filter((name) => !/^(\.|\$app$|@sveltejs$)/.test(name));
+  const own = readdirSync(path.join(PACKAGES, "@sveltejs")).map((name) => `@sveltejs/${name}`);
+  for (const name of [...names, ...own])
+    if (!left.includes(name) && !existsSync(path.join(root, "node_modules", name))) link(name);
+  return root;
+}
+
+/** With what SvelteKit's own command writes for these routes. */
+function kitProject(files: Files): string {
+  const copied = ["package.json", "tsconfig.json", "vite.config.ts", "src/app.html"].map((name) => [
+    name,
+    readFileSync(path.join(PROJECT, name), "utf8"),
+  ]);
+  const root = project({ "src/lib/work.ts": WORK, ...Object.fromEntries(copied), ...files });
+  execFileSync(process.execPath, [path.join(PACKAGES, "@sveltejs/kit/svelte-kit.js"), "sync"], { cwd: root });
+  return root;
+}
+
+/** Shows its JSON when that is what the test expects, else throws it. */
+const sees = (script: string, seen: string, expected: unknown, markup = "", attributes = ' lang="ts"') =>
+  `<script${attributes}>
+  ${script}
+  const seen = JSON.stringify(${seen});
+  if (seen !== ${JSON.stringify(JSON.stringify(expected))}) throw new Error(seen);
+</script>
+
+<p>{seen}</p>
+${markup}
+`;
+
+/** Not about speed, whatever else the machine does. */
+const PATIENT = ["--budget", "mount=999,update=999,interaction=999"];
+const EVERY_CAUSE = ["--budget", "mount=1,update=1,interaction=1"];
+
+async function passAll(root: string, components: Files): Promise<void> {
+  write(root, components);
+  const { reports } = await measure(root, ...Object.keys(components), ...PATIENT);
+  const failed = reports.filter(({ verdict }) => verdict !== "pass");
+  expect(failed.map((one) => [one.file, one.error])).toEqual([]);
+  expect(reports).toHaveLength(Object.keys(components).length);
+}
+
+// CI sets PROJECT in the job that installs the packages.
+describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () => {
+  it("makes up props from runes, from `export let`, and from what the markup does", { timeout: 300_000 }, async () => {
+    await passAll(
+      project({
+        "Types.svelte": `<script module lang="ts">\n  export interface Shared { label: string }\n</script>\n\n<script lang="ts">\n  let { label }: Shared = $props();\n</script>\n\n<p>{label}</p>\n`,
+      }),
+      {
+        "Runes.svelte": sees(
+          `import type { Snippet } from "svelte";
+  interface Props { title: string; rows: { id: number; name: string }[]; note?: string; onclose: () => void; children: Snippet }
+  let { title, rows, note = "none", onclose, children }: Props = $props();`,
+          "[title, rows.length, rows[0]?.name, typeof onclose]",
+          ["Title", 20, "Name 0", "function"],
+          "{note} {@render children()}",
+        ),
+        "Shared.svelte": sees(
+          `import type { Shared } from "./Types.svelte";\n  let { label }: Shared = $props();`,
+          "label",
+          "Label",
+        ),
+        "Reference.svelte": sees(
+          `let { ref = $bindable(null) }: { ref?: HTMLInputElement | null } = $props();`,
+          "ref",
+          null,
+          "<input bind:this={ref} />",
+        ),
+        "Untyped.svelte": sees(
+          "let { people, notice, footer } = $props();",
+          "[people.length, typeof people[0].name, typeof footer]",
+          [20, "string", "function"],
+          "{#each people as person}<li>{person.name}</li>{/each}{#if notice}<b>{notice}</b>{:else}<i>None</i>{/if}{@render footer()}",
+          "",
+        ),
+        "Legacy.svelte": sees(
+          `export let title: string;\n  export let count = 2;\n  export let rows: { name: string }[] = [];`,
+          "[title, count, rows.length, !!$$slots.default, !!$$slots.footer]",
+          ["Title", 2, 20, true, true],
+          `<slot /><slot name="footer" />`,
+        ),
+        "Documented.svelte": sees(
+          `/**
+   * @typedef {Object} Props
+   * @property {string} heading
+   * @property {{ name: string }[]} rows
+   */
+  /** @type {Props} */
+  let { heading, rows } = $props();`,
+          "[heading, rows[0].name]",
+          ["Heading", "Name 0"],
+          "",
+          "",
+        ),
+      },
+    );
+  });
+
+  it("mounts, changes the data, clicks, types and finds what stays behind", { timeout: 300_000 }, async () => {
+    const root = project({
+      "Counter.svelte": `<script lang="ts">
+  import { work } from "./work";
+  let { rows }: { rows: { id: number; name: string }[] } = $props();
+  let count = $state(0);
+  const total = $derived(work(rows.length));
+</script>
+
+<button onclick={() => count++}>Count is {count}</button>
+<b>{total}</b>
+`,
+      "Search.svelte": `<script lang="ts">
+  let { value = $bindable("") }: { value?: string } = $props();
+</script>
+
+<label>Find <input bind:value /> <b>{value.length}</b></label>
+`,
+      "Leak.svelte": `<script>
+  import { onMount } from "svelte";
+  let width = $state(0);
+  onMount(() => {
+    window.addEventListener("resize", () => (width = innerWidth));
+  });
+</script>
+
+<p>{width}</p>
+`,
+    });
+    const { reports, output } = await measure(root, "Counter.svelte", "Search.svelte", "Leak.svelte");
+    const [counter, leak, search] = byName(reports);
+    const namesOf = ({ metrics }: Report) => metrics.map(({ name }) => name).filter((name) => name !== "load");
+    expect(namesOf(counter!), output).toEqual(["mount", "update", 'click "Count is 0"']);
+    expect(namesOf(search!), output).toEqual(["mount", "update", expect.stringMatching(/^type "Find/)]);
+    expect(namesOf(leak!), output).toEqual(["mount"]);
+    expect(counter!.update).toBe("changed data");
+    // The parent never runs it again, so only new data shows what the derived value takes.
+    expect(counter!.metrics.find(({ name }) => name === "update")!.total, reasons(counter!)).toBeGreaterThan(5);
+    const line = lineOf(path.join(root, "Leak.svelte"), "addEventListener");
+    expect(causes(leak!), output).toEqual([`leak Leak.svelte:${line}`]);
+    expect(leak!.findings[0]!.fix).toMatch(/^In the function that the effect or onMount returns, remove/);
+  });
+
+  it("names the place of what is slow, and what helps there", { timeout: 600_000 }, async () => {
+    const start = `<script lang="ts">\n  import { work } from "./work";\n`;
+    const loop = "for (let i = 0; i < 3e7; i++) sum = (sum * 31 + i) % 1000003;";
+    const parts: Record<string, [code: string, place: string, title: RegExp, fix: RegExp]> = {
+      "Derived.svelte": [
+        `${start}  let { rows }: { rows: { id: number }[] } = $props();\n  const total = $derived.by(() => {\n    let sum = rows.length;\n    ${loop}\n    return sum;\n  });\n</script>\n\n<p>{total}</p>\n`,
+        "$derived.by",
+        /^A \$derived in Derived\.svelte is slow$|^total is slow$/,
+        /./,
+      ],
+      "Effect.svelte": [
+        `${start}  let total = $state(0);\n  $effect(() => {\n    let sum = 0;\n    ${loop}\n    total = sum;\n  });\n</script>\n\n<p>{total}</p>\n`,
+        "$effect",
+        /^An effect in Effect\.svelte is slow$/,
+        /right after rendering/,
+      ],
+      "Script.svelte": [
+        `${start}  let sum = 0;\n  ${loop}\n</script>\n\n<p>{sum}</p>\n`,
+        "for (let",
+        /^The script of Script\.svelte is slow$/,
+        /<script module>/,
+      ],
+      "Statement.svelte": [
+        `${start}  export let count = 3;\n  let total = 0;\n  $: {\n    let sum = count;\n    ${loop}\n    total = sum;\n  }\n</script>\n\n<p>{total}</p>\n`,
+        "for (let",
+        /^A reactive statement in Statement\.svelte is slow$/,
+        /./,
+      ],
+      "Markup.svelte": [
+        `<script lang="ts">\n  let { rows }: { rows: { id: number; name: string }[] } = $props();\n  const all = Array.from({ length: 3000 }, (_, id) => id);\n</script>\n\n<ul>\n  {#each rows as row}\n    <li>{all.reduce((sum, id) => sum + all.indexOf(id + row.id), 0)}</li>\n  {/each}\n</ul>\n`,
+        "<li>",
+        /^The markup of Markup\.svelte is slow$/,
+        /^Compute this once in a \$derived/,
+      ],
+      "Proxy.svelte": [
+        `<script lang="ts">\n  const rows = $state(Array.from({ length: 30000 }, (_, id) => ({ id, price: id % 7 })));\n  const total = $derived.by(() => {\n    let sum = 0;\n    for (const row of rows) sum += row.price * row.id;\n    return sum;\n  });\n</script>\n\n<p>{total}</p>\n`,
+        "$derived.by",
+        /slow, mostly in svelte$/,
+        /^Svelte watches every field it reads here: hold large data in \$state\.raw\(\)/,
+      ],
+      "List.svelte": [
+        `<script lang="ts">\n  const rows = Array.from({ length: 8000 }, (_, id) => ({ id }));\n</script>\n\n<ul>\n  {#each rows as row (row.id)}\n    <li>{row.id}</li>\n  {/each}\n</ul>\n`,
+        "<li>",
+        /8,00\d DOM nodes/,
+        /^Render only the rows in view/,
+      ],
+    };
+    const root = project(Object.fromEntries(Object.entries(parts).map(([file, [code]]) => [file, code])));
+    const { reports, output } = await measure(root, ...Object.keys(parts), ...EVERY_CAUSE);
+    expect(reports, output).toHaveLength(Object.keys(parts).length);
+    for (const report of reports) {
+      const [, place, title, fix] = parts[report.file]!;
+      const line = lineOf(path.join(root, report.file), place);
+      const found = report.findings.find(({ at }) => at?.file === report.file && Math.abs(at.line - line) <= 2);
+      expect(found?.title, reasons(report)).toMatch(title);
+      expect(found?.fix, reasons(report)).toMatch(fix);
+    }
+  });
+
+  it(
+    "gives pages of SvelteKit an address, data by the types of their load, and its modules",
+    { timeout: 300_000 },
+    async () => {
+      const root = kitProject({
+        ".env": "PUBLIC_NAME=Shop\n",
+        "src/routes/+page.svelte": "<p>Start</p>\n",
+        "src/routes/teams/[team]/+page.ts": `export const load = async ({ fetch }) => {
+  const people: { name: string; email: string }[] = await (await fetch("/api")).json();
+  return { people, isAdmin: true };
+};
+`,
+        "src/routes/admin/+page.svelte": sees(`import { SECRET } from "$env/static/private";`, "SECRET", ""),
+      });
+      await passAll(root, {
+        "src/routes/teams/[team]/+page.svelte": sees(
+          `import { page } from "$app/state";
+  import { page as store } from "$app/stores";
+  import { browser } from "$app/environment";
+  import { goto } from "$app/navigation";
+  import { enhance } from "$app/forms";
+  import { PUBLIC_NAME } from "$env/static/public";
+  import { work } from "$lib/work";
+  let { data, form } = $props();`,
+          "[page.url.pathname, page.params.team, $store.route.id, browser, typeof goto, PUBLIC_NAME, typeof work, data.people.length, /@/.test(data.people[0].email), form]",
+          ["/teams/1", "1", "/teams/[team]", true, "function", "Shop", "function", 20, true, undefined],
+          `<form method="post" use:enhance><button>Save</button></form>`,
+        ),
+        "src/routes/+error.svelte": sees(`import { page } from "$app/state";`, "[page.status, page.error?.message]", [
+          404,
+          "Not Found",
+        ]),
+      });
+      const { reports } = await measure(root, "src/routes/admin/+page.svelte");
+      expect(reports.map(shown)).toEqual([
+        [
+          "src/routes/admin/+page.svelte skip",
+          expect.stringMatching(
+            /^src\/routes\/admin\/\+page\.svelte imports \$env\/static\/private, which only runs on the server/,
+          ),
+        ],
+      ]);
+    },
+  );
+
+  it("puts around it what the layouts of the app give it", { timeout: 300_000 }, async () => {
+    const root = kitProject({
+      "src/lib/cart.ts": `import { getContext, setContext } from "svelte";
+export const createCart = (name: string) => setContext("cart", { name });
+export const useCart = () => getContext<{ name: string }>("cart");
+`,
+      "src/lib/ThemeProvider.svelte": `<script lang="ts">
+  import { setContext } from "svelte";
+  let { name, children } = $props();
+  setContext("theme", { name });
+</script>
+
+{@render children()}
+`,
+      "src/app.css": ".wide { width: 321px }\n",
+      "src/routes/+layout.svelte": `<script lang="ts">
+  import "../app.css";
+  import ThemeProvider from "$lib/ThemeProvider.svelte";
+  let { children } = $props();
+</script>
+
+<ThemeProvider name="dark"><nav>Menu</nav>{@render children()}</ThemeProvider>
+`,
+      "src/routes/shop/+layout.svelte": `<script lang="ts">
+  import { createCart } from "$lib/cart";
+  let { children } = $props();
+  createCart("Basket");
+</script>
+
+{@render children()}
+`,
+      "src/routes/shop/+page.svelte": `<script>\n  import Total from "$lib/Total.svelte";\n</script>\n\n<Total />\n`,
+      "src/lib/Total.svelte": `<script lang="ts">
+  import { getContext, onMount } from "svelte";
+  import { useCart } from "./cart";
+  const seen = [getContext<{ name: string }>("theme").name, useCart().name];
+  let place: HTMLElement;
+  let width = $state(0);
+  onMount(() => void (width = place.offsetWidth));
+</script>
+
+<p class="wide" bind:this={place}>{seen.join()} {width}</p>
+{#if width === 321 && seen.join() === "dark,Basket"}<button>Right</button>{/if}
+`,
+    });
+    write(root, { ".gitignore": "node_modules\n.svelte-kit\n" });
+    commitAll(root);
+    const { reports, output } = await measure(root, "src/lib/Total.svelte", ...PATIENT);
+    expect(reports.map(shown), output).toEqual([
+      ["src/lib/Total.svelte pass", "Wrapped in providers from src/routes/+layout.svelte."],
+    ]);
+    // The text and the button, so without the menu of the layout.
+    expect(reports[0]!.domNodes, output).toBe(2);
+  });
+
+  it(
+    "finds what sets a context, makes up what nothing sets, and leaves optional ones alone",
+    { timeout: 300_000 },
+    async () => {
+      const root = project({
+        "tabs.ts": `import { getContext, setContext } from "svelte";
+const KEY = Symbol("tabs");
+export const setTabs = (value: { active: string }) => setContext(KEY, value);
+export const useTabs = () => getContext<{ active: string }>(KEY);
+`,
+        "Tabs.svelte": `<script lang="ts">
+  import { setTabs } from "./tabs";
+  let { children } = $props();
+  setTabs({ active: "first" });
+</script>
+
+<div role="tablist">{@render children()}</div>
+`,
+        "Tab.svelte": `<script lang="ts">
+  import { useTabs } from "./tabs";
+  const tabs = useTabs();
+</script>
+
+<button aria-selected={tabs.active === "first"}>Tab {tabs.active}</button>
+`,
+        "Field.svelte": `<script lang="ts">
+  import { getContext } from "svelte";
+  const form = getContext<{ labels: string[]; name: string }>("form-field");
+  const scope = getContext<string>("optional-scope");
+  if (scope) throw new Error("not optional any more");
+</script>
+
+<ul>{#each form.labels as label}<li>{label}</li>{/each}</ul>
+`,
+        "Broken.svelte": `<script lang="ts">
+  import { getContext } from "svelte";
+  if (!(getContext("form-field") instanceof Map)) throw new Error("needs a form");
+</script>
+
+<p>Never</p>
+`,
+      });
+      const { reports, output } = await measure(root, "Tab.svelte", "Field.svelte", "Broken.svelte", ...PATIENT);
+      const said = Object.fromEntries(reports.map((one) => [one.file, shown(one)]));
+      expect(said["Tab.svelte"], output).toEqual(["Tab.svelte pass", "Wrapped in providers from Tabs.svelte."]);
+      expect(said["Field.svelte"], output).toEqual([
+        "Field.svelte pass",
+        "What the context has for form-field is made up, since nothing sets it here.",
+      ]);
+      expect(said["Broken.svelte"]!.slice(0, 2), output).toEqual([
+        "Broken.svelte error",
+        expect.stringMatching(/^"needs a form"/),
+      ]);
+    },
+  );
+
+  it("refuses what it cannot measure and says what to do", { timeout: 300_000 }, async () => {
+    const view = { "View.svelte": "<p>View</p>\n" };
+    const saidOf = async (root: string) => (await measure(root, "View.svelte")).reports.map(({ error }) => error);
+    const old = tempDir({
+      "package.json": manifest({ svelte: "^4.0.0" }),
+      ...installed("svelte", "", {
+        version: "4.2.8",
+        type: "module",
+        exports: { ".": "./index.js", "./package.json": "./package.json" },
+      }),
+      ...view,
+    });
+    const missing = tempDir({ "package.json": manifest({ svelte: "*" }), ...view });
+    const unsynced = project({ "tsconfig.json": `{ "extends": "$app/tsconfig" }`, ...view }, { "@sveltejs/kit": "*" });
+    expect(await saidOf(old)).toMatchObject([{ message: "This project has Svelte 4.2.8. 120fps needs Svelte 5." }]);
+    expect(await saidOf(missing)).toMatchObject([
+      { message: expect.stringMatching(/svelte is not installed/), fix: expect.stringMatching(/install/) },
+    ]);
+    expect(await saidOf(unsynced)).toMatchObject([
+      { message: "SvelteKit has not written its tsconfig.json yet.", fix: "Run: npx svelte-kit sync" },
+    ]);
+  });
+
+  it("compiles with Svelte itself where the project has no plugin for Vite", { timeout: 300_000 }, async () => {
+    const shared = { "shared.svelte.ts": `export const state = $state({ count: 4 });\n` };
+    await passAll(project(shared, {}, ["@sveltejs/vite-plugin-svelte"]), {
+      "Styled.svelte": `<script lang="ts">
+  import { state } from "./shared.svelte.ts";
+  let { title }: { title: string } = $props();
+  let place: HTMLElement;
+  $effect(() => {
+    if (place.offsetWidth !== 321 || state.count !== 4) throw new Error(\`\${place.offsetWidth} \${state.count}\`);
+  });
+</script>
+
+<h2 bind:this={place}>{title}</h2>
+
+<style>
+  h2 { width: 321px }
+</style>
+`,
+    });
+  });
+
+  it(
+    "takes scenes from a sidecar, a story and a setup file, and writes the sidecar",
+    { timeout: 300_000 },
+    async () => {
+      const card = `<script lang="ts">
+  import { getContext } from "svelte";
+  let { title, children }: { title: string; children?: import("svelte").Snippet } = $props();
+  if (!/^(Mine|Told)$/.test(title) || getContext("shop") !== "Corner") throw new Error(title);
+</script>
+
+<h2>{title}</h2>
+{@render children?.()}
+`;
+      const root = project({
+        "120fps.setup.ts": `export const context = new Map([["shop", "Corner"]]);\n`,
+        "Mine.svelte": card,
+        "Mine.120fps.ts": `export default { title: "Mine" };\n`,
+        "Told.svelte": card,
+        "Told.stories.ts": `import Told from "./Told.svelte";\nexport default { component: Told };\nexport const First = { args: { title: "Told" } };\n`,
+        "Fresh.svelte": `<script lang="ts">\n  import type { Snippet } from "svelte";\n  let { title, icon }: { title: string; icon: Snippet } = $props();\n</script>\n\n<h2>{title} {@render icon()}</h2>\n`,
+      });
+      const written = await run(root, ["Fresh.svelte", "--init"]);
+      expect(written.code, written.output).toBe(0);
+      const { reports, output } = await measure(root, "Mine.svelte", "Told.svelte", "Fresh.svelte", ...PATIENT);
+      const seen = Object.fromEntries(
+        reports.map(({ file, verdict, props, scene }) => [file, [verdict, props, scene]]),
+      );
+      expect(seen, output).toEqual({
+        "Mine.svelte": ["pass", "Mine.120fps.ts", "sidecar"],
+        "Told.svelte": ["pass", "Told.stories.ts", "First"],
+        "Fresh.svelte": ["pass", "Fresh.120fps.ts", "sidecar"],
+      });
+    },
+  );
+
+  it("compares with the last commit", { timeout: 300_000 }, async () => {
+    const view = (calls: string) => `<script lang="ts">
+  import { work } from "./work";
+  let { name }: { name: string } = $props();
+  const total = $derived(${calls} + name.length);
+</script>
+
+<p>{total}</p>
+`;
+    const root = project({
+      ".gitignore": "node_modules\n",
+      "Slower.svelte": view("1"),
+      "Same.svelte": view("work(1)"),
+    });
+    commitAll(root);
+    write(root, { "Slower.svelte": view("work(1) + work(2) + work(3) + work(4)"), "Same.svelte": view("work(2)") });
+    const { reports, code, output } = await measure(root, "--vs", "HEAD");
+    expect(code, output).toBe(1);
+    const changes = Object.fromEntries(
+      reports.map(({ file, metrics }) => [file, metrics.find(({ name }) => name === "mount")?.change]),
+    );
+    expect(changes, output).toEqual({ "Slower.svelte": "slower", "Same.svelte": "same" });
+    const slower = reports.find(({ file }) => file === "Slower.svelte")!;
+    expect(causes(slower).join(), output).toMatch(/hot-function (work\.ts:\d|Slower\.svelte:4)/);
+  });
+});

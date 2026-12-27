@@ -4,6 +4,7 @@ import type { Alias, Plugin } from "vite";
 import { markupEndings } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { captured, contentOf, foldersUpTo, isFile, OWN, pathIn, posix, RUNTIME, source, sourceFiles } from "./files.js";
+import { attempt } from "./git.js";
 import { readImports } from "./import-graph.js";
 import { parseTsconfig } from "./project.js";
 import { NothingToMeasure, UserError, type BundleInput, type Project } from "./types.js";
@@ -99,8 +100,9 @@ function checkSynced(root: string, notes: string[]): void {
 /** The layouts around a page, or around the closest page or layout that uses a component. */
 export function layoutsOf(file: string, { root }: Project): string[] {
   const routes = path.join(root, "src", "routes");
-  // The root one is the app's entry already.
-  if (globSync("**/+layout.svelte", { cwd: routes }).length < 2) return [];
+  // The root one is the app's entry already, and who imports what is read from the files that git knows.
+  const isAlone = globSync("**/+layout.svelte", { cwd: routes }).length < 2;
+  if (isAlone || attempt("-C", root, "rev-parse") === undefined) return [];
   const { importersOf } = readImports(root);
   const users = new Set([path.normalize(file)]);
   for (const one of users) if (!one.startsWith(routes)) for (const user of importersOf(one)) users.add(user);

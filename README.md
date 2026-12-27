@@ -15,8 +15,8 @@ FAIL src/InvoiceTable.tsx
      → Create the Intl.DateTimeFormat at the top level of the module, ...
 ```
 
-React, Preact and Vue, in Vite, Next.js, Nuxt, Astro or webpack. Needs
-Node ≥ 22.12 and installed dependencies.
+React, Preact, Vue and Svelte 5, in Vite, Next.js, Nuxt, SvelteKit, Astro or
+webpack. Needs Node ≥ 22.12 and installed dependencies.
 
 ## use
 
@@ -112,6 +112,12 @@ import { createPinia } from "pinia";
 export const install = (app) => app.use(createPinia());
 ```
 
+What a Svelte component gets from `getContext()`, in `120fps.setup.ts`:
+
+```ts
+export const context = new Map([["cart", { items: [] }]]);
+```
+
 ## exit codes
 
 - `0`: fine
@@ -123,8 +129,11 @@ Skipped changes are listed and leave the exit code.
 
 ## limits
 
-- Skipped: Svelte, Solid, Angular, Node.js code, async server components,
+- Skipped: Solid, Angular, Node.js code, async server components,
   components that show nothing with made-up props (`--init` helps).
+- Svelte: `update` changes the data of the props, since nothing renders a
+  component again; effects and derived values that run for nothing are not
+  found.
 - Run code generators like `prisma generate` first.
 - Yarn Plug'n'Play: install it, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
