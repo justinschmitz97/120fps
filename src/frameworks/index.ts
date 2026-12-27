@@ -5,6 +5,7 @@ import type { HotFunction, Named } from "../profile.js";
 import type { Bundle, BundleInput, Import, Location, Project, Provider } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import type { Facts } from "./facts.js";
+import { angular } from "./angular.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
 import { vue } from "./vue.js";
@@ -48,6 +49,8 @@ export interface Framework extends Facts {
   parentOf?(message: string, input: BundleInput, at?: Location): Provider | undefined;
   /** What this file of the app puts around its pages: a script that exports `__wrap` as a provider, or for a file with markup another one with a slot. */
   shell?(file: AppFile, project: Project): string | undefined;
+  /** The folder of the app that shows this file, where that is not the one with the package.json. */
+  appRoot?(file: string, workspace: string): string | undefined;
   /** Global styles that no import names. */
   styles?(project: Project): Import[];
   /** Where the loop is that draws the rows `<tag>`, for a page that only has elements and no components. */
@@ -82,4 +85,4 @@ export interface Framework extends Facts {
 export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
-export const FRAMEWORKS: Framework[] = [react, vue, preact];
+export const FRAMEWORKS: Framework[] = [react, vue, preact, angular];

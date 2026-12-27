@@ -1,0 +1,120 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import ts = require("typescript");
+import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
+import { contentOf, filesIn, nearest, posix } from "./files.js";
+import { nodesIn } from "./syntax.js";
+import type { Project } from "./types.js";
+
+/** What angular.json, or Nx's project.json, says of the app that shows a component. */
+export interface AngularApp {
+  /** Where the paths in it start. */
+  base: string;
+  folder: string;
+  /** Of its production build. */
+  options: Record<string, any>;
+}
+
+const readJson = (file: string) => ts.readConfigFile(posix(file), ts.sys.readFile).config ?? {};
+
+/** The app around this folder. A library has none of its own, so it gets the first one of the workspace. */
+export function angularApp(folder: string, workspace: string): AngularApp | undefined {
+  const config = nearest(folder, ["angular.json"], { workspace });
+  const base = config ? path.dirname(config) : workspace;
+  const projects: [folder: string, project: any][] = config
+    ? Object.values<any>(readJson(config).projects ?? {}).map((one) => [path.join(base, one.root ?? ""), one])
+    : filesIn(workspace, "{,*/,*/*/,*/*/*/}project.json", (one) => /node_modules|^\../.test(one)).map((file) => [
+        path.dirname(file),
+        readJson(file),
+      ]);
+  const isAround = ([root]: (typeof projects)[0]) => !path.relative(root, folder).startsWith("..");
+  const apps = projects.flatMap(([root, { projectType, architect, targets }]) => {
+    const { options, configurations, defaultConfiguration = "production" } = (architect ?? targets)?.build ?? {};
+    const isApp = projectType === "application" && options?.tsConfig;
+    return isApp ? [{ base, folder: root, options: { ...options, ...configurations?.[defaultConfiguration] } }] : [];
+  });
+  const [own] = projects.filter(isAround).sort(([a], [b]) => b.length - a.length);
+  return apps.find(({ folder }) => folder === own?.[0]) ?? apps[0];
+}
+
+/** A path from the workspace, or the name of a package. */
+export function filesNamed({ base, options }: AngularApp, field: "styles" | "polyfills"): string[] {
+  const listed: (string | { input: string; inject?: boolean })[] = [options[field] ?? []].flat();
+  return listed.flatMap((one) => {
+    const { input, inject = true } = typeof one === "string" ? { input: one } : one;
+    const file = path.join(base, input);
+    return inject ? [existsSync(file) ? posix(file) : input] : [];
+  });
+}
+
+const LOCALIZE = "@angular/localize/init";
+
+/** What runs before all else. */
+export function polyfillsOf(project: Project): string[] {
+  const { dependencies } = project;
+  const app = appOf(project);
+  const major = Number(/\d+/.exec(dependencies["@angular/core"] ?? "")?.[0]);
+  const named = app ? filesNamed(app, "polyfills") : major < 21 && "zone.js" in dependencies ? ["zone.js"] : [];
+  // Angular's own build puts the texts in, so it does not need this for them.
+  const isMissing = "@angular/localize" in dependencies && !named.includes(LOCALIZE);
+  return isMissing ? [LOCALIZE, ...named] : named;
+}
+
+export const usesZone = (polyfills: string[]) =>
+  polyfills.some((one) => /\bzone\.js/.test(one) || /["']zone\.js/.test(contentOf(one) ?? ""));
+
+const PAGE = /^(component|loadComponent|loadChildren|can[A-Z]\w+|resolve)$/;
+
+/** Routes lead to every page of the app, which nobody sees here. Blank, so that all else keeps its place. */
+export function withoutPages(source: string): string {
+  if (!/\bRoutes?\b/.test(source) || !/\bpath:/.test(source)) return source;
+  const tree = ts.createSourceFile("routes.ts", source, ts.ScriptTarget.Latest, true);
+  const routes = nodesIn(tree, ts.isObjectLiteralExpression).filter(({ properties }) =>
+    properties.some(({ name }) => name?.getText() === "path"),
+  );
+  const pages = routes.flatMap(({ properties }) => properties.filter(({ name }) => PAGE.test(name?.getText() ?? "")));
+  return pages.reduce((text, page) => {
+    const [comma = ""] = /^\s*,/.exec(text.slice(page.end)) ?? [];
+    const [start, end] = [page.getStart(), page.end + comma.length];
+    return text.slice(0, start) + text.slice(start, end).replace(/[^\n]/g, " ") + text.slice(end);
+  }, source);
+}
+
+/** The providers that `bootstrapApplication(App, config)` or `bootstrapModule(AppModule)` start the app with. */
+export function angularShell({ tree, checker }: AppFile): string | undefined {
+  const calls = tree ? nodesIn(tree, ts.isCallExpression) : [];
+  for (const call of calls) {
+    const [, name] = /(?:^|\.)(bootstrap(?:Application|Module))$/.exec(call.expression.getText()) ?? [];
+    const given = call.arguments[name === "bootstrapModule" ? 0 : 1];
+    if (!name || !given || !tree) continue;
+    const scope = [...tree.statements, ...bodyAround(call)];
+    const listed =
+      ts.isObjectLiteralExpression(given) &&
+      given.properties.filter(ts.isPropertyAssignment).find((one) => one.name.getText() === "providers")?.initializer;
+    const all = listed && ts.isArrayLiteralExpression(listed) ? [...listed.elements] : [listed || given];
+    // What only the running app knows, like an answer of its server, is missing here.
+    const known = all.filter((one) => declarationsFor([one], scope, checker));
+    const top = declarationsFor(known, scope, checker) ?? [];
+    const texts = known.map((one) => one.getText());
+    const providers = name === "bootstrapModule" ? [`__from(${texts})`] : listed ? texts : [`...${texts}.providers`];
+    if (!texts.length) return;
+    return [
+      ...top.map((statement) => statement.getText()),
+      `import { importProvidersFrom as __from } from "@angular/core";`,
+      `export const __wrap = (add) => add(${providers});`,
+    ].join("\n");
+  }
+}
+
+/** The file of the module that declares a component, which knows what its template may use. */
+export function moduleOf(name: string, files: string[]): string | undefined {
+  const declares = new RegExp(
+    `\\bdeclarations\\s*:\\s*\\[[^\\]]*\\b${name}\\b|\\b(const|let)\\s+\\w+[^=]*=\\s*\\[[^\\]]*\\b${name}\\b`,
+  );
+  return files.find((file) => {
+    const source = readFileSync(file, "utf8");
+    return /@NgModule\b/.test(source) && declares.test(source);
+  });
+}
+
+export const appOf = ({ appRoot, workspace }: Project) => angularApp(appRoot, workspace);

@@ -16,4 +16,9 @@ export const PROPS = "Props__";
 export const REACT = { core: /^(react|react-dom|scheduler)$/ } satisfies Facts;
 export const VUE = { ending: "vue", entries: ["{,app/}app.vue"], core: /^(vue|@vue(\/.*)?)$/ } satisfies Facts;
 
-export const FACTS: Facts[] = [REACT, VUE];
+export const ANGULAR = {
+  marks: /@Component\(/,
+  core: /^(@angular\/(animations|common|compiler|core|forms|platform-browser(-dynamic)?|router)|rxjs|tslib|zone\.js)$/,
+} satisfies Facts;
+
+export const FACTS: Facts[] = [REACT, VUE, ANGULAR];

@@ -11,7 +11,6 @@ import { NothingToMeasure, UserError, type Project } from "./types.js";
 const OTHERS: Record<string, string> = {
   "solid-js": "Solid",
   svelte: "Svelte",
-  "@angular/core": "Angular",
   lit: "Lit",
 };
 
@@ -45,7 +44,8 @@ export function findProject(file: string): Project {
   const [, major] = /^\D*(\d+)\./.exec(version) ?? [];
   if (oldest && Number(major) < oldest)
     throw new UserError(`This project has ${name} ${version}. 120fps needs ${name} ${oldest}.`);
-  return { root, appRoot: root, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
+  const appRoot = framework.appRoot?.(file, workspace) ?? root;
+  return { root, appRoot, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
 }
 
 /** Only the name of one that is not supported. */

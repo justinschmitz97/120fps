@@ -1,0 +1,241 @@
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import type tsc from "typescript";
+import type { Plugin, ResolvedConfig } from "vite";
+import { appOf, polyfillsOf, usesZone, withoutPages, type AngularApp } from "./angular-app.js";
+import { nearest, onlyFor, packageOf, posix } from "./files.js";
+import { hashOf, Kept } from "./kept.js";
+import { importFile, installing, packageDirectory, readPackage } from "./packages.js";
+import { UserError, type BundleInput } from "./types.js";
+
+const CLI = "@angular/compiler-cli";
+/** Has something for Angular to compile; all else is plain TypeScript. */
+const COMPILED =
+  /@(Component|Directive|Pipe|Injectable|NgModule|Service)\b|\b(input|model|output|(view|content)Child(ren)?)\b/;
+/** Of a file that belongs to a component without being imported by it. */
+const RESOURCE = /\?120fps$/;
+
+interface Compiled {
+  program: tsc.Program;
+  compiler: any;
+  transformers: tsc.CustomTransformers;
+  isDeferring: boolean;
+}
+
+const linked = new Kept<{ code: string; map: any }>("angular", 200_000_000);
+
+/** Compiles with the project's Angular. A file alone takes a few milliseconds; what that cannot do, like a template with a mistake or `@defer`, takes the whole program. */
+export async function angularCompiler(input: BundleInput): Promise<Plugin> {
+  const { file, project, overlay, development } = input;
+  const app = appOf(project);
+  const cli = packageDirectory(CLI, project.root);
+  if (!cli) {
+    const message = `${CLI} is not installed; 120fps compiles ${path.basename(file)} with it.`;
+    throw new UserError(message, installing(CLI, project));
+  }
+  const fromCli = createRequire(path.join(cli, "package.json"));
+  const ts: typeof tsc = fromCli("typescript");
+  const angular = await importFile(path.join(cli, "bundles/index.js"));
+  const { version } = readPackage(cli);
+  const hasZone = usesZone(polyfillsOf(project));
+  const builder = ["@angular/build", "@angular-devkit/build-angular"].flatMap(
+    (name) => packageDirectory(name, project.root) ?? [],
+  )[0];
+  const esbuildFrom = packageDirectory("esbuild", builder ?? project.root);
+  const esbuild = esbuildFrom && createRequire(import.meta.url)(esbuildFrom);
+
+  const named = app?.options.tsConfig && path.join(app.base, app.options.tsConfig);
+  const own = nearest(path.dirname(file), ["tsconfig.app.json", "tsconfig.lib.json", "tsconfig.json"], project);
+  const { options: given } = angular.readConfiguration(own ?? named);
+  const options: tsc.CompilerOptions = {
+    ...given,
+    ...{ noEmit: false, noEmitOnError: false, declaration: false, declarationMap: false, emitDeclarationOnly: false },
+    ...{ composite: false, incremental: false, importHelpers: false, verbatimModuleSyntax: false, skipLibCheck: true },
+    ...{ sourceMap: true, inlineSourceMap: false, inlineSources: false, sourceRoot: undefined, mapRoot: undefined },
+    ...{ outDir: undefined, rootDir: undefined, module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+    // As Angular's own build has it.
+    useDefineForClassFields: (given.target ?? 0) >= ts.ScriptTarget.ES2022 && given.useDefineForClassFields,
+    ...{ supportTestBed: false, supportJitMode: false, compilationMode: "full" },
+  };
+  const alone = {
+    ...options,
+    ...{ compilationMode: "experimental-local", isolatedModules: true, noResolve: true, noLib: true, types: [] },
+  };
+  const replaced = new Map<string, string>(
+    (app?.options.fileReplacements ?? []).map((one: { replace: string; with: string }) =>
+      [one.replace, one.with].map((name) => path.join(app?.base ?? "", name)),
+    ),
+  );
+  const read = (name: string): string | undefined => {
+    const file = path.normalize(name);
+    const old = overlay?.get(replaced.get(file) ?? file);
+    const text = old === undefined ? ts.sys.readFile(replaced.get(file) ?? file) : (old ?? undefined);
+    return text && file.endsWith(".ts") && !packageOf(file) ? withoutPages(text) : text;
+  };
+  let config: ResolvedConfig;
+  const toCss = async (css: string, file: string) => {
+    const { preprocessCSS } = await import("vite");
+    return css.trim() ? (await preprocessCSS(css, file, config)).code : "";
+  };
+
+  async function compile(roots: string[], options: tsc.CompilerOptions): Promise<Compiled> {
+    const host: any = ts.createCompilerHost(options, true);
+    let isDeferring = false;
+    host.jsDocParsingMode = ts.JSDocParsingMode?.ParseForTypeErrors;
+    host.readFile = read;
+    host.resourceNameToFileName = (name: string, from: string) => {
+      const file = path.resolve(path.dirname(from), name);
+      return host.fileExists(file) ? file : null;
+    };
+    host.readResource = (file: string) => {
+      const text = (/\.(html?|svg)$/i.test(file) && read(file)) || "";
+      isDeferring ||= /@defer\b/.test(text);
+      return text;
+    };
+    host.transformResource = async (text: string, { type, containingFile, resourceFile }: Record<string, string>) => {
+      if (type !== "style") return null;
+      const inline = `${containingFile}.inline.${app?.options.inlineStyleLanguage ?? "css"}`;
+      return { content: await toCss(resourceFile ? (read(resourceFile) ?? "") : text, resourceFile ?? inline) };
+    };
+    const built = new angular.NgtscProgram(roots.map(posix), options, host);
+    const { compiler } = built;
+    await compiler.analyzeAsync();
+    return { compiler, program: built.getTsProgram(), transformers: compiler.prepareEmit().transformers, isDeferring };
+  }
+
+  let whole: Promise<Compiled> | undefined;
+  async function emit(file: string) {
+    const sourceIn = ({ program }: Compiled) => program.getSourceFile(posix(file));
+    const single = await compile([file], alone);
+    const isFailing = () =>
+      single.compiler.getDiagnosticsForFile(sourceIn(single), 1).some(({ category }: tsc.Diagnostic) => category === 1);
+    const isWhole = single.isDeferring || /@defer\b/.test(read(file) ?? "") || isFailing();
+    const used = isWhole
+      ? await (whole ??= compile([input.file, ...(named ? angular.readConfiguration(named).rootNames : [])], options))
+      : single;
+    const source = sourceIn(used) ?? sourceIn(single);
+    if (!source) return null;
+    let [code, map] = ["", ""];
+    const { before = [], ...others } = used.transformers;
+    const write = (name: string, text: string) => void (name.endsWith(".map") ? (map = text) : (code = text));
+    const transformers = { ...others, before: [...before, placed(ts)] };
+    used.program.emit(source, write, undefined, undefined, transformers);
+    const resources: string[] = used.compiler.getResourceDependencies(source);
+    const parsed = JSON.parse(map);
+    const sources = parsed.sources.map((name: string) => posix(path.resolve(path.dirname(file), name)));
+    return {
+      code: [
+        code
+          .replace(/\/\/# sourceMappingURL=.*$/m, "")
+          // Without the other files it leaves what a module declares to the browser. As long as before, for the map.
+          .replaceAll("|| ngJitMode) && i0.ɵɵsetNgModuleScope", "|| (1 /**/)) && i0.ɵɵsetNgModuleScope"),
+        ...resources.map((one) => `import ${JSON.stringify(`${posix(one)}?120fps`)};`),
+      ].join("\n"),
+      map: { ...parsed, sources },
+      moduleType: "js" as const,
+    };
+  }
+
+  async function link(code: string, file: string) {
+    const key = hashOf(version + code);
+    const known = linked.get(key);
+    if (known) return known;
+    const { createEs2015LinkerPlugin } = await import(
+      pathToFileURL(path.join(cli ?? "", "bundles/linker/babel/index.js")).href
+    );
+    const silent = { level: 4, debug() {}, info() {}, warn() {}, error() {} };
+    const { resolve, dirname, relative } = path;
+    const plugin = createEs2015LinkerPlugin({
+      fileSystem: { resolve, dirname, relative, exists: existsSync, readFile: readFileSync },
+      logger: silent,
+      // It keeps what a module of a package declares.
+      linkerJitMode: true,
+      sourceMapping: false,
+      unknownDeclarationVersionHandling: "ignore",
+    });
+    const { code: output, map } = await fromCli("@babel/core").transformAsync(code, {
+      ...{ filename: file, configFile: false, babelrc: false, browserslistConfigFile: false, compact: false },
+      ...{ sourceMaps: true, inputSourceMap: false, plugins: [plugin] },
+    });
+    const result = { code: output, map };
+    linked.set(key, result);
+    return result;
+  }
+
+  return {
+    name: "120fps:angular",
+    enforce: "pre",
+    config: () => ({
+      define: {
+        ...(!development && { ngDevMode: "false" }),
+        ...{ ngJitMode: "false", ngI18nClosureMode: "false", ngHmrMode: "false" },
+      },
+      resolve: { conditions: ["es2022", "es2020", "module", "browser", "production"] },
+      css: {
+        preprocessorOptions: {
+          scss: { loadPaths: loadPathsOf(app) },
+          less: { paths: loadPathsOf(app) },
+        },
+      },
+    }),
+    async configResolved(resolved) {
+      config = resolved;
+      // With pnpm only Angular's builder reaches Sass, and Vite keeps the one that it finds first.
+      const isHidden =
+        builder && !packageDirectory("sass", project.root) && !packageDirectory("sass-embedded", project.root);
+      const { preprocessCSS } = await import("vite");
+      if (isHidden) await preprocessCSS("", "120fps.scss", { ...config, root: builder }).catch(() => {});
+    },
+    resolveId: onlyFor({ id: RESOURCE }, (id: string) => id),
+    load: onlyFor({ id: RESOURCE }, () => ({ code: "export {};", moduleType: "js" as const })),
+    transform: onlyFor(
+      { id: [/^(?!.*node_modules).*\.ts$/, /node_modules.*\.m?js$/] },
+      async (code: string, id: string) => {
+        if (!packageOf(id)) {
+          if (COMPILED.test(code)) return emit(path.normalize(id));
+          const text = read(id) ?? code;
+          return text === code ? null : { code: text, map: null };
+        }
+        const profiled = /@angular\/core\//.test(id) && /\b(function|const) setProfiler\b/.test(code);
+        const text = profiled ? `${code}\nglobalThis.__setProfiler = setProfiler;` : code;
+        if (text.includes("ɵɵngDeclare")) return link(text, id);
+        return profiled ? { code: text, map: null } : null;
+      },
+    ),
+    async renderChunk(code) {
+      if (!esbuild) return null;
+      // Zone.js does not notice what comes after a native await. Angular's own build leaves both out, too.
+      const supported = { "async-await": !hasZone, "object-rest-spread": false };
+      const result = await esbuild.transform(code, {
+        supported,
+        sourcemap: "external",
+        keepNames: false,
+        legalComments: "none",
+      });
+      return { code: result.code, map: result.map };
+    },
+  };
+}
+
+const loadPathsOf = (app?: AngularApp): string[] =>
+  (app?.options.stylePreprocessorOptions?.includePaths ?? []).map((one: string) => path.join(app?.base ?? "", one));
+
+/** The function of a template has no place in the source itself, so a profile would show it in the file before. */
+const placed =
+  (ts: typeof tsc): tsc.TransformerFactory<tsc.SourceFile> =>
+  (context) =>
+  (source) => {
+    const firstPlace = (node: tsc.Node): tsc.SourceMapRange | undefined => {
+      const range = ts.getSourceMapRange(node);
+      return range.source ? range : ts.forEachChild(node, firstPlace);
+    };
+    const visit = (node: tsc.Node): tsc.Node => {
+      const isFunction = ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node);
+      const place = isFunction && node.name?.text.includes("_Template") && node.body && firstPlace(node.body);
+      if (place) ts.setSourceMapRange(node, place);
+      return ts.visitEachChild(node, visit, context);
+    };
+    return ts.visitEachChild(source, visit, context);
+  };
