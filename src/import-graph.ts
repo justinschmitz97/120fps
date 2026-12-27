@@ -109,3 +109,21 @@ function addAutoImports(sources: Map<string, string>, add: (key: string, importe
     return parts.reduceRight((tags, part) => [...tags, ...tags.map((tag) => part + tag)], [name]).map(plain);
   };
 }
+
+/** What an element needs, by its classes and tags, for one of the rules that are new or different. */
+export function changedSelectors(now: string, old: string): string[][] {
+  const rulesOf = (css: string) =>
+    (css.replace(/\/\*[^]*?\*\//g, "").match(/[^{};]+\{[^{}]*\}/g) ?? []).map((rule) =>
+      rule.replace(/\s+/g, " ").trim(),
+    );
+  const known = new Set(rulesOf(old));
+  const selectors = rulesOf(now).flatMap((rule) => (known.has(rule) ? [] : rule.replace(/\{.*/, "").split(",")));
+  const parts = selectors.map((one) => one.replace(/::?[\w-]+(\([^)]*\))?|\[[^\]]*\]/g, "").match(/\.?[a-z_][\w-]*/gi));
+  return parts.filter((found) => found !== null);
+}
+
+/** Tags, and what stands in strings as a class would. */
+export function elementsWrittenIn(source: string): Set<string> {
+  const classes = [...source.matchAll(/(?<=['"`])[^'"`\n]+(?=['"`])/g)].flatMap(([text]) => text.split(/\s+/));
+  return new Set([...captured(source, /<([\w-]+)/g), ...classes.map((name) => `.${name}`)]);
+}

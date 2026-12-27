@@ -3,10 +3,10 @@ import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
-import { captured, packageOf, posix } from "./files.js";
+import { packageOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, bytesAt, contentsAt, git, linesOf } from "./git.js";
-import { keyOf, readImports, STYLES } from "./import-graph.js";
+import { changedSelectors, elementsWrittenIn, keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./find-project.js";
 import { UserError, type Overlay } from "./types.js";
 
@@ -133,6 +133,9 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
 /** Git has only a pointer to the file then. */
 const LFS = "version https://git-lfs";
 
+/** So many come before the pages. */
+const MAX_STYLED = 3;
+
 /** Changes to these may slow down any component. */
 const FOR_EVERYTHING =
   /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
@@ -141,27 +144,6 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
   const found = new Set(start);
   for (const one of found) for (const other of next(one)) found.add(other);
   return [...found];
-}
-
-/** So many come before the pages. */
-const MAX_STYLED = 3;
-
-/** What an element needs, by its classes and tags, for one of the rules that are new or different. */
-function changedSelectors(now: string, old: string): string[][] {
-  const rulesOf = (css: string) =>
-    (css.replace(/\/\*[^]*?\*\//g, "").match(/[^{};]+\{[^{}]*\}/g) ?? []).map((rule) =>
-      rule.replace(/\s+/g, " ").trim(),
-    );
-  const known = new Set(rulesOf(old));
-  const selectors = rulesOf(now).flatMap((rule) => (known.has(rule) ? [] : rule.replace(/\{.*/, "").split(",")));
-  const parts = selectors.map((one) => one.replace(/::?[\w-]+(\([^)]*\))?|\[[^\]]*\]/g, "").match(/\.?[a-z_][\w-]*/gi));
-  return parts.filter((found) => found !== null);
-}
-
-/** Tags, and what stands in strings as a class would. */
-function elementsWrittenIn(source: string): Set<string> {
-  const classes = [...source.matchAll(/(?<=['"`])[^'"`\n]+(?=['"`])/g)].flatMap(([text]) => text.split(/\s+/));
-  return new Set([...captured(source, /<([\w-]+)/g), ...classes.map((name) => `.${name}`)]);
 }
 
 /** Follows imports by name, which is quick and good enough to pick what to measure. */
