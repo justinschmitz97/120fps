@@ -79,6 +79,8 @@
   - workload: list of 270 rows built, laid out, removed; a busy machine slows it
     down as much as components, JSON or sums much less
   - runs after every sample; mean of last 8 counts
+  - in a process started together with that of the page: Windows runs one almost
+    twice as fast in its first 3 s
 - empty step subtracted
 - `<style>` that a mount adds once more, digits aside: removed with the component
   - not one with attributes or without text, a library still uses it

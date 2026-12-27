@@ -71,7 +71,7 @@ export class Device {
   private pages = 0;
   private readonly oneByOne = queue();
   /** The first runs are slower, since nothing is compiled yet. Pages can load meanwhile. */
-  isWarm!: Promise<boolean>;
+  isWarm?: Promise<boolean>;
 
   private constructor(private readonly frames: string[]) {}
 
@@ -82,14 +82,20 @@ export class Device {
   private async renew(): Promise<Device> {
     Object.assign(this, await launch(this.frames), { pages: 0 });
     this.pacer = await this.browser.newContext();
-    this.isWarm = this.warmUp();
-    // Whoever measures waits for it; a run may end before that.
-    this.isWarm.catch(() => {});
     return this;
   }
 
+  /** Windows runs a process almost twice as fast in its first 3 s, so the workload needs one as old as that of the page. */
+  startPacer(): void {
+    this.isWarm = this.warmUp();
+    // Whoever measures waits for it; a run may end before that.
+    this.isWarm.catch(() => {});
+  }
+
   private async warmUp(): Promise<boolean> {
+    const [old] = this.pacer.pages();
     this.cdp = await this.pacer.newCDPSession(await this.pacer.newPage());
+    await old?.close();
     await countCpuTime(this.cdp);
     await this.pace(4);
     await this.pace(RECENT);
@@ -198,6 +204,8 @@ export class Stage {
     };
     const [bundle, { device, page, cdp }] = await Promise.all([building, newPage()]);
     stage = new Stage(page, cdp, bundle, device);
+    // Only now it gets the process that it keeps.
+    device.startPacer();
     // Its scripts run before that.
     await stage.untilHung(page.goto(ORIGIN, { waitUntil: "domcontentloaded", timeout: 0 }), "Loading its code");
     page.on("request", (request) => {
