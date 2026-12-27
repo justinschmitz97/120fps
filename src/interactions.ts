@@ -225,7 +225,11 @@ export class Interactions {
   /** Its cost, and whether it had an effect; nothing when the next try is on another row or on what it holds. */
   private async watchOnce(stage: Stage, trial: Trial): Promise<Sample | undefined> {
     const { after, other, isInside } = trial.interaction;
-    const { cost, isWide, isTiny, left, hasChanged, isPointless } = await this.observe(stage, trial);
+    let seen = await this.observe(stage, trial);
+    // Cold, a handler that does nothing may take long, too.
+    if (!seen.hasChanged && !seen.left && !seen.isTiny && (await trial.result.prepare(stage)) === true)
+      seen = await this.observe(stage, trial);
+    const { cost, isWide, isTiny, left, hasChanged, isPointless } = seen;
     if (!hasChanged && !left && isWide && !isInside && isTiny) return void (trial.interaction.isInside = true);
     if (!hasChanged && other && !after) return void this.takeOtherRow(trial, other);
     Object.assign(trial, { left, hasChanged, isPointless });
