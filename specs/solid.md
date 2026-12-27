@@ -48,6 +48,8 @@
 
 - names: component, `A row in`, `The JSX of`, `A handler in the JSX of` + file,
   at line of row function, expression, handler
+- long list: line of the row in its only loop (`<For>`, `<Index>`, `<Repeat>`,
+  `map`), also where the row is a component of its own; several loops: no line
 - kinds: `createMemo`, `createComputed`, `createProjection`, `createSelector` →
   memo; `createEffect`, `createRenderEffect`, `createTrackedEffect`, `onMount`,
   `onSettled` → effect

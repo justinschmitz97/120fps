@@ -6,7 +6,7 @@ import { posix, RUNTIME, source, sourceFiles } from "../files.js";
 import { contextAt } from "../missing-provider.js";
 import { addKnownProvider } from "../providers.js";
 import { importPackage, installing, packageDirectory, readPackage } from "../packages.js";
-import { isList, lineOf, nodesIn, parse } from "../syntax.js";
+import { isItem, isList, lineOf, nodesIn, parse } from "../syntax.js";
 import { UserError, type Bundle, type BundleInput, type Location, type Project } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { SOLID } from "./facts.js";
@@ -75,6 +75,15 @@ const h = elementsWith(solid.createComponent);`,
     const code = react.shell?.({ ...file, present }, project);
     for (const name of present) if (!ROUTERS.includes(name)) file.present.add(name);
     return code;
+  },
+  findRow(bundle, tag) {
+    const scripts = bundle.files.filter((file) => /\.[jt]sx$/.test(file));
+    const elements = scripts.flatMap((file) => nodesIn(parse(bundle, file), ts.isJsxOpeningLikeElement));
+    // Of a component the page only has its outermost element.
+    const names = [tag, ...elements.filter((one) => one.tagName.getText() === tag).flatMap(componentOf)];
+    const [row, another] = elements.filter((one) => names.includes(one.tagName.getText()) && isItem(one));
+    // Which of several loops is the long one, the code does not tell.
+    return row && !another ? { at: { file: row.getSourceFile().fileName, line: lineOf(row) } } : undefined;
   },
   kinds: [
     [/^create(Memo|Computed|Projection|Selector)$/, "memo"],
@@ -169,6 +178,15 @@ function lineInJsx(bundle: Bundle, { file, line }: Location): number | undefined
     parts.findLast((node) => isAround(node, line)) ??
     parts.find((node) => lineOf(node) > line);
   return part && !isHandler(part) ? lineOf(part) : undefined;
+}
+
+/** The name of the component that this is the outermost element of. */
+function componentOf(element: ts.JsxOpeningLikeElement): string[] {
+  const isHolder = (node: ts.Node) => ts.isFunctionLike(node) || (ts.isJsxElement(node) && node !== element.parent);
+  const owner = ts.findAncestor(element, isHolder);
+  if (!owner || !ts.isFunctionLike(owner)) return [];
+  const { name } = ts.isVariableDeclaration(owner.parent) ? owner.parent : owner;
+  return name ? [name.getText()] : [];
 }
 
 /** The function for the rows of a list whose tag is on this line. */

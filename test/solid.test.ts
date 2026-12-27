@@ -407,8 +407,28 @@ ${body}
   addEventListener("resize", () => setWidth(innerWidth)); // here
   return <p>{width()} {props.rows.length}</p>;`,
       ),
+      "ListRow.tsx": `export function ListRow(props: { text: string }) {\n  return <li>{props.text}</li>;\n}\n`,
+      ...slow(
+        "Long",
+        `  const rows = Array.from({ length: 3000 }, (_, index) => \`Row \${index}\`);
+  return (
+    <div>
+      <ul><li>{props.rows.length}</li></ul>
+      <ul>
+        <For each={rows}>
+          {(row) => (
+            <ListRow text={row} />
+          )}
+        </For>
+      </ul>
+    </div>
+  );`,
+        `import { ListRow } from "./ListRow";\n`,
+      ),
     });
-    const files = ["Body", "Memo", "Direct", "Row", "Jsx", "Handler", "Effect", "Leak"].map((name) => `${name}.tsx`);
+    const files = ["Body", "Memo", "Direct", "Row", "Jsx", "Handler", "Effect", "Leak", "Long"].map(
+      (name) => `${name}.tsx`,
+    );
     const { reports } = await measure(root, ...files);
     const found = Object.fromEntries(reports.map((one) => [one.file, [one.findings[0]?.title, causes(one)[0]]]));
     const at = (file: string, text: string) => `${file}:${lineOf(path.join(root, file), text)}`;
@@ -434,6 +454,7 @@ ${body}
         expect.stringContaining('leaves a "resize" listener'),
         expect.stringContaining(at("Leak.tsx", "// here")),
       ],
+      "Long.tsx": [expect.stringContaining("renders 3,000 <li>"), expect.stringContaining(at("Long.tsx", "<ListRow"))],
     });
     const adviceFor = (file: string) => reports.find((one) => one.file === file)!.findings[0]!.fix;
     expect(["Memo.tsx", "Direct.tsx"].map(adviceFor).join("\n")).not.toMatch(
