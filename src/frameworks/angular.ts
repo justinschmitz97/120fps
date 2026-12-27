@@ -3,7 +3,7 @@ import path from "node:path";
 import { angularApp, angularShell, appOf, filesNamed, missingIn, moduleOf, polyfillsOf } from "../angular-app.js";
 import { angularPlugins } from "../angular-compiler.js";
 import { componentIn, inputsAsProps } from "../angular-props.js";
-import { posix, sourceFiles } from "../files.js";
+import { captured, posix, sourceFiles } from "../files.js";
 import { silent } from "../made-up-data.js";
 import type { Bundle, BundleInput, Location, Provider } from "../types.js";
 import { ANGULAR } from "./facts.js";
@@ -110,6 +110,11 @@ function findRow({ files, sourceOf }: Bundle, tag: string): { at: Location } | u
     for (const { 0: element, index } of source.matchAll(new RegExp(`<${tag}(?=[\\s/>])[^>]*`, "g"))) {
       const loop = /\*ngFor\b/.test(element) ? index : enclosingLoop(source.slice(0, index));
       if (loop >= 0) return { at: { file, line: source.slice(0, loop).split("\n").length } };
+      // The loop is around the component that has it.
+      const code = file.endsWith(".html") ? sourceOf(file.replace(/html$/, "ts")) : source.slice(0, index);
+      const owner = captured(code, /\bselector:\s*["'`]([\w-]+)/g).at(-1);
+      const outer = owner && owner !== tag && findRow({ files, sourceOf } as Bundle, owner);
+      if (outer) return outer;
     }
   }
 }
