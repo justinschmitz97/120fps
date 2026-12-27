@@ -101,6 +101,8 @@ export class Interactions {
         await versions.replaceAll();
         if ((await this.countAnew()) !== this.nodes) this.nodes = 0;
       }
+      // Just mounted to count its nodes, and nothing has touched it since.
+      let isFresh = this.nodes > 0 && interaction.kind !== "hover";
       const result: Measured = {
         kind: "interaction",
         name: interaction.name,
@@ -108,7 +110,10 @@ export class Interactions {
           // Where the last round left it, it would hover over the new element before anything is timed.
           if (interaction.kind === "hover") await stage.page.mouse.move(-1, -1);
           const control = this.controlOn(stage, interaction);
-          return control ? remount(stage).then(() => prepare(stage, control)) : false;
+          if (!control) return false;
+          if (!isFresh || stage !== versions.current) await remount(stage);
+          else isFresh = false;
+          return prepare(stage, control);
         },
         work: async (stage) => {
           const control = this.controlOn(stage, interaction);
