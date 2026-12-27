@@ -2,10 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
-import { describeScene } from "./describe-scene.js";
+import { describeScene, isMeant } from "./describe-scene.js";
 import { madeUpEnv } from "./env.js";
-import { ACTS, explainFailure, forServer, type Thrown } from "./failure.js";
+import { ACTS, explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
 import { locateStack } from "./locate.js";
+import { madeUpData } from "./made-up-data.js";
 import { isProvider, ownProvider } from "./missing-provider.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider } from "./providers.js";
@@ -17,7 +18,11 @@ export interface Mounted {
   stage: Stage;
   nodes: number;
   input: BundleInput;
+  lacks?: string;
 }
+
+/** How many times the elements of the first scene another one needs, so that the first looks like a small variant. */
+const MUCH_LARGER = 2;
 
 export class Loader {
   private triedShell = false;
@@ -39,18 +44,24 @@ export class Loader {
     const opened = await this.open(input);
     const scenes = (await opened.ready()) && (await opened.addScenes(made.source, made.fallbacks));
     const { stage, healthy, error } = scenes
-      ? await tryScenes(opened, scenes, report)
+      ? await tryScenes(opened, scenes, report, hangAdvice({ input, made, report }))
       : { stage: opened, healthy: [], error: (await opened.takeErrors())[0] };
     if (scenes && healthy[0]) {
       if (input.development) return this.load({ ...input, development: false });
       const chosen = this.choose(healthy, input);
       if (chosen) {
+        const isWaiting = chosen.waitsFor.length || /^(nothing|a loading state)$/.test(chosen.lacks ?? "");
+        const better = isWaiting && !isMeant(input) && (await this.loadWithData(input, stage));
+        if (better) {
+          await stage.close();
+          return better;
+        }
         stage.scene = chosen.index;
         await describeScene(stage, scenes, chosen, {
           ...{ input, made, report },
           ...{ themes: this.themes, isEmptyInApp: !!this.emptyInApp },
         });
-        return { stage, nodes: chosen.nodes, input };
+        return { stage, nodes: chosen.nodes, input, lacks: chosen.lacks };
       }
     }
     await stage.close();
@@ -64,14 +75,38 @@ export class Loader {
     const changes = this.nextAttempt(input, !!scenes, error, at);
     // Development mode has done its work once its message is known; a later one may need it again.
     if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
+    const withData = scenes && (await this.loadWithData(input, stage));
+    if (withData) return withData;
     throw explainFailure(attempt, this.emptyInApp);
   }
 
-  /** The first scene is the typical one; a clearly slower one is where the problem is. */
+  /** Once with made-up data in place of what a server, a store or a context would give it, if that shows the component. */
+  private async loadWithData(input: BundleInput, { gaps, network, device }: Stage): Promise<Mounted | undefined> {
+    // Whoever writes a setup file, a story or a scene of their own decides what is there.
+    if (input.data || input.setup || input.sidecar || input.stories) return;
+    const { report } = this;
+    const first = { ...report };
+    // What it asked for without an answer is what it now gets.
+    report.notes = first.notes.filter((note) => !gaps.includes(note));
+    try {
+      const data = madeUpData(input, network.requests);
+      const mounted = data.length ? await this.load({ ...input, data }) : undefined;
+      if (mounted && !mounted.lacks && (await mounted.stage.run(() => window.__fps.madeUp?.size))) return mounted;
+      await mounted?.stage.close();
+    } catch {
+      // However it fails, the first try has said what the component does by itself.
+      device.failure = undefined;
+    }
+    Object.assign(report, first);
+  }
+
+  /** The first scene is the typical one; a clearly slower one is where the problem is, a much larger one what matters. */
   private choose(healthy: Tried[], input: BundleInput): Tried | undefined {
     const [typical] = healthy;
     const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
-    const chosen = typical && !isClearlySlower(slowest.cost, typical.cost) ? typical : slowest;
+    const largest = healthy.reduce((a, b) => (b.nodes > a.nodes ? b : a));
+    const usual = typical && largest.nodes > typical.nodes * MUCH_LARGER ? largest : typical;
+    const chosen = usual && !isClearlySlower(slowest.cost, usual.cost) ? usual : slowest;
     // `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts.
     const { parts = [], props } = this.made;
     const hasSlots =

@@ -1,0 +1,376 @@
+import { describe, expect, it } from "vitest";
+import { expectAll, react } from "./apps.js";
+import { commitAll, installed, measure, shown, tempDir, write } from "./files.js";
+
+const HOOKS = `import { createContext, createElement, useContext, useEffect, useState } from "react";\n`;
+const REQUESTS =
+  "What requests ask for is made up, since no server answers here. For real data, stub fetch in 120fps.setup.tsx.";
+const madeUp = (context: string) => `Values of ${context} are made up, since nothing sets them here.`;
+/** Shows nothing until it has rows with a title each. */
+const rows = (setup: string, imports = "") => `${HOOKS}${imports}
+export default function Card() {
+  ${setup}
+  if (!rows?.length || !rows[0].title) return null;
+  return <ul>{rows.map((row: any, i: number) => <li key={i}>{row.title}</li>)}</ul>;
+}
+`;
+const LOADING = "Only a loading state was measured.";
+const open = (request: string) =>
+  `No network here. To measure with data, stub fetch in 120fps.setup.tsx for: ${request}.`;
+/** Fetches `/api/posts` with `answered` as what it does with the answer, and shows `shows` once `rows` are there. */
+const fetches = (answered: string, shows: string, asked = '"/api/posts"') => `${HOOKS}export default function Card() {
+  const [rows, setRows] = useState<any>();
+  const [problem, setProblem] = useState("");
+  useEffect(() => void fetch(${asked})${answered}.then(setRows, (error) => setProblem(String(error))), []);
+  if (problem) return <div><h2>Oops</h2><p>{problem}</p></div>;
+  if (!rows) return <p>Loading...</p>;
+  return ${shows};
+}
+`;
+const JSON_BODY = ".then((answer) => answer.json())";
+const TITLES = "<ul>{rows.map((row: any, i: number) => <li key={i}>{row.title}</li>)}</ul>";
+const EMPTY = expect.stringMatching(/^It renders nothing with what /);
+
+describe.concurrent("a component that shows nothing without its app's data", { timeout: 600_000 }, () => {
+  it("gets made-up data from React's sources, and the report says so", () =>
+    expectAll({
+      requested: [
+        {
+          ...react(),
+          "Card.tsx": rows(`const [rows, setRows] = useState<any>();
+  useEffect(() => void fetch("/api/posts").then((answer) => answer.json()).then(setRows), []);`),
+        },
+        "pass",
+        REQUESTS,
+      ],
+      byXhr: [
+        {
+          ...react(),
+          "Card.tsx": rows(`const [rows, setRows] = useState<any>();
+  useEffect(() => {
+    const request = new XMLHttpRequest();
+    request.open("GET", "/api/posts");
+    request.responseType = "json";
+    request.onload = () => setRows(request.response);
+    request.send();
+  }, []);`),
+        },
+        "pass",
+        REQUESTS,
+      ],
+      queried: [
+        {
+          ...react(),
+          ...installed(
+            "@tanstack/react-query",
+            `export class QueryClient { defaultQueryOptions(options) { return options; } }
+export const useQuery = (options) => ({ data: new QueryClient().defaultQueryOptions(options).initialData?.() });`,
+          ),
+          "Card.tsx": rows(
+            `const { data: rows } = useQuery({ queryKey: ["posts"] });`,
+            `import { useQuery } from "@tanstack/react-query";`,
+          ),
+        },
+        "pass",
+        REQUESTS,
+      ],
+      ownContext: [
+        {
+          ...react(),
+          "posts.ts": `${HOOKS}const PostsContext = createContext<{ posts: { title: string }[] }>({ posts: [] });
+export const usePosts = () => useContext(PostsContext).posts;`,
+          "Card.tsx": rows("const rows = usePosts();", `import { usePosts } from "./posts";`),
+        },
+        "pass",
+        madeUp("PostsContext"),
+      ],
+      ofPackage: [
+        {
+          ...react(),
+          ...installed(
+            "records",
+            `${HOOKS}export const RecordContext = createContext(undefined);
+export const useRecordContext = () => useContext(RecordContext);`,
+            { type: "module", main: "index.js", types: "index.d.ts" },
+          ),
+          "node_modules/records/index.d.ts": `import type { Context } from "react";
+export declare const RecordContext: Context<{ rows: { title: string }[] } | undefined>;
+export declare function useRecordContext(): { rows: { title: string }[] } | undefined;`,
+          "Card.tsx": rows("const rows = useRecordContext()?.rows;", `import { useRecordContext } from "records";`),
+        },
+        "pass",
+        madeUp("RecordContext"),
+      ],
+      inStore: [
+        {
+          ...react(),
+          ...installed(
+            "react-redux",
+            `${HOOKS}export const ReactReduxContext = createContext({ store: { getState: () => ({ blog: { posts: [], error: null } }) } });
+export const useSelector = (select) => select(useContext(ReactReduxContext).store.getState());`,
+          ),
+          "Card.tsx": rows(
+            `const rows = useSelector((state: any) => (state.blog.error ? null : state.blog.posts));`,
+            `import { useSelector } from "react-redux";`,
+          ),
+        },
+        "pass",
+        "What the Redux store does not have yet is made up. For real data, dispatch it in the setup() of 120fps.setup.tsx.",
+      ],
+      // Whoever writes a setup file decides what is there.
+      withSetup: [
+        {
+          ...react(),
+          "120fps.setup.tsx": "export default ({ children }: any) => children;\n",
+          "posts.ts": `${HOOKS}export const PostsContext = createContext<{ title: string }[]>([]);`,
+          "Card.tsx": rows("const rows = useContext(PostsContext);", `import { PostsContext } from "./posts";`),
+        },
+        "skip",
+        EMPTY,
+      ],
+      asText: [
+        {
+          ...react(),
+          "Card.tsx": fetches(
+            `.then(async (answer) => {
+    if (!answer.headers.get("content-type")?.includes("application/json")) throw new Error("no JSON");
+    return JSON.parse(await answer.text());
+  })`,
+            TITLES,
+          ),
+        },
+        "pass",
+        REQUESTS,
+      ],
+    }));
+
+  it("gets what the loader of its route returns, by its types", () => {
+    const loader = `export const loader = async (): Promise<Response | { posts: { title: string; at: Date }[] }> => ({ posts: [] });\n`;
+    const shows = "<ul>{posts.map(({ title, at }) => <li key={title}>{title.trim()} {at.toISOString()}</li>)}</ul>;";
+    return expectAll({
+      byHook: [
+        {
+          ...react(),
+          ...installed(
+            "react-router",
+            `${HOOKS}const Data = createContext(null);
+export const createMemoryRouter = ([{ children: [page] }]) => page;
+export const RouterProvider = ({ router }) => createElement(Data.Provider, { value: router.loader() }, router.element);
+export const useLoaderData = () => { const data = useContext(Data); if (!data) throw new Error("useLoaderData must be used within a data router."); return data; };`,
+          ),
+          "Card.tsx": `import { useLoaderData } from "react-router";\n${loader}export default () => {
+  const { posts } = useLoaderData();
+  if (posts.length !== 20) throw new Error(posts.length);
+  return ${shows}
+};\n`,
+        },
+        "pass",
+        "Wrapped in providers from react-router, without your loader's data.",
+      ],
+      byProp: [
+        {
+          ...react(),
+          "Card.tsx": `// @ts-ignore\nimport type { Route } from "./+types/Card";\n${loader}export default ({ loaderData: { posts } }: Route.ComponentProps) => ${shows}\n`,
+        },
+        "pass",
+      ],
+    });
+  });
+
+  it("gets none that decides the verdict", () =>
+    expectAll({
+      // As in a store, what has not changed stays the same object.
+      afterDispatch: [
+        {
+          ...react(),
+          ...installed(
+            "react-redux",
+            `import { createContext, useContext, useSyncExternalStore } from "react";
+let state = { count: 0, blog: { posts: [] } };
+const listeners = new Set();
+export const store = {
+  getState: () => state,
+  subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+  dispatch: () => { state = { ...state, count: state.count + 1 }; listeners.forEach((listener) => listener()); },
+};
+export const ReactReduxContext = createContext({ store });
+export const useSelector = (select) => {
+  const { store } = useContext(ReactReduxContext);
+  return useSyncExternalStore(store.subscribe, () => select(store.getState()));
+};`,
+          ),
+          "Card.tsx": `import { useRef } from "react";
+import { store, useSelector } from "react-redux";
+export default function Card() {
+  const rows = useSelector((state: any) => state.blog.posts);
+  const count = useSelector((state: any) => state.count);
+  const first = useRef(rows);
+  if (!rows.length) return null;
+  if (first.current !== rows) throw new Error("another list");
+  return <button onClick={() => store.dispatch()}>{count} {rows[0].title}</button>;
+}
+`,
+        },
+        "pass",
+        "What the Redux store does not have yet is made up. For real data, dispatch it in the setup() of 120fps.setup.tsx.",
+      ],
+      lastPage: [
+        {
+          ...react(),
+          "Card.tsx": fetches(
+            JSON_BODY,
+            `<section><h2>Posts</h2><button onClick={async () => {
+    let cursor = "";
+    do cursor = (await fetch("/api/posts?cursor=" + cursor).then((answer) => answer.json())).nextCursor;
+    while (cursor);
+    setRows({ ...rows, isCounted: true });
+  }}>{rows.isCounted ? "Counted" : "Count"}</button></section>`,
+          ),
+        },
+        "pass",
+        REQUESTS,
+      ],
+      errorOfContext: [
+        {
+          ...react(),
+          "posts.ts": `${HOOKS}export interface Posts { posts: { title: string }[]; loading: boolean; error: string | null }
+const PostsContext = createContext<Posts>({ posts: [], loading: true, error: null });
+export const usePosts = () => useContext(PostsContext);`,
+          "Card.tsx": `import { usePosts } from "./posts";
+export default function Card() {
+  const { posts, loading, error } = usePosts();
+  if (error) return <div><h2>Oops</h2><p>{error}</p></div>;
+  if (loading) return <p>Loading...</p>;
+  return <ul>{posts.map((post) => <li key={post.title}>{post.title}</li>)}</ul>;
+}
+`,
+        },
+        "pass",
+        madeUp("PostsContext"),
+      ],
+      brokenStep: [
+        {
+          ...react(),
+          "Card.tsx": fetches(
+            JSON_BODY,
+            "<section><h2>Posts</h2><button onClick={() => rows[0].title.publish()}>Publish</button></section>",
+          ),
+        },
+        "pass",
+        REQUESTS,
+        expect.stringMatching(/^click "Publish" does not work with the made-up data, so its number is not usable: /),
+      ],
+      // Nothing that is made up takes part in it.
+      ownThrow: [
+        {
+          ...react(),
+          "Card.tsx": fetches(
+            JSON_BODY,
+            `<section><h2>Posts</h2><button onClick={() => {
+    (window as any).drafts.save();
+  }}>Save</button></section>`,
+          ),
+        },
+        "fail",
+        REQUESTS,
+      ],
+    }));
+
+  it("keeps the first try when the second shows no more", () =>
+    expectAll({
+      posted: [
+        {
+          ...react(),
+          "Card.tsx": fetches(JSON_BODY, TITLES, `new Request("/api/posts", { method: "POST", body: "{}" })`),
+        },
+        "pass",
+        LOADING,
+        open("POST /api/posts"),
+      ],
+      otherShape: [
+        {
+          ...react(),
+          "Card.tsx": fetches(
+            `${JSON_BODY}.then((page) => (page.total > 1e9 ? page.posts : Promise.reject("no page")))`,
+            TITLES,
+          ),
+        },
+        "pass",
+        LOADING,
+        open("GET /api/posts"),
+      ],
+      withStory: [
+        {
+          ...react(),
+          "Card.stories.tsx": `import Card from "./Card";
+export default { component: Card };
+export const Team = { args: { title: "Team" } };
+`,
+          "posts.ts": `${HOOKS}export const PostsContext = createContext<{ title: string }[]>([]);`,
+          "Card.tsx": `import { useContext } from "react";
+import { PostsContext } from "./posts";
+export default function Card({ title }: { title: string }) {
+  const posts = useContext(PostsContext);
+  if (title === "Team" && posts.length) throw new Error("no team");
+  return posts.length ? <div><h2>{title}</h2><p>{posts[0].title}</p></div> : <p>Loading...</p>;
+}
+`,
+        },
+        "pass",
+        "Only a loading state was measured. To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.",
+      ],
+      outOfMemory: [
+        {
+          ...react(),
+          "Card.tsx": `${HOOKS}const kept: any[] = [];
+const noise = new Uint8Array(655360);
+for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.subarray(at, at + 65536));
+export default function Card() {
+  const [rows, setRows] = useState<any>();
+  useEffect(() => void fetch("/api/posts").then((answer) => answer.json()).then(() => {
+    for (const end = Date.now() + 9000; Date.now() < end; ) if (kept.length < 3800) kept.push(noise.slice());
+    setRows(kept);
+  }), []);
+  return rows ? <p>{rows.length}</p> : null;
+}
+`,
+        },
+        "skip",
+        EMPTY,
+        open("GET /api/posts"),
+      ],
+    }));
+
+  it("compares with an old version that does not have the context yet", async () => {
+    const root = commitAll(
+      tempDir({ ...react(), "posts.ts": "export const limit = 5;\n", "Card.tsx": fetches(JSON_BODY, TITLES) }),
+    );
+    write(root, {
+      "posts.ts": `${HOOKS}export const limit = 5;
+const PostsContext = createContext<{ title: string }[]>([]);
+export const usePosts = () => useContext(PostsContext);`,
+      "Card.tsx": rows("const rows = usePosts();", `import { usePosts } from "./posts";`),
+    });
+    const { reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
+    expect(reports.map(shown)).toEqual([[expect.stringMatching(/pass$/), madeUp("PostsContext")]]);
+    expect(reports[0]?.metrics[0]?.before).toEqual(expect.any(Number));
+  });
+
+  it("waits no longer for a loop that wants another answer", async () => {
+    const root = tempDir({
+      ...react(),
+      "Card.tsx": fetches(
+        `${JSON_BODY}.then(async (job) => {
+    while (job.state !== "done") job = await fetch("/api/posts")${JSON_BODY};
+    return [job];
+  })`,
+        TITLES,
+      ),
+    });
+    const start = Date.now();
+    const { reports } = await measure(root, "Card.tsx");
+    expect(reports.map(shown)).toEqual([[expect.stringMatching(/pass$/), LOADING, open("GET /api/posts")]]);
+    // As long as a page that hangs gets.
+    expect(Date.now() - start).toBeLessThan(15_000);
+  });
+});

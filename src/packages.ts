@@ -4,16 +4,18 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { managerIn } from "./command.js";
 import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
+import { jsonError } from "./program.js";
 import { UserError, type Project } from "./types.js";
 
 export const packageNameOf = (specifier: string) => specifier.replace(/^((@[^/]+\/)?[^/]*).*/s, "$1");
 
 export function readPackage(directory: string): Record<string, any> {
   const file = path.join(directory, "package.json");
+  const text = readFileSync(file, "utf8");
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
+    return JSON.parse(text);
   } catch (error) {
-    throw new UserError(`${file} cannot be read: ${(error as Error).message}`);
+    throw jsonError(file, text) ?? error;
   }
 }
 
@@ -53,9 +55,6 @@ export function installing(specifier: string, project: Project, importer = proje
   const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
   const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
   if (sibling) return { fix: `List ${inWorkspace(sibling)} in package.json, then run: ${manager} install` };
-  const folder = firstExisting(root, [name, `src/${name}`, `app/${name}`]);
-  const target = folder && `"${name}/*": ["./${posix(path.relative(root, folder))}/*"]`;
-  if (target) return { fix: `Map your folder in tsconfig.json, under compilerOptions.paths: ${target}` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
   return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run: ${manager} add ${name}` } : {};
 }

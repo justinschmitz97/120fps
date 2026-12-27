@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts = require("typescript");
+import { posix } from "./files.js";
 import { parseTsconfig } from "./project.js";
 import { UserError, type Overlay, type Project } from "./types.js";
 import { virtualScript } from "./vue-sfc.js";
@@ -15,6 +16,20 @@ export function syntaxError(file: string, { messageText, start, file: source }: 
     kind: "build",
     at: { file, line: (source?.getLineAndCharacterOfPosition(start ?? 0).line ?? 0) + 1 },
   });
+}
+
+/** Names the line, which neither Node.js nor the bundler always does. */
+export function jsonError(file: string, text: string): UserError | undefined {
+  try {
+    JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (cause) {
+    const { message } = cause as Error;
+    const { error } = ts.readConfigFile(posix(file), () => text);
+    if (error?.file) return syntaxError(file, error);
+    // TypeScript allows comments and a last comma.
+    const [, line = 1] = message.match(/\(line (\d+)/) ?? [];
+    return new UserError(`Syntax error: ${message}`, { kind: "build", at: { file, line: Number(line) } });
+  }
 }
 
 /** Reads each file and package.json only once, and no documentation. */
@@ -41,7 +56,7 @@ export function createProgram(entry: string, project: Project, overlay?: Overlay
   const { readFile, fileExists } = host;
   const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
   // Made up front, since TypeScript keeps quiet about a file it cannot read.
-  const script = vueFile && virtualScript(read(vueFile) ?? "", project.root);
+  const script = vueFile && virtualScript(vueFile, read(vueFile) ?? "", project.root);
   host.readFile = (name) => (script && name === entry ? script : read(name));
   host.fileExists = (name) => name === entry || fileExists(name);
   host.resolveModuleNameLiterals = (literals, importer, redirected, options, source) => {

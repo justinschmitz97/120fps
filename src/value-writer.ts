@@ -3,10 +3,11 @@ import { posix } from "./files.js";
 import { namedNumber, namedString } from "./named-values.js";
 import { packageDirectory, packageEntry } from "./packages.js";
 import { BLANK, ICON, type PropCode } from "./prop-code.js";
+import { UNSET } from "./runtime/values.js";
 
 export const TEXT_ELEMENT = `h("span", null, "Text")`;
 export const OPEN =
-  /^((is|default)?(open(ed)?|visible|shown?|expanded)|(open|show)(Modal|Popover)|is(Modal|Dialog)Open)$/i;
+  /^((is|default)?(open(ed)?|visible|shown?|expanded)|(open|show)(Modal|Popover)|is\w+(Open|Visible))$/i;
 
 const COMPONENT_TYPE = /^((Function|Functional|Define)?Component|Component(Type|Class)|FC|ElementType)$/;
 const MAX_DEPTH = 5;
@@ -48,13 +49,18 @@ export class ValueWriter {
     private readonly checker: ts.TypeChecker,
     private readonly directory: string,
     private readonly code: PropCode,
+    /** For a prop whose type nobody has written down. */
+    private readonly loaderData?: () => string | undefined,
+    /** For what a server or a context holds. */
+    private readonly isData = false,
   ) {}
 
   private get index(): string {
     return this.isInList ? "i" : "0";
   }
 
-  untyped = (name: string, depth = 0) => this.code.untyped(name, this.index, depth);
+  untyped = (name: string, depth = 0) =>
+    (name === "loaderData" && !depth && this.loaderData?.()) || this.code.untyped(name, this.index, depth);
 
   /** Undefined when none can be made up. `within` are the types around it. */
   value(type: ts.Type, name: string, within: ts.Type[] = []): string | undefined {
@@ -68,7 +74,7 @@ export class ValueWriter {
     if (flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return this.untyped(name, depth);
     if (type.isStringLiteral() || type.isNumberLiteral()) return JSON.stringify(type.value);
     if (flags & ts.TypeFlags.BooleanLiteral) return checker.typeToString(type);
-    if (flags & ts.TypeFlags.Boolean) return String(OPEN.test(name));
+    if (flags & ts.TypeFlags.Boolean) return String(!this.isData && OPEN.test(name));
     if (flags & ts.TypeFlags.TemplateLiteral) {
       const filled = checker.typeToString(type).replace(/\$\{[^}]+\}/g, "16");
       return JSON.stringify(filled.replaceAll("`", ""));
@@ -178,7 +184,7 @@ export class ValueWriter {
     if (within.length >= MAX_DEPTH) return this.untyped("item", within.length);
     const properties = checker.getPropertiesOfType(type);
     const fields = properties.slice(0, 40).flatMap((property) => {
-      if (property.name.startsWith("__@")) return [];
+      if (property.name.startsWith("__@") || (this.isData && UNSET.test(property.name))) return [];
       const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
       // Without its `labels`, Chart.js draws nothing of a chart's data.
       const isExtra = isFromPackage(property) && property.name !== "labels";

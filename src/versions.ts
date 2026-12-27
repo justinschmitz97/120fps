@@ -1,11 +1,20 @@
 import { HangError, type Stage } from "./browser.js";
 import { isSamePlace, looksChanged } from "./compare.js";
 import type { Work } from "./diagnose.js";
+import { contentOf } from "./files.js";
 import { DEFAULT_BUDGETS, FAR_TOO_SLOW, MIN_CHANGE, relevantMs, RETRIED } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { missingParent } from "./missing-provider.js";
 import { spreadOf, summarize } from "./samples.js";
-import { ENDLESS_LOOP, type Budgets, type MetricKind, type Overlay, type Report, type Sample } from "./types.js";
+import {
+  ENDLESS_LOOP,
+  type Budgets,
+  type Location,
+  type MetricKind,
+  type Overlay,
+  type Report,
+  type Sample,
+} from "./types.js";
 import { toMetric, type Sampled } from "./verdict.js";
 
 export const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction: 5 };
@@ -124,7 +133,7 @@ export class Versions {
   async reportErrors(metric: string): Promise<void> {
     const { notes, findings } = this.report;
     const thrownBy = async (stage: Stage) =>
-      (await stage.takeErrors()).map(({ message, stack }) => ({ message, at: locateStack(stage, stack) }));
+      (await stage.takeErrors(metric)).map(({ message, stack }) => ({ message, at: locateStack(stage, stack) }));
     const known = this.before ? await thrownBy(this.before) : [];
     const error = (await thrownBy(this.current)).find(
       (one) => !known.some((old) => old.message === one.message && isSamePlace(one, old, this.origin)),
@@ -133,6 +142,8 @@ export class Versions {
     const { message, at } = error;
     const useless = "so its number is not usable";
     if (missingParent(message).name) notes.push(`${metric} needs what the app has around it, ${useless}: ${message}`);
+    else if (at && (await this.usesMadeUpData(at)))
+      notes.push(`${metric} does not work with the made-up data, ${useless}: ${message}`);
     // Forms and clients check what they get, and that was made up.
     else if (/\binvalid|\bmust be\b|\bis required\b/i.test(message))
       notes.push(`${metric} does not accept the made-up values, ${useless}. Give it real ones with --init: ${message}`);
@@ -143,6 +154,13 @@ export class Versions {
       const title = `${metric} throws: ${message || "an error without a message"}`;
       findings.push({ id: "error", metric, ms: 0, title, fix, at });
     }
+  }
+
+  /** Whether the line works with a value that would come from a server, a store or a context. */
+  private async usesMadeUpData({ file, line }: Location): Promise<boolean> {
+    const names = await this.current.run(() => [...(window.__fps.madeUp ?? [])]);
+    const words = new Set(contentOf(file)?.split("\n")[line - 1]?.match(/\w+/g));
+    return names.some((name) => words.has(name));
   }
 
   /** The page is stuck, so it is replaced; a second try under the debugger shows where it loops. */
