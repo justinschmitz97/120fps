@@ -28,7 +28,7 @@ export const firstMatch = (directory: string, patterns: string[]): string | unde
 
 /** Next.js has none, though one may be left from before. */
 export const findPage = ({ appRoot, dependencies }: Project) =>
-  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html"]);
+  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html", "src/app.html"]);
 
 export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);
 
@@ -72,7 +72,9 @@ export function adviseAlternative(file: string, project: Project): string {
 export function localImports(entry: string, { appRoot }: Project): string[] {
   return captured(readFileSync(entry, "utf8"), /from\s+["']([^"']+)["']/g).flatMap((specifier) => {
     const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
-    const names = modulesAt(specifier.replace(/^[@~]\//, "")).filter((name) => /\.\w+$/.test(name));
+    const names = modulesAt(specifier.replace(/^[@~]\//, "").replace(/^[$#]lib\//, "lib/")).filter((name) =>
+      /\.\w+$/.test(name),
+    );
     return [path.dirname(entry), ...roots].map((base) => firstExisting(base, names, isFile)).find(Boolean) ?? [];
   });
 }
