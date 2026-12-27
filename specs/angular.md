@@ -20,8 +20,10 @@
   - `fileReplacements`, `styles`, `polyfills`, `stylePreprocessorOptions`,
     `inlineStyleLanguage`, `tsConfig`
   - component of another framework in the workspace: none of these
+  - `assets`: served at their addresses
   - library: app that imports it, also through other libraries; none: first one
 - Sass from packages: also files that `exports` does not name
+- helpers of decorators: in each file, whatever `noEmitHelpers` says
 - `async` and object spread lowered with project's esbuild; `async` only with
   Zone.js
 - routes: pages and guards blanked, so no page is in the bundle
@@ -76,7 +78,7 @@
 
 - no finding about needless change detection
 - component whose only content is `<router-outlet>`: shows no page
-- not loaded: `scripts` of `angular.json`
+- not used: `scripts` of `angular.json`, `customWebpackConfig`
 - stories: only their `args`
 - setup file: default export ignored
 - named slots of `<ng-content select>`: empty
