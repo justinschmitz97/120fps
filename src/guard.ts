@@ -11,7 +11,7 @@ const roots: string[] = [];
 const created: string[] = [];
 const isInside = (file: string, directory: string) => !/^\.\.|^\w:|^\\\\/.test(path.relative(directory, file));
 // Asked for each time, since the run moves the temp folder after this file is loaded.
-const free = () => [tmpdir(), process.env.GITHUB_STEP_SUMMARY ?? tmpdir()];
+const free = () => [tmpdir(), process.env.GITHUB_STEP_SUMMARY || tmpdir()];
 /** In the temp folder, for whoever removes them when this process cannot. */
 const LIST = "created";
 /** Set in Node programs that the build starts: whatever they create may still be needed, so the build removes it. */

@@ -12,6 +12,7 @@ import {
   manifest,
   measure,
   reasons,
+  reportsOf,
   run,
   shown,
   tempDir,
@@ -313,7 +314,10 @@ export default {};
     };
     // Also those of a second project, which the same run comes to later.
     const root = tempDir({ ...at("one", app), ...at("two", app) });
-    const { reports, output } = await measure(root, "one/Card.tsx", "two/Card.tsx");
+    // Empty where a CI other than that of GitHub sets it.
+    const { reports, output } = reportsOf(
+      await run(root, ["one/Card.tsx", "two/Card.tsx", "--json"], { GITHUB_STEP_SUMMARY: "" }),
+    );
     expect(reports, output).toMatchObject([{ verdict: "pass" }, { verdict: "pass" }]);
     for (const folder of [path.join(root, "one"), path.join(root, "two")]) {
       const names = Object.keys(kept);
