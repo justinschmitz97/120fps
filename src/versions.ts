@@ -1,11 +1,11 @@
 import { HangError, type Stage } from "./browser.js";
 import { isSamePlace, looksChanged } from "./compare.js";
 import type { Work } from "./diagnose.js";
-import { DEFAULT_BUDGETS, FAR_TOO_SLOW, relevantMs, RETRIED } from "./limits.js";
+import { DEFAULT_BUDGETS, FAR_TOO_SLOW, MIN_CHANGE, relevantMs, RETRIED } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { missingParent } from "./missing-provider.js";
 import { spreadOf, summarize } from "./samples.js";
-import { ENDLESS_LOOP, type Budgets, type MetricKind, type Overlay, type Report } from "./types.js";
+import { ENDLESS_LOOP, type Budgets, type MetricKind, type Overlay, type Report, type Sample } from "./types.js";
 import { toMetric, type Sampled } from "./verdict.js";
 
 export const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction: 5 };
@@ -22,6 +22,14 @@ export const RENDERS: Omit<Measured, "after" | "before">[] = [
   { kind: "mount", name: "mount", prepare: unmount, work: render },
   { kind: "update", name: "update", prepare: remount, work: (stage) => stage.step("update") },
 ];
+
+/** Too little for any change to count, or less than half of what one takes. */
+function isDecided(after: Sample[], before: Sample[]): boolean {
+  const least = Math.min(after.length, before.length);
+  if (least < 3 || [...after, ...before].every(({ total }) => total < MIN_CHANGE.ms)) return least > 2;
+  const [now, then] = [after, before].map((samples) => summarize(samples).total) as [number, number];
+  return least > 4 && Math.abs(now - then) < Math.max(MIN_CHANGE.ms, then * MIN_CHANGE.share) / 2;
+}
 
 /** The component as it is and, when asked to compare, as it was: measured side by side. */
 export class Versions {
@@ -67,9 +75,9 @@ export class Versions {
       }
   }
 
-  /** So far from its budget that another round would change nothing. */
-  isClear({ kind, after }: Measured): boolean {
-    if (this.before) return false;
+  /** So far from its budget, or so close to the old version, that another round would change nothing. */
+  isClear({ kind, after, before }: Measured): boolean {
+    if (this.before) return isDecided(after, before);
     if (after.length < 3) return after.some(({ total }) => total > FAR_TOO_SLOW);
     const budget = this.budgetOf(kind);
     // The first interaction runs cold.
