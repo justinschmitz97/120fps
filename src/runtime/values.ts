@@ -51,7 +51,7 @@ const BY_NAME: [names: { test(name: string): boolean }, value: (index: number, n
   [/(url|website|href)$/i, (index) => `https://example.com/${index}`],
   [/^(id|key)$|(_id|Id)$/, (index) => `id-${index}`],
   [/colou?r$/i, () => "#3366ff"],
-  [/currency$/i, () => "USD"],
+  [/currency(_?code)?$/i, () => "USD"],
 ];
 
 /** What `name` says about a value; `list` when the code calls a list method on it; `depth` counts the values around it. */
@@ -62,12 +62,14 @@ export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 
   if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
   if (name === "children") return "Text";
   const literals = !list && Object.hasOwn(compared, key) && compared[key];
-  if (literals) return literals[index % literals.length];
+  if (literals && literals.length) return literals[index % literals.length];
   // Code that walks a tree would never get to the end of one that grows while it is read.
   const length = depth ? (depth < 3 ? 3 : 0) : 20;
   const itemName = name.replace(/s$/, "") || name;
   if (list) return Array.from({ length }, (_, item) => itemValue(itemName, item, depth + 1, compared));
   const isQuery = QUERY.test(name);
+  // Money of Shopify, whose amount is a text.
+  if (literals) return unknownValue("3", name, index, depth, { ...compared, amount: ["3"] });
   const [, known] = BY_NAME.slice(0, isQuery ? 2 : undefined).find(([names]) => names.test(name)) ?? [];
   if (known) return known(index, name);
   const text = isQuery ? "" : `${name} ${index + 1}`;

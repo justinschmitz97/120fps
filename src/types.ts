@@ -150,6 +150,8 @@ export interface BundleInput {
   setup?: string;
   stories?: string;
   sidecar?: string;
+  /** Stands for the sidecar of a set of parts. */
+  together?: Together;
   /** What the made-up props take from packages and files of the project. */
   libraries: string[];
   providers: Provider[];
@@ -171,6 +173,14 @@ export interface Frame {
   id: string;
   source: string;
   without?: string;
+}
+
+/** A scene that a file of the project, `from`, shows how to write. */
+export interface Together {
+  id: string;
+  code: string;
+  from: string;
+  parts: string[];
 }
 
 export interface Provider {

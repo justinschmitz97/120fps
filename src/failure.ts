@@ -4,7 +4,7 @@ import ts = require("typescript");
 import { unresolvedImport } from "./build-error.js";
 import type { Stage } from "./browser.js";
 import { argument, COMMAND } from "./command.js";
-import { isMarkup, markupEndings } from "./component-files.js";
+import { isMarkup, markupEndings, OUTER_HOOK } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { captured, contentOf, pathIn, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
@@ -103,8 +103,6 @@ export function hangAdvice(attempt: Pick<Attempt, "input" | "made" | "report">):
   return values ? `${ENDLESS_LOOP} Or give it real props instead of ${values}: ${initOf(attempt)}` : ENDLESS_LOOP;
 }
 
-/** Hooks that bring something from outside: a context, a store, data. */
-export const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/;
 const outerHooks = ({ input, at }: Attempt) => {
   const hooks = [input.file, at?.file ?? ""].flatMap((file) => contentOf(file)?.match(RegExp(OUTER_HOOK, "g")) ?? []);
   return [...new Set(hooks)].slice(0, 3).join(", ");
