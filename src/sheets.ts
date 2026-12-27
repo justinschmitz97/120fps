@@ -9,6 +9,8 @@ interface Sheet {
 
 const timeOf = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 const sheets = new Map<string, Sheet>();
+/** By the module that it is: what the last build made a sheet of, such as partials, which are no modules. */
+export const partsOf = new Map<string, Sheet["files"]>();
 
 /** For a process that stays open: a sheet with the classes that Tailwind found in the project lacks those of a file that is new. */
 export function forgetSearched(): void {
@@ -24,21 +26,25 @@ export const sheetsOnce: Plugin = {
     if (typeof transform !== "object") return;
     const { handler } = transform;
     transform.handler = async function (code, id, ...rest) {
-      // Tailwind searches the project for classes, and the names of a CSS module are kept elsewhere.
-      if (!/(?<!\.module)\.(s[ac]ss|less)$/.test(id) || /@(tailwind|apply|theme)\b/.test(code))
-        return handler.call(this, code, id, ...rest);
-      const key = JSON.stringify([root, id, code, css.preprocessorOptions]);
-      const known = sheets.get(key);
-      if (known && [...known.files].every(([file, time]) => timeOf(file) === time)) return known.result;
-      const start = Date.now();
       const files: Sheet["files"] = new Map();
+      partsOf.set(id, files);
+      // Tailwind searches the project for classes, and the names of a CSS module are kept elsewhere.
+      const isKept = /(?<!\.module)\.(s[ac]ss|less)$/.test(id) && !/@(tailwind|apply|theme)\b/.test(code);
       const context = new Proxy(this, {
         get(target, name) {
-          if (name === "addWatchFile") return (file: string) => files.set(file, timeOf(file));
+          if (name === "addWatchFile") return (file: string) => files.set(file, isKept ? timeOf(file) : undefined);
           const value: unknown = Reflect.get(target, name, target);
           return typeof value === "function" ? value.bind(target) : value;
         },
       });
+      if (!isKept) return handler.call(context, code, id, ...rest);
+      const key = JSON.stringify([root, id, code, css.preprocessorOptions]);
+      const known = sheets.get(key);
+      if (known && [...known.files].every(([file, time]) => timeOf(file) === time)) {
+        partsOf.set(id, known.files);
+        return known.result;
+      }
+      const start = Date.now();
       const result = await handler.call(context, code, id, ...rest);
       // Edited since then, and nobody knows whether before or after it was read.
       const isEdited = [...files.values()].some((time = 0) => time >= start);

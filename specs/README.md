@@ -10,8 +10,8 @@ covering it; delete removed behavior from spec.
 | [build](build.md) | `frameworks/`, `project.ts`, `find-project.ts`, `entry.ts`, `env.ts`, `files.ts`, `packages.ts`, `user-config.ts`, `next-config.ts`, `postcss.ts`, `sheets.ts`, `bundle.ts`, `build-error.ts`, `harness.ts`, `unwritten.ts`, `output.ts`, `chunk.ts`, `document.ts`, `app-shell.ts`, `global-styles.ts`, `guard.ts`, `stand-ins.ts`, `shims.ts`, `asset-plugins.ts`, `nuxt.ts`, `nuxt-stand-ins.ts`, `providers.ts`, `missing-provider.ts`, `provider-advice.ts`, `made-up-data.ts`, `extensions.ts`, `runtime/made-up-data.ts`, `runtime/inline-scripts.ts`, `runtime/unwritten.ts` |
 | [props](props.md) | `props.ts`, `component.ts`, `program.ts`, `named-values.ts`, `prop-code.ts`, `value-writer.ts`, `put-together.ts`, `sidecar.ts`, `vue-sfc.ts`, `runtime/scenes.ts`, `runtime/values.ts` |
 | [measuring](measuring.md) | `measure.ts`, `load.ts`, `try-scenes.ts`, `failure.ts`, `describe-scene.ts`, `browser.ts`, `launch.ts`, `network.ts`, `progress.ts`, `hang.ts`, `memory.ts`, `versions.ts`, `samples.ts`, `interact.ts`, `interactions.ts`, `runtime/` |
-| [findings](findings.md) | `limits.ts`, `verdict.ts`, `causes.ts`, `diagnose.ts`, `advice.ts`, `heavy-parts.ts`, `own-options.ts`, `renders.ts`, `profile.ts`, `locate.ts`, `syntax.ts`, `checks.ts`, `scaling.ts`, `leaks.ts`, `selectors.ts` |
-| [comparing](comparing.md) | `compare.ts`, `old-files.ts`, `renamed.ts`, `changes.ts`, `component-files.ts`, `import-graph.ts`, `css-rules.ts`, `git.ts` |
+| [findings](findings.md) | `limits.ts`, `verdict.ts`, `causes.ts`, `diagnose.ts`, `advice.ts`, `heavy-parts.ts`, `own-options.ts`, `renders.ts`, `profile.ts`, `locate.ts`, `syntax.ts`, `checks.ts`, `scaling.ts`, `leaks.ts` |
+| [comparing](comparing.md) | `compare.ts`, `old-files.ts`, `renamed.ts`, `changes.ts`, `component-files.ts`, `import-graph.ts`, `git.ts` |
 
 ## limits
 

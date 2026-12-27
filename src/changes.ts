@@ -2,12 +2,11 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
-import { changedRules, partsOf } from "./css-rules.js";
 import { findEntry, localImports } from "./entry.js";
-import { foldersUpTo, packageOf, posix } from "./files.js";
+import { packageOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, bytesAt, contentsAt, git, linesOf } from "./git.js";
-import { elementsWrittenIn, keyOf, readImports, STYLES } from "./import-graph.js";
+import { keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./find-project.js";
 import { UserError, type Overlay } from "./types.js";
 
@@ -48,11 +47,10 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     (file) =>
       !/\.(test|spec|stories)\./.test(path.basename(file)) && !components.includes(file) && !FOR_EVERYTHING.test(file),
   );
-  const overlay = overlayOf(top, base, oldNames);
   return {
-    overlay,
+    overlay: overlayOf(top, base, oldNames),
     components,
-    affected: () => usersOf([...others, ...components], top, overlay),
+    affected: () => usersOf([...others, ...components], top),
     leftOut: present.filter(
       (file) => (/\.[jt]sx$/.test(file) || isMarkup(file)) && !isBeside(file) && isInOutput(file, top),
     ),
@@ -90,13 +88,6 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
   return {
     base,
     changed: [...oldNames.keys()].map((name) => path.join(top, name)),
-    within(files) {
-      const others = this.changed.filter((file) => STYLES.test(file) && !files.includes(file) && existsSync(file));
-      const { importersOf } = others.length ? readImports(top) : { importersOf: () => [] };
-      const sheetsWith = (file: string) => importersOf(file).filter((one) => STYLES.test(one) || isMarkup(one));
-      const partials = others.filter((sheet) => reach([sheet], sheetsWith).some((one) => files.includes(one)));
-      return [...files.filter((file) => this.changed.includes(file)), ...partials];
-    },
     scripts() {
       const names = new Set([...oldNames.values()].filter((name) => name !== null));
       const scripts = [...names].filter((name) => isMarkup(name) || /\.([mc]?[jt]sx?|html|mdx?)$/.test(name));
@@ -131,9 +122,6 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
 /** Git has only a pointer to the file then. */
 const LFS = "version https://git-lfs";
 
-/** So many come before the pages. */
-const MAX_STYLED = 3;
-
 /** Changes to these may slow down any component. */
 const FOR_EVERYTHING =
   /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
@@ -145,7 +133,7 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
 }
 
 /** Follows imports by name, which is quick and good enough to pick what to measure. */
-function usersOf(files: string[], top: string, { get }: Overlay): ReturnType<Changes["affected"]> {
+function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
   const { sources, importersOf } = readImports(top);
   const layouts = FRAMEWORKS.flatMap((one) => one.layouts);
   const pagesOf = (file: string) => {
@@ -183,30 +171,8 @@ function usersOf(files: string[], top: string, { get }: Overlay): ReturnType<Cha
   const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => users.has(one)));
   const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
   // Loaded by the entry, a layout or a config, so any component may look and cost different.
-  const isGlobal = (file: string) => STYLES.test(file) && showing(file).length > importersOf(file).length;
   const shared = files.filter(
-    (file) => STYLES.test(file) && !unused.includes(file) && reach([file], showing).some(isGlobal),
+    (file) => STYLES.test(file) && !unused.includes(file) && showing(file).length > importersOf(file).length,
   );
-  // What such a sheet makes slower are the components that have elements for its changed rules.
-  const packageOfFile = (file: string) =>
-    foldersUpTo(top, path.dirname(file)).find((folder) => existsSync(path.join(folder, "package.json")));
-  const styled = shared.flatMap((sheet) => {
-    const changed = changedRules(sheet, sources.get(sheet) ?? "", get(sheet) ?? "") ?? [];
-    const selectors = changed.flatMap((rule) => rule.selectors.map(partsOf)).filter((parts) => parts.length);
-    if (!selectors.length) return [];
-    // Another app of the repository never loads it.
-    const loaders = reach([sheet], (file) => (STYLES.test(file) ? importersOf(file) : [])).filter(
-      (one) => !isShown(one),
-    );
-    const packages = new Set(loaders.map(packageOfFile));
-    return [...sources].flatMap(([file, source]) => {
-      if (!isMeasurable(file)) return [];
-      const written = elementsWrittenIn(source);
-      const isStyled = selectors.some((parts) => parts.every((part) => written.has(part)));
-      return isStyled && packages.has(packageOfFile(file)) ? [file] : [];
-    });
-  });
-  // Some of both, since a rule for all links is about no component in particular.
-  const all = [...new Set([...styled.slice(0, MAX_STYLED), ...users, ...styled])];
-  return { users: all.filter((file) => !files.includes(file)), unused, framing, shared };
+  return { users: [...users].filter((file) => !files.includes(file)), unused, framing, shared };
 }

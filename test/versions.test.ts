@@ -5,7 +5,6 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PLAIN, react, VUE } from "./apps.js";
 import {
-  at,
   byName,
   causes,
   CLI,
@@ -76,92 +75,48 @@ describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
     expect(code, output).toBe(1);
   });
 
-  it("names the stylesheet that changed when only style and layout take longer", async () => {
-    const wall = (rows: number, sheet: string) =>
-      `import "./${sheet}.css";\nexport default () => <div>{Array.from({ length: ${rows} }, (_, row) => <div className="row" key={row}><b>{row}</b><i>a</i><i>b</i></div>)}</div>;\n`;
-    const plain = "\n.row { margin: 0 }\n";
+  it("lists what changed when only style and layout take longer, and blames none of it", async () => {
+    const wall = (sheet: string, title = "Rows") =>
+      `import "./${sheet}.css";\nexport default () => <div title="${title}">{Array.from({ length: 300 }, (_, row) => <div className="row" key={row}><b>{row}</b><i>a</i><i>b</i></div>)}</div>;\n`;
+    const plain = ".row { margin: 0 }\n";
     const text = 'content: "x x"; display: inline-grid';
     const grid = `${plain}.row { display: grid; grid-template-columns: repeat(40, minmax(min-content, 1fr)) }\n.row > *::before { ${text} }\n.row > *::after { ${text} }\n`;
-    const { output, of } = await compare(
-      {
-        "Wall.tsx": wall(600, "wall"),
-        "wall.css": `@import "./rows.css";\n`,
-        "rows.css": plain,
-        "Tile.tsx": wall(90, "tile"),
-        "tile.css": plain,
-        "other.css": plain,
-        "index.html": `<script type="module" src="./main.tsx"></script>`,
-        "main.tsx": `import "./app.css";\n`,
-        "app.css": plain.replace(".row", ".cell"),
-        "Page.tsx": wall(200, "wall")
-          .replace('row"', 'cell"')
-          .replace(/import.*/, ""),
-      },
-      { "app.css": grid.replaceAll(".row", ".cell"), "rows.css": grid, "tile.css": grid, "other.css": grid },
-    );
-    expect(of("Wall.tsx").findings[0], output).toMatchObject({
-      id: "large-dom",
-      status: "worse",
-      edited: [{ file: "rows.css", line: 3 }],
-      fix: expect.stringMatching(/^Check that change first/),
-    });
-    expect(of("Page.tsx").findings[0], output).toMatchObject({
-      status: "worse",
-      edited: [{ file: "app.css", line: 3 }],
-    });
-    expect(of("Tile.tsx").findings, output).toEqual([]);
-    expect(of("Tile.tsx").notes.join("\n"), output).toMatch(
-      /^mount(, .*)? got slower in style, layout and painting, not in JavaScript\. Changed: tile\.css:3\.$/m,
-    );
-  });
-
-  it("blames no stylesheet for what the component or a selector does", async () => {
-    const sheets = ["index", "print", "theme"];
-    const list = (title: string, style = "") =>
-      `export default () => <div><h2>${title}</h2>{Array.from({ length: 1600 }, (_, row) => <div className="row" key={row}${style}><b>{row}</b><i>a</i><i>b</i></div>)}</div>;\n`;
-    const slow = ` style={{ display: "inline-grid", gridTemplateColumns: "repeat(auto-fit, minmax(20px, 1fr))", width: "fit-content" }}`;
-    const sheet = (more: string) => `${more}.row { margin: 0 }\n`;
     const app = {
       "index.html": `<script type="module" src="./main.tsx"></script>`,
-      "main.tsx": sheets.map((name) => `import "./${name}.css";\n`).join(""),
+      "main.tsx": `import "./app.css";\n`,
+      "app.css": plain,
     };
-    const apart = (folder: string) =>
-      at(folder, {
-        ...react(),
-        ...app,
-        ...Object.fromEntries(sheets.map((name) => [`${name}.css`, sheet("")])),
-        "List.tsx": list("Rows"),
-      });
     const { output, of } = await compare(
-      { ...apart("own"), ...apart("selector"), ...apart("vars") },
       {
-        ...at("own", {
-          "List.tsx": list("Rows", slow),
-          "index.css": sheet("/* new */\n"),
-          "print.css": sheet(".nowhere { color: red }\n"),
-          "theme.css": sheet("@media print { .row { color: red } }\n").replace("margin: 0", "margin:0;"),
-        }),
-        ...at("selector", {
-          "List.tsx": list("All rows"),
-          "index.css": `${sheet("")}.row:has(~ .row .none) { color: red }\n`,
-        }),
-        // It may be the reason, and it may not.
-        ...at("vars", { "List.tsx": list("Rows", slow), "index.css": "@layer base, app;\n.row { margin: 0 }\n" }),
+        ...app,
+        "Wall.tsx": wall("wall"),
+        "wall.css": `@import "./rows.css";\n`,
+        "rows.css": plain,
+        "Both.tsx": wall("both"),
+        "both.css": `@import "./rows.css";\n${plain}`,
+        "Same.tsx": wall("same").replaceAll("row", "cell"),
+        "same.css": plain,
+      },
+      {
+        "app.css": `/* new */\n${plain}`,
+        "rows.css": grid,
+        "Both.tsx": wall("both", "All rows"),
+        "both.css": `@import "./rows.css";\n${plain}.none { margin: 0 }\n`,
+        "same.css": grid,
       },
     );
-    expect(of("own/List.tsx").findings[0], output).toMatchObject({
-      status: "worse",
-      edited: [{ file: "own/List.tsx", line: 1 }],
-    });
-    expect(of("selector/List.tsx").findings[0], output).toMatchObject({
-      title: ".row:has(~ .row .none) is slow to match",
-      status: "new",
-      edited: [],
-      at: { file: "selector/index.css", line: 2 },
-    });
-    expect(of("vars/List.tsx").findings[0], output).toMatchObject({ id: "large-dom", status: "remaining", edited: [] });
+    const noteOf = (file: string) => of(file).notes.filter((note) => note.startsWith("Changed since then"));
+    const [[wallNote = ""], bothNotes] = [noteOf("Wall.tsx"), noteOf("Both.tsx")];
+    expect(wallNote, output).toMatch(
+      /^[^:]*: (rows\.css, app\.css|app\.css, rows\.css)\. The time .* look there first\.$/,
+    );
+    expect(bothNotes, output).toEqual([expect.stringMatching(/: Both\.tsx, \w+\.css, \w+\.css and 1 more\.$/)]);
+    expect(noteOf("Same.tsx"), output).toEqual([]);
+    expect(
+      of("Wall.tsx").findings.flatMap(({ edited = [] }) => edited),
+      output,
+    ).toEqual([]);
   });
-
   it("knows a control again that was reworded, and holds one in the place of another only against the budget", async () => {
     const list = (count: number, ms: number, name: string) => `import { useState } from "react";
 export default function List() {

@@ -69,7 +69,7 @@ export function conclude(report: Report, files: string[], changes?: Overlay): vo
   if (!changes) return;
   const edited = files.filter((file) => changes.get(file) !== undefined);
   for (const finding of report.findings)
-    if (finding.status === "new" && finding.ms && finding.at && changes.get(finding.at.file) === undefined) {
+    if (finding.status === "new" && finding.ms && finding.at && !edited.includes(finding.at.file)) {
       finding.status = "worse";
       finding.edited = edited.slice(0, 3).map((file) => ({ file, line: changes.editedLine(file) }));
     }

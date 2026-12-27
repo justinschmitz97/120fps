@@ -4,7 +4,7 @@ import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
 import { argument, COMMAND } from "./command.js";
-import { blameStyles, noteFewer } from "./compare.js";
+import { noteFewer, noteStyles } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
@@ -178,15 +178,14 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   progress("finding causes");
   await versions.confirm(measured);
   report.metrics = measured.map((one) => versions.metricOf(one));
-  const noteStopped = async (error: Error) => {
+  await explain(versions, measured, before?.nodes ?? 0).catch(async (error: Error) => {
     const { message } = (await device).failure ?? error;
     report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
-  };
-  await explain(versions, measured, before?.nodes ?? 0).catch(noteStopped);
+  });
   if (isUnchanged) for (const finding of report.findings) finding.status = "remaining";
+  if (options.before) noteStyles(report.notes, measured, versions.current.bundle, options.before);
   addNotes(versions, measured);
   conclude(report, versions.current.bundle.files, versions.isCompared ? options.before : undefined);
-  if (options.before) await blameStyles(report, measured, versions.current, options.before).catch(noteStopped);
 }
 
 /** The same props for both versions, so without those that only one of them has. */

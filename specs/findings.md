@@ -64,7 +64,7 @@
 
 | id | means |
 |---|---|
-| `hot-function` | function takes the time, a package behind one import, or matching one CSS selector |
+| `hot-function` | function takes the time, or a package behind one import |
 | `layout-thrash` | > 10 layouts, > 15 % of the time, in a function that reads sizes |
 | `style-injection` | slow function that adds style rules |
 | `wasted-renders` | same output rendered again: new prop, context value or parent |
@@ -121,13 +121,6 @@
     else the state is set
   - effect reads a ref or the page: keep it, `useLayoutEffect` or CSS
   - effect sets a flag to `true`: keep it, `memo()` what renders alike
-- CSS selector: metric fails, ≥ 15 % of it is matching the slowest selector
-  - only one with a combinator or `:has()`
-  - time from Chrome's selector statistics, one round more, no other page then;
-    Chrome refuses: note, all other findings stay
-  - place: the one rule with exactly this selector, without names that CSS
-    modules or Vue add; several, or a sheet that imports others: none
-  - its time is not part of `large-dom`
 - `style-injection`: rule inserted, `<style>` made or its whole text written;
   place is the one of these lines that takes the most time
 - `layout-thrash`: advice reads what a write changes after that write

@@ -1,3 +1,5 @@
+import { pathIn } from "./files.js";
+import { STYLES } from "./import-graph.js";
 import {
   CERTAIN,
   FAR_FEWER,
@@ -9,13 +11,8 @@ import {
   SUSPICIOUS,
   WITHOUT_SLOWEST,
 } from "./limits.js";
-import { existsSync } from "node:fs";
-import type { Stage } from "./browser.js";
-import { changedRules, withoutPseudoElements } from "./css-rules.js";
-import { contentOf, pathIn } from "./files.js";
-import { STYLES } from "./import-graph.js";
-import { median } from "./samples.js";
-import type { Finding, Metric, Overlay, Report, Sample } from "./types.js";
+import { median, summarize } from "./samples.js";
+import type { Bundle, Finding, Metric, Overlay, Report, Sample } from "./types.js";
 
 /** A change counts when it is large enough to matter and the samples of the two sides hardly mix. */
 export function compareSamples(
@@ -41,6 +38,25 @@ export function noteFewer({ notes }: Report, step: string, now: number, then: nu
     return;
   const [some, all] = [now, then].map((count) => count.toLocaleString("en-US"));
   notes.push(`After ${step}, ${some} DOM nodes in place of ${all}.${ending}`);
+}
+
+type Sides = Record<"after" | "before", Sample[]>;
+
+/** Lists what changed when style and layout got slower, and leaves open which of it is the cause. */
+export function noteStyles(notes: string[], measured: Sides[], { files, sheets }: Bundle, changes: Overlay): void {
+  const isByStyle = ({ after, before }: Sides) => {
+    const [now, then] = [summarize(after), summarize(before)];
+    const isSlower = compareSamples(after, before).change === "slower";
+    return isSlower && now.script - then.script < (now.total - then.total) * IN_SCRIPT;
+  };
+  const isChanged = (file: string) => changes.get(file) !== undefined;
+  const styles = sheets.filter(isChanged);
+  if (!styles.length || !measured.some(isByStyle)) return;
+  const own = files.filter((file) => isChanged(file) && !STYLES.test(file));
+  const all = [...own, ...styles].map((file) => pathIn(process.cwd(), file));
+  const names = all.slice(0, 3).join(", ") + (all.length > 3 ? ` and ${all.length - 3} more` : "");
+  const hint = own.length ? "" : " The time went into style and layout, so look there first.";
+  notes.push(`Changed since then and loaded here: ${names}.${hint}`);
 }
 
 /** Worth a closer look, which is cheaper than many rounds for everything. */
@@ -75,68 +91,6 @@ function jumped(a: number[], b: number[]): boolean {
   return isBelow(a, b) || isBelow(b, a);
 }
 
-/** Whether a rule that changed in this stylesheet fits an element on the page; nothing when that is not certain. */
-async function isApplied(stage: Stage, file: string, changes: Overlay): Promise<boolean | undefined> {
-  const changed = changedRules(file, contentOf(file) ?? "", changes.get(file) ?? "");
-  if (!changed) return;
-  const isModule = file.includes(".module.");
-  const asked = changed.map(({ selectors, within }) => ({
-    media: within.flatMap((rule) => /^@media (.*)/.exec(rule)?.[1] ?? []),
-    selectors: selectors
-      .map(withoutPseudoElements)
-      .map((one) => (isModule ? one.replace(/\.([a-z_][\w-]*)/gi, `:is(.$1,[class*="_$1_"])`) : one)),
-  }));
-  const found = await stage.run((asked) => {
-    try {
-      const isOnPage = (one: string) => !!document.querySelector(one);
-      return asked.some(
-        ({ media, selectors }) => media.every((one) => matchMedia(one).matches) && selectors.some(isOnPage),
-      );
-    } catch {
-      return null;
-    }
-  }, asked);
-  // Its classes may have other names than those known here.
-  return found || (isModule ? undefined : (found ?? undefined));
-}
-
-/** Next to an old version: names what changed when a metric got slower in style, layout and painting alone, unless something else may be the reason. */
-export async function blameStyles(
-  { metrics, findings, notes }: Report,
-  samples: Sides[],
-  stage: Stage,
-  changes: Overlay,
-) {
-  const scriptOf = (side: Sample[]) => median(side.map(({ script }) => script));
-  const slower = metrics.filter(({ change, total, before = 0 }, index) => {
-    const { after = [], before: then = [] } = samples[index] ?? {};
-    return change === "slower" && scriptOf(after) - scriptOf(then) < (total - before) * IN_SCRIPT;
-  });
-  const names = slower.map(({ name }) => name);
-  const isExplained = ({ metric, status }: Finding) => names.includes(metric) && /new|worse/.test(status ?? "");
-  const { files, sheets } = stage.bundle;
-  const isRenamed = (file: string) => changes.changed.some((one) => one !== file && changes.origin(one) === file);
-  const isGone = (file: string) => STYLES.test(file) && !existsSync(file) && !isRenamed(file);
-  if (!slower.length || findings.some(isExplained) || changes.changed.some(isGone)) return;
-  const edited = changes.within([...new Set([...files, ...sheets])]);
-  await stage.step("render", stage.scene);
-  const applied = new Map<string, boolean | undefined>();
-  // Of a file that the component does not import, only its styles are on the page.
-  const isOwnCode = (file: string) => files.includes(file) && !STYLES.test(file);
-  for (const file of edited) applied.set(file, isOwnCode(file) || (await isApplied(stage, file, changes)));
-  const causes = edited.filter((file) => applied.get(file));
-  if (!causes.length || causes.length > 3 || edited.some((file) => applied.get(file) === undefined)) return;
-  const places = causes.map((file) => ({ file, line: changes.editedLine(file) }));
-  // The nodes were there before, and what they cost was not.
-  const nodes = findings.find(({ id, metric }) => id === "large-dom" && names.includes(metric));
-  if (nodes) Object.assign(nodes, { status: "worse", edited: places, fix: `Check that change first. ${nodes.fix}` });
-  else {
-    const changed = places.map(({ file, line }) => `${pathIn(process.cwd(), file)}:${line}`).join(", ");
-    notes.push(`${names.join(", ")} got slower in style, layout and painting, not in JavaScript. Changed: ${changed}.`);
-  }
-}
-
-type Sides = Record<"after" | "before", Sample[]>;
 type Origin = Overlay["origin"];
 
 /** Without a place on one side the other things decide. */

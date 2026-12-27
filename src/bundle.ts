@@ -17,7 +17,7 @@ import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import { noteProgress } from "./progress.js";
 import { setupName } from "./project.js";
-import { sheetsOnce } from "./sheets.js";
+import { partsOf, sheetsOnce } from "./sheets.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
 import { whileBuilding } from "./stale.js";
 import { unwrittenPlugin } from "./unwritten.js";
@@ -71,7 +71,7 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
   // Its own plugin knows nothing of the old version, and searches the project again for each build.
   const ownPlugins = tailwind ? inConfig?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : inConfig;
   const reachable: Reachable = new Map();
-  const sheets: string[] = [];
+  const sheets = new Set<string>();
   const { frame = findDocumentAttributes(project, notes, input.file) } = input;
   const { config: forFramework = {}, plugins } = project.framework;
   const compilers = (await plugins?.(input, own, notes)) ?? [];
@@ -104,8 +104,9 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
         enforce: "post" as const,
         transform: onlyFor({ id: [OWN, UNREAD] }, refuseUnread),
         generateBundle() {
-          const own = [...this.getModuleIds()].filter((id) => STYLES.test(id) && !packageOf(id));
-          sheets.push(...new Set(own.map((id) => path.normalize(pathOf(id)))));
+          for (const id of this.getModuleIds())
+            for (const file of [id, ...(partsOf.get(id)?.keys() ?? [])])
+              if (STYLES.test(file) && !packageOf(file)) sheets.add(path.normalize(pathOf(file)));
         },
       },
       "nuxt" in project.dependencies && nuxtPlugins(project),
@@ -133,7 +134,7 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
       notes.push(`.env.development has another value for ${read.join(", ")}: measured as in production.`);
     const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");
     const folder = path.resolve(project.appRoot, publicDir);
-    return { ...assemble(output, input, reachable, notes, folder, missed()), sheets };
+    return { ...assemble(output, input, reachable, notes, folder, missed()), sheets: [...sheets] };
   } catch (error) {
     if (!frame?.without) throw error;
     const built = await build({ ...input, frame: null }, notes);
