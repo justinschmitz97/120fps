@@ -38,6 +38,8 @@
   - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
+- Vue: inside a `<Suspense>` when the component awaits, in Nuxt, and when a
+  file that the app's entry imports has one
 - Vue, `<Suspense>` pending: mount counts once it is done, ≤ 0.3 s
   - spinner without height, single pulsing block ≤ 60 px wide: not one
   - also by its animation, endless and ≤ 3 s: a full turn, or an empty box > 60

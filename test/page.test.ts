@@ -582,13 +582,22 @@ const { results } = await $fetch("/api/" + language);
     ]);
   });
 
-  it.each(["nuxt", "vue"])("hides no component of %s behind a child that awaits", async (app) => {
+  it.each([
+    ["nuxt", "nuxt", ""],
+    ["vue", "vue", ""],
+    ["an app with <Suspense>", "vue", `import App from "./Shell.vue";\ncreateApp(App).mount("#root");\n`],
+  ])("hides no component of %s behind a child that awaits", async (_, app, main) => {
     const page = (text: string, name: string) =>
       `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
     const child = (awaited: string) =>
       `<script setup>\nawait ${awaited};\n</script>\n<template><b>Child</b></template>\n`;
     const root = tempDir({
       "package.json": manifest({ [app]: "*" }),
+      ...(main && {
+        "index.html": `<script type="module" src="./main.ts"></script>`,
+        "main.ts": `import { createApp } from "vue";\n${main}`,
+        "Shell.vue": "<template><Suspense><p>Shell</p></Suspense></template>\n",
+      }),
       "Icon.vue": child(`fetch("/icon.json")`),
       "Rows.vue": child("scheduler.postTask(() => {}, { delay: 100 })"),
       "Late.vue": child("new Promise((done) => setTimeout(done, 5000))"),
@@ -625,7 +634,7 @@ const page = computed(() => store.clients.slice(0, 5));
         without("Icon"),
         "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /icon.json.",
       ],
-      app === "nuxt" ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
+      app === "nuxt" || main ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
       [2, "Slow.vue pass", without("Late") + remedy],
       [
         2,

@@ -3,6 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Plugin } from "vite";
 import { declarationsFor, type AppFile } from "../app-shell.js";
+import { findEntry, localImports } from "../entry.js";
 import { captured, contentOf, nearest, posix, routeOf, sourceFiles } from "../files.js";
 import { importPackage, installing, packageDirectory, packageEntry } from "../packages.js";
 import { REACTIVITY } from "../profile.js";
@@ -39,6 +40,13 @@ const QUASAR = silent(
   `(app) => app.use(__Quasar, { components: __parts, directives: __parts, plugins: __parts })`,
 );
 
+/** Around every page, as Nuxt has it, or an app of its own in what its entry shows. */
+function hasSuspense(project: Project): boolean {
+  if ("nuxt" in project.dependencies) return true;
+  const entry = findEntry(project);
+  return !!entry && localImports(entry, project).some((file) => contentOf(file)?.includes("<Suspense"));
+}
+
 export const vue: Framework = {
   ...VUE,
   id: "vue",
@@ -49,7 +57,7 @@ export const vue: Framework = {
   layouts: [[/[\\/]app\.vue$/, /^(routes|pages)[\\/]/]],
   plugins: vuePlugins,
   imports: `import * as vue from "vue";`,
-  given: ({ dependencies }) => `vue, isNuxt: ${"nuxt" in dependencies}`,
+  given: (project) => `vue, hasSuspense: ${hasSuspense(project)}`,
   propsOf(file, source, { root }, requested) {
     const isOptions = !requested && /\bexport\s+default\s*\{/.test(source);
     if (!file.endsWith(".vue") && !isOptions) return;
