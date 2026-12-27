@@ -37,16 +37,13 @@ const listed = (what: string, found: Set<string>) => {
   return names.length ? [`${what}: ${names.slice(0, 3).join(", ")}${more}.`] : [];
 };
 
-/** Answers with the files of the bundle and notes everything else a page asks for. */
 export class Network {
   readonly requests = new Set<string>();
-  /** Everything else that is not part of the project. */
   readonly missing = new Set<string>();
   private isLoaded = false;
 
   constructor(private readonly bundle: Bundle) {}
 
-  /** What the component asked for and did not get. */
   get gaps(): string[] {
     return [
       ...listed(`No network here. To measure with data, stub fetch in ${setupName(this.bundle)} for`, this.requests),

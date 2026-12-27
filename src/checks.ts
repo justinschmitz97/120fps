@@ -3,7 +3,7 @@ import { Device, SCREEN_FRAMES, Stage } from "./browser.js";
 import { posix } from "./files.js";
 import { findLeaks, LONGEST_ANIMATION_MS, startsHere } from "./leaks.js";
 import { CLEAR_SHARE, HEAVY, IDLE_CHANGES, IDLE_LIMIT_MS, LOOP_SHARE } from "./limits.js";
-import { findImport, findTags, loadLess, locateCode, locateStack } from "./locate.js";
+import { findImport, findTags, adviseLighterImport, locateCode, locateStack } from "./locate.js";
 import { FRAMEWORK, profile } from "./profile.js";
 import { findNewKeys, STABLE_KEY } from "./renders.js";
 import { median } from "./samples.js";
@@ -101,7 +101,6 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   return cause ? [describeUnrest(stage, idle, cause)] : [];
 }
 
-/** The line that starts it, and whether any script runs. */
 async function causeOfUnrest(calm: Stage, idle: Idle, strictness: number) {
   const { functions } = await profile(calm, waitIdly);
   const runs = Object.entries(await calm.run(() => window.__fps.timers.runs)).sort(([, a], [, b]) => b - a);
@@ -161,6 +160,6 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
     const label = path.isAbsolute(name) ? path.basename(name) : name;
     const via = path.isAbsolute(name) || through === name ? "" : ` through ${through}`;
     const title = `Pulls in ${Math.round(bytes / 1000)} kB of ${label} (unminified)${via}`;
-    return [{ id: "heavy-import", metric: "load", ms, title, fix: loadLess(statement, bundle), at: statement?.at }];
+    return [{ id: "heavy-import", metric: "load", ms, title, fix: adviseLighterImport(statement, bundle), at: statement?.at }];
   });
 }

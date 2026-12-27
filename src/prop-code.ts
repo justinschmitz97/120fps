@@ -8,10 +8,8 @@ export const SKIPPED =
   /^(ref|key|as|asChild|render|component|className|classNames|style|sx|css|slots?|slotProps|default[A-Z].*|data-.*|aria-.*|dangerouslySetInnerHTML|errors?|errorMessage|(?!on[A-Z]|show|with)\w+(Error|_error)(Message)?)$/;
 export const ICON = `(p) => h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", className: p.className }, h("circle", { cx: 8, cy: 8, r: 6 }))`;
 
-/** What the code of a component says about its props. */
 export class PropCode {
   private readonly body: string;
-  /** What it calls its props. */
   private readonly receiver: string;
   private readonly compared: string;
   /** Each prop that it destructures, with its default and the name it gets. */

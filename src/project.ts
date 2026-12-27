@@ -5,7 +5,6 @@ import { ancestors, firstExisting, MODULE, nearest } from "./files.js";
 import { packageDirectory, readPackage } from "./packages.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
-/** What a component can be written for, by package; one app can mix them. */
 const LIBRARIES: Record<string, string> = {
   react: "React",
   vue: "Vue",
@@ -64,7 +63,6 @@ function libraryOf(file: string, dependencies: Project["dependencies"]): string 
   return LIBRARIES[imported ?? Object.keys(LIBRARIES).find((name) => name in dependencies) ?? ""] ?? "React";
 }
 
-/** The one to write in such a project; a plain `install` of Vue needs no JSX. */
 export const setupName = ({ framework }: { framework: string }) => `120fps.setup.${framework === "vue" ? "ts" : "tsx"}`;
 
 export const setupPlace = (project: { framework: string }) => `${setupName(project)} next to your package.json`;
@@ -107,7 +105,6 @@ export function sidecarStem(file: string, exportName?: string): string {
   return exportName && exportName !== "default" && plain(exportName) !== plain(name) ? exportName : name;
 }
 
-/** `Button.120fps.tsx` or `Button.stories.tsx` beside `Button.tsx`. */
 export function findSidecar(file: string, kind: "120fps" | "stories", exportName?: string): string | undefined {
   const names = MODULE.map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
   return firstExisting(path.dirname(file), names);

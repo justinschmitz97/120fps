@@ -71,7 +71,6 @@ export async function aim({ path, kind, key = "", label }: Target) {
   return /^(type|press|choose)$/.test(kind) ? focus(element, kind) : freeSpot(element);
 }
 
-/** What the action needs: a value to count up, or a whole form that can be sent. */
 async function fillInAround(control: HTMLInputElement, kind: string, key: string): Promise<void> {
   const { form, type } = control;
   const isSent = key === "Enter" || (kind === "click" && type === "submit");
@@ -100,7 +99,6 @@ function freeSpot(element: Element) {
   return free.find((spot) => inside(spot) === element) ?? free[0] ?? `${covering} covers it`;
 }
 
-/** The next option of a list. */
 export function choose(path: number[]): void {
   const element = elementAt(path);
   const options = [...(element?.querySelectorAll<HTMLOptionElement>("option:enabled") ?? [])];
@@ -166,7 +164,7 @@ function handlersAround(control: Element | undefined, kind: string): string[] {
   // The button of a library calls what the project gave it.
   let fiber = Object.entries(control ?? {}).find(([name]) => name.startsWith("__reactFiber$"))?.[1];
   for (; fiber; fiber = fiber.return)
-    handlers.push(...handlersOf({ __reactProps$: fiber.memoizedProps } as unknown as EventTarget));
+    handlers.push(...handlersOf({ __reactProps$: fiber.memoizedProps }));
   const names = EVENTS.get(kind) ?? /^(click|press|select|change|input|submit|drag|drop|(mouse|pointer)(down|up))/;
   const sends = kind === "press" || (control as HTMLButtonElement | undefined)?.type === "submit";
   const reached = handlers.filter(([name]) => names.test(name) && (sends || name !== "submit"));

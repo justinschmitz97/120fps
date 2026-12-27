@@ -19,7 +19,6 @@ const CHROMIUM_PATHS = [
 /** `note`: why another browser than the one in `CHROME_PATH` measures. */
 export async function launch(args: string[]): Promise<{ browser: Browser; note?: string }> {
   const own = process.env.CHROME_PATH;
-  /** Why the one in it did not start. */
   let failure = "";
   const start = async (used: string, options: LaunchOptions) => {
     const browser = await playwright.chromium.launch({ args, ...options });

@@ -77,7 +77,6 @@ async function startBrowser(isNeeded: boolean): Promise<void> {
     .catch(() => {});
 }
 
-/** One report for each target, in their order, then those for what is only listed. */
 async function measureAll(
   { targets, skipped, overlay, leftOut }: Selection,
   budgets: Partial<Budgets>,
@@ -110,7 +109,6 @@ async function measureAll(
   return [...reports, ...skipped.map((one) => skip(...one))];
 }
 
-/** What to run next. */
 async function addHints(report: Report, target: Target, isAlone: boolean): Promise<void> {
   const { file, exportName, isNamed, isUser, latest } = target;
   const { metrics, findings, notes, next, verdict, error } = report;

@@ -44,7 +44,6 @@ function keysFor(specifier: string, importer: string): string[] {
   return [...own, ...keys.map((name) => (isRelative ? name : `/${path.basename(name)}`))];
 }
 
-/** Reads every source file once, whatever the number of changes. */
 export function readImports(top: string) {
   const names = linesOf(top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/");
   const read = (pattern: RegExp) =>
@@ -74,7 +73,6 @@ export function readImports(top: string) {
   return { sources, importersOf };
 }
 
-/** What a file exports: the name an auto-import gives it and the one it has there. */
 export function exportsOf(file: string, source = readFileSync(file, "utf8")): [local: string, exported: string][] {
   const listed = captured(source, /^export \{([^}]*)\}/gm);
   const names = [

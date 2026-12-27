@@ -6,7 +6,6 @@ import { REACTIVITY, type HotFunction } from "./profile.js";
 import { RUNS_ALWAYS } from "./renders.js";
 import { declares, functionNode, lineOf, loopsAround, nodesIn, parse, runsAlways } from "./syntax.js";
 
-/** What makes this function slow, judging by its code, and the line where to change it. */
 export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   const { at, name, lines, calls, via = "", hook, hookAt } = hot;
   const source = functionAt(stage, at, name);
@@ -118,7 +117,6 @@ const HAS_EFFECT =
 export const STYLE_ADVICE =
   "Reuse one class per distinct style (cache it by its declarations), or use static CSS with variables for what changes.";
 
-/** What slow functions usually contain, and the fix that goes with it. */
 const PATTERNS: [RegExp, advise: (match: RegExpMatchArray) => string][] = [
   [
     /JSON\.parse\(\s*JSON\.stringify|structuredClone|cloneDeep/g,
@@ -134,7 +132,6 @@ const PATTERNS: [RegExp, advise: (match: RegExpMatchArray) => string][] = [
   [ADDS_STYLES, () => STYLE_ADVICE],
 ];
 
-/** Sorts, and searches in a list that is the same for all items of a loop. */
 function findListWork({ bundle }: Stage, { at, name, hook = "" }: HotFunction) {
   const scope = name.startsWith("The setup") ? parse(bundle, at.file) : functionNode(bundle, at, name);
   if (!scope) return [];

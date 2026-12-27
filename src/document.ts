@@ -96,7 +96,6 @@ __put("${tag}", ${name ? `{ "${name}": ${code} }` : code});
   return { blocks, top: [...top] };
 }
 
-/** The code of what is known of an attribute, and the statements that it needs. */
 function valueOf(attribute: ts.JsxAttributeLike, scope: ts.Statement[], checker: ts.TypeChecker) {
   const isSpread = ts.isJsxSpreadAttribute(attribute);
   const name = isSpread ? "" : attribute.name.getText();

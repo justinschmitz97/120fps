@@ -37,7 +37,6 @@ interface WebpackConfig {
   plugins?: unknown[];
 }
 
-/** What 120fps reads of a next.config. */
 interface NextConfig {
   basePath?: string;
   env?: Record<string, string>;

@@ -26,9 +26,7 @@ export interface Commit {
   rekeyed: Rebuilt[];
   /** Its effects set state, so another commit follows right away. */
   causesNext: boolean;
-  /** Components and elements React created or rendered again. */
   weight: number;
-  /** Those that were there before. */
   rerendered: number;
 }
 
@@ -45,9 +43,7 @@ export interface Adapter {
   /** Builds scenes from the JS source the props synthesizer emits; the first `fallbacks` are attempts at the same thing. */
   addScenes(source: string, fallbacks: number): void;
   scaleKey(scene: number): string | undefined;
-  /** An excerpt of the scene's props. */
   given(scene: number): Record<string, unknown> | undefined;
-  /** What is missing next to the rest of the component. */
   gaps(): { waitsFor: string[]; hasOthers: boolean };
   /** `size`: with this list prop (or count) at another size. */
   render(scene: number, size?: Size): void;
@@ -55,7 +51,6 @@ export interface Adapter {
   unmount(): void;
 }
 
-/** What the page, the harness and the command line share. */
 export interface State {
   /** `isLate`: nothing was on the page any more. `afterAction`: maybe only since a stand-in returned nothing. */
   errors: { message: string; stack: string; isLate: boolean; afterAction?: boolean }[];

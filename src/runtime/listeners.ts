@@ -1,7 +1,7 @@
 import { fps } from "./state.js";
 
 const { addEventListener: listen, removeEventListener: unlisten } = EventTarget.prototype;
-const listeners = new WeakMap<EventTarget, Map<string, unknown>>();
+const listeners = new WeakMap<object, Map<string, unknown>>();
 const listenerIds = new WeakMap<object, number>();
 let nextListener = 0;
 const isGlobal = (target: EventTarget) => target === window || target === document;
@@ -29,7 +29,7 @@ EventTarget.prototype.removeEventListener = function (type, listener, options) {
   unlisten.call(target, type, listener, options);
 };
 
-export function handlersOf(target: EventTarget): [name: string, handler: unknown][] {
+export function handlersOf(target: object): [name: string, handler: unknown][] {
   const react = Object.keys(target).find((name) => /^__react(Props|EventHandlers)\$/.test(name));
   const props = Object.entries((react && Reflect.get(target, react)) || {});
   const native = [...(listeners.get(target) ?? [])];

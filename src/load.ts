@@ -13,7 +13,6 @@ import { isClearlySlower } from "./samples.js";
 import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
 import { NothingToMeasure, UserError, type BundleInput, type Location, type Overlay, type Report } from "./types.js";
 
-/** A component on a page, and what it took to get it there. */
 export interface Mounted {
   stage: Stage;
   nodes: number;
@@ -32,7 +31,6 @@ export class Loader {
     private readonly report: Report,
   ) {}
 
-  /** Builds and mounts; adds a missing provider or falls back to simpler props when that is all it takes. */
   async load(input: BundleInput): Promise<Mounted> {
     // Not only when an error asks for it: without the app's theme it renders too, just not as it does in the app.
     const inApp = await this.loadInApp(input);
@@ -82,7 +80,6 @@ export class Loader {
     return hasSlots && isText && isMadeUp && !ACTS.test(readFileSync(input.file, "utf8")) ? undefined : chosen;
   }
 
-  /** What to change about an attempt that failed; undefined when nothing is left to try. */
   private nextAttempt(input: BundleInput, hasLoaded: boolean, error?: Thrown, at?: Location) {
     if (error) {
       const { message } = error;

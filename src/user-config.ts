@@ -15,7 +15,6 @@ const FOREIGN_PLUGINS =
 
 export type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reactCompiler?: boolean | object };
 
-/** What the project sets up for its build, as far as this one can follow it. */
 export async function userConfig(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
   if (!project.viteConfig) return withoutVite(vite, project, notes);
   const env = { command: "build", mode: "production" } as const;

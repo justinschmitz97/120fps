@@ -15,7 +15,6 @@ interface Scaled {
   findings: Finding[];
 }
 
-/** What the mount costs with more and more items. A `strictness` below 1 also reports what is close to the limit. */
 export async function measureScaling(stage: Stage, strictness: number): Promise<Scaled | undefined> {
   const prop = await stage.run((scene) => window.__fps.adapter.scaleKey(scene), stage.scene);
   if (!prop) return;

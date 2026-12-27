@@ -9,7 +9,6 @@ import type { Location } from "./types.js";
 export interface HotFunction {
   name: string;
   at: Location;
-  /** Time by line, the slowest first. */
   lines: [line: number, share: number][];
   /** Share of all script time spent in this function and the library or browser calls it makes itself. */
   share: number;
@@ -32,7 +31,6 @@ interface Frame {
 }
 
 export interface Profiled {
-  /** The slowest first. */
   functions: HotFunction[];
   /** Time in JavaScript for one round, on the reference device. */
   ms: number;
@@ -86,7 +84,6 @@ async function runProfiler({ cdp }: Stage, work: () => Promise<unknown>) {
   return (await cdp.send("Profiler.stop")).profile;
 }
 
-/** What all rounds of the profiler saw. */
 class Seen {
   total = 0;
   private rendering = 0;

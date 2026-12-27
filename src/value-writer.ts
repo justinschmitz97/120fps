@@ -40,7 +40,6 @@ export function rangeName(name: string, type: ts.Type, siblings: ts.Symbol[]): s
   return isEnd && ["from", "to"].every((end) => siblings.some((one) => one.name === end)) ? `${name}Date` : name;
 }
 
-/** Writes JS for a value of a type. */
 export class ValueWriter {
   /** Inside a list the generated code can count with `i`. */
   private isInList = false;

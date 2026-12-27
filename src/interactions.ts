@@ -14,20 +14,15 @@ const MAX_TRIED = 12;
 const LIMIT_MS = 60_000;
 const NEVER_THE_SAME = "its text, its place or whether it is disabled changes with each page load";
 
-/** One control and what came of it so far. */
 interface Trial {
   result: Measured;
   interaction: Interaction;
-  /** Controls that only show up after it. */
   revealed: Interaction[];
   rounds: number;
-  /** Nothing to time, unless it takes long. */
   isPointless: boolean;
-  /** How it left the page. */
   left: string;
 }
 
-/** Why there is nothing more to sample. */
 type Ended = "other row" | "of no use" | void;
 
 const keysOf = ({ look, label, path }: Interaction): [exact: string, place: string] => [
@@ -36,7 +31,6 @@ const keysOf = ({ look, label, path }: Interaction): [exact: string, place: stri
 ];
 const countNodes = (stage: Stage) => stage.run(() => window.__fps.domNodes());
 
-/** Finds the controls of a component and times what a user would do with them. */
 export class Interactions {
   private readonly old = new Map<string, Interaction>();
   private readonly untried: Report["untried"] = [];
@@ -142,7 +136,6 @@ export class Interactions {
     return old && { ...old, key: interaction.key, text: interaction.text };
   }
 
-  /** Samples one control on both versions and returns the controls that only show up after it. */
   private async tryOut(result: Measured, interaction: Interaction): Promise<Interaction[]> {
     const { versions } = this;
     const trial: Trial = {
@@ -184,7 +177,6 @@ export class Interactions {
     old.delete(name);
   }
 
-  /** The page with the control ready, or why it is no use. */
   private async reach(stage: Stage, { prepare }: Measured): Promise<Stage | string> {
     // A lazy part had yet to load, or an earlier control left something behind, like a dismissed banner.
     let state = (await prepare(stage)) || (await prepare(stage));
@@ -241,7 +233,6 @@ export class Interactions {
     return "other row";
   }
 
-  /** Drops what there is no point in timing. */
   private async judge({ result, interaction, isPointless, left }: Trial): Promise<void> {
     const { versions } = this;
     if (!this.old.has(interaction.name)) result.before = [];

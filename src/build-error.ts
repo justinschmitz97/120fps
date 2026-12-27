@@ -5,7 +5,6 @@ import { installing } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { UserError, type BundleInput, type Location, type Project } from "./types.js";
 
-/** Of Rollup and Rolldown. */
 interface BuildError extends Error {
   id?: string;
   loc?: { line: number };
@@ -14,10 +13,8 @@ interface BuildError extends Error {
 export const plainText = (error: unknown) =>
   stripVTControlCharacters(String((error as Error | undefined)?.message ?? error));
 
-/** Lines that only say where, or that something failed. */
 const NO_REASON = /:undefined:\w+$|^((Build|Transform) failed with|\[plugin [^\]]+\]( .*\.\w+(\?\S*)?(:\d+)*)?$)/;
 
-/** The line that says what went wrong. */
 export function reasonOf(error: unknown, { root }: Project): string {
   const lines = plainText(error)
     .replace(/^[^]*\nCaused by:/, "")
@@ -60,7 +57,6 @@ export function unresolvedImport(specifier: string, importers: string[], project
   });
 }
 
-/** Reduces an error of the build to what the reader can act on. */
 export function explain(error: unknown, input: BundleInput): UserError {
   // Rolldown hands on what a plugin threw in a list of its own.
   const errors = [error, ...((error as { errors?: unknown[] }).errors ?? [])] as BuildError[];
@@ -70,7 +66,6 @@ export function explain(error: unknown, input: BundleInput): UserError {
   return explainText(plainText(error), input) ?? explainSource(error, errors, input.project);
 }
 
-/** What lies outside of the code: a config, a missing file, a command. */
 function explainText(text: string, { project, file }: BundleInput): UserError | undefined {
   const [, extended] =
     text.match(/failed to resolve "extends":"([^"]+)"|Failed to load tsconfig '([^']+)'/)?.filter(Boolean) ?? [];
@@ -97,7 +92,6 @@ const DEFINE =
   "Define it, or load the file that does with additionalData: css.preprocessorOptions.scss in vite.config (under vite in nuxt.config), sassOptions in next.config.";
 const MISSING_PACKAGE = /(?:dependency|plugin) "([^"]+)".*not (?:found|installed)|Cannot find package '([^']+)'/;
 
-/** What does not compile. */
 function explainSource(error: unknown, errors: BuildError[], project: Project): UserError {
   const text = plainText(error);
   const reason = reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "");

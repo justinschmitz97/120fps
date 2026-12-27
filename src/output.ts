@@ -8,7 +8,6 @@ import type { Bundle, BundleInput } from "./types.js";
 
 type Output = Rollup.RollupOutput["output"];
 
-/** What the build wrote, with the way back from it to the sources. */
 export function assemble(
   output: Output,
   { file, project, overlay }: BundleInput,

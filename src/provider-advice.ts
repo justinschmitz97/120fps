@@ -22,7 +22,6 @@ function brokenImport(file: string, project: Project): string | undefined {
 const MISSING_PROVIDER =
   /must be used (with)?in|Provider|context|No QueryClient|No intl|reading 'theme'|injection|use[A-Z]\w*\(\.\.\.\)' as it is (null|undefined)|\$\w+ is not a function/i;
 
-/** What to do about an error that keeps the component from rendering. */
 export function explainError(message: string, input: BundleInput, at?: Location): string | undefined {
   const { project, setup } = input;
   if (/Too many re-renders/.test(message))
@@ -44,7 +43,6 @@ export function explainError(message: string, input: BundleInput, at?: Location)
   return MISSING_PROVIDER.test(message) ? adviseProvider(message, where, project, at) : undefined;
 }
 
-/** A setup file to copy. */
 const snippet = (where: string, name: string, from: string, code: string) =>
   `${where} and replace FILL_IN:${from && `\n    import { ${name} } from ${JSON.stringify(from)};`}
     export ${code};`;

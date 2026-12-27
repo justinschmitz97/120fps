@@ -4,14 +4,11 @@ import { locateCode } from "./locate.js";
 import type { Report } from "./types.js";
 
 export interface Interaction {
-  /** `click "Sort"`; unique within a component. */
   name: string;
   kind: "click" | "type" | "press" | "choose" | "scroll" | "drag" | "hover";
   /** Child indexes from <body>, which survive a remount because the tree is rebuilt the same way. */
   path: number[];
-  /** What is pressed, or the direction to scroll. */
   key?: string;
-  /** What is typed before the key, without being measured. */
   text?: string;
   /** The control's own text without what a counter or a random id changes, to notice when another one is in its place. */
   label: string;
@@ -60,7 +57,6 @@ export function fileOld(filed: Map<string, Interaction>, controls: Interaction[]
 
 type Found = Awaited<ReturnType<typeof window.__fps.findControls>>["found"][number];
 
-/** `click "Save"`, or by its tag and line when it has no text. */
 function nameOf(stage: Stage, { action, label, tag, code }: Found): string {
   const [kind, key] = action.split(" ");
   // The text of whatever scrolls says nothing about it.
@@ -70,7 +66,6 @@ function nameOf(stage: Stage, { action, label, tag, code }: Found): string {
   return `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
 }
 
-/** The controls a user can reach right now, the main one first, and those that are left out. */
 export async function discover(stage: Stage): Promise<{ controls: Interaction[]; untried: Report["untried"] }> {
   const { found, shortcuts } = await stage.run(() => window.__fps.findControls());
   const usable = found.filter(({ reason }) => !reason);

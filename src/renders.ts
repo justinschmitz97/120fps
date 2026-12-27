@@ -29,7 +29,6 @@ const READS_PAGE = new RegExp(`\\.current\\b|querySelector|getElementById|${READ
 
 const weigh = (records: { weight: number }[]) => records.reduce((sum, { weight }) => sum + weight, 0);
 
-/** What React did that it did not have to. Of the time functions belong to their components, the rest to nobody. */
 export function findRenderProblems(stage: Stage, commits: Commit[], components: Component[], cost: Cost): Candidate[] {
   const all = commits.flatMap((commit) => commit.renders);
   const msPerWeight = cost.reactMs / Math.max(1, weigh(commits));
@@ -160,7 +159,6 @@ function findCascade({ stage, commits, component, cost, ownMs, reactMs }: Contex
   return [{ id: "cascade", ms, title, fix: better, at }];
 }
 
-/** What to do about an effect that sets state right after rendering. */
 function adviseEffect(code: string, call: string, source: string): string {
   if (READS_PAGE.test(code))
     return "It reads the page, so keep it, in useLayoutEffect to run before anything is painted, or do this in CSS.";

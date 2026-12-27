@@ -32,7 +32,6 @@ export function sceneMethods(
 /** A fiber of React, one of its elements, or a vnode of Vue. */
 type Node = Record<string, Any>;
 
-/** Every element in these children. */
 const partsOf = (children: Any): Node[] =>
   [children].flat(Infinity).flatMap((one) => (one?.props ? [one, ...partsOf(one.props.children)] : []));
 

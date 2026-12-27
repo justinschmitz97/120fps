@@ -1,6 +1,6 @@
 import path from "node:path";
 import ts = require("typescript");
-import { measureInstead } from "./entry.js";
+import { adviseAlternative } from "./entry.js";
 import { NothingToMeasure, UserError } from "./types.js";
 
 const isComponentName = (name: string) => /^[A-Z]/.test(name) && !/^[A-Z0-9]+_/.test(name);
@@ -90,7 +90,7 @@ export function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, re
   const declaration = type.getCallSignatures()[0]?.declaration;
   if (declaration && ts.getCombinedModifierFlags(declaration as ts.Declaration) & ts.ModifierFlags.Async)
     throw new NothingToMeasure(
-      `${requested ?? base} is an async server component, which cannot run in a browser. ${measureInstead(source.fileName)}`,
+      `${requested ?? base} is an async server component, which cannot run in a browser. ${adviseAlternative(source.fileName)}`,
     );
   const chosen = exports.find((symbol) => symbol.name === name);
   const parts = requested ? [] : names.filter((other) => other !== name && other.startsWith(name));

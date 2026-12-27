@@ -2,7 +2,6 @@ import { childrenOf, componentOf, flagsOf, nameOf, react, typeId, type Fiber } f
 import { longestList } from "./lists.js";
 import { fps, type Commit, type Rebuilt, type RenderRecord } from "./state.js";
 
-/** What React has removed since the last commit. */
 let deleted: { type: Function; key: string | null; props: object }[] = [];
 
 /** Functions with the same source count as the same: what they closed over shows in what they render, see `showsOther`. */
@@ -28,7 +27,6 @@ function hookStateChanged(prev: Fiber, next: Fiber): boolean {
   return false;
 }
 
-/** The component that renders the provider whose value changed. */
 function providerOwner(fiber: Fiber, context: unknown): number {
   let provider = fiber.return;
   while (provider && !(provider.tag === 10 && (provider.type === context || provider.type._context === context)))

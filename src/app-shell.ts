@@ -38,7 +38,6 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
   return { ...(sources.size && { shell: sources }), themes };
 }
 
-/** The statements of the function that this lies in. */
 export const bodyAround = (node: ts.Node): ts.Statement[] => [
   ...(ts.findAncestor(node, ts.isFunctionLike)?.getChildren().find(ts.isBlock)?.statements ?? []),
 ];

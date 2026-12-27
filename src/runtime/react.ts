@@ -17,14 +17,14 @@ export interface ReactHarness {
   providers: ((children: unknown) => unknown)[];
 }
 
-const isComponent = (value: Any) => typeof value === "function" || (typeof value === "object" && !!value?.$$typeof);
+const canRender = (value: Any) => typeof value === "function" || (typeof value === "object" && !!value?.$$typeof);
 
 function measuredIn({ module, exportName, stories, sidecar }: ReactHarness): Any {
   const exported = module[exportName];
   // A route of TanStack Router names its component in its options.
   const component = exported?.options?.component ?? exported;
-  if (isComponent(component) || stories || sidecar) return component;
-  const found = Object.keys(module).filter((name) => isComponent(module[name]));
+  if (canRender(component) || stories || sidecar) return component;
+  const found = Object.keys(module).filter((name) => canRender(module[name]));
   throw new Error(`"${exportName}" is not a component. This file exports: ${found.join(", ") || "none"}`);
 }
 
@@ -70,7 +70,7 @@ export async function start(harness: ReactHarness): Promise<void> {
 
   const Controlled = controlledBy(React);
   const sidecar = harness.sidecar?.default;
-  if (isComponent(sidecar)) fps.scenes.push({ name: "sidecar", view: sidecar });
+  if (canRender(sidecar)) fps.scenes.push({ name: "sidecar", view: sidecar });
   else fps.overrides = sidecar;
   if (stories) fps.scenes.push(...(await storyScenes(h, stories, component, Controlled)));
 

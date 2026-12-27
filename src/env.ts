@@ -43,7 +43,6 @@ const isSecret = (name: string, value: string) =>
     ? !/^(true|false|test|root|admin)$/i.test(value) && !name.toLowerCase().includes(value.toLowerCase())
     : value.length >= 6 && !/^([a-z]{1,11}|[\d.]+)$/i.test(value);
 
-/** What `envDir` names. */
 const envFolders = new Set<string>();
 
 /** Every form in which a secret of a `.env` file above `file` may end up in a text, the longest first. */
@@ -73,7 +72,6 @@ export function madeUpEnv({ workspace }: Project): Record<string, string> {
   );
 }
 
-/** What a fresh checkout's `.env` would hold, as far as its examples say. */
 function exampleEnv({ root, workspace }: Project) {
   const files = [workspace, root].flatMap((directory) =>
     globSync(".env{,.*}.{example,sample,template}", { cwd: directory })

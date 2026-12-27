@@ -25,7 +25,6 @@ export async function nuxtStyleOptions(vite: Vite, { root }: Project, notes: str
   }
 }
 
-/** Where an auto-import comes from, and what it is called there. */
 interface Origin {
   from: string;
   name: string;

@@ -10,7 +10,7 @@ import { findAppShell } from "../src/app-shell.js";
 import { findDocumentAttributes } from "../src/document.js";
 import { findProject, findSetup, findSidecar } from "../src/project.js";
 import { findGlobalImports } from "../src/global-styles.js";
-import { findEntry, localImports, measureInstead } from "../src/entry.js";
+import { findEntry, localImports, adviseAlternative as measureInstead } from "../src/entry.js";
 import { checkInstalled, installing } from "../src/packages.js";
 import { addKnownProvider, allProviders, outerProviders } from "../src/providers.js";
 import { ownProvider } from "../src/missing-provider.js";

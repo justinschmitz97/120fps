@@ -13,7 +13,6 @@ export const filesIn = (directory: string, pattern: string, exclude = (_name: st
     .map((name) => path.join(directory, name))
     .filter(isFile);
 
-/** Files of the project itself, by a glob pattern. */
 export const sourceFiles = (pattern: string, directory: string): string[] =>
   filesIn(directory, pattern, (inner) => /^(node_modules|dist|build|\..+)$/.test(path.basename(inner)));
 
@@ -32,16 +31,13 @@ export const source = (file: string) => JSON.stringify(posix(file));
 /** Without what a bundler puts behind it. */
 export const pathOf = (id: string) => id.replace(/\?.*/s, "");
 
-/** The npm package that a path lies in. */
 export const packageOf = (id: string) => posix(id).match(/.*\/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
 
-/** The files that an import of this path may mean. */
 export const modulesAt = (stem: string) => [
   ...MODULE.flatMap((ext) => [`${stem}.${ext}`, `${stem}/index.${ext}`]),
   stem,
 ];
 
-/** What the first group of `pattern` finds in `text`, each time. */
 export const captured = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].flatMap(([, found]) => found ?? []);
 

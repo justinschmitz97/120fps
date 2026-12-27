@@ -24,7 +24,6 @@ interface Shown {
   isEmptyInApp: boolean;
 }
 
-/** Tells the report what is measured, and what is missing around it. */
 export async function describeScene(stage: Stage, { names, given }: Scenes, scene: Tried, shown: Shown): Promise<void> {
   const { input, made, report } = shown;
   report.domNodes = scene.nodes;

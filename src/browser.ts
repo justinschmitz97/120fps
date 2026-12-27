@@ -27,7 +27,6 @@ const UNLIMITED_FRAMES = [...SCREEN_FRAMES, "--disable-frame-rate-limit", "--dis
 /** The switch above does not hold for WebRTC, which would ask these servers for the address of this machine. */
 const WITHOUT_ICE = `RTCPeerConnection = webkitRTCPeerConnection = new Proxy(RTCPeerConnection, { construct: (Peer, [config]) => new Peer({ ...config, iceServers: [] }) });
 RTCPeerConnection.prototype.setConfiguration = () => {};`;
-/** In the order in which they need each other. */
 const SCRIPTS = "state errors clock look listeners fibers lists commits controls actions unrest page".split(" ");
 /** Compiled as modules, which a page cannot have before its own scripts: here they share one scope. */
 const pageScript = () => {
@@ -56,7 +55,6 @@ function drawList(): void {
   list.remove();
 }
 
-/** A browser and how fast this machine is at the moment, compared with the reference device. */
 export class Device {
   private readonly paces: number[] = [];
   browser!: Browser;
@@ -172,7 +170,6 @@ export class Stage {
     this.crash.catch(() => {});
   }
 
-  /** Browser, page and bundle get ready side by side. */
   static async open(starting: Soon<Device>, building: Soon<Bundle>, maxBytes = PAGE_BYTES): Promise<Stage> {
     const newPage = async () => {
       const device = await starting;
@@ -203,12 +200,10 @@ export class Stage {
     return stage;
   }
 
-  /** What the component asked for and did not get. */
   get gaps(): string[] {
     return [...this.network.gaps, ...this.fallout];
   }
 
-  /** Waits for the bundle to evaluate; resolves false when it threw instead. */
   async ready(): Promise<boolean> {
     const isReady = await this.run(() => {
       const poll = (done: (isReady: boolean) => void) =>
@@ -329,7 +324,6 @@ export class Stage {
     return close(this.page.context());
   }
 
-  /** The same on a new page, for one that is stuck or worn out. */
   async reopen(): Promise<Stage> {
     await this.close();
     return this.copyTo(this.device);

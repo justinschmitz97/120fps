@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Alias, Plugin, PluginOption, Rollup } from "vite";
 import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin } from "./asset-plugins.js";
-import { measureInstead } from "./entry.js";
+import { adviseAlternative } from "./entry.js";
 import { captured, filesIn, pathIn, source } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
@@ -75,7 +75,7 @@ function standInPlugin(project: Project, notes: string[], file: string): Plugin 
       if (legacy && !existsSync(path.join(legacy, `${path.basename(id)}.js`))) return `\0${id}`;
       if (id !== "server-only") return null;
       throw new NothingToMeasure(
-        `${pathIn(root, importer)} is server-only code, so this component cannot run in a browser. ${measureInstead(file, project)}`,
+        `${pathIn(root, importer)} is server-only code, so this component cannot run in a browser. ${adviseAlternative(file, project)}`,
       );
     },
     load(id) {
@@ -103,7 +103,6 @@ function docusaurusPlugin({ root }: Project): Plugin {
   const docusaurus = packageDirectory("@docusaurus/core", root);
   const classic = packageDirectory("@docusaurus/theme-classic", root);
   const themes = [`${root}/src/theme`, `${classic}/lib/theme`, `${docusaurus}/lib/client/theme-fallback`];
-  /** What it writes into .docusaurus before it builds. */
   const generated: Record<string, string> = {
     "docusaurus.config": `import config from ${source(path.join(root, "docusaurus.config"))};
 const { navbar, ...rest } = config.themeConfig ?? {};

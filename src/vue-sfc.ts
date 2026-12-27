@@ -154,7 +154,6 @@ function optionOf(options: ts.Expression | undefined, key: string): ts.Expressio
   return fields.find(({ name }) => name.getText() === key)?.initializer;
 }
 
-/** `String`, `[String, Number]` or `Array as PropType<Row[]>`. */
 function runtimeType(type: ts.Expression | undefined): string {
   if (!type) return "any";
   if (ts.isAsExpression(type))

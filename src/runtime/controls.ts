@@ -128,7 +128,6 @@ interface Found {
   code: string;
   place: string;
   isGesture: boolean;
-  /** Why it is not tried. */
   reason?: string;
   count: number;
 }

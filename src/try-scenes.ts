@@ -8,7 +8,6 @@ const EMPTY_SCENE = -1;
 
 export type Scenes = Awaited<ReturnType<Stage["addScenes"]>>;
 
-/** A scene that rendered; `cost` is the lowest of its mounts. */
 export type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>>;
 
 /** Mounts every scene a few times. The first `fallbacks` scenes are attempts at one and the same thing. */

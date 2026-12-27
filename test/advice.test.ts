@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Stage } from "../src/browser.js";
 import { findSlowFunctions } from "../src/diagnose.js";
 import { adviseOn } from "../src/advice.js";
-import { findImport, findTags, loadLess } from "../src/locate.js";
+import { findImport, findTags, adviseLighterImport as loadLess } from "../src/locate.js";
 import { mergeFindings } from "../src/verdict.js";
 import { profile, REACTIVITY, type HotFunction } from "../src/profile.js";
 import { findNewKeys, findRenderProblems } from "../src/renders.js";

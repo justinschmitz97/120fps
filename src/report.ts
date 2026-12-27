@@ -210,7 +210,6 @@ function whatToDo({ at, fix, ms: cost, metric, also, status, edited }: Finding):
   ];
 }
 
-/** The worst first; files that were skipped for the same reason share a row. */
 function rowsOf(reports: Report[]): { report: Report; names: string }[] {
   const groups = Map.groupBy(worstFirst(reports), (one) => (one.verdict === "skip" ? one.error?.message : one));
   return [...groups.values()].flatMap((group) => {
@@ -220,7 +219,6 @@ function rowsOf(reports: Report[]): { report: Report; names: string }[] {
   });
 }
 
-/** The end of a run: how many of each, and what did not pass. */
 export function formatSummary(reports: Report[], base?: string, color = false): string {
   const open = reports.filter(({ verdict }) => verdict !== "pass");
   const lines = rowsOf(open).map(
@@ -237,7 +235,6 @@ export function environmentLine(reports: Report[]): string {
   return `120fps ${version} · browser ${by.browserVersion} · ${by.build} build · times of a mid-range phone, ${by.deviceFactor}× those of this machine`;
 }
 
-/** The same shape for every outcome, the worst first. */
 export function toJson(reports: Report[], base?: string): string {
   const missing = { kind: "usage", at: null, fix: null };
   const complete = worstFirst(reports).map((report) => ({

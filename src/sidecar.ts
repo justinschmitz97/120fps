@@ -9,7 +9,6 @@ import { TEXT_ELEMENT } from "./value-writer.js";
 /** Nobody edits more than that; it is a library's own object, like the `control` of a form. */
 const MAX_VALUE_LENGTH = 1500;
 
-/** Writes the made-up props next to the component as code to edit, and returns the file. */
 export function writeSidecar(file: string, exportName?: string): string {
   const { dir, ext } = path.parse(file);
   const name = sidecarStem(file, exportName);

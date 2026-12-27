@@ -3,7 +3,6 @@ import { fps, type Any } from "./state.js";
 
 /** A fiber of React or a vnode of Preact or Vue, whose fields no package declares. */
 export type Fiber = Record<string, Any>;
-/** What React showed last. */
 export const react: { root?: Fiber } = {};
 
 export const flagsOf = (fiber: Fiber): number => fiber.flags ?? fiber.effectTag;
@@ -27,7 +26,6 @@ export function typeId(type: Function): number {
   return id;
 }
 
-/** Every fiber after those below it. */
 function walk(look: (fiber: Fiber) => void, first = react.root?.current): void {
   for (let fiber = first; fiber; fiber = fiber.sibling) {
     walk(look, fiber.child);

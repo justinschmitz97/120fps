@@ -5,12 +5,12 @@ covering it; delete removed behavior from spec.
 
 | spec | covers |
 |---|---|
-| [cli](cli.md) | `cli.ts`, `report.ts`, `types.ts` |
-| [build](build.md) | `project.ts`, `bundle.ts`, `app-shell.ts`, `providers.ts`, `shims.ts`, `nuxt.ts`, `next-config.ts`, `postcss.ts`, `env.ts`, `guard.ts`, `chunk.ts` |
-| [props](props.md) | `props.ts`, `sidecar.ts`, `vue-sfc.ts`, `runtime/scenes.ts`, `runtime/values.ts` |
-| [measuring](measuring.md) | `measure.ts`, `load.ts`, `browser.ts`, `interact.ts`, `runtime/` |
-| [findings](findings.md) | `diagnose.ts`, `renders.ts`, `profile.ts`, `locate.ts`, `checks.ts`, `syntax.ts` |
-| [comparing](comparing.md) | `compare.ts`, `measure.ts`, `load.ts` |
+| [cli](cli.md) | `cli.ts`, `options.ts`, `typos.ts`, `targets.ts`, `command.ts`, `scratch.ts`, `terminal.ts`, `report.ts`, `types.ts`, `bin.ts` |
+| [build](build.md) | `project.ts`, `entry.ts`, `env.ts`, `files.ts`, `packages.ts`, `user-config.ts`, `next-config.ts`, `postcss.ts`, `bundle.ts`, `build-error.ts`, `harness.ts`, `output.ts`, `chunk.ts`, `document.ts`, `app-shell.ts`, `global-styles.ts`, `guard.ts`, `stand-ins.ts`, `shims.ts`, `asset-plugins.ts`, `nuxt.ts`, `nuxt-stand-ins.ts`, `providers.ts`, `missing-provider.ts`, `provider-advice.ts` |
+| [props](props.md) | `props.ts`, `component.ts`, `program.ts`, `named-values.ts`, `prop-code.ts`, `value-writer.ts`, `sidecar.ts`, `vue-sfc.ts`, `runtime/scenes.ts`, `runtime/values.ts` |
+| [measuring](measuring.md) | `measure.ts`, `load.ts`, `try-scenes.ts`, `failure.ts`, `describe-scene.ts`, `browser.ts`, `launch.ts`, `network.ts`, `memory.ts`, `versions.ts`, `samples.ts`, `interact.ts`, `interactions.ts`, `runtime/` |
+| [findings](findings.md) | `limits.ts`, `verdict.ts`, `causes.ts`, `diagnose.ts`, `advice.ts`, `heavy-parts.ts`, `renders.ts`, `profile.ts`, `locate.ts`, `syntax.ts`, `checks.ts`, `scaling.ts`, `leaks.ts` |
+| [comparing](comparing.md) | `compare.ts`, `changes.ts`, `component-files.ts`, `import-graph.ts`, `git.ts` |
 
 ## limits
 

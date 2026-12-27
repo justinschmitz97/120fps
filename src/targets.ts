@@ -16,9 +16,7 @@ const USERS_MS = 60_000;
 export interface Target {
   file: string;
   exportName?: string;
-  /** By the user, one by one: then it has to be measured. */
   isNamed?: boolean;
-  /** It did not change itself, but uses code that did. */
   isUser?: boolean;
   /** From how many milliseconds on it is no longer started, and what the report says then. */
   latest?: [ms: number, why: string];
@@ -26,7 +24,6 @@ export interface Target {
 
 export interface Selection {
   targets: Target[];
-  /** What is only listed, and why. */
   skipped: [file: string, why: string][];
   /** Tests and the like that a pattern of the shell put in. */
   leftOut: number;
@@ -59,7 +56,6 @@ export function selectTargets(names: string[], ref?: string): Selection {
   };
 }
 
-/** Without names it is everything that changed, and the nearest components around that. */
 function changedTargets({ components, leftOut, affected }: ReturnType<typeof changesSince>, ref: string) {
   const { users, unused, framing } = affected();
   const forOne = `${COMMAND} <file> --vs ${ref}`;
@@ -84,7 +80,6 @@ function changedTargets({ components, leftOut, affected }: ReturnType<typeof cha
 
 export const measureOne = () => `Measure one with: ${COMMAND} ${exampleFile() ?? "<file>"}`;
 
-/** What to do when nothing changed. */
 export function whatElse(ref?: string): string {
   const branch = !ref && mainBranch();
   return `${measureOne()}${branch ? `\nMeasure what this branch changed with: ${COMMAND} --vs ${branch}` : ""}`;

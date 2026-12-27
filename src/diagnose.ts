@@ -17,11 +17,9 @@ export interface Work {
 interface Subject extends Work {
   cost: Sample;
   fails: boolean;
-  /** Below this a fix would not be noticeable. */
   relevantMs: number;
 }
 
-/** What a cause has to cost to be listed. */
 export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
   Math.max(fails ? CAUSE.failing : CAUSE.passing, relevantMs, cost.total * CAUSE.share);
 
@@ -75,7 +73,6 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
 
 const placeIn = (at?: Location) => at && `${at.file},${at.line}`;
 
-/** The component behind a function that rendered. */
 function describeComponent(stage: Stage, { name, code }: { name: string; code: string }, { shares }: Profiled) {
   const { asset = "", line = 0, at: found } = findCode(stage, code, name) ?? {};
   const at = found?.external ? undefined : found;

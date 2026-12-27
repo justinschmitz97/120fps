@@ -54,7 +54,6 @@ function findUse(bundle: Stage["bundle"], page: Overview, names = [findMainPart(
   return (use && find(findImport(own, use.at.file)?.names)) ?? use;
 }
 
-/** The packages that take what no function of the project explains. */
 export function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cost: Sample): Candidate[] {
   const isPackage = (name: string) => bundle.packages.has(name) && !path.isAbsolute(name) && !FRAMEWORK.test(name);
   // The function that calls it is the better place.

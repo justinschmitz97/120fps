@@ -26,7 +26,7 @@ function reportEnd(what: string): void {
   if (fps.left !== undefined) fps.left = what;
   else report(new Error(`It ${what} by itself, so nobody could use it.`), String);
 }
-(window as unknown as { navigation: EventTarget }).navigation.addEventListener("navigate", (event) => {
+(Reflect.get(window, "navigation") as EventTarget).addEventListener("navigate", (event) => {
   const { navigationType, destination } = event as Event & Navigation;
   if (navigationType === "reload") reportEnd("reloads the page");
   else if (!destination.sameDocument) reportEnd(`leads to ${destination.url.replace(origin, "")}`);

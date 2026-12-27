@@ -10,9 +10,7 @@ export type MetricKind = keyof Budgets;
 export interface Metric {
   name: string;
   kind: MetricKind;
-  /** Main-thread milliseconds on the reference device. */
   total: number;
-  /** The part of it that is style and layout. */
   layout: number;
   /** The middle half of all rounds lies within this many milliseconds. */
   spread: number;
@@ -43,9 +41,7 @@ export interface Finding {
     | "heavy-import"
     | "hang"
     | "error";
-  /** The one that `ms` belongs to. */
   metric: string;
-  /** Other metrics with the same cause. */
   also?: string[];
   ms: number;
   title: string;
@@ -86,7 +82,6 @@ export interface Report {
   /** Controls that were found, but not measured. */
   untried: { control: string; reason: string }[];
   notes: string[];
-  /** What to run after this. */
   next: string[];
   error?: { kind?: ErrorKind; message: string; at?: Location; fix?: string };
 }
@@ -96,7 +91,6 @@ export type ErrorKind = "usage" | "setup" | "build" | "render" | "hang" | "inter
 
 /** Something the reader can fix, so it is shown without a stack trace. */
 export class UserError extends Error {
-  /** The one that is missing. */
   file?: string;
   constructor(
     message: string,
@@ -152,7 +146,6 @@ export interface BundleInput {
   providers: Provider[];
   /** Values for variables nothing sets, used once the component did not load without them. */
   madeUp?: Record<string, string>;
-  /** The app's own providers. */
   shell?: Map<string, string>;
   /** What the page has on `<html>` and `<body>`; null to leave it out. */
   frame?: Frame | null;
@@ -171,7 +164,6 @@ export interface Frame {
 
 export interface Provider {
   from: string;
-  /** What it would have in the app. */
   without?: string;
   imports: string;
   wrap: string;
@@ -195,7 +187,6 @@ export interface Bundle {
 }
 /** A finding before it is known whether it matters; without a place it is nothing the reader can change. */
 export type Candidate = Omit<Finding, "metric">;
-/** Main-thread milliseconds on the reference device. */
 export interface Sample {
   total: number;
   script: number;

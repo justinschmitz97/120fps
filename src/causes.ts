@@ -46,7 +46,6 @@ function acrossMetrics(findings: Finding[], { origin }: Versions): Finding[] {
     .map((one) => (one.status === "remaining" && one.ms && has("new", one) ? { ...one, status: "new" } : one));
 }
 
-/** Which metrics to explain: what fails, and what a user would feel. */
 function askedFor({ before }: Versions, metrics: Report["metrics"]) {
   const worst = ({ total, before = 0 }: Metric) => Math.max(total, before);
   const interactions = metrics.filter(({ kind }) => kind === "interaction").sort((a, b) => worst(b) - worst(a));

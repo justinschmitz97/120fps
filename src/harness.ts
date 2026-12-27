@@ -18,7 +18,6 @@ const MISSING = "\0missing:";
 const ROUTE_PAGE = /\(\)\s*=>\s*import\([^()]*\)/g;
 const ROUTE_TABLE = /\bRouteRecordRaw\b|\bcreateRouter\(|\bcomponent:\s*(async\s*)?\(\)\s*=>\s*import\(/;
 
-/** The entry of the build, and how what it and the component import is found. */
 export function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachable, notes: string[]): Plugin {
   const { file, project, overlay, frame } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, code]) => [shellId(from), code]));

@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { argument, COMMAND } from "./command.js";
-import { measureInstead } from "./entry.js";
+import { adviseAlternative } from "./entry.js";
 import { contentOf, pathIn, sourceFiles } from "./files.js";
 import { elsewhere, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
@@ -13,14 +13,12 @@ import { NothingToMeasure, UserError, type BundleInput, type Location, type Proj
 
 export type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 
-/** A way to show the component that did not work out. */
 export interface Attempt {
   input: BundleInput;
   stage: Stage;
   made: Synthesized;
   report: Report;
   error?: Thrown;
-  /** Where in the project it was thrown. */
   at?: Location;
 }
 
@@ -33,12 +31,11 @@ export const isServerOnly = ({ file, project }: BundleInput) =>
   !RegExp(`^\\s*["']use client["']|${ACTS.source}`, "m").test(readFileSync(file, "utf8"));
 
 const onlyOnServer = ({ file, project }: BundleInput, why: string) =>
-  new NothingToMeasure(`${why}, so this component cannot run in a browser. ${measureInstead(file, project)}`);
+  new NothingToMeasure(`${why}, so this component cannot run in a browser. ${adviseAlternative(file, project)}`);
 
 export const isAsyncOnly = (input: BundleInput, parts: string) =>
   onlyOnServer(input, `It only shows the fallback of ${parts}, an async component`);
 
-/** An error that says the component needs Node.js or a server to answer. */
 export function forServer({ input, stage, error }: Attempt, hasLoaded: boolean): NothingToMeasure | undefined {
   if (!error) return;
   const { serverFile } = stage.bundle;
@@ -101,7 +98,6 @@ function explainEmpty(attempt: Attempt): UserError {
   return new NothingToMeasure(`It renders nothing ${why} Measure a component that uses it${better}`);
 }
 
-/** What to change about the props, if they are the reason. */
 function adviseProps(attempt: Attempt, message: string): string {
   const { input, made, at } = attempt;
   const setUp = elsewhere(input.project);
@@ -135,7 +131,6 @@ function runsAtMount(node: ts.Node, calls: ts.CallExpression[]): boolean {
   return /^([A-Z]|(setup|created|mounted)$)/.test(name) || own.some((call) => runsAtMount(call, others));
 }
 
-/** Why a component shows nothing that only picks or changes the page. */
 function emptyBecause(file: string, project: Project): string | undefined {
   const text = readFileSync(file, "utf8");
   if (/<(nuxt-?page|router-?view|outlet)\b/i.test(text)) {

@@ -20,7 +20,6 @@ interface Changes {
   uncomparable: string[];
 }
 
-/** Everything that differs from the point where this branch left `ref`, uncommitted and new files included. */
 export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {
   const top = attempt("rev-parse", "--show-toplevel");
   if (!top || !attempt("rev-parse", "HEAD"))
@@ -51,7 +50,6 @@ export function changesSince(ref: string, example: () => string | undefined = ()
   };
 }
 
-/** What each changed file was called; null when it is new. */
 function oldNamesSince(top: string, base: string): Map<string, string | null> {
   const oldNames = new Map<string, string | null>();
   for (const line of linesOf(top, "diff", "--name-status", "--find-renames", base)) {
@@ -90,7 +88,6 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
 const FOR_EVERYTHING =
   /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
 
-/** An app's entry, which cannot be measured by itself. */
 const MOUNTS = /\b(createRoot|hydrateRoot|createApp|createSSRApp)\s*\(|ReactDOM\.(render|hydrate)\(|\brender\(\s*</;
 
 /** Files around whatever page is open, which are empty without one, and what those pages are called from there. */

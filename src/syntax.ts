@@ -13,7 +13,6 @@ export function once<Answer>(bundle: Bundle, question: string, find: () => Answe
   return known.get(question) as Answer;
 }
 
-/** Of a .vue file only the scripts, on their own lines. */
 export function parseText(file: string, text: string): ts.SourceFile {
   const outside = file.endsWith(".vue") ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
   const code = text.replace(outside, (part) => part.replace(/./g, " "));

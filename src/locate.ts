@@ -5,7 +5,6 @@ import { packageDirectory } from "./packages.js";
 import { elementsOf, functionNode, isItem, lineOf } from "./syntax.js";
 import type { Bundle, Location } from "./types.js";
 
-/** A page and the build on it, or just that build. */
 type On = { bundle: Bundle };
 
 /** Functions carry their exact source, which places them in the output, with lines from zero, and so in the sources. */
@@ -29,7 +28,6 @@ export function locateCode(stage: On, code: string): Location | undefined {
   return at?.external ? undefined : at;
 }
 
-/** The innermost project frame of a stack trace from the page. */
 export function locateStack(stage: On, stack: string): Location | undefined {
   for (const [, asset = "", line, column] of stack.matchAll(/http:\/\/localhost(\/[^\s:)]+):(\d+):(\d+)/g)) {
     const found = stage.bundle.locate(asset, Number(line) - 1, Number(column) - 1);
@@ -95,7 +93,7 @@ export function findImport({ files, sourceOf }: Bundle, target: string) {
   return found.find(({ takesAll }) => takesAll) ?? found[0];
 }
 
-export function loadLess(statement: ReturnType<typeof findImport>, bundle: Bundle): string {
+export function adviseLighterImport(statement: ReturnType<typeof findImport>, bundle: Bundle): string {
   const { at, names = [], from = "", takesAll } = statement ?? {};
   if (!at) return "Load it only when it is needed, with import().";
   // Of `z.object` the bundler already keeps only `object`.

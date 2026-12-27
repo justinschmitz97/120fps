@@ -114,7 +114,6 @@ async function loadVite(project: Project, notes: string[]) {
   return { vite: (own || (await import("vite"))) as Vite, isOlder };
 }
 
-/** What the project's own config may change. */
 function defaults({ project, development }: BundleInput, env: ReturnType<typeof environment>): InlineConfig {
   const mode = development ? "development" : "production";
   return {
@@ -150,7 +149,6 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
 
 const AUTOMATIC_JSX = { runtime: "automatic", development: false } as const;
 
-/** What it may not. */
 const fixedConfig = (project: Project): InlineConfig => ({
   configFile: false,
   base: "/",

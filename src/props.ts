@@ -15,7 +15,6 @@ export interface Synthesized {
   /** JS source of the first scene's props. */
   props: Given[];
   fallbacks: number;
-  /** `CardHeader`, `CardTitle`, … next to `Card`. */
   parts?: string[];
 }
 

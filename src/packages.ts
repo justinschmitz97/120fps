@@ -6,7 +6,6 @@ import { managerIn } from "./command.js";
 import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
 import { UserError, type Project } from "./types.js";
 
-/** `@scope/name` or `name` of what an import asks for. */
 export const packageNameOf = (specifier: string) => specifier.replace(/^((@[^/]+\/)?[^/]*).*/s, "$1");
 
 export function readPackage(directory: string): Record<string, any> {
@@ -81,7 +80,6 @@ export function packageEntry(directory: string): string {
   return path.join(directory, entry);
 }
 
-/** The default export of a module, else all it exports. */
 export async function importFile(file: string): Promise<any> {
   const module = await import(pathToFileURL(file).href);
   return module.default ?? module;

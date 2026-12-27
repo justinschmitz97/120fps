@@ -22,7 +22,6 @@ const ENTRIES = [
 
 const PREVIEW = `.storybook/preview.${ANY_SCRIPT}`;
 
-/** The first file for the first of these patterns that has any. */
 export const firstMatch = (directory: string, patterns: string[]): string | undefined =>
   patterns.flatMap((pattern) => filesIn(directory, pattern))[0];
 
@@ -42,7 +41,6 @@ export function fromHtml(project: Project, pattern: RegExp, directories = [""]):
   });
 }
 
-/** The file the app starts from, or the layout every page goes through. */
 export function findEntry(project: Project): string | undefined {
   const { root, appRoot } = project;
   const [script] = fromHtml(project, /<script[^>]+src=["']([^"']+)["']/g);
@@ -56,7 +54,7 @@ export function findEntry(project: Project): string | undefined {
 }
 
 /** What to measure in place of a component that only runs on the server. */
-export function measureInstead(file: string, project = findProject(file)): string {
+export function adviseAlternative(file: string, project = findProject(file)): string {
   const files = new Set([file]);
   // A Set is walked to its end, so this follows what the imports import.
   for (const one of files) for (const next of localImports(one, project)) files.add(next);
