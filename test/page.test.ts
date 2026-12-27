@@ -521,6 +521,8 @@ export default ({ user = 0 }) => {
   return <p>{user}</p>;
 };
 `,
+      "Always.tsx": `import { Navigate } from "router";\nexport default () => <Navigate to="/dashboard" />;\n`,
+      "src/app/dashboard/page.tsx": "export default () => <p>Dashboard</p>;\n",
       "Null.tsx": "export default () => null;\n",
       "Cart.tsx": `const useCart = () => null;\nexport default () => useCart() && <p>Cart</p>;\n`,
       "Loud.tsx": `export default function Loud(): never {
@@ -576,6 +578,7 @@ export default function Menu() {
       "Logo.tsx",
       "Menu.tsx",
       "Named.tsx",
+      "Always.tsx",
     ];
     const others = [
       "Cart.tsx",
@@ -591,6 +594,7 @@ export default function Menu() {
     for (const [file, message] of [
       ["Outlet.tsx", /^It only shows the page of a route.* 120fps .*src\/pages\/Home\.tsx/],
       ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
+      ["Always.tsx", /line 2 leads to \/dashboard\. Measure that page: .*120fps .*src\/app\/dashboard\/page\.tsx/],
       ["Null.tsx", /^It renders nothing on its own\./],
       ["Click.tsx", /^It renders nothing on its own\./],
       ["Cart.tsx", /^It renders nothing with what useCart gives it here\. .*120fps\.setup\.tsx/],

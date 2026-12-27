@@ -93,12 +93,19 @@ export function exampleFile(): string | undefined {
   return file && argument(file);
 }
 
+/** What starts the app exports nothing, and an async server component cannot be measured. */
+const isMeasurable = (file: string, text: string) =>
+  isComponent(file, "") &&
+  (!/\.[jt]sx?$/.test(file) || (/^export\b/m.test(text) && !/^export default async\b/m.test(text)));
+
 /** For a file without a component: one that imports it. */
 export function componentUsing(helper: string): string | undefined {
   const { base, name } = path.parse(helper);
   const endings = [name, base].flatMap((end) => [`/${end}"`, `/${end}'`]);
-  const isUser = (text: string) => endings.some((end) => text.includes(end));
-  return sourcesIn(".").find((file) => isComponent(file, "") && isUser(readFileSync(file, "utf8")));
+  return sourcesIn(".").find((file) => {
+    const text = readFileSync(file, "utf8");
+    return endings.some((end) => text.includes(end)) && isMeasurable(file, text);
+  });
 }
 
 function expand(target: string): Target[] {

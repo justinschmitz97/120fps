@@ -115,7 +115,9 @@ function explainEmpty(attempt: Attempt): UserError {
     ? `with what ${source} gives it here. ${elsewhere(input.project)}`
     : `${values ? `with ${values}` : "on its own"}.`;
   const better = values ? `, or give it props that show something: ${initOf(attempt)}` : ".";
-  return new NothingToMeasure(`It renders nothing ${why} Measure a component that uses it${better}`);
+  // A component that uses it gets no more from outside than it does.
+  const next = source ? "" : ` Measure a component that uses it${better}`;
+  return new NothingToMeasure(`It renders nothing ${why}${next}`);
 }
 
 function adviseProps(attempt: Attempt, message: string): string {
@@ -180,6 +182,10 @@ function emptyBecause(file: string, project: Project): string | undefined {
   const isUnder = (node: ts.Node): node is ts.IfStatement =>
     ts.isIfStatement(node) && away.pos < node.thenStatement.end;
   const condition = ts.findAncestor(away, isUnder)?.expression.getText();
+  const [, route] = (!condition && /["'`]\/([\w/-]+)["'`]/.exec(away.getText())) || [];
+  const [page] = route ? sourceFiles(`{src/,}{app,pages}/${route}{/page,/index,}.{tsx,jsx,js}`, project.root) : [];
+  if (page)
+    return `It renders nothing, and line ${lineOf(away)} leads to /${route}. Measure that page: ${COMMAND} ${argument(page)}`;
   const when = condition ? ` if ${condition}` : "";
   return `It renders nothing, and line ${lineOf(away)} leads to another page${when}. Set the state it checks, like a signed-in user, in ${setupPlace(project)}.`;
 }

@@ -66,6 +66,19 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     expect(code, output).toBe(2);
   });
 
+  it("names a user that can be measured, not what only starts the app or runs on the server", async () => {
+    const use = `import { format } from "../lib/format";\n`;
+    const root = tempDir({
+      "package.json": manifest({ react: "*" }),
+      "lib/format.tsx": "export const format = 1;\n",
+      "a/main.tsx": `${use}createRoot(document.body).render(format);\n`,
+      "b/Server.tsx": `${use}export default async function Server() {\n  return <p>{format}</p>;\n}\n`,
+      "c/Price.tsx": `${use}export default () => <p>{format}</p>;\n`,
+    });
+    const { reports, output } = await measure(root, "lib/format.tsx");
+    expect(reports[0]?.error?.fix, output).toBe("Measure a component that uses it: npx 120fps c/Price.tsx");
+  });
+
   it("names every file a path could mean", async () => {
     const root = tempDir({ "apps/admin/src/Card.tsx": "", "apps/shop/src/Card.tsx": "" });
     const { stderr } = await run(root, ["src/Card.tsx"]);
