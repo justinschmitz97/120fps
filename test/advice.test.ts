@@ -1,5 +1,5 @@
 import { describe, it } from "vitest";
-import { expectCauses, react } from "./apps.js";
+import { expectCauses, react, EVERY_CAUSE, describeCauses } from "./apps.js";
 import { installed, manifest } from "./files.js";
 
 const DATA =
@@ -57,59 +57,62 @@ describe.concurrent("the advice for what is slow", { timeout: 600_000 }, () => {
       ],
     }));
 
-  it("fits where the function runs, and names the line behind several candidates", () =>
-    expectCauses(
-      {
-        ...react({ marked: "*", form: "*" }),
-        ...installed(
-          "marked",
-          "export const parse = (text) => { let sum = text.length; for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7); return sum; };",
-        ),
-        ...installed(
-          "form",
-          "export const useInput = () => { let sum = 0; for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7); return { form: sum }; };",
-        ),
-      },
-      {
-        Several: [
-          `${DATA}const many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nfunction toRows() {\n  const format = new Intl.NumberFormat();\n  const text = format.format(1);\n  const least = text + many.length;\n  return least + many.toSorted()[0];\n}\n${show()}`,
-          [[HOT, "many.toSorted", /→ Sort many once: in a useMemo/]],
-        ],
-        After: [
-          `const text = "row 1,".repeat(200_000);\nexport default function Card() {\n  const format = new Intl.NumberFormat("en");\n  const size = text.replaceAll("1", "2").split(",").join(";").length;\n  return <p>{format.format(size)}</p>;\n}\n`,
-          [[HOT, "const size", /→ Move the slow part of Card/]],
-          [[HOT, "new Intl"]],
-        ],
-        Kept: [
-          `import { useMemo } from "react";\nconst many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nexport default function Card() {\n  const sorted = useMemo(() => [...many].sort(), [many]);\n  return <p>{sorted[0]}</p>;\n}\n`,
-          [[HOT, "[...many].sort", /→ Sort many once: outside of the component, where the data is loaded\.$/]],
-        ],
-        FirstState: [
-          `import { useState } from "react";\nexport default function Card() {\n  const [rows] = useState(Array.from({ length: 3e5 }, (_, i) => i));\n  return <p>{rows.length}</p>;\n}\n`,
-          [[HOT, "useState(Array", /→ This first value is made anew .* useState\(\(\) => …\)\.$/]],
-        ],
-        Package: [
-          `import { parse } from "marked";\n${DATA}function toRows() {\n  const same = rows.slice(0, 300).map((row) => ids.find((id) => id === row.name.length));\n  return parse("a" + same.length);\n}\n${show()}`,
-          [[HOT, "return parse(", ONCE]],
-        ],
-        Field: [
-          `import { useInput } from "form";\nexport default function Card() {\n  const { form } = useInput();\n  return <p>{form}</p>;\n}\n`,
-          [[HOT, "= useInput()", /→ The time is in useInput\(\), and a useMemo cannot hold a hook/]],
-        ],
-        Stock: [
-          `import { Component } from "react";\nexport default class Stock extends Component {\n  render() {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    return <p>{sum}</p>;\n  }\n}\n`,
-          [[HOT, "Math.sqrt", /→ Keep its last result with the input on the instance/]],
-        ],
-        Effect: [
-          `import { useEffect } from "react";\nexport default function Card() {\n  useEffect(() => {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    document.body.dataset.sum = String(sum);\n  }, []);\n  return <p>Card</p>;\n}\n`,
-          [[HOT, "Math.sqrt", /→ It holds up the page right after rendering/]],
-        ],
-        Again: [
-          `import { useMemo } from "react";\nexport default function Card() {\n  const given = {};\n  const total = useMemo(() => {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    return given && sum;\n  }, [given]);\n  return <p>{total}</p>;\n}\n`,
-          [[HOT, "Math.sqrt", /→ (Its useMemo runs again although nothing changed|It is in a useMemo already)/]],
-        ],
-        Clicks: [
-          `import { useState } from "react";
+  const SLOW_LIBRARIES = {
+    ...react({ marked: "*", form: "*" }),
+    ...installed(
+      "marked",
+      "export const parse = (text) => { let sum = text.length; for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7); return sum; };",
+    ),
+    ...installed(
+      "form",
+      "export const useInput = () => { let sum = 0; for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7); return { form: sum }; };",
+    ),
+  };
+  describeCauses(SLOW_LIBRARIES, EVERY_CAUSE, "fits where the function runs, and names the line behind candidates", {
+    "a function that runs in several places": {
+      Several: [
+        `${DATA}const many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nfunction toRows() {\n  const format = new Intl.NumberFormat();\n  const text = format.format(1);\n  const least = text + many.length;\n  return least + many.toSorted()[0];\n}\n${show()}`,
+        [[HOT, "many.toSorted", /→ Sort many once: in a useMemo/]],
+      ],
+      After: [
+        `const text = "row 1,".repeat(200_000);\nexport default function Card() {\n  const format = new Intl.NumberFormat("en");\n  const size = text.replaceAll("1", "2").split(",").join(";").length;\n  return <p>{format.format(size)}</p>;\n}\n`,
+        [[HOT, "const size", /→ Move the slow part of Card/]],
+        [[HOT, "new Intl"]],
+      ],
+      Kept: [
+        `import { useMemo } from "react";\nconst many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nexport default function Card() {\n  const sorted = useMemo(() => [...many].sort(), [many]);\n  return <p>{sorted[0]}</p>;\n}\n`,
+        [[HOT, "[...many].sort", /→ Sort many once: outside of the component, where the data is loaded\.$/]],
+      ],
+      FirstState: [
+        `import { useState } from "react";\nexport default function Card() {\n  const [rows] = useState(Array.from({ length: 3e5 }, (_, i) => i));\n  return <p>{rows.length}</p>;\n}\n`,
+        [[HOT, "useState(Array", /→ This first value is made anew .* useState\(\(\) => …\)\.$/]],
+      ],
+    },
+    "what comes from a package, a field or an effect": {
+      Package: [
+        `import { parse } from "marked";\n${DATA}function toRows() {\n  const same = rows.slice(0, 300).map((row) => ids.find((id) => id === row.name.length));\n  return parse("a" + same.length);\n}\n${show()}`,
+        [[HOT, "return parse(", ONCE]],
+      ],
+      Field: [
+        `import { useInput } from "form";\nexport default function Card() {\n  const { form } = useInput();\n  return <p>{form}</p>;\n}\n`,
+        [[HOT, "= useInput()", /→ The time is in useInput\(\), and a useMemo cannot hold a hook/]],
+      ],
+      Stock: [
+        `import { Component } from "react";\nexport default class Stock extends Component {\n  render() {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    return <p>{sum}</p>;\n  }\n}\n`,
+        [[HOT, "Math.sqrt", /→ Keep its last result with the input on the instance/]],
+      ],
+      Effect: [
+        `import { useEffect } from "react";\nexport default function Card() {\n  useEffect(() => {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    document.body.dataset.sum = String(sum);\n  }, []);\n  return <p>Card</p>;\n}\n`,
+        [[HOT, "Math.sqrt", /→ It holds up the page right after rendering/]],
+      ],
+      Again: [
+        `import { useMemo } from "react";\nexport default function Card() {\n  const given = {};\n  const total = useMemo(() => {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    return given && sum;\n  }, [given]);\n  return <p>{total}</p>;\n}\n`,
+        [[HOT, "Math.sqrt", /→ (Its useMemo runs again although nothing changed|It is in a useMemo already)/]],
+      ],
+    },
+    "a line behind several candidates": {
+      Clicks: [
+        `import { useState } from "react";
 const work = (n) => {
   let sum = n;
   for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);
@@ -125,13 +128,13 @@ export default function Card() {
   return <div><button onClick={() => setTotal(work(total))}>Work</button><button onClick={add}>Add</button>{total}</div>;
 }
 `,
-          [
-            [HOT, "sum += Math.sqrt", /→ Call work once for the same input and keep the result/],
-            [HOT, "left += Math.sqrt", /→ Do less on this line, .* it has to run each time\.$/],
-          ],
+        [
+          [HOT, "sum += Math.sqrt", /→ Call work once for the same input and keep the result/],
+          [HOT, "left += Math.sqrt", /→ Do less on this line, .* it has to run each time\.$/],
         ],
-      },
-    ));
+      ],
+    },
+  });
 
   const VUE_DATA =
     "import { computed, ref, watch } from 'vue';\nconst rows = Array.from({ length: 2000 }, (_, id) => ({ id, price: id }));\n";

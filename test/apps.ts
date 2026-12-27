@@ -1,4 +1,4 @@
-import { expect } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { Report } from "../src/types.js";
 import { at, manifest, measure, shown, tempDir, write, type Files } from "./files.js";
 
@@ -45,34 +45,65 @@ async function measureAll(root: string, files: string[], size: number, ...option
 /** The project, then what is said about its `Card`: first the verdict. */
 type App = [files: Files, verdict: string, ...said: unknown[]];
 
-/** One run over the `Card` of each project. */
-export async function expectAll(apps: Record<string, App>, root = tempDir({})): Promise<void> {
+type Apps = Record<string, App>;
+
+/** One run over the `Card` of each project: per project its name, its verdict and what is said about it. */
+async function saidOf(apps: Apps, root = tempDir({})): Promise<unknown[][]> {
   const files = Object.entries(apps).map(([name, [files]]) => {
     write(root, at(name, { ".git/HEAD": "", ...files }));
     return `${name}/${Object.keys(files).find((file) => /(^|\/)Card\.\w+$/.test(file))}`;
   });
   const reports = await measureAll(root, files, 8);
-  const said = reports.map((report) => {
+  return reports.map((report) => {
     const [first, ...rest] = shown(report) as string[];
     return [first!.replace(/\/.* /, " "), ...rest];
   });
+}
+
+function expectSaid(said: unknown[][], apps: Apps): void {
   const expected = Object.entries(apps).map(([name, [, verdict, ...rest]]) => [`${name} ${verdict}`, ...rest]);
+  const own = said.filter(([first]) => String(first).split(" ")[0]! in apps);
   // What could not be measured comes first in the report.
   const sorted = (rows: unknown[][]) => rows.toSorted(([a], [b]) => String(a).localeCompare(String(b)));
-  expect(sorted(said)).toEqual(sorted(expected));
+  expect(sorted(own)).toEqual(sorted(expected));
 }
+
+export async function expectAll(apps: Apps): Promise<void> {
+  expectSaid(await saidOf(apps), apps);
+}
+
+/** A test for each topic, and before them one run over everything that the topics have. */
+function describeTopics<Case, Result>(
+  title: string,
+  topics: Record<string, Record<string, Case>>,
+  run: (cases: Record<string, Case>) => Promise<Result>,
+  check: (result: Result, cases: Record<string, Case>) => void,
+): void {
+  describe(title, () => {
+    let result: Result;
+    // A hook, so that no test takes a place among the concurrent ones only to wait.
+    beforeAll(async () => {
+      result = await run(Object.assign({}, ...Object.values(topics)));
+    }, 600_000);
+    it.each(Object.entries(topics))("%s", (_, cases) => check(result, cases));
+  });
+}
+
+export const describeApps = (title: string, topics: Record<string, Apps>) =>
+  describeTopics(title, topics, (apps) => saidOf(apps), expectSaid);
+
+export const describeAppsIn = (root: () => string, title: string, topics: Record<string, Apps>) =>
+  describeTopics(title, topics, (apps) => saidOf(apps, root()), expectSaid);
 
 /** What is expected of a finding: its id, a text at its place ("" for none, "file | text" in another file), and what it says. */
 type Cause = [id: string, text: string, says?: RegExp];
 /** The source, the causes it has, and those it must not get. */
 export type Case = [source: string, causes: Cause[], wrong?: (string | Cause)[]];
 
-/** One run over all of them, by default with budgets so small that every cause counts. */
-export async function expectCauses(
-  shared: Files,
-  cases: Record<string, Case>,
-  budgets = "mount=1,update=1,interaction=1",
-): Promise<void> {
+/** With budgets so small that every cause counts. */
+export const EVERY_CAUSE = "mount=1,update=1,interaction=1";
+
+async function reportsOfCases(shared: Files, cases: Record<string, Case>, budgets: string) {
   const extension = "vue" in JSON.parse(String(shared["package.json"])).dependencies ? "vue" : "tsx";
   const files = Object.keys(cases).map((name) => `${name}.${extension}`);
   const sources: Files = {
@@ -80,6 +111,13 @@ export async function expectCauses(
     ...Object.fromEntries(files.map((file, index) => [file, Object.values(cases)[index]![0]])),
   };
   const reports = await measureAll(tempDir(sources), files, 4, "--budget", budgets);
+  return { reports, sources, extension };
+}
+
+function expectFound(
+  { reports, sources, extension }: Awaited<ReturnType<typeof reportsOfCases>>,
+  cases: Record<string, Case>,
+): void {
   const problems = Object.entries(cases).flatMap(([name, [, causes, wrong = []]]) => {
     const { findings, error, file: own } = reports.find(({ file }) => file === `${name}.${extension}`)!;
     const said = findings.map(({ id, at, title, fix }) => `${id} ${at?.file}:${at?.line} ${title} → ${fix}`);
@@ -99,3 +137,14 @@ export async function expectCauses(
   });
   expect(problems).toEqual([]);
 }
+
+export async function expectCauses(shared: Files, cases: Record<string, Case>, budgets = EVERY_CAUSE): Promise<void> {
+  expectFound(await reportsOfCases(shared, cases, budgets), cases);
+}
+
+export const describeCauses = (
+  shared: Files,
+  budgets: string,
+  title: string,
+  topics: Record<string, Record<string, Case>>,
+) => describeTopics(title, topics, (cases) => reportsOfCases(shared, cases, budgets), expectFound);

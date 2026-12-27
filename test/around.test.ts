@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attributes, card, expectAll, PLAIN, react, VUE, vueCard } from "./apps.js";
+import { attributes, card, expectAll, PLAIN, react, VUE, vueCard, describeApps } from "./apps.js";
 import { installed, manifest } from "./files.js";
 
 const from = (name: string) => `Wrapped in providers from ${name}.`;
@@ -20,8 +20,8 @@ export const useText = () => { const texts = useContext(Texts); if (!texts) thro
 };
 
 describe.concurrent("what a component has around it in its app", { timeout: 600_000 }, () => {
-  it("is found by what its error asks for: in the project, in the package of the hook, in a known library", () =>
-    expectAll({
+  describeApps("is found by what its error asks for: in the project, in the package of the hook, in a known library", {
+    "a provider of the project": {
       menu: [
         {
           ...react(),
@@ -126,6 +126,8 @@ export const useOrg = () => {
         "error",
         expect.stringMatching(/^"no organisation" at other\/org\.jsx:8 → /),
       ],
+    },
+    "a parent from a package": {
       tabs: [
         {
           ...react(),
@@ -155,6 +157,8 @@ export const useOrg = () => {
         "pass",
         from("next-intl"),
       ],
+    },
+    "what loaders, routers and translations give": {
       loader: [
         {
           ...react(),
@@ -220,7 +224,8 @@ export const getRouteApi = (path) => ({ useMatch: () => { const match = useConte
       ],
       // Only next-i18next itself can reach the two.
       hidden: [{ "package.json": manifest({ react: "*", "next-i18next": "*" }), "Card.jsx": PLAIN }, "pass"],
-    }));
+    },
+  });
 
   const TANSTACK = {
     ...react(),
@@ -263,8 +268,8 @@ export const routeTree = rootRoute.addChildren([page.update({ id: "/page" })]);
   const setup = (...parts: string[]) =>
     expect.stringMatching(new RegExp(`→ [^]*${parts.map((part) => part.replace(/[^\w\s]/g, "\\$&")).join("[^]*")}`));
 
-  it("is printed as a setup file when it cannot be made up", () =>
-    expectAll({
+  describeApps("is printed as a setup file when it cannot be made up", {
+    "what is read, asked for or called": {
       read: [
         {
           ...react(),
@@ -296,6 +301,8 @@ export const routeTree = rootRoute.addChildren([page.update({ id: "/page" })]);
         "error",
         setup("<ThemeContext.Provider value={FILL_IN}>"),
       ],
+    },
+    "what a library, a loader, a global or an injection wants": {
       library: [
         {
           ...react(),
@@ -346,7 +353,8 @@ export const useSelector = () => { const { store } = useStoreContext(); return s
         "error",
         expect.stringMatching(/"\.\/Chart".* at wrongImport\/Card\.tsx:2 → Correct the import/),
       ],
-    }));
+    },
+  });
 
   const cardAt = (file: string, seen: unknown) => ({
     [file]: card("[usePathname(), useParams()]", seen, `import { usePathname, useParams } from "next/navigation";`),
@@ -361,8 +369,8 @@ export const useSelector = () => { const { store } = useStoreContext(); return s
   };
   const params = { id: "1", locale: "en", path: ["1"], slug: "1" };
 
-  it("is its page: the route, the variables of the checkout, what the layout writes on <html> and <body>", () =>
-    expectAll({
+  describeApps("is its page: the route, the variables of the checkout, what the layout writes on <html> and <body>", {
+    "the route and the variables of the checkout": {
       slug: [{ ...ROUTES, ...cardAt("app/blog/[slug]/Card.jsx", ["/blog/1", params]) }, "pass"],
       group: [{ ...ROUTES, ...cardAt("app/(shop)/Card.jsx", ["/", params]) }, "pass"],
       locale: [{ ...ROUTES, ...cardAt("app/[locale]/Card.jsx", ["/en", params]) }, "pass"],
@@ -407,6 +415,8 @@ if (!given[0]) throw new Error("Invalid environment");\n`,
         },
         "pass",
       ],
+    },
+    "what the layout writes on <html> and <body>": {
       layout: [
         {
           ...react(),
@@ -470,11 +480,12 @@ export default async function Layout({ children, params, isOpen }) {
       ],
       intlLocale: intl(' locale="de"', "de"),
       intlAlone: intl("", ""),
-    }));
+    },
+  });
 
   const PLUGIN = (name: string) => `{ install: (it) => it.provide("${name}", true) }`;
-  it("is what a Vue app adds, each plugin on its own, and the parent that a part of it asks for", () =>
-    expectAll({
+  describeApps("is what a Vue app adds, each plugin on its own, and the parent that a part of it asks for", {
+    "plugins, and the route they see": {
       plugins: [
         {
           ...VUE,
@@ -520,6 +531,8 @@ const show = (params) => {
         },
         "pass",
       ],
+    },
+    "a parent that a part asks for, of the project or a library": {
       parent: [
         {
           ...VUE,
@@ -543,7 +556,8 @@ export const useTabs = () => { if (!inject("tabs", false)) throw new Error("Comp
         "pass",
         from("TabsRoot"),
       ],
-    }));
+    },
+  });
 
   /** Without the locale the provider only works on Next.js itself. */
   function intl(attribute: string, locale: string): [Record<string, string>, string, ...unknown[]] {

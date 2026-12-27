@@ -2,12 +2,30 @@ import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { attributes, card, expectAll, PLAIN, react, styled, VUE, vueCard } from "./apps.js";
+import { attributes, card, PLAIN, react, styled, VUE, vueCard, describeApps, describeAppsIn } from "./apps.js";
 import { at, type Files, installed, manifest, measure, OUTSIDE, reportsOf, run, tempDir, write } from "./files.js";
 
+const MISSING = { "pnpm-lock.yaml": "", ...react({ "@acme/listed": "*" }) };
+
+/** Projects that only a repository with links shows. */
+function linkedRepository(): string {
+  const root = tempDir({});
+  const link = (name: string, target: string) => {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    symlinkSync(path.join(root, target), path.join(root, name), "junction");
+  };
+  link("unbuilt/node_modules/@acme/ui", "unbuilt/packages/ui");
+  link("unbuiltSheet/node_modules/@acme/ui", "unbuiltSheet/packages/ui");
+  link("unbuiltScript/node_modules/@acme/lib", "unbuiltScript/packages/lib");
+  write(root, { "movedAway/packages/moved/package.json": "{}" });
+  link("movedAway/node_modules/@acme/moved", "movedAway/packages/moved");
+  renameSync(path.join(root, "movedAway/packages/moved"), path.join(root, "movedAway/elsewhere"));
+  return root;
+}
+
 describe.concurrent("a project is built the way its own bundler does", { timeout: 600_000 }, () => {
-  it("applies next.config, starts no build from it, and names what of it Vite cannot do", () =>
-    expectAll({
+  describeApps("applies next.config, starts no build from it, and names what of it Vite cannot do", {
+    "the config as a whole, also in CommonJS": {
       whole: [
         {
           ...react({ next: "*", "babel-plugin-react-compiler": "*" }),
@@ -73,6 +91,8 @@ export default (phase, { defaultConfig }) => ({
         "pass",
         "Built without emotion of next.config.js.",
       ],
+    },
+    "a config that throws, ends or imports what it must not": {
       throwing: [
         { ...react(), "next.config.js": `throw new Error("needs a database");`, "src/Card.jsx": PLAIN },
         "pass",
@@ -88,6 +108,8 @@ export default (phase, { defaultConfig }) => ({
         "pass",
         expect.stringMatching(/^next\.config\.ts .*Cannot find (module|package) '@\/lib'$/),
       ],
+    },
+    "images, layouts and code that only the server runs": {
       images: [
         {
           ...react({ next: "*" }),
@@ -140,10 +162,11 @@ export default (phase, { defaultConfig }) => ({
         "skip",
         expect.stringContaining("src/theme.js is server-only code"),
       ],
-    }));
+    },
+  });
 
-  it("reads the configs of Vite, webpack, Parcel and Rsbuild, and names what it leaves out", () =>
-    expectAll({
+  describeApps("reads the configs of Vite, webpack, Parcel and Rsbuild, and names what it leaves out", {
+    "webpack, module folders and CRACO": {
       webpack: [
         {
           ...react({}, { alias: { "parcel-alias": "./src/target.js" }, babel: { plugins: ["macros"] } }),
@@ -203,6 +226,8 @@ module.exports = { webpack: { plugins: { add: [define({ FIRST: 1 }), [define({ S
         },
         "pass",
       ],
+    },
+    "an older Vite, and plugins that are broken or not Vite's": {
       olderVite: [
         {
           "package.json": manifest({ react: "*" }, { type: "module" }),
@@ -291,6 +316,8 @@ export default { plugins: [macros()] };`,
         "pass",
         expect.stringMatching(/^vite\.config\.js .*It calls process\.exit\(1\)\.$/),
       ],
+    },
+    "sheets and commands that only a plugin can make": {
       madeUpSheet: [
         {
           ...react(),
@@ -351,7 +378,8 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         "pass",
         expect.stringContaining("these stylesheets are missing: //fonts.test/a.css."),
       ],
-    }));
+    },
+  });
 
   it("compiles a Sass file once for all components of a run, unless what it uses has changed", async () => {
     const uses = (times: number) => card(styled("--times"), String(times), `import "./theme.scss";`);
@@ -378,8 +406,8 @@ module.exports = { plugins: [{ name: "touch", transform: (code, id) => void (id.
     ).toEqual(["pass", "pass", "pass"]);
   });
 
-  it("compiles stylesheets like the project, and fails at the line of one that is broken", () =>
-    expectAll({
+  describeApps("compiles stylesheets like the project, and fails at the line of one that is broken", {
+    "Sass and Tailwind": {
       sass: [
         {
           "package.json": manifest({ vue: "*", nuxt: "*" }),
@@ -439,6 +467,8 @@ export const compile = async (css, { base, customCssResolver }) => {
         "pass",
         'Measured without what the app sets up around its root: "no session"',
       ],
+    },
+    "PostCSS and configs that fail": {
       postcss: [
         {
           ...react(),
@@ -469,6 +499,8 @@ export const compile = async (css, { base, customCssResolver }) => {
         "error",
         expect.stringMatching(/^\.postcssrc\.json fails: .*→ Correct \.postcssrc\.json/),
       ],
+    },
+    "stylesheets that cannot be had": {
       missingImport: [
         {
           ...react(),
@@ -512,7 +544,8 @@ export const compile = async (css, { base, customCssResolver }) => {
         },
         "pass",
       ],
-    }));
+    },
+  });
 
   it("mounts with React 16, which has no createRoot() yet", async () => {
     const real = (name: string) => JSON.stringify(createRequire(import.meta.url).resolve(name));
@@ -585,8 +618,8 @@ export const compile = async (css, { base, customCssResolver }) => {
     ]).toEqual([both, ["Name.jsx"], both, both, both]);
   });
 
-  it("compiles components with the framework, the compiler and the JSX of the project", () =>
-    expectAll({
+  describeApps("compiles components with the framework, the compiler and the JSX of the project", {
+    "the React Compiler": {
       compiler: [
         { ...COMPILER, ...isCompiled(true), "app.json": `{ "expo": { "experiments": { "reactCompiler": true } } }` },
         "pass",
@@ -603,6 +636,8 @@ export const compile = async (css, { base, customCssResolver }) => {
         { ...COMPILER, ...isCompiled(false), "babel.config.js": "module.exports = { presets: [] };" },
         "pass",
       ],
+    },
+    "Vue with JSX and options": {
       hiddenVue: [
         {
           ...VUE,
@@ -653,6 +688,8 @@ export default {
           /^@vitejs\/plugin-vue-jsx is not installed; Vue needs it to compile Card\.jsx\. → Run: yarn add @vitejs\/plugin-vue-jsx/,
         ),
       ],
+    },
+    "what a framework or an extension adds": {
       hotReload: [{ ...react(), "src/Card.jsx": `if (module.hot) module.hot.accept();\n${PLAIN}` }, "pass"],
       // React would take the page's own body for this one, and never stop.
       layout: [
@@ -706,6 +743,8 @@ import css from "data-text:./card.css";`,
         },
         "pass",
       ],
+    },
+    "JSX in .js, images, YAML, macros and a React of its own": {
       jsxInJs: [
         {
           ...react(),
@@ -782,221 +821,211 @@ import css from "data-text:./card.css";`,
         "error",
         expect.stringContaining("the one that fits"),
       ],
-    }));
+    },
+  });
 
   const mapping = { version: 3, sources: ["../src/money.ts"], names: [], mappings: "AAEA" + ",CAAC".repeat(40) };
   const missing = (specifier: string) => `import a from "${specifier}"; export default () => <p>{a}</p>;`;
 
-  it("finds the code of a repository, and says what to run for what is missing", () => {
-    const root = tempDir({});
-    const link = (name: string, target: string) => {
-      mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-      symlinkSync(path.join(root, target), path.join(root, name), "junction");
-    };
-    link("unbuilt/node_modules/@acme/ui", "unbuilt/packages/ui");
-    link("unbuiltSheet/node_modules/@acme/ui", "unbuiltSheet/packages/ui");
-    link("unbuiltScript/node_modules/@acme/lib", "unbuiltScript/packages/lib");
-    write(root, { "movedAway/packages/moved/package.json": "{}" });
-    link("movedAway/node_modules/@acme/moved", "movedAway/packages/moved");
-    renameSync(path.join(root, "movedAway/packages/moved"), path.join(root, "movedAway/elsewhere"));
-    const MISSING = { "pnpm-lock.yaml": "", ...react({ "@acme/listed": "*" }) };
-    return expectAll(
-      {
-        workspace: [
-          {
-            "package.json": "{}",
-            "120fps.setup.tsx": "export default ({ children }) => <i>{children}</i>;\n",
-            // A config of its own, but no package.json.
-            "apps/shop/vite.config.ts": `export default { define: { __SHOP__: '"shop"' } };\n`,
-            "apps/shop/src/Card.jsx": card("__SHOP__", "shop"),
-          },
-          "pass",
-          "Wrapped in providers from ../../120fps.setup.tsx.",
-        ],
-        vueByFile: [{ ...react(), "src/Card.vue": vueCard("1", 1) }, "pass"],
-        reactByDependency: [
-          {
-            ...react(),
-            "node_modules/svelte/package.json": '{ "type": "module", "exports": { "./store": "./store.js" } }',
-            "node_modules/svelte/store.js": "export const get = (value) => value;\n",
-            "src/Card.jsx": `// Taken from "lit".
+  describeAppsIn(linkedRepository, "finds the code of a repository, and says what to run for what is missing", {
+    "packages of a workspace and code that is linked": {
+      workspace: [
+        {
+          "package.json": "{}",
+          "120fps.setup.tsx": "export default ({ children }) => <i>{children}</i>;\n",
+          // A config of its own, but no package.json.
+          "apps/shop/vite.config.ts": `export default { define: { __SHOP__: '"shop"' } };\n`,
+          "apps/shop/src/Card.jsx": card("__SHOP__", "shop"),
+        },
+        "pass",
+        "Wrapped in providers from ../../120fps.setup.tsx.",
+      ],
+      vueByFile: [{ ...react(), "src/Card.vue": vueCard("1", 1) }, "pass"],
+      reactByDependency: [
+        {
+          ...react(),
+          "node_modules/svelte/package.json": '{ "type": "module", "exports": { "./store": "./store.js" } }',
+          "node_modules/svelte/store.js": "export const get = (value) => value;\n",
+          "src/Card.jsx": `// Taken from "lit".
 import { get } from "svelte/store";
 const code = 'import { ref } from "vue";';
 export default () => <p>{get(code)}</p>;
 `,
-          },
-          "pass",
-        ],
-        reactInNuxt: [
-          {
-            ...react({ vue: "*", nuxt: "*" }),
-            "nuxt.config.ts": 'export default defineNuxtConfig({ css: ["~/assets/main.css"] });\n',
-            "src/assets/main.css": ".card { color: rgb(1, 2, 3) }",
-            "src/Card.jsx": card(styled("color"), "rgb(1, 2, 3)"),
-          },
-          "pass",
-        ],
-        folders: [
-          {
-            ...react(),
-            "public/pdf.js/LICENSE": "",
-            "src/main.js/LICENSE": "",
-            "src/index.jsx": `import pdf from "../public/pdf.js"; import "./index.css";`,
-            "src/index.css": ".card { color: rgb(1, 2, 3) }",
-            "src/Card.jsx": card(styled("color"), "rgb(1, 2, 3)"),
-          },
-          "pass",
-        ],
-        siblingSource: [
-          {
-            ...react({ "@acme/ui": "*" }),
-            "node_modules/@acme/ui/package.json": JSON.stringify({ exports: { "./*": "./dist/*" } }),
-            "node_modules/@acme/ui/src/name.ts": `export const name = "from source";`,
-            "node_modules/@acme/ui/src/styles.scss": ".card { color: rgb(1, 2, 3) }",
-            "src/Card.jsx": card(
-              `[name, ${styled("color")}]`,
-              ["from source", "rgb(1, 2, 3)"],
-              `import "@acme/ui/dist/styles.css"; import { name } from "@acme/ui/dist/name.mjs";`,
-            ),
-          },
-          "pass",
-        ],
-        builtCode: [
-          {
-            ...react(),
-            "utils/dist/index.js":
-              "export const total = () => { throw new Error('built') };\n//# sourceMappingURL=index.js.map\n",
-            "utils/dist/index.js.map": JSON.stringify(mapping),
-            "utils/src/money.ts": "",
-            "src/Card.jsx": `import { total } from "../utils/dist/index.js"; export default () => <p>{total()}</p>;`,
-          },
-          "error",
-          expect.stringContaining('"built" at builtCode/utils/src/money.ts:3 → '),
-        ],
-        builtInline: [
-          {
-            ...react(),
-            "utils/dist/index.js": `export const total = () => { throw new Error('built') };\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${btoa(JSON.stringify(mapping))}\n`,
-            "utils/src/money.ts": "",
-            "src/Card.jsx": `import { total } from "../utils/dist/index.js"; export default () => <p>{total()}</p>;`,
-          },
-          "error",
-          expect.stringContaining('"built" at builtInline/utils/src/money.ts:3 → '),
-        ],
-        lostMap: [
-          {
-            ...react(),
-            "utils/index.js": "export const total = 4;\n//# sourceMappingURL=index.js.map\n",
-            "utils/index.js.map": "version https://git-lfs.github.com/spec/v1\n",
-            "src/Card.jsx": card("total", 4, `import { total } from "../utils/index.js";`),
-          },
-          "pass",
-        ],
-        unbuilt: [
-          {
-            ...react({ "@acme/ui": "*" }),
-            "packages/ui/package.json": JSON.stringify({
-              exports: { "./*": "./dist/*.js" },
-              scripts: { build: "tsc" },
-            }),
-            "packages/ui/src/button/button.jsx": "",
-            "src/Card.jsx": missing("@acme/ui/button"),
-          },
-          "error",
-          expect.stringContaining("→ Build that package first, in packages/ui: npm run build"),
-        ],
-        unbuiltSheet: [
-          {
-            ...MISSING,
-            "packages/ui/package.json": JSON.stringify({ scripts: { build: "sass" } }),
-            "src/main.jsx": `import "@acme/ui/theme.css";`,
-            "src/Card.jsx": PLAIN,
-          },
-          "pass",
-          "Measured without @acme/ui/theme.css, which does not resolve. Build that package first, in packages/ui: pnpm run build",
-        ],
-        unbuiltScript: [
-          {
-            ...MISSING,
-            "packages/lib/package.json": JSON.stringify({ scripts: { "build:lib": "tsc" } }),
-            "Card.jsx": missing("@acme/lib"),
-          },
-          "error",
-          expect.stringContaining("→ Build that package first, in packages/lib: pnpm run build:lib"),
-        ],
-        alias: [
-          {
-            ...react(),
-            "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./nowhere/*"] } } }),
-            "src/Card.jsx": missing("@/x"),
-          },
-          "error",
-          expect.stringContaining("→ tsconfig.json maps it to nowhere/x, which does not exist."),
-        ],
-        unlisted: [
-          { ...MISSING, "Card.jsx": missing("date-fns/format") },
-          "error",
-          expect.stringContaining("→ Run: pnpm add date-fns"),
-        ],
-        dynamic: [
-          {
-            ...MISSING,
-            "Card.jsx": `import { lazy } from "react";\nconst Chart = lazy(() => import("date-fns/format"));\nexport default () => <Chart />;\n`,
-          },
-          "error",
-          expect.stringContaining("→ Run: pnpm add date-fns"),
-        ],
-        listed: [
-          { ...MISSING, "Card.jsx": missing("@acme/listed/x") },
-          "error",
-          expect.stringContaining("→ Run: pnpm install"),
-        ],
-        unlinked: [
-          {
-            ...MISSING,
-            "packages/new/package.json": JSON.stringify({ name: "@acme/new" }),
-            "Card.jsx": missing("@acme/new"),
-          },
-          "error",
-          expect.stringContaining("→ List packages/new in package.json, then run: pnpm install"),
-        ],
-        movedAway: [
-          { ...MISSING, "Card.jsx": missing("@acme/moved") },
-          "error",
-          expect.stringContaining("→ Restore packages/moved, its folder."),
-        ],
-        folderImport: [
-          {
-            ...MISSING,
-            "app/utils/a.js": `export const name = "a";\n`,
-            "Card.jsx": card("name", "a", `import { name } from "utils/a";`),
-          },
-          "pass",
-        ],
-        brokenJson: [
-          { ...MISSING, "data.json": `{\n  "a": 1,\n  "b" 2\n}\n`, "Card.jsx": missing("./data.json") },
-          "error",
-          expect.stringMatching(/^Syntax error: .* at brokenJson\/data\.json:3 /),
-        ],
-        brokenManifest: [
-          { "package.json": `{\n  "dependencies": { "react": "*" }\n  "a": 1\n}\n`, "Card.jsx": PLAIN },
-          "error",
-          expect.stringMatching(/^Syntax error: .* at brokenManifest\/package\.json:3 /),
-        ],
-        otherFile: [
-          { ...MISSING, "utilities.js": "", "Card.jsx": missing("./utils") },
-          "error",
-          expect.stringMatching(
-            / at otherFile\/Card\.jsx:1 → The project folder has no such file, but utilities\.js\. /,
+        },
+        "pass",
+      ],
+      reactInNuxt: [
+        {
+          ...react({ vue: "*", nuxt: "*" }),
+          "nuxt.config.ts": 'export default defineNuxtConfig({ css: ["~/assets/main.css"] });\n',
+          "src/assets/main.css": ".card { color: rgb(1, 2, 3) }",
+          "src/Card.jsx": card(styled("color"), "rgb(1, 2, 3)"),
+        },
+        "pass",
+      ],
+      folders: [
+        {
+          ...react(),
+          "public/pdf.js/LICENSE": "",
+          "src/main.js/LICENSE": "",
+          "src/index.jsx": `import pdf from "../public/pdf.js"; import "./index.css";`,
+          "src/index.css": ".card { color: rgb(1, 2, 3) }",
+          "src/Card.jsx": card(styled("color"), "rgb(1, 2, 3)"),
+        },
+        "pass",
+      ],
+      siblingSource: [
+        {
+          ...react({ "@acme/ui": "*" }),
+          "node_modules/@acme/ui/package.json": JSON.stringify({ exports: { "./*": "./dist/*" } }),
+          "node_modules/@acme/ui/src/name.ts": `export const name = "from source";`,
+          "node_modules/@acme/ui/src/styles.scss": ".card { color: rgb(1, 2, 3) }",
+          "src/Card.jsx": card(
+            `[name, ${styled("color")}]`,
+            ["from source", "rgb(1, 2, 3)"],
+            `import "@acme/ui/dist/styles.css"; import { name } from "@acme/ui/dist/name.mjs";`,
           ),
-        ],
-        folderFile: [
-          { ...MISSING, "app/utils/a.js": "", "Card.jsx": missing("utils/b") },
-          "error",
-          expect.stringContaining("→ app/utils has no such file. Correct the import"),
-        ],
-      },
-      root,
-    );
+        },
+        "pass",
+      ],
+    },
+    "built code and its maps": {
+      builtCode: [
+        {
+          ...react(),
+          "utils/dist/index.js":
+            "export const total = () => { throw new Error('built') };\n//# sourceMappingURL=index.js.map\n",
+          "utils/dist/index.js.map": JSON.stringify(mapping),
+          "utils/src/money.ts": "",
+          "src/Card.jsx": `import { total } from "../utils/dist/index.js"; export default () => <p>{total()}</p>;`,
+        },
+        "error",
+        expect.stringContaining('"built" at builtCode/utils/src/money.ts:3 → '),
+      ],
+      builtInline: [
+        {
+          ...react(),
+          "utils/dist/index.js": `export const total = () => { throw new Error('built') };\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${btoa(JSON.stringify(mapping))}\n`,
+          "utils/src/money.ts": "",
+          "src/Card.jsx": `import { total } from "../utils/dist/index.js"; export default () => <p>{total()}</p>;`,
+        },
+        "error",
+        expect.stringContaining('"built" at builtInline/utils/src/money.ts:3 → '),
+      ],
+      lostMap: [
+        {
+          ...react(),
+          "utils/index.js": "export const total = 4;\n//# sourceMappingURL=index.js.map\n",
+          "utils/index.js.map": "version https://git-lfs.github.com/spec/v1\n",
+          "src/Card.jsx": card("total", 4, `import { total } from "../utils/index.js";`),
+        },
+        "pass",
+      ],
+    },
+    "what is not built, not listed or not there": {
+      unbuilt: [
+        {
+          ...react({ "@acme/ui": "*" }),
+          "packages/ui/package.json": JSON.stringify({
+            exports: { "./*": "./dist/*.js" },
+            scripts: { build: "tsc" },
+          }),
+          "packages/ui/src/button/button.jsx": "",
+          "src/Card.jsx": missing("@acme/ui/button"),
+        },
+        "error",
+        expect.stringContaining("→ Build that package first, in packages/ui: npm run build"),
+      ],
+      unbuiltSheet: [
+        {
+          ...MISSING,
+          "packages/ui/package.json": JSON.stringify({ scripts: { build: "sass" } }),
+          "src/main.jsx": `import "@acme/ui/theme.css";`,
+          "src/Card.jsx": PLAIN,
+        },
+        "pass",
+        "Measured without @acme/ui/theme.css, which does not resolve. Build that package first, in packages/ui: pnpm run build",
+      ],
+      unbuiltScript: [
+        {
+          ...MISSING,
+          "packages/lib/package.json": JSON.stringify({ scripts: { "build:lib": "tsc" } }),
+          "Card.jsx": missing("@acme/lib"),
+        },
+        "error",
+        expect.stringContaining("→ Build that package first, in packages/lib: pnpm run build:lib"),
+      ],
+      alias: [
+        {
+          ...react(),
+          "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./nowhere/*"] } } }),
+          "src/Card.jsx": missing("@/x"),
+        },
+        "error",
+        expect.stringContaining("→ tsconfig.json maps it to nowhere/x, which does not exist."),
+      ],
+      unlisted: [
+        { ...MISSING, "Card.jsx": missing("date-fns/format") },
+        "error",
+        expect.stringContaining("→ Run: pnpm add date-fns"),
+      ],
+      dynamic: [
+        {
+          ...MISSING,
+          "Card.jsx": `import { lazy } from "react";\nconst Chart = lazy(() => import("date-fns/format"));\nexport default () => <Chart />;\n`,
+        },
+        "error",
+        expect.stringContaining("→ Run: pnpm add date-fns"),
+      ],
+      listed: [
+        { ...MISSING, "Card.jsx": missing("@acme/listed/x") },
+        "error",
+        expect.stringContaining("→ Run: pnpm install"),
+      ],
+      unlinked: [
+        {
+          ...MISSING,
+          "packages/new/package.json": JSON.stringify({ name: "@acme/new" }),
+          "Card.jsx": missing("@acme/new"),
+        },
+        "error",
+        expect.stringContaining("→ List packages/new in package.json, then run: pnpm install"),
+      ],
+      movedAway: [
+        { ...MISSING, "Card.jsx": missing("@acme/moved") },
+        "error",
+        expect.stringContaining("→ Restore packages/moved, its folder."),
+      ],
+    },
+    "files that cannot be read": {
+      folderImport: [
+        {
+          ...MISSING,
+          "app/utils/a.js": `export const name = "a";\n`,
+          "Card.jsx": card("name", "a", `import { name } from "utils/a";`),
+        },
+        "pass",
+      ],
+      brokenJson: [
+        { ...MISSING, "data.json": `{\n  "a": 1,\n  "b" 2\n}\n`, "Card.jsx": missing("./data.json") },
+        "error",
+        expect.stringMatching(/^Syntax error: .* at brokenJson\/data\.json:3 /),
+      ],
+      brokenManifest: [
+        { "package.json": `{\n  "dependencies": { "react": "*" }\n  "a": 1\n}\n`, "Card.jsx": PLAIN },
+        "error",
+        expect.stringMatching(/^Syntax error: .* at brokenManifest\/package\.json:3 /),
+      ],
+      otherFile: [
+        { ...MISSING, "utilities.js": "", "Card.jsx": missing("./utils") },
+        "error",
+        expect.stringMatching(/ at otherFile\/Card\.jsx:1 → The project folder has no such file, but utilities\.js\. /),
+      ],
+      folderFile: [
+        { ...MISSING, "app/utils/a.js": "", "Card.jsx": missing("utils/b") },
+        "error",
+        expect.stringContaining("→ app/utils has no such file. Correct the import"),
+      ],
+    },
   });
 });

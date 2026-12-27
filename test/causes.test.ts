@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { expectCauses, react, type Case } from "./apps.js";
+import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses } from "./apps.js";
 import { causes, FIXTURES, installed, lineOf, manifest, measure, tempDir } from "./files.js";
 
 const HOT = "hot-function";
@@ -39,8 +39,8 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
   };
   const MANY = "Array.from({ length: 500 }, (_, i) => ";
 
-  it("names what keeps running, and tells a loop from a clock, a count and a timer that ran once", () =>
-    expectCauses(PACKAGES, {
+  describeCauses(PACKAGES, EVERY_CAUSE, "names what keeps running: a loop, a clock, a count, a timer", {
+    "a loop, even of a library that starves it": {
       Loop: [
         `import { useEffect, useRef, useState } from "react";
 import { start } from "loop";
@@ -78,6 +78,8 @@ export default function Example() {
 `,
         [["idle-work", "requestAnimationFrame(next)"]],
       ],
+    },
+    "a clock, a count and a timer that ran once": {
       Clock: [
         `import "starved";
 import { useEffect, useState } from "react";
@@ -128,7 +130,8 @@ export default function Example() {
 `,
         [["idle-work", "setInterval(look"]],
       ],
-    }));
+    },
+  });
 
   it("sees work that no timer starts, however long its pauses are", () => {
     const working = (start: string) => `import { useEffect, useRef } from "react";
@@ -163,8 +166,8 @@ export default function Example() {
     });
   });
 
-  it("names what stays behind or starts itself again", () =>
-    expectCauses(PACKAGES, {
+  describeCauses(PACKAGES, EVERY_CAUSE, "names what stays behind or starts itself again", {
+    "what starts itself again": {
       Again: [
         `import { useEffect, useState } from "react";
 export default function Example() {
@@ -207,6 +210,8 @@ export default function Example() {
         [["idle-work", "start(box"]],
         [["idle-work", "setText("]],
       ],
+    },
+    "what stays behind after unmounting": {
       Chat: [
         'import { useEffect } from "react";\nimport { join } from "bus";\nexport default function Chat() {\n  useEffect(() => join(), []);\n  return <p>Chat</p>;\n}\n',
         [["leak", "join()", /update that package/]],
@@ -237,14 +242,13 @@ export default function Spinner() {
 `,
         [["idle-work", "requestAnimationFrame(turn)", /→ It costs little, so it does not fail/]],
       ],
-    }));
+    },
+  });
 
-  it("names the one of several alike that costs the time", () =>
-    expectCauses(
-      PACKAGES,
-      {
-        Classes: [
-          `import { Component } from "react";
+  describeCauses(PACKAGES, "mount=1,interaction=1", "names the one of several alike that costs the time", {
+    "a component among several alike": {
+      Classes: [
+        `import { Component } from "react";
 class Prices extends Component {
   render() {
   ${WORK}    return <p>{sum}</p>;
@@ -259,15 +263,15 @@ export default function Example() {
   return <div><Prices /><Stock /></div>;
 }
 `,
-          [
-            ["wasted-renders", "class Prices"],
-            ["wasted-renders", "class Stock"],
-            [HOT, "(i * sum)"],
-            [HOT, "(i * left)"],
-          ],
+        [
+          ["wasted-renders", "class Prices"],
+          ["wasted-renders", "class Stock"],
+          [HOT, "(i * sum)"],
+          [HOT, "(i * left)"],
         ],
-        Same: [
-          `import { memo } from "react";
+      ],
+      Same: [
+        `import { memo } from "react";
 const Cheap = ({ n }) => <b>{n}</b>;
 const Row = ({ n }) => {
   ${WORK}  return <b>{sum + n}</b>;
@@ -282,13 +286,13 @@ export default function Example() {
   return <div><Cheap n={0} /><Row n={1} /><Cell n={2} /><Side n={3} /></div>;
 }
 `,
-          [
-            ["wasted-renders", "const Row"],
-            ["wasted-renders", "const Side"],
-          ],
+        [
+          ["wasted-renders", "const Row"],
+          ["wasted-renders", "const Side"],
         ],
-        Packages: [
-          `import { Chart } from "chart";
+      ],
+      Packages: [
+        `import { Chart } from "chart";
 import { Atlas } from "map";
 function Side() {
   return <nav>{Array.from({ length: 100 }, (_, i) => <a key={i}><b>{i}</b></a>)}</nav>;
@@ -303,17 +307,19 @@ export default function Example() {
   );
 }
 `,
-          [
-            [HOT, "<Chart />"],
-            [HOT, "<Atlas />"],
-          ],
-          [
-            [HOT, "<Side />"],
-            ["wasted-renders", "function Side"],
-          ],
+        [
+          [HOT, "<Chart />"],
+          [HOT, "<Atlas />"],
         ],
-        Chips: [
-          `import { useInsertionEffect } from "react";
+        [
+          [HOT, "<Side />"],
+          ["wasted-renders", "function Side"],
+        ],
+      ],
+    },
+    "a style sheet written again and again": {
+      Chips: [
+        `import { useInsertionEffect } from "react";
 function Chip({ i }) {
   useInsertionEffect(() => {
     const sheet = document.createElement("style");
@@ -326,10 +332,10 @@ export default function Example() {
   return <div>{Array.from({ length: 300 }, (_, i) => <Chip key={i} i={i} />)}</div>;
 }
 `,
-          [["style-injection", "document.head"]],
-        ],
-        Themed: [
-          `import { useLayoutEffect, useRef } from "react";
+        [["style-injection", "document.head"]],
+      ],
+      Themed: [
+        `import { useLayoutEffect, useRef } from "react";
 function Box({ i }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
@@ -343,10 +349,12 @@ export default function Example() {
   return <div>{Array.from({ length: 700 }, (_, i) => <Box key={i} i={i} />)}</div>;
 }
 `,
-          [["style-injection", "ref.current.textContent"]],
-        ],
-        InPlace: [
-          `import { useState } from "react";
+        [["style-injection", "ref.current.textContent"]],
+      ],
+    },
+    "what renders in place, in tabs or behind a wrapper": {
+      InPlace: [
+        `import { useState } from "react";
 const rows = Array.from({ length: 700 }, (_, id) => ({ id, isDone: false }));
 function Row({ row }) {
   return <li><b>{row.isDone ? "done" : "open"}</b><i>{row.id}</i></li>;
@@ -360,11 +368,11 @@ export default function Example() {
   return <div><button onClick={finish}>Finish</button><ul>{rows.map((row) => <Row key={row.id} row={row} />)}</ul></div>;
 }
 `,
-          [["large-dom", "<Row key"]],
-          [["wasted-renders", "function Row"]],
-        ],
-        Tabs: [
-          `import { useState } from "react";
+        [["large-dom", "<Row key"]],
+        [["wasted-renders", "function Row"]],
+      ],
+      Tabs: [
+        `import { useState } from "react";
 function withFrame(Inner) {
   return function Framed() {
     return <section><Inner /></section>;
@@ -377,11 +385,11 @@ export default function Example() {
   return <div><button onClick={() => setTab(1 - tab)}>Switch</button>{tab ? <Stock /> : <Prices />}</div>;
 }
 `,
-          [],
-          [["remount", "function Framed"]],
-        ],
-        Wrapper: [
-          `function withFrame(Inner) {
+        [],
+        [["remount", "function Framed"]],
+      ],
+      Wrapper: [
+        `function withFrame(Inner) {
   return function Framed({ n }) {
     return <li><Inner n={n} /></li>;
   };
@@ -392,11 +400,10 @@ export default function Example() {
   return <ul>{${MANY}<Row key={i} n={i} />)}</ul>;
 }
 `,
-          [["remount", "function Framed"]],
-        ],
-      },
-      "mount=1,interaction=1",
-    ));
+        [["remount", "function Framed"]],
+      ],
+    },
+  });
 
   it("claims no more for a cause than the step takes, whatever else the same function made", async () => {
     const make = `const make = (tag) => function Made({ n }) {\n  ${WORK}  return createElement(tag, null, sum + n);\n};\n`;
@@ -470,14 +477,12 @@ export default function Rules() {
     expect([verdict, ids[0], ids.includes("style-injection")], output).toEqual(["pass", "hot-function", false]);
   });
 
-  it("names the long list a library draws, and the prop of the library against it", () =>
-    expectCauses(
-      {
-        ...PACKAGES,
-        "package.json": manifest({ react: "*", kit: "*", chart: "*" }),
-        ...installed(
-          "kit",
-          `import { createElement as h, useState } from "react";
+  const LIBRARY_LISTS = {
+    ...PACKAGES,
+    "package.json": manifest({ react: "*", kit: "*", chart: "*" }),
+    ...installed(
+      "kit",
+      `import { createElement as h, useState } from "react";
 import { createRoot } from "react-dom/client";
 const Text = ({ children }) => h("b", null, h("i", null, children));
 const Wrapper = ({ children }) => h("li", null, h(Text, null, children));
@@ -498,16 +503,17 @@ export const Select = {
   Item: SelectItem,
 };
 `,
-          { type: "module", exports: { types: "./index.d.ts", default: "./index.js" } },
-        ),
-        "node_modules/kit/index.d.ts": `type Component<P> = (props: P & { children?: any }) => any;
+      { type: "module", exports: { types: "./index.d.ts", default: "./index.js" } },
+    ),
+    "node_modules/kit/index.d.ts": `type Component<P> = (props: P & { children?: any }) => any;
 export declare const Menu: Component<{ items: number[]; virtual?: boolean }>;
 export declare const Select: { Root: Component<{ lazyMount?: boolean; keepMounted?: boolean }>; Content: Component<{}>; Item: Component<{}> };
 `,
-      },
-      {
-        Opens: [
-          `import { Menu } from "kit";
+  };
+  describeCauses(LIBRARY_LISTS, "mount=1,interaction=1", "names a long list of a library, and the prop against it", {
+    "what a list draws while it is closed or out of view": {
+      Opens: [
+        `import { Menu } from "kit";
 const items = Array.from({ length: 250 }, (_, i) => i);
 export default function Example() {
   return (
@@ -517,44 +523,40 @@ export default function Example() {
   );
 }
 `,
-          [
-            [
-              "large-dom",
-              "<Menu items",
-              /^250 <MenuItem> at once .* <Menu> can do that itself: see its prop virtual\.$/,
-            ],
-          ],
-        ],
-        Elsewhere: [
-          `import { Menu } from "kit";
+        [["large-dom", "<Menu items", /^250 <MenuItem> at once .* <Menu> can do that itself: see its prop virtual\.$/]],
+      ],
+      Elsewhere: [
+        `import { Menu } from "kit";
 const rows = Array.from({ length: 1000 }, (_, i) => i);
 export default () => <section><Menu items={[1, 2]} /><ul>{rows.map((row) => <li key={row}><b>{row}</b></li>)}</ul></section>;
 `,
-          [["large-dom", "export default", /find in page then only reaches those\.$/]],
-        ],
-        Html: [
-          `const chapters = Array.from({ length: 110 }, (_, i) => i);
+        [["large-dom", "export default", /find in page then only reaches those\.$/]],
+      ],
+      Html: [
+        `const chapters = Array.from({ length: 110 }, (_, i) => i);
 const html = Array.from({ length: 700 }, () => "<p>" + "Lorem ipsum dolor ".repeat(60) + "</p>").join("");
 export default () => <div><ul>{chapters.map((one) => <li key={one}>{one}</li>)}</ul><article dangerouslySetInnerHTML={{ __html: html }} /></div>;
 `,
-          [],
-          [["large-dom", "export default"]],
-        ],
-        Native: [
-          `const cities = Array.from({ length: 2000 }, (_, i) => i);
+        [],
+        [["large-dom", "export default"]],
+      ],
+      Native: [
+        `const cities = Array.from({ length: 2000 }, (_, i) => i);
 export default () => <select>{cities.map((city) => <option key={city}>{city}</option>)}</select>;
 `,
-          [["large-dom", "export default", /→ Render only the rows in view/]],
-        ],
-        Kept: [
-          `import { Select } from "kit";
+        [["large-dom", "export default", /→ Render only the rows in view/]],
+      ],
+      Kept: [
+        `import { Select } from "kit";
 const items = Array.from({ length: 250 }, (_, i) => <Select.Item key={i}>{i}</Select.Item>);
 export default () => <Select.Root keepMounted><Select.Content>{items}</Select.Content></Select.Root>;
 `,
-          [["large-dom", "", /<Select\.Root> draws them only because of its prop keepMounted: leave it out\.$/]],
-        ],
-        Closed: [
-          `import { Select } from "kit";
+        [["large-dom", "", /<Select\.Root> draws them only because of its prop keepMounted: leave it out\.$/]],
+      ],
+    },
+    "a long list that is closed, and what stands beside it": {
+      Closed: [
+        `import { Select } from "kit";
 export default function Example() {
   return (
     <Select.Root>
@@ -567,16 +569,16 @@ export default function Example() {
   );
 }
 `,
+        [
           [
-            [
-              "large-dom",
-              "<Select.Item",
-              /→ They are not to be seen yet: .* <Select\.Root> .* see its prop lazyMount\.$/,
-            ],
+            "large-dom",
+            "<Select.Item",
+            /→ They are not to be seen yet: .* <Select\.Root> .* see its prop lazyMount\.$/,
           ],
         ],
-        Beside: [
-          `import { Chart } from "chart";
+      ],
+      Beside: [
+        `import { Chart } from "chart";
 export default function Example() {
   return (
     <main>
@@ -586,12 +588,11 @@ export default function Example() {
   );
 }
 `,
-          [[HOT, "<Chart key"]],
-          ["large-dom"],
-        ],
-      },
-      "mount=1,interaction=1",
-    ));
+        [[HOT, "<Chart key"]],
+        ["large-dom"],
+      ],
+    },
+  });
 
   const MODULE = `export const makeRows = (count: number) => {
   let sum = 0;
@@ -604,26 +605,25 @@ defineProps(["row", "activeId"]);
 <template><li :class="{ active: row.id === activeId }"><b>{{ row.name }}</b> <i>{{ row.id }}</i></li></template>
 `;
   const ROWS = "Array.from({ length: 3000 }, (_, id) => ({ id, name: `row ${id}`, at: { x: id } }))";
-  it("names what is slow in Vue, or that no single cause is", () =>
-    expectCauses(
-      {
-        "package.json": manifest({ vue: "*", store: "*", tables: "*" }),
-        ...installed(
-          "store",
-          'import { ref, watch } from "vue";\nexport function useStore(first, deep) {\n  const data = ref(first);\n  watch(data, () => {}, { deep });\n  return data;\n}\n',
-        ),
-        ...installed(
-          "tables",
-          `import { Teleport, h } from "vue";
+  const VUE_STORES = {
+    "package.json": manifest({ vue: "*", store: "*", tables: "*" }),
+    ...installed(
+      "store",
+      'import { ref, watch } from "vue";\nexport function useStore(first, deep) {\n  const data = ref(first);\n  watch(data, () => {}, { deep });\n  return data;\n}\n',
+    ),
+    ...installed(
+      "tables",
+      `import { Teleport, h } from "vue";
 export const Table = () => h(Teleport, { to: "body" }, Array.from({ length: 250 }, (_, i) => h("p", { key: i }, Array.from({ length: 9 }, () => h("b", i)))));
 `,
-        ),
-        "data.ts": MODULE,
-        "Row.vue": ROW_VUE,
-      },
-      {
-        Watch: [
-          `<script setup>
+    ),
+    "data.ts": MODULE,
+    "Row.vue": ROW_VUE,
+  };
+  describeCauses(VUE_STORES, EVERY_CAUSE, "names what is slow in Vue, or that no single cause is", {
+    "watchers and deep reactivity": {
+      Watch: [
+        `<script setup>
 import { reactive, ref, watch } from "vue";
 const state = reactive({ open: [], rows: ${ROWS} });
 const count = ref(0);
@@ -631,10 +631,10 @@ watch(state, () => count.value++, { deep: true });
 </script>
 <template><button @click="state.open.push(1)">Open {{ count }}</button></template>
 `,
-          [[HOT, "watch(state", /^The deep watcher in Watch\.vue is slow/]],
-        ],
-        Ranks: [
-          `<script setup lang="ts">
+        [[HOT, "watch(state", /^The deep watcher in Watch\.vue is slow/]],
+      ],
+      Ranks: [
+        `<script setup lang="ts">
 const props = defineProps<{ rows: { name: string; score: number }[] }>();
 function rankOf(row: { name: string }) {
   return [...props.rows].sort((a, b) => a.score - b.score).findIndex((one) => one.name === row.name);
@@ -642,10 +642,10 @@ function rankOf(row: { name: string }) {
 </script>
 <template><ol><li v-for="row in rows" :key="row.name">{{ rankOf(row) }}</li></ol></template>
 `,
-          [["superlinear", "return [...props.rows]", /mostly in rankOf/]],
-        ],
-        Deep: [
-          `<script setup>
+        [["superlinear", "return [...props.rows]", /mostly in rankOf/]],
+      ],
+      Deep: [
+        `<script setup>
 import { reactive, watch } from "vue";
 import { useStore } from "store";
 const filter = reactive({ text: "" });
@@ -654,11 +654,11 @@ const rows = useStore(Array.from({ length: 3000 }, (_, id) => ({ id, at: { x: id
 </script>
 <template><button @click="rows.push({})">Add {{ rows.length }}</button></template>
 `,
-          [],
-          [HOT],
-        ],
-        Spin: [
-          `<script setup>
+        [],
+        [HOT],
+      ],
+      Spin: [
+        `<script setup>
 import { onMounted, ref } from "vue";
 const box = ref();
 function spin(time) {
@@ -671,16 +671,18 @@ onMounted(() => {
 </script>
 <template><p ref="box">Spin</p></template>
 `,
+        [
           [
-            [
-              "leak",
-              "  requestAnimationFrame(spin);\n});",
-              /^Every mount leaves a requestAnimationFrame loop behind → In onUnmounted, call cancelAnimationFrame\(\)/,
-            ],
+            "leak",
+            "  requestAnimationFrame(spin);\n});",
+            /^Every mount leaves a requestAnimationFrame loop behind → In onUnmounted, call cancelAnimationFrame\(\)/,
           ],
         ],
-        Once: [
-          `<script setup lang="ts">
+      ],
+    },
+    "renders that one change or one prop causes": {
+      Once: [
+        `<script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { makeRows } from "./data";
 onMounted(() => document.title);
@@ -688,10 +690,10 @@ const rows = ref(makeRows(1_000_000));
 </script>
 <template><p>{{ rows.length }}</p></template>
 `,
-          [[HOT, "data.ts | sum +=", /→ It runs before the component shows/]],
-        ],
-        Longer: [
-          `<script setup>
+        [[HOT, "data.ts | sum +=", /→ It runs before the component shows/]],
+      ],
+      Longer: [
+        `<script setup>
 const groups = Array.from({ length: 20 }, (_, i) => i);
 const rows = ${ROWS}.slice(0, 1700);
 </script>
@@ -702,10 +704,10 @@ const rows = ${ROWS}.slice(0, 1700);
   </div>
 </template>
 `,
-          [["large-dom", '<button v-for="row in']],
-        ],
-        NewProp: [
-          `<script setup>
+        [["large-dom", '<button v-for="row in']],
+      ],
+      NewProp: [
+        `<script setup>
 import { ref } from "vue";
 import Row from "./Row.vue";
 const activeId = ref(1);
@@ -723,10 +725,10 @@ const rows = ${ROWS}.slice(0, 600);
   </ul>
 </template>
 `,
-          [["wasted-renders", ":active-id", /:active="row\.id === activeId"/]],
-        ],
-        Keyed: [
-          `<script setup>
+        [["wasted-renders", ":active-id", /:active="row\.id === activeId"/]],
+      ],
+      Keyed: [
+        `<script setup>
 import { ref } from "vue";
 const votes = ref(0);
 const rows = ${ROWS}.slice(0, 300);
@@ -738,14 +740,14 @@ const rows = ${ROWS}.slice(0, 300);
   </ul>
 </template>
 `,
-          [["remount", "<li v-for"]],
-        ],
-        Page: [
-          '<script setup>\nimport * as tables from "tables";\n</script>\n<template>\n  <Teleport to="body"><p>Menu</p></Teleport>\n  <component :is="tables.Table" />\n</template>\n',
-          [["large-dom", ""]],
-        ],
-      },
-    ));
+        [["remount", "<li v-for"]],
+      ],
+      Page: [
+        '<script setup>\nimport * as tables from "tables";\n</script>\n<template>\n  <Teleport to="body"><p>Menu</p></Teleport>\n  <component :is="tables.Table" />\n</template>\n',
+        [["large-dom", ""]],
+      ],
+    },
+  });
 
   it.each([
     [
@@ -819,83 +821,84 @@ const rows = ${ROWS}.slice(0, 300);
   const LIST = "const ids = Array.from({ length: 600 }, (_, id) => id);\n";
   const ROW =
     "const Row = memo(function Row({ id, onPick }) {\n  let sum = id;\n  for (let i = 0; i < 2000; i++) sum += Math.sqrt(i);\n  return <li onClick={onPick}>{sum}</li>;\n});\n";
-  it("finds what makes React render for nothing", () =>
-    expectCauses(
-      {
-        ...react({ box: "*", styled: "*" }),
-        ...installed(
-          "box",
-          `import { createElement, useEffect, useState } from "react";
+  const BOXES = {
+    ...react({ box: "*", styled: "*" }),
+    ...installed(
+      "box",
+      `import { createElement, useEffect, useState } from "react";
 export const Box = ({ children }) => createElement("ul", null, children);
 export const Item = ({ id }) => createElement("li", null, createElement("b", null, id));
 export const Late = ({ children }) => { const [isOpen, setOpen] = useState(false); useEffect(() => setOpen(true), []); return createElement("ul", { title: String(isOpen) }, children()); };
 export const useMountEffect = (effect) => useEffect(effect, []);`,
-        ),
-        ...installed(
-          "styled",
-          `import { createElement } from "react";\nexport const styled = { li: () => ({ children }) => createElement("li", null, children) };`,
-        ),
-      },
-      {
-        NewProp: [
-          `import { memo } from "react";\nimport { Box } from "box";\n${LIST}${ROW}export default function List() {\n  return (\n    <Box>\n      {ids.map((id) => <Row key={id} id={id} onPick={() => document.title} />)}\n    </Box>\n  );\n}\n`,
+    ),
+    ...installed(
+      "styled",
+      `import { createElement } from "react";\nexport const styled = { li: () => ({ children }) => createElement("li", null, children) };`,
+    ),
+  };
+  describeCauses(BOXES, EVERY_CAUSE, "finds what makes React render for nothing", {
+    "a new value from above or from a package": {
+      NewProp: [
+        `import { memo } from "react";\nimport { Box } from "box";\n${LIST}${ROW}export default function List() {\n  return (\n    <Box>\n      {ids.map((id) => <Row key={id} id={id} onPick={() => document.title} />)}\n    </Box>\n  );\n}\n`,
+        [
           [
-            [
-              "wasted-renders",
-              "<Row key",
-              /List passes a new `onPick` each time → Make one `onPick` for all of them above the loop.*setX\(\(old\) => …\)/,
-            ],
+            "wasted-renders",
+            "<Row key",
+            /List passes a new `onPick` each time → Make one `onPick` for all of them above the loop.*setX\(\(old\) => …\)/,
           ],
         ],
-        Styled: [
-          `import { styled } from "styled";\n${LIST}export default function List() {\n  const Row = styled.li\`color: red\`;\n  return <ul>{ids.map((id) => <Row key={id}>{id}</Row>)}</ul>;\n}\n`,
-          [["remount", "styled.li", /→ Move this call to the top level/]],
-        ],
-        Provider: [
-          `import { createContext, memo, useContext } from "react";\n${LIST.replace("600", "3000")}const Money = createContext(null);\nconst Unit = createContext(null);\nconst unit = {};\nconst Row = memo(({ id }) => <li>{useContext(Money).unit}{id}</li>);\nexport default function List() {\n  return (\n    <Unit.Provider value={unit}>\n      <input value="a" readOnly />\n      <Money value={{ unit: 1 }}>\n        {ids.map((id) => <Row key={id} id={id} />)}\n      </Money>\n    </Unit.Provider>\n  );\n}\n`,
-          [["wasted-renders", "<Money value", /: Money gets a new value on every render/]],
-        ],
-        FromPackage: [
-          `import { Item } from "box";\n${LIST}export default function List() {\n  return <ul>{ids.map((id) => <Item key={id} id={id} onPick={() => id} />)}</ul>;\n}\n`,
-          [],
-          ["wasted-renders FromPackage.tsx:3 Item"],
-        ],
-        ReadsPage: [
-          `import { useEffect, useRef, useState } from "react";\n${LIST}export default function List() {\n  const box = useRef(null);\n  const [width, setWidth] = useState(0);\n  useEffect(() => setWidth(box.current.offsetWidth), []);\n  return <ul ref={box} title={width}>{ids.map((id) => <li key={id}>{width}</li>)}</ul>;\n}\n`,
-          [["cascade", "useEffect(()", /→ It reads the page, so keep it, in useLayoutEffect/]],
-        ],
-        Mounted: [
-          `import { useEffect, useState } from "react";\n${LIST}export default function List() {\n  const [isMounted, setMounted] = useState(false);\n  useEffect(() => setMounted(true), []);\n  return <ul title={String(isMounted)}>{ids.map((id) => <li key={id}>{String(isMounted)}</li>)}</ul>;\n}\n`,
-          [["cascade", "useEffect(()", /→ Keep it, .* memo\(\)/]],
-        ],
-        Derived: [
-          `import { useState } from "react";\nimport { useMountEffect } from "box";\n${LIST}export default function List() {\n  const [total, setTotal] = useState(0);\n  useMountEffect(() => {\n    setTotal(ids.length);\n  });\n  return <ul>{ids.map((id) => <li key={id}>{total}</li>)}</ul>;\n}\n`,
-          [["cascade", "useMountEffect(()", /→ Compute the value .* drop this state/]],
-        ],
-        Always: [
-          `import { useEffect, useState } from "react";\n${LIST}export default function List() {\n  const [total, setTotal] = useState(0);\n  useEffect(() => {\n    setTotal(ids.length);\n  });\n  return <ul>{ids.map((id) => <li key={id}>{total}</li>)}</ul>;\n}\n`,
-          [["cascade", "useEffect(()", /→ It has no list of dependencies/]],
-        ],
-        NewKey: [
-          `${LIST}export default function List() {\n  return (\n    <ul>\n      {ids.map((id) => <li key={\`\${id}-\${Math.random()}\`}>{id}</li>)}\n    </ul>\n  );\n}\n`,
-          [["remount", "<li key", /→ Use a key that belongs to the item/]],
-          ["wasted-renders "],
-        ],
-        KeptKeys: [
-          `import { useMemo } from "react";\nlet last = 0;\nconst uniqueId = () => ++last;\nexport default function List() {\n  const rows = useMemo(() => [1, 2, 3].map((n) => <li key={uniqueId()}>{n}</li>), []);\n  return <ul>{rows}</ul>;\n}\n`,
-          [],
-          ["remount "],
-        ],
-        MissingId: [
-          `${LIST}export default function List() {\n  return <ul>{ids.map((id) => <li key={id ?? Math.random()}>{id}</li>)}</ul>;\n}\n`,
-          [],
-          ["remount "],
-        ],
-        OfPackage: [
-          `import { Late } from "box";\n${LIST}export default function List() {\n  return <Late>{() => ids.map((id) => <li key={id}>{id}</li>)}</Late>;\n}\n`,
-          [],
-          ["cascade "],
-        ],
-      },
-    ));
+      ],
+      Styled: [
+        `import { styled } from "styled";\n${LIST}export default function List() {\n  const Row = styled.li\`color: red\`;\n  return <ul>{ids.map((id) => <Row key={id}>{id}</Row>)}</ul>;\n}\n`,
+        [["remount", "styled.li", /→ Move this call to the top level/]],
+      ],
+      Provider: [
+        `import { createContext, memo, useContext } from "react";\n${LIST.replace("600", "3000")}const Money = createContext(null);\nconst Unit = createContext(null);\nconst unit = {};\nconst Row = memo(({ id }) => <li>{useContext(Money).unit}{id}</li>);\nexport default function List() {\n  return (\n    <Unit.Provider value={unit}>\n      <input value="a" readOnly />\n      <Money value={{ unit: 1 }}>\n        {ids.map((id) => <Row key={id} id={id} />)}\n      </Money>\n    </Unit.Provider>\n  );\n}\n`,
+        [["wasted-renders", "<Money value", /: Money gets a new value on every render/]],
+      ],
+      FromPackage: [
+        `import { Item } from "box";\n${LIST}export default function List() {\n  return <ul>{ids.map((id) => <Item key={id} id={id} onPick={() => id} />)}</ul>;\n}\n`,
+        [],
+        ["wasted-renders FromPackage.tsx:3 Item"],
+      ],
+      ReadsPage: [
+        `import { useEffect, useRef, useState } from "react";\n${LIST}export default function List() {\n  const box = useRef(null);\n  const [width, setWidth] = useState(0);\n  useEffect(() => setWidth(box.current.offsetWidth), []);\n  return <ul ref={box} title={width}>{ids.map((id) => <li key={id}>{width}</li>)}</ul>;\n}\n`,
+        [["cascade", "useEffect(()", /→ It reads the page, so keep it, in useLayoutEffect/]],
+      ],
+    },
+    "what a mount, a derived value or a key renders anew": {
+      Mounted: [
+        `import { useEffect, useState } from "react";\n${LIST}export default function List() {\n  const [isMounted, setMounted] = useState(false);\n  useEffect(() => setMounted(true), []);\n  return <ul title={String(isMounted)}>{ids.map((id) => <li key={id}>{String(isMounted)}</li>)}</ul>;\n}\n`,
+        [["cascade", "useEffect(()", /→ Keep it, .* memo\(\)/]],
+      ],
+      Derived: [
+        `import { useState } from "react";\nimport { useMountEffect } from "box";\n${LIST}export default function List() {\n  const [total, setTotal] = useState(0);\n  useMountEffect(() => {\n    setTotal(ids.length);\n  });\n  return <ul>{ids.map((id) => <li key={id}>{total}</li>)}</ul>;\n}\n`,
+        [["cascade", "useMountEffect(()", /→ Compute the value .* drop this state/]],
+      ],
+      Always: [
+        `import { useEffect, useState } from "react";\n${LIST}export default function List() {\n  const [total, setTotal] = useState(0);\n  useEffect(() => {\n    setTotal(ids.length);\n  });\n  return <ul>{ids.map((id) => <li key={id}>{total}</li>)}</ul>;\n}\n`,
+        [["cascade", "useEffect(()", /→ It has no list of dependencies/]],
+      ],
+      NewKey: [
+        `${LIST}export default function List() {\n  return (\n    <ul>\n      {ids.map((id) => <li key={\`\${id}-\${Math.random()}\`}>{id}</li>)}\n    </ul>\n  );\n}\n`,
+        [["remount", "<li key", /→ Use a key that belongs to the item/]],
+        ["wasted-renders "],
+      ],
+      KeptKeys: [
+        `import { useMemo } from "react";\nlet last = 0;\nconst uniqueId = () => ++last;\nexport default function List() {\n  const rows = useMemo(() => [1, 2, 3].map((n) => <li key={uniqueId()}>{n}</li>), []);\n  return <ul>{rows}</ul>;\n}\n`,
+        [],
+        ["remount "],
+      ],
+      MissingId: [
+        `${LIST}export default function List() {\n  return <ul>{ids.map((id) => <li key={id ?? Math.random()}>{id}</li>)}</ul>;\n}\n`,
+        [],
+        ["remount "],
+      ],
+      OfPackage: [
+        `import { Late } from "box";\n${LIST}export default function List() {\n  return <Late>{() => ids.map((id) => <li key={id}>{id}</li>)}</Late>;\n}\n`,
+        [],
+        ["cascade "],
+      ],
+    },
+  });
 });

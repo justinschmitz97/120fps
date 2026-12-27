@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expectAll, react } from "./apps.js";
+import { expectAll, react, describeApps } from "./apps.js";
 import { commitAll, installed, measure, shown, tempDir, write } from "./files.js";
 
 const HOOKS = `import { createContext, createElement, useContext, useEffect, useState } from "react";\n`;
@@ -32,8 +32,8 @@ const TITLES = "<ul>{rows.map((row: any, i: number) => <li key={i}>{row.title}</
 const EMPTY = expect.stringMatching(/^It renders nothing with what /);
 
 describe.concurrent("a component that shows nothing without its app's data", { timeout: 600_000 }, () => {
-  it("gets made-up data from React's sources, and the report says so", () =>
-    expectAll({
+  describeApps("gets made-up data from React's sources, and the report says so", {
+    "for requests and queries": {
       requested: [
         {
           ...react(),
@@ -87,6 +87,8 @@ export const useQuery = (options) => ({ data: new QueryClient().defaultQueryOpti
         "pass",
         REQUESTS,
       ],
+    },
+    "for contexts, stores and setup files": {
       ownContext: [
         {
           ...react(),
@@ -155,7 +157,8 @@ export const useSelector = (select) => select(useContext(ReactReduxContext).stor
         "pass",
         REQUESTS,
       ],
-    }));
+    },
+  });
 
   it("gets what the loader of its route returns, by its types", () => {
     const loader = `export const loader = async (): Promise<Response | { posts: { title: string; at: Date }[] }> => ({ posts: [] });\n`;
@@ -212,8 +215,8 @@ function Posts() {
     });
   });
 
-  it("gets none that decides the verdict", () =>
-    expectAll({
+  describeApps("gets none that decides the verdict", {
+    "as a store and a paged answer hand it out": {
       // As in a store, what has not changed stays the same object.
       afterDispatch: [
         {
@@ -265,6 +268,8 @@ export default function Card() {
         "pass",
         REQUESTS,
       ],
+    },
+    "where the component then reports an error or throws": {
       errorOfContext: [
         {
           ...react(),
@@ -309,10 +314,11 @@ export default function Card() {
         "fail",
         REQUESTS,
       ],
-    }));
+    },
+  });
 
-  it("keeps the first try when the second shows no more", () =>
-    expectAll({
+  describeApps("keeps the first try when the second shows no more", {
+    "for another method or another shape": {
       posted: [
         {
           ...react(),
@@ -334,6 +340,8 @@ export default function Card() {
         LOADING,
         open("GET /api/posts"),
       ],
+    },
+    "with a story, or until memory runs out": {
       withStory: [
         {
           ...react(),
@@ -374,7 +382,8 @@ export default function Card() {
         EMPTY,
         open("GET /api/posts"),
       ],
-    }));
+    },
+  });
 
   it("compares with an old version that does not have the context yet", async () => {
     const root = commitAll(
