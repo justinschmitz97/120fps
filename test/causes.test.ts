@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses, VUE, working } from "./apps.js";
-import { causes, FIXTURES, installed, lineOf, manifest, measure, tempDir } from "./files.js";
+import { causes, driving, FIXTURES, installed, lineOf, manifest, measure, reportsOf, run, tempDir } from "./files.js";
 
 const HOT = "hot-function";
 
@@ -864,6 +864,17 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
       `import { createElement } from "react";\nexport const styled = { li: () => ({ children }) => createElement("li", null, children) };`,
     ),
   };
+  it("names an effect that renders again where the frame in between comes too late", async () => {
+    const root = tempDir({
+      ...react(),
+      "List.jsx": `import { useEffect, useState } from "react";\n${LIST.replace("600", "200")}export default function List() {\n  const [isMounted, setMounted] = useState(false);\n  useEffect(() => setMounted(true), []);\n  return <ul>{ids.map((id) => <li key={id}>{String(isMounted)}</li>)}</ul>;\n}\n`,
+    });
+    // At 60 frames per second both renders are done before the next one.
+    const late = driving("", "", "options.args = options.args.filter((flag) => !/frame-rate|vsync/.test(flag));");
+    const { reports, output } = reportsOf(await run(root, ["List.jsx", "--budget", EVERY_CAUSE, "--json"], late));
+    expect(causes(reports[0]!), output).toContain("cascade List.jsx:5");
+  });
+
   describeCauses(BOXES, EVERY_CAUSE, "finds what makes React render for nothing", {
     "a new value from above or from a package": {
       NewProp: [
