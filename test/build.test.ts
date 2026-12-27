@@ -191,7 +191,12 @@ export default (phase, { defaultConfig }) => ({
       foreignPlugins: [
         {
           "package.json": manifest({ react: "*" }, { type: "module" }),
-          ...installed("vite-plugin-sentry", `throw new Error("loaded for nothing");`),
+          // Node before 22.15 has no way to leave it out.
+          ...installed(
+            "vite-plugin-sentry",
+            `import * as module from "node:module"; if (module.registerHooks) throw new Error("loaded for nothing");
+export default () => []; export const upload = () => [];`,
+          ),
           ...installed("electron-kit", "export const defineConfig = (given) => given;"),
           "vite.config.js": `import sentry, { upload as send } from "vite-plugin-sentry";
 import { defineConfig } from "electron-kit";

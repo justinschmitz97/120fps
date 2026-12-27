@@ -52,7 +52,8 @@ export function describeError(error: unknown): NonNullable<Report["error"]> {
   const { code = "", path: refused = code } = (error ?? {}) as NodeJS.ErrnoException;
   const system = SYSTEM_ERRORS[code];
   if (!(error instanceof UserError) && !system) {
-    const stack = String((error as Error)?.stack ?? error).split("\n");
+    // Playwright leaves the stack empty where none of its callers is on it.
+    const stack = String((error as Error)?.stack || error).split("\n");
     const message = `120fps itself failed: ${stack.slice(0, 4).join("\n")}`;
     return { kind: "internal", message, fix: `Report it: ${reportAt()}` };
   }
