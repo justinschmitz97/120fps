@@ -1,6 +1,7 @@
 import ts = require("typescript");
 import { isMarkup } from "./component-files.js";
-import type { Bundle, Location } from "./types.js";
+import { posix } from "./files.js";
+import { UserError, type Bundle, type Location } from "./types.js";
 
 type Element = ts.JsxOpeningLikeElement;
 
@@ -91,4 +92,25 @@ export function isItem(element: Element): boolean {
   const node = ts.isJsxOpeningElement(element) ? element.parent : element;
   const isHolder = (one: ts.Node) => (isFunction(one) ? "quit" : ts.isJsxElement(one) || ts.isJsxFragment(one));
   return !ts.findAncestor(node.parent, isHolder) && loopsAround(node).length > 0;
+}
+
+export function syntaxError(file: string, { messageText, start, file: source }: ts.Diagnostic): UserError {
+  return new UserError(`Syntax error: ${ts.flattenDiagnosticMessageText(messageText, " ")}`, {
+    kind: "build",
+    at: { file, line: (source?.getLineAndCharacterOfPosition(start ?? 0).line ?? 0) + 1 },
+  });
+}
+
+/** Names the line, which neither Node.js nor the bundler always does. */
+export function jsonError(file: string, text: string): UserError | undefined {
+  try {
+    JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (cause) {
+    const { message } = cause as Error;
+    const { error } = ts.readConfigFile(posix(file), () => text);
+    if (error?.file) return syntaxError(file, error);
+    // TypeScript allows comments and a last comma.
+    const [, line = 1] = message.match(/\(line (\d+)/) ?? [];
+    return new UserError(`Syntax error: ${message}`, { kind: "build", at: { file, line: Number(line) } });
+  }
 }

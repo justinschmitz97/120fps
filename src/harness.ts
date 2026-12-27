@@ -5,7 +5,7 @@ import { isMarkup, modulesAt } from "./component-files.js";
 import { contentOf, firstExisting, isFile, onlyFor, OWN, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
 import { exposing } from "./made-up-data.js";
 import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
-import { jsonError } from "./program.js";
+import { jsonError } from "./syntax.js";
 import { noteProgress } from "./progress.js";
 import { mappedPaths } from "./project.js";
 import { allProviders, shellId } from "./providers.js";

@@ -1,13 +1,12 @@
 import { existsSync, globSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, PluginOption, UserConfig } from "vite";
-import { contentOf, filesIn, firstExisting, posix } from "./files.js";
+import { contentOf, filesIn, firstExisting, posix, routeOf } from "./files.js";
 import { withoutExit } from "./guard.js";
 import { exportsOf } from "./import-graph.js";
 import { APP, I18N, UI_COLORS } from "./nuxt-stand-ins.js";
 import { importPackage, packageDirectory } from "./packages.js";
 import { mappedPaths, nuxtConfig } from "./project.js";
-import { routeOf } from "./shims.js";
 import type { Project, Vite } from "./types.js";
 
 /** What `nuxt.config` hands to Sass and Less, like the variables every component may use. */

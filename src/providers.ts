@@ -4,14 +4,9 @@ import path from "node:path";
 import ts = require("typescript");
 import { isMarkup } from "./component-files.js";
 import { filesIn, pathIn, posix } from "./files.js";
-import { loaderData } from "./made-up-data.js";
+import { loaderData, silent } from "./made-up-data.js";
 import { packageDirectory } from "./packages.js";
 import type { BundleInput, Provider } from "./types.js";
-
-/** One that goes around without a word. */
-export function silent(imports: string, wrap: string): Provider {
-  return { from: "", imports, wrap };
-}
 
 const expoRoutes = (root: string) =>
   filesIn(root, "{,src/}app/**/*.{tsx,jsx,js}")

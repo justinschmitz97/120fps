@@ -11,9 +11,11 @@ import { MAX_NODES, ROUGH } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { collectGarbage } from "./memory.js";
 import { checkInstalled } from "./packages.js";
-import { findProject, findSetup, findSidecar } from "./project.js";
+import { findProject } from "./find-project.js";
+import { findSetup, findSidecar } from "./project.js";
 import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
-import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
+import { synthesizeProps, type Synthesized } from "./props.js";
+import { librariesOf } from "./value-writer.js";
 
 import { withNewName } from "./renamed.js";
 import { closeCalls, describeError, emptyReport, msOf } from "./report.js";

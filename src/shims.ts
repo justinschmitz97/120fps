@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import type { Alias, Plugin, PluginOption, Rollup } from "vite";
@@ -6,7 +6,7 @@ import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin } from "./asset-
 import { isMarkup } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { extensionPlugins } from "./extensions.js";
-import { captured, filesIn, onlyFor, OWN, pathIn, pathOf, RUNTIME, source } from "./files.js";
+import { captured, filesIn, onlyFor, OWN, pathIn, pathOf, routeOf, RUNTIME, source } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { LEGACY, SESSIONS, STAND_INS } from "./stand-ins.js";
@@ -49,19 +49,6 @@ const expoPlugin: Plugin = {
     },
   }),
 };
-
-/** The address of a file in Next's `app` or `pages`, and every parameter the project's routes have. */
-export function routeOf(file: string, root: string) {
-  const [, router, inside = ""] = pathIn(root, file).match(/^(?:src\/)?(app|pages)\/(.*)/) ?? [];
-  const folder = inside.replace(router === "app" ? /[^/]*$/ : /(index)?\.\w+$/, "");
-  const segments = folder.split("/").filter((segment) => segment && !/^[(@_]/.test(segment));
-  const params = globSync("{,src/}{app,pages}/**/[[]*", { cwd: root }).flatMap((route) => {
-    const [, rest, name] = path.basename(route).match(/^\[+(\.{3})?([\w-]+)/) ?? [];
-    return name ? [[name, rest ? ["1"] : /^(lang|locale)$/.test(name) ? "en" : "1"]] : [];
-  });
-  const address = segments.join("/").replace(/\[(lang|locale)\]|\[[^/]+/g, (_, language) => (language ? "en" : "1"));
-  return { path: `/${address}`, params: Object.fromEntries(params) };
-}
 
 /** React would take the page's own `<html>` and `<body>` for these, look for its root above them and never stop. */
 function withoutPageTags(code: string, id: string): string {

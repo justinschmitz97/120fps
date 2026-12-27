@@ -2,7 +2,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { isMarkup } from "./component-files.js";
 import { createProgram } from "./program.js";
-import { findProject } from "./project.js";
+import { findProject } from "./find-project.js";
 import { nodesIn, parse } from "./syntax.js";
 import type { Overview } from "./runtime/lists.js";
 import type { Bundle } from "./types.js";

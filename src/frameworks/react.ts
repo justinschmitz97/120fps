@@ -7,14 +7,16 @@ import { bodyAround, declarationsFor, type AppFile } from "../app-shell.js";
 import type { Stage } from "../browser.js";
 import { nearest, posix, RUNTIME, source, sourceFiles } from "../files.js";
 import { hashOf, Kept } from "../kept.js";
-import { routeData } from "../made-up-data.js";
+import { routeData, silent } from "../made-up-data.js";
 import { contextAt, hookAt, isProvider, missingParent, parentInReach } from "../missing-provider.js";
 import { importFile, importPackage, packageDirectory, readPackage } from "../packages.js";
 import type { HotFunction } from "../profile.js";
-import { librariesOf, synthesizeProps } from "../props.js";
-import { defaultTexts, silent } from "../providers.js";
+import { synthesizeProps } from "../props.js";
+import { librariesOf } from "../value-writer.js";
+import { defaultTexts } from "../providers.js";
 import { IN_PLACE } from "../renders.js";
 import type { BundleInput, Location, Project, Provider } from "../types.js";
+import { REACT } from "./facts.js";
 import type { Framework, KnownProvider } from "./index.js";
 
 const MEMO = "useMemo that depends on all it reads";
@@ -98,6 +100,7 @@ const DOCUSAURUS = silent(
 );
 
 export const react: Framework = {
+  ...REACT,
   id: "react",
   name: "React",
   packages: ["react"],
@@ -133,7 +136,6 @@ const h = React.createElement;`,
   ],
   parentOf,
   shell,
-  core: /^(react|react-dom|scheduler)$/,
   advise,
   words: {
     provide: (key, value) => `default ({ children }) => <${key}.Provider value={${value}}>{children}</${key}.Provider>`,

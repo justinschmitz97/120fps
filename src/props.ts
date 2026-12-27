@@ -2,10 +2,11 @@ import path from "node:path";
 import ts = require("typescript");
 import { pickComponent } from "./component.js";
 import { isMarkup, markupEndings } from "./component-files.js";
-import { captured, posix } from "./files.js";
-import { PROPS } from "./frameworks/index.js";
+import { posix } from "./files.js";
+import { PROPS } from "./frameworks/facts.js";
 import { loaderData } from "./made-up-data.js";
-import { createProgram, syntaxError } from "./program.js";
+import { createProgram } from "./program.js";
+import { syntaxError } from "./syntax.js";
 import { PropCode, SKIPPED } from "./prop-code.js";
 import { UserError, type Overlay, type Project } from "./types.js";
 import { isFromPackage, isOptional, listsIn, OPEN, rangeName, ValueWriter } from "./value-writer.js";
@@ -29,9 +30,6 @@ interface Variant {
 
 const MAX_VARIANTS = 12;
 const MAX_MEMBERS = 6;
-
-/** The packages and files whose exports a scene list takes with `lib(from)`. */
-export const librariesOf = (source: string): string[] => [...new Set(captured(source, /\blib\("([^"]+)"\)/g))];
 
 /** With `overlay`, from the files as they were in an old version; with scenes of its own the file may export anything. */
 export function synthesizeProps(

@@ -62,3 +62,16 @@ export function nearest(from: string, names: string[], { workspace }: Pick<Proje
     .map((directory) => firstExisting(directory, names))
     .find(Boolean);
 }
+
+/** The address of a file in Next's `app` or `pages`, and every parameter the project's routes have. */
+export function routeOf(file: string, root: string) {
+  const [, router, inside = ""] = pathIn(root, file).match(/^(?:src\/)?(app|pages)\/(.*)/) ?? [];
+  const folder = inside.replace(router === "app" ? /[^/]*$/ : /(index)?\.\w+$/, "");
+  const segments = folder.split("/").filter((segment) => segment && !/^[(@_]/.test(segment));
+  const params = globSync("{,src/}{app,pages}/**/[[]*", { cwd: root }).flatMap((route) => {
+    const [, rest, name] = path.basename(route).match(/^\[+(\.{3})?([\w-]+)/) ?? [];
+    return name ? [[name, rest ? ["1"] : /^(lang|locale)$/.test(name) ? "en" : "1"]] : [];
+  });
+  const address = segments.join("/").replace(/\[(lang|locale)\]|\[[^/]+/g, (_, language) => (language ? "en" : "1"));
+  return { path: `/${address}`, params: Object.fromEntries(params) };
+}

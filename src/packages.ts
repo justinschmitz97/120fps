@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { managerIn } from "./command.js";
 import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
-import { jsonError } from "./program.js";
+import { jsonError } from "./syntax.js";
 import { UserError, type Project } from "./types.js";
 
 export const packageNameOf = (specifier: string) => specifier.replace(/^((@[^/]+\/)?[^/]*).*/s, "$1");

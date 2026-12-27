@@ -3,15 +3,15 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Plugin } from "vite";
 import { declarationsFor, type AppFile } from "../app-shell.js";
-import { captured, contentOf, nearest, posix, sourceFiles } from "../files.js";
+import { captured, contentOf, nearest, posix, routeOf, sourceFiles } from "../files.js";
 import { importPackage, installing, packageDirectory, packageEntry } from "../packages.js";
 import { REACTIVITY } from "../profile.js";
 import { nuxtConfig } from "../project.js";
-import { silent } from "../providers.js";
-import { routeOf } from "../shims.js";
+import { silent } from "../made-up-data.js";
 import { UserError, type BundleInput, type Project, type Provider } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { compilerSfc, virtualScript, vueWrapper } from "../vue-sfc.js";
+import { VUE } from "./facts.js";
 import type { Framework, KnownProvider } from "./index.js";
 
 const KNOWN: KnownProvider[] = [
@@ -40,13 +40,12 @@ const QUASAR = silent(
 );
 
 export const vue: Framework = {
+  ...VUE,
   id: "vue",
   name: "Vue",
   packages: ["vue", "nuxt"],
   oldest: 3,
-  ending: "vue",
   mounts: /\bcreate(SSR)?App\s*\(/,
-  entries: ["{,app/}app.vue"],
   layouts: [[/[\\/]app\.vue$/, /^(routes|pages)[\\/]/]],
   plugins: vuePlugins,
   imports: `import * as vue from "vue";`,
@@ -78,7 +77,6 @@ export const vue: Framework = {
     const [, css = ""] = contentOf(importer)?.match(/\bcss:\s*\[([^\]]*)\]/) ?? [];
     return captured(css, /["']([^"'\s,]+)["']/g).map((specifier) => ({ specifier, importer }));
   },
-  core: /^(vue|@vue(\/.*)?)$/,
   // What holds others comes first: a computed may be called `created`.
   kinds: [
     [/^computed\w*$/, "computed"],

@@ -1,9 +1,12 @@
 import ts = require("typescript");
-import { posix } from "./files.js";
+import { captured, posix } from "./files.js";
 import { namedNumber, namedString } from "./named-values.js";
 import { packageDirectory, packageEntry } from "./packages.js";
 import { BLANK, ICON, type PropCode } from "./prop-code.js";
 import { UNSET } from "./runtime/values.js";
+
+/** The packages and files whose exports a scene list takes with `lib(from)`. */
+export const librariesOf = (source: string): string[] => [...new Set(captured(source, /\blib\("([^"]+)"\)/g))];
 
 export const TEXT_ELEMENT = `h("span", null, "Text")`;
 export const OPEN =

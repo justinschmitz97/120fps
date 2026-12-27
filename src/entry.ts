@@ -3,8 +3,8 @@ import path from "node:path";
 import { argument, COMMAND } from "./command.js";
 import { modulesAt } from "./component-files.js";
 import { captured, filesIn, firstExisting, isFile, SCRIPT } from "./files.js";
-import { FRAMEWORKS } from "./frameworks/index.js";
-import { findProject } from "./project.js";
+import { FACTS } from "./frameworks/facts.js";
+import { findProject } from "./find-project.js";
 import type { Project } from "./types.js";
 
 export const ANY_SCRIPT = `{${SCRIPT}}`;
@@ -53,7 +53,7 @@ export function findEntry(project: Project): string | undefined {
     firstMatch(appRoot, ENTRIES) ??
     (nested
       ? path.join(root, nested)
-      : firstMatch(root, [...ENTRIES, ...FRAMEWORKS.flatMap(({ entries }) => entries ?? []), PREVIEW]))
+      : firstMatch(root, [...ENTRIES, ...FACTS.flatMap(({ entries }) => entries ?? []), PREVIEW]))
   );
 }
 

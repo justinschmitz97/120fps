@@ -7,7 +7,7 @@ import { packageOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
-import { findProject } from "./project.js";
+import { findProject } from "./find-project.js";
 import { UserError, type Overlay } from "./types.js";
 
 interface Changes {

@@ -3,7 +3,7 @@ import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { isMarkup } from "./component-files.js";
 import { posix } from "./files.js";
-import { FRAMEWORKS } from "./frameworks/index.js";
+import { FACTS } from "./frameworks/facts.js";
 import { CLEAR_SHARE } from "./limits.js";
 import { functionNode, once, rolesOf } from "./syntax.js";
 import type { Location } from "./types.js";
@@ -44,7 +44,7 @@ export interface Profiled {
   rendering: number;
 }
 
-export const isCore = (name: string) => FRAMEWORKS.some(({ core }) => core.test(name));
+export const isCore = (name: string) => FACTS.some(({ core }) => core.test(name));
 export const REACTIVITY = "@vue/reactivity";
 const USUAL_ROUNDS = 3;
 const MAX_ROUNDS = 5;

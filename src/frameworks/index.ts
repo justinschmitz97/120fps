@@ -4,12 +4,13 @@ import type { Stage } from "../browser.js";
 import type { HotFunction, Named } from "../profile.js";
 import type { Bundle, BundleInput, Import, Location, Project, Provider } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
+import type { Facts } from "./facts.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
 import { vue } from "./vue.js";
 
 /** All that 120fps knows of one framework; the browser's half is in `runtime/<id>.ts`. */
-export interface Framework {
+export interface Framework extends Facts {
   /** Libraries write it into their names: `@tanstack/<id>-query`. */
   id: string;
   /** As messages write it. */
@@ -18,14 +19,8 @@ export interface Framework {
   packages: [string, ...string[]];
   /** The first major version of that package which works here. */
   oldest?: number;
-  /** What its files with script and markup end with; components in `.tsx`, `.jsx` and `.js` with JSX are known. */
-  ending?: string;
-  /** What a `.ts` or `.js` file contains that holds a component without any JSX. */
-  marks?: RegExp;
   /** The call that starts an app. */
   mounts: RegExp;
-  /** Where an app starts, as globs, when no usual name like `src/main.ts` is there. */
-  entries?: string[];
   /** Files around whatever page is open, which are empty without one, and what those pages are called from there. */
   layouts: [layout: RegExp, pages: RegExp][];
   /** Vite options that the project's own ones go over; of `build` only `rollupOptions`. */
@@ -55,8 +50,6 @@ export interface Framework {
   shell?(file: AppFile, project: Project): string | undefined;
   /** Global styles that no import names. */
   styles?(project: Project): Import[];
-  /** Packages whose time belongs to the framework and not to a library. */
-  core: RegExp;
   /** What a function is, by the name of the call or option that holds it: effect, computed, setup, watcher, callback. */
   kinds?: [holder: RegExp, kind: string][];
   /** For a function in a profile that only the compiler's output has. */
@@ -85,9 +78,6 @@ export interface Framework {
 }
 
 export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
-
-/** The component that `propsOf` declares. */
-export const PROPS = "Props__";
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
 export const FRAMEWORKS: Framework[] = [react, vue, preact];

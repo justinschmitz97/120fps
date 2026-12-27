@@ -1,7 +1,8 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isMarkup } from "./component-files.js";
-import { findProject, sidecarStem } from "./project.js";
+import { findProject } from "./find-project.js";
+import { sidecarStem } from "./project.js";
 import { ICON } from "./prop-code.js";
 import { synthesizeProps } from "./props.js";
 import { UserError } from "./types.js";

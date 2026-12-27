@@ -8,12 +8,10 @@ import { packageDirectory } from "./packages.js";
 import { compilerOptions } from "./program.js";
 import { setupName } from "./project.js";
 import { comparedLiterals, PropCode } from "./prop-code.js";
-import { librariesOf } from "./props.js";
-import { silent } from "./providers.js";
 import { UNSET } from "./runtime/values.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project, Provider } from "./types.js";
-import { ValueWriter } from "./value-writer.js";
+import { librariesOf, ValueWriter } from "./value-writer.js";
 
 /** How many hooks deep a context may be read. */
 const MAX_DEPTH = 3;
@@ -80,6 +78,11 @@ function valueOf(type: ts.Type, name: string, checker: ts.TypeChecker, file: str
   if (fields.length) return `{ ${fields.map(([name, value]) => `${JSON.stringify(name)}: ${value}`).join(", ")} }`;
   const value = writer.value(type, name);
   return isUsable(value) ? value : undefined;
+}
+
+/** One that goes around without a word. */
+export function silent(imports: string, wrap: string): Provider {
+  return { from: "", imports, wrap };
 }
 
 /** What the loader of a React Router route returns, by its types. */

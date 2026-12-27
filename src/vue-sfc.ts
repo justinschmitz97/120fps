@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import ts = require("typescript");
 import { captured } from "./files.js";
-import { PROPS } from "./frameworks/index.js";
+import { PROPS } from "./frameworks/facts.js";
 import { packageDirectory } from "./packages.js";
 import { UserError } from "./types.js";
 

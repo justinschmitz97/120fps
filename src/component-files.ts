@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { SCRIPT } from "./files.js";
-import { FRAMEWORKS } from "./frameworks/index.js";
+import { FACTS } from "./frameworks/facts.js";
 
 /** What files with script and markup end with. */
-export const markupEndings = () => FRAMEWORKS.flatMap(({ ending }) => ending ?? []);
+export const markupEndings = () => FACTS.flatMap(({ ending }) => ending ?? []);
 export const isMarkup = (file: string) => markupEndings().includes(path.extname(file).slice(1));
 
 export const moduleEndings = () => [...SCRIPT, ...markupEndings()];
@@ -13,7 +13,7 @@ export const modulesAt = (stem: string) => [
   stem,
 ];
 
-const marksOfScripts = () => FRAMEWORKS.flatMap(({ marks }) => marks ?? []);
+const marksOfScripts = () => FACTS.flatMap(({ marks }) => marks ?? []);
 /** What files with a component may end with. */
 export const componentEndings = () => ["tsx", "jsx", ...markupEndings(), "js", ...(marksOfScripts()[0] ? ["ts"] : [])];
 

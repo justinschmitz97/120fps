@@ -2,34 +2,14 @@ import path from "node:path";
 import ts = require("typescript");
 import { posix } from "./files.js";
 import { parseTsconfig } from "./project.js";
-import { UserError, type OtherFiles, type Project } from "./types.js";
+import { syntaxError } from "./syntax.js";
+import { type OtherFiles, type Project } from "./types.js";
 
 /** Megabytes of declarations to parse that decide no prop, apart from a few names. */
 const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]index)\.d\.ts$/;
 const BROWSER = `interface File { name: string } interface Blob { size: number } interface URL { href: string }
 interface Element { id: string } interface HTMLElement extends Element {} interface Event { type: string }
 declare namespace JSX { interface Element { props: object } }`;
-
-export function syntaxError(file: string, { messageText, start, file: source }: ts.Diagnostic): UserError {
-  return new UserError(`Syntax error: ${ts.flattenDiagnosticMessageText(messageText, " ")}`, {
-    kind: "build",
-    at: { file, line: (source?.getLineAndCharacterOfPosition(start ?? 0).line ?? 0) + 1 },
-  });
-}
-
-/** Names the line, which neither Node.js nor the bundler always does. */
-export function jsonError(file: string, text: string): UserError | undefined {
-  try {
-    JSON.parse(text.replace(/^\uFEFF/, ""));
-  } catch (cause) {
-    const { message } = cause as Error;
-    const { error } = ts.readConfigFile(posix(file), () => text);
-    if (error?.file) return syntaxError(file, error);
-    // TypeScript allows comments and a last comma.
-    const [, line = 1] = message.match(/\(line (\d+)/) ?? [];
-    return new UserError(`Syntax error: ${message}`, { kind: "build", at: { file, line: Number(line) } });
-  }
-}
 
 /** Reads each file and package.json only once, and documentation only in JavaScript, where it may hold the types. */
 export function createHost(options: ts.CompilerOptions, project: Project): ts.CompilerHost {
