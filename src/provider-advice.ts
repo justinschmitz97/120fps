@@ -70,16 +70,13 @@ function provideContext({ key, field, file }: Context, where: string, { framewor
   const place = file && pathIn(root, file);
   const isExported = !file || new RegExp(`export\\b[^;=]*\\b${key}\\b`).test(readFileSync(file, "utf8"));
   const needs = `Nothing here provides ${key}${place ? ` of ${place}` : ""}.${isExported ? "" : " Export it there."}`;
-  const code =
-    framework.id === "vue"
-      ? `const install = (app) => app.provide(${key}, ${value})`
-      : `default ({ children }) => <${key}.Provider value={${value}}>{children}</${key}.Provider>`;
+  const code = framework.words.provide(key, value);
   return `${needs} ${snippet(where, key, place ? `./${place.replace(/\.[jt]sx?$/, "")}` : "", code)}`;
 }
 
 function adviseProvider(message: string, where: string, project: Project, at?: Location): string {
-  if (project.framework.id === "vue")
-    return `It needs a plugin or a value from your app. ${where} that adds it: export const install = (app) => { … }`;
+  const { install } = project.framework.words;
+  if (install) return `It needs a plugin or a value from your app. ${where} that adds it: export ${install}`;
   const hook = at && hookAt(at);
   const library = hook ? parentInReach("Provider", hook, at.file, project) : undefined;
   const name = library?.name ?? missingParent(message).name;

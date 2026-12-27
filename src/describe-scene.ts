@@ -91,14 +91,15 @@ function wrappersOf({ project, shell, setup, providers }: BundleInput): string[]
 
 /** Vue draws an empty tag for a component it does not know, which costs nothing and shows nothing. */
 function describeUnregistered({ nodes, unknown }: Tried, { project, file }: BundleInput): string[] {
-  if (project.framework.id !== "vue" || !unknown.length) return [];
+  const { register } = project.framework.words;
+  if (!register || !unknown.length) return [];
   const source = readFileSync(file, "utf8");
   const names = [...new Set(unknown)].map((tag) => source.match(new RegExp(`<(${tag})\\b`, "i"))?.[1] ?? tag);
   const message = `Not registered, so only empty tags: ${names.join(", ")}.`;
   const fix =
     "nuxt" in project.dependencies
       ? "Nuxt finds components when it prepares. Run: npx nuxi prepare"
-      : `Register them in ${setupPlace(project)}: export const install = (app) => app.component("${names[0]}", …);`;
+      : `Register them in ${setupPlace(project)}: export ${register(names[0] ?? "")}`;
   // At most an element around them is left.
   if (nodes - unknown.length < 2) throw new UserError(message, { kind: "render", fix });
   return [`${message} ${fix}`];

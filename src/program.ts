@@ -3,7 +3,6 @@ import ts = require("typescript");
 import { posix } from "./files.js";
 import { parseTsconfig } from "./project.js";
 import { UserError, type OtherFiles, type Project } from "./types.js";
-import { virtualScript } from "./vue-sfc.js";
 
 /** Megabytes of declarations to parse that decide no prop, apart from a few names. */
 const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]index)\.d\.ts$/;
@@ -49,15 +48,13 @@ export function createHost(options: ts.CompilerOptions, project: Project): ts.Co
   return host;
 }
 
-/** Reads only what can decide the props of `entry`, which stands for the script of `vueFile` if there is one. */
-export function createProgram(entry: string, project: Project, overlay?: OtherFiles, vueFile?: string): ts.Program {
-  const options = compilerOptions(vueFile ?? entry, project);
+/** Reads only what can decide the props of `entry`, a file that needs not exist when its `code` is given. */
+export function createProgram(entry: string, project: Project, overlay?: OtherFiles, code?: string): ts.Program {
+  const options = compilerOptions(entry, project);
   const host = createHost(options, project);
   const { readFile, fileExists } = host;
   const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
-  // Made up front, since TypeScript keeps quiet about a file it cannot read.
-  const script = vueFile && virtualScript(vueFile, read(vueFile) ?? "", project.root);
-  host.readFile = (name) => (script && name === entry ? script : read(name));
+  host.readFile = (name) => (code && name === entry ? code : read(name));
   host.fileExists = (name) => name === entry || fileExists(name);
   host.resolveModuleNameLiterals = (literals, importer, redirected, options, source) => {
     const from = overlay?.origin(path.normalize(importer)) ?? importer;

@@ -1,19 +1,10 @@
 import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
-import type { Any, Scene } from "./state.js";
+import type { Any, Harness, Scene } from "./state.js";
 
-type Module = Record<string, Any>;
-
-export interface ReactHarness {
+export interface ReactHarness extends Harness {
   React: Any;
   createRoot(container: Element): { render(node: unknown): void; unmount(): void };
   flushSync(work: () => void): void;
-  module: Module;
-  exportName: string;
-  stories?: Module;
-  sidecar?: Module;
-  libraries: Record<string, unknown>;
-  setup?: Module;
-  /** Providers added after a first attempt failed without them, outermost first. */
   providers: ((children: unknown) => unknown)[];
 }
 
@@ -103,7 +94,7 @@ export async function start(harness: ReactHarness): Promise<void> {
 }
 
 /** Component Story Format: args, render functions and decorators, as Storybook applies them. */
-export function storyScenes(h: Any, stories: Module, component: Any, Controlled: Any): Promise<Scene[]> {
+export function storyScenes(h: Any, stories: Record<string, Any>, component: Any, Controlled: Any): Promise<Scene[]> {
   const scenes = storiesOf(stories).map(async ({ name, story, meta }) => {
     const args = { ...meta.args, ...story.args };
     const render = story.render ?? (typeof story === "function" ? story : meta.render);

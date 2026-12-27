@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import ts = require("typescript");
 import { captured } from "./files.js";
+import { PROPS } from "./frameworks/index.js";
 import { packageDirectory } from "./packages.js";
 import { UserError } from "./types.js";
 
@@ -13,9 +14,7 @@ interface TemplateNode {
   children?: TemplateNode[];
 }
 
-export const VUE_PROPS = "Props__";
-
-/** The script blocks of a `.vue` file's `source`, or a module that exports plain options, as one TypeScript module with a component `VUE_PROPS` that takes its props. */
+/** The script blocks of a `.vue` file's `source`, or a module that exports plain options, as one TypeScript module with a component `PROPS` that takes its props. */
 export function virtualScript(file: string, source: string, root: string): string {
   const { code, template } = file.endsWith(".vue") ? parse(source, root) : { code: source };
   const { types, defaults } = propsOf(code);
@@ -23,7 +22,7 @@ export function virtualScript(file: string, source: string, root: string): strin
   const names = template ? emptySlots(template) : captured(code, /\bslots\.(\w+)/g);
   const slots = [...new Set(names)].map((name) => `"${name}": () => string;`);
   if (slots.length) types.push(`{ "v-slots"?: { ${slots.join(" ")} } }`);
-  return `${code}\nexport function ${VUE_PROPS}({ ${defaults.join(", ")} }: ${types.join(" & ") || "{}"}) {}`;
+  return `${code}\nexport function ${PROPS}({ ${defaults.join(", ")} }: ${types.join(" & ") || "{}"}) {}`;
 }
 
 /** What `<el-config-provider namespace="ep">` and the like around an app's root come to, as a component of its own. */

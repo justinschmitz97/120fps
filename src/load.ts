@@ -8,7 +8,7 @@ import { madeUpEnv } from "./env.js";
 import { ACTS, explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
 import { locateStack } from "./locate.js";
 import { madeUpData } from "./made-up-data.js";
-import { isProvider, ownProvider } from "./missing-provider.js";
+import { isProvider } from "./missing-provider.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
@@ -146,7 +146,7 @@ export class Loader {
       const needsEnv = !input.madeUp && (!hasLoaded || /env|url|key|secret|token/i.test(message));
       const madeUp = needsEnv ? madeUpEnv(input.project) : {};
       if (Object.keys(madeUp).length) return { madeUp };
-      const own = ownProvider(message, input, at);
+      const own = input.project.framework.parentOf?.(message, input, at);
       // The part asks for its parent first and then for what lies between them.
       if (own) return { providers: isProvider(own.from) ? [own, ...input.providers] : [...input.providers, own] };
     }

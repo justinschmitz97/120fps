@@ -3,7 +3,7 @@ import type { Stage } from "./browser.js";
 import { CLEAR_SHARE, LARGE_DOM, LONG_LIST, NOTABLE_SHARE } from "./limits.js";
 import { attributesOf, findCode, findImport, findTags, lineIn } from "./locate.js";
 import { findOwnOption } from "./own-options.js";
-import { FRAMEWORK, placeOf, type Profiled } from "./profile.js";
+import { isCore, placeOf, type Profiled } from "./profile.js";
 import type { Component } from "./renders.js";
 import type { Overview } from "./runtime/lists.js";
 import { elementsOf, lineOf } from "./syntax.js";
@@ -123,7 +123,7 @@ function findUse(bundle: Stage["bundle"], page: Overview, names = [findMainPart(
 }
 
 export function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cost: Sample, metric: string) {
-  const isPackage = (name: string) => bundle.packages.has(name) && !path.isAbsolute(name) && !FRAMEWORK.test(name);
+  const isPackage = (name: string) => bundle.packages.has(name) && !path.isAbsolute(name) && !isCore(name);
   // The function that calls it is the better place.
   const isKnown = (name: string) => profiled.functions.slice(0, 3).some(({ via }) => via === name);
   return [...profiled.packages]

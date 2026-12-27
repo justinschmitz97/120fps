@@ -15,13 +15,7 @@ export const modulesAt = (stem: string) => [
 
 const marksOfScripts = () => FRAMEWORKS.flatMap(({ marks }) => marks ?? []);
 /** What files with a component may end with. */
-export const componentEndings = () => [
-  "tsx",
-  "jsx",
-  ...markupEndings(),
-  "js",
-  ...(marksOfScripts().length ? ["ts"] : []),
-];
+export const componentEndings = () => ["tsx", "jsx", "js", ...markupEndings(), ...(marksOfScripts()[0] ? ["ts"] : [])];
 
 /** Tests, stories and files for 120fps, which sit next to a component. */
 export const isBeside = (file: string) => /\.(test|spec|stories|120fps)\.|120fps\.setup/.test(path.basename(file));

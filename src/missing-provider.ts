@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import ts = require("typescript");
 import { targetOf } from "./component.js";
-import { posix, sourceFiles } from "./files.js";
-import { packageDirectory, packageEntry } from "./packages.js";
 import { compilerOptions, createHost, resolveModule } from "./program.js";
-import { librariesOf, synthesizeProps } from "./props.js";
-import type { BundleInput, Location, Project, Provider } from "./types.js";
+import type { Location, Project } from "./types.js";
 
 /** The provider or parent component that an error asks for, and the hook or part that needs it. */
 export function missingParent(message: string): { name?: string; asking?: string } {
@@ -22,31 +18,6 @@ export function missingParent(message: string): { name?: string; asking?: string
   );
   const name = provider ?? parent ?? (subject && `${subject}Provider`);
   return { name, asking: part ?? hook };
-}
-
-/** The app has that parent at hand, and its props can be made up like any others. */
-export function ownProvider(message: string, input: BundleInput, at?: Location): Provider | undefined {
-  const { file, project, providers } = input;
-  if (project.framework.id === "vue") return vueParent(message, input);
-  // The hook that finds its context empty usually shares a module with the component that fills it.
-  const from = at && contextAt(message, at, project) ? at : undefined;
-  const { name = from && "Provider", asking = from && hookAt(from) } = missingParent(message);
-  if (!name) return;
-  const own =
-    (asking && parentInReach(name, asking, from?.file ?? file, project)) ||
-    (name !== "Provider" && exportedParent(name, project));
-  if (!own || providers.some((present) => present.from === own.name)) return;
-  const [exported, part] = own.name.split(".");
-  const props = (part ? [] : synthesizeProps(own.file, own.name, project).props)
-    .filter(([key, value]) => key !== "children" && !librariesOf(value).length)
-    .map(([key, value]) => `${JSON.stringify(key)}: ${value}`);
-  // A closed menu or dialog would leave its parts out.
-  if (!isProvider(own.name)) props.unshift('"open": true');
-  return {
-    from: own.name,
-    imports: `import { ${exported} as __${exported} } from ${JSON.stringify(own.from)};`,
-    wrap: `(node) => React.createElement(__${own.name}, { ${props.join(", ")} }, node)`,
-  };
 }
 
 export const isProvider = (name: string) => /Provider$/.test(name);
@@ -78,33 +49,6 @@ export function parentInReach(parent: string, part: string, file: string, projec
       const from = fileName.includes("/node_modules/") ? (node as ts.StringLiteral).text : fileName;
       if (name) return { name, file: fileName, from };
     }
-}
-
-function exportedParent(name: string, project: Project) {
-  // `Aside.Provider = function …` is how Shopify's Hydrogen has it.
-  const part = name.replace("Provider", ".Provider");
-  const written = `(export\\s+(?:function|const|class)\\s+${name}\\b|export\\s*\\{[^}]*\\b${name}\\b)`;
-  for (const file of sourceFiles("**/*.{tsx,jsx,js}", project.root)) {
-    const found = readFileSync(file, "utf8").match(new RegExp(`${written}|^${part}\\s*=`, "m"));
-    if (found) return { name: found[1] ? name : part, file, from: posix(file) };
-  }
-}
-
-/** "Component must be used within `TabsRoot`": a component of the project, else one of the library that says so. */
-function vueParent(message: string, { file, project, providers }: BundleInput): Provider | undefined {
-  const [, name] = message.match(/within (?:an? |one of the following components: )?`?([A-Z]\w+)/) ?? [];
-  if (!name || providers.some((present) => present.from === name)) return;
-  // shadcn-vue: a part asks for `Sidebar`, and SidebarProvider.vue is what provides it.
-  const [own] = [`${name}Provider`, name].flatMap((parent) => sourceFiles(`**/${parent}.vue`, project.root));
-  const [library] = ["reka-ui", "radix-vue"].flatMap((id) => packageDirectory(id, path.dirname(file)) ?? []);
-  const from = own ?? (library && packageEntry(library));
-  if (!from) return;
-  return {
-    from: name,
-    imports: `import { ${own ? "default" : name} as __${name} } from ${JSON.stringify(posix(from))};`,
-    // Open, or a dialog's content would have nothing to show.
-    wrap: `(app, surround) => surround(__${name}, { defaultOpen: true })`,
-  };
 }
 
 /** The hook that runs at this place, or the one it belongs to. */

@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ANY_SCRIPT, findEntry, findPreview, firstMatch, fromHtml, localImports } from "./entry.js";
-import { captured, contentOf, foldersUpTo, posix } from "./files.js";
-import { nuxtConfig } from "./project.js";
+import { captured, foldersUpTo, posix } from "./files.js";
 import type { Import, Project } from "./types.js";
 
 const SHEETS = [
@@ -23,8 +22,6 @@ export function findGlobalImports(project: Project, file: string): Import[] {
   const files = new Set(
     [shell.flatMap((one) => [one, ...localImports(one, project)]), findPreview(project) ?? []].flat(),
   );
-  const nuxt = nuxtConfig(root) ?? "";
-  const [, css = ""] = contentOf(nuxt)?.match(/\bcss:\s*\[([^\]]*)\]/) ?? [];
   const loaded = [...files].flatMap(globalImports);
   // The layout and Storybook often load the same one, which resolves only from the layout.
   const isFirst = ({ specifier }: Import, index: number) =>
@@ -32,7 +29,7 @@ export function findGlobalImports(project: Project, file: string): Import[] {
   const asImport = (file: string) => ({ specifier: posix(file), importer: file });
   const found = [
     ...fromHtml(project, /<link[^>]+href=["']([^"']+\.(?:css|scss|sass|less))["']/g, ["", "public"]).map(asImport),
-    ...captured(css, /["']([^"'\s,]+)["']/g).map((specifier) => ({ specifier, importer: nuxt })),
+    ...(project.framework.styles?.(project) ?? []),
     ...loaded.filter(isFirst),
   ];
   const sheet = firstMatch(appRoot, SHEETS) ?? firstMatch(root, SHEETS);

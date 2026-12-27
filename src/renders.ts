@@ -179,8 +179,7 @@ function describeWaste({ stage, component }: Context, render: RenderRecord, time
   if (render.wasted === "context") return describeContext(stage, render.parents.map(component), title);
   // memo() cannot be put around a component of a package.
   if (!at && !render.isMemo) return;
-  if (render.wasted === "parent")
-    return { title, fix: `Wrap ${name} in memo(), which skips it as long as its props stay the same. ${IN_PLACE}`, at };
+  if (render.wasted === "parent") return { title, fix: stage.bundle.framework.words.skip?.(name) ?? "", at };
   const parents = render.parents.map(component);
   const [prop = ""] = render.keys.filter((key) => key !== "children");
   const passed = lineOfProp(stage, parents, prop, (tag) => tag === name);

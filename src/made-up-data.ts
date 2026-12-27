@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { targetOf } from "./component.js";
+import { isMarkup } from "./component-files.js";
 import { captured, posix, RUNTIME, source } from "./files.js";
 import { packageDirectory } from "./packages.js";
 import { compilerOptions } from "./program.js";
@@ -29,8 +30,7 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
   const isAsking = [...requests].some((request) => request.startsWith("GET "));
   // What it does not ask for itself or through a module, it does not ask for.
   if (!isAsking && !/^\s*import\s/m.test(text)) return [];
-  const isVue = project.framework.id === "vue";
-  const program = isVue ? undefined : ts.createProgram([file], compilerOptions(file, project));
+  const program = isMarkup(file) ? undefined : ts.createProgram([file], compilerOptions(file, project));
   const own = program?.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
   const code = own?.map(({ text }) => text).join("\n") ?? text;
   const library = `@tanstack/${project.framework.id}-query`;
@@ -53,8 +53,8 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
     `__data.fillStore(React, __Redux, ${answering("What the Redux store does not have yet", ". For real data, dispatch it in the setup() of")})`,
   );
   return [
-    silent(imports.join("\n"), isVue ? "() => {}" : "(node) => node"),
-    ...(hasStore && !isVue ? [redux] : []),
+    silent(imports.join("\n"), "(node) => node"),
+    ...(hasStore ? [redux] : []),
     ...contexts.map(({ name, from, value }, index) => ({
       ...silent(
         `import { ${path.isAbsolute(from) ? exposed(name) : name} as __context${index} } from ${JSON.stringify(from)};`,

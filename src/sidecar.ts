@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isMarkup } from "./component-files.js";
 import { findProject, sidecarStem } from "./project.js";
 import { ICON } from "./prop-code.js";
 import { synthesizeProps } from "./props.js";
@@ -13,8 +14,8 @@ export function writeSidecar(file: string, exportName?: string): string {
   const { dir, ext } = path.parse(file);
   const name = sidecarStem(file, exportName);
   const project = findProject(file);
-  const isVue = project.framework.id === "vue";
-  const sidecar = path.join(dir, `${name}.120fps${ext === ".vue" ? ".ts" : ext}`);
+  const { h } = project.framework;
+  const sidecar = path.join(dir, `${name}.120fps${isMarkup(file) ? ".ts" : ext}`);
   if (existsSync(sidecar))
     throw new UserError(`${path.basename(sidecar)} already exists. Edit the props in it, or delete it first.`);
   const made = synthesizeProps(file, exportName, project);
@@ -25,8 +26,8 @@ export function writeSidecar(file: string, exportName?: string): string {
   const unclear: string[] = [];
   for (const [key, value] of made.props) {
     const code = value
-      .replaceAll(ICON, isVue ? ICON : '() => <svg width="16" height="16"><circle cx="8" cy="8" r="6" /></svg>')
-      .replaceAll(TEXT_ELEMENT, isVue ? TEXT_ELEMENT : "<span>Text</span>");
+      .replaceAll(ICON, h ? ICON : '() => <svg width="16" height="16"><circle cx="8" cy="8" r="6" /></svg>')
+      .replaceAll(TEXT_ELEMENT, h ? TEXT_ELEMENT : "<span>Text</span>");
     const field = /^[\w$]+$/.test(key) ? key : JSON.stringify(key);
     // A parameter would need a type that this file does not know.
     if (/\b(any|lib)\(|\(item\b/.test(code) || code.length > MAX_VALUE_LENGTH) unclear.push(key);
@@ -34,9 +35,9 @@ export function writeSidecar(file: string, exportName?: string): string {
   }
   if (unclear.length) lines.push(`  // Made up, because the types do not say enough: ${unclear.join(", ")}`);
   const code = [
-    ...(lines.some((line) => line.includes("h(")) ? [`import { h } from "vue";\n`] : []),
+    ...(h && lines.some((line) => line.includes("h(")) ? [`${h}\n`] : []),
     `// Props for ${name}. What you leave out is made up.`,
-    ...(isVue
+    ...(h
       ? []
       : [`// For children or state, export a component instead: export default () => <${component}>…</${component}>`]),
     "export default {",

@@ -2,7 +2,7 @@ import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { CLEAR_SHARE } from "./limits.js";
 import { findImport, functionAt, lineIn } from "./locate.js";
-import { REACTIVITY, type HotFunction } from "./profile.js";
+import type { HotFunction } from "./profile.js";
 import { RUNS_ALWAYS } from "./renders.js";
 import { declares, functionNode, lineOf, loopsAround, nodesIn, parse, runsAlways } from "./syntax.js";
 
@@ -46,7 +46,7 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   const fix = best?.fix ?? fallbackAdvice(stage, hot, metric, source, source.split("\n")[line - at.line] ?? "");
   return {
     isKnown: !!best,
-    fix: stage.bundle.framework.id === "vue" ? fix.replace(MEMO, "computed") : fix,
+    fix: fix.replace(MEMO, () => stage.bundle.framework.words.memo),
     at: { ...at, line: best?.line ?? line },
   };
 }
@@ -63,36 +63,20 @@ const BY_HOOK: Record<string, string> = {
 };
 
 function fallbackAdvice(stage: Stage, hot: HotFunction, metric: string, source: string, line: string): string {
-  const { name, at, hook = "", via } = hot;
+  const { name, at, hook = "" } = hot;
   if (source.includes(`requestAnimationFrame(${name})`))
     return "It runs for every frame: draw less each time, and only when something has changed.";
   if (/^\w+$/.test(name) && new RegExp(`\\.(sort|toSorted)\\(.*\\b${name}\\b`).test(stage.bundle.sourceOf(at.file)))
     return `It compares two items for a sort, so sort once: in a ${MEMO}, or where the data is loaded.`;
-  if (via === REACTIVITY && hook !== "deep watcher")
-    return "Vue watches every field it reads here: hold large data in a shallowRef() and replace it as a whole to change it.";
-  if (name.startsWith("The template"))
-    return "Compute this once in a computed, for all rows of a list: the template runs again on every update.";
+  const own = stage.bundle.framework.advise?.(stage, hot, metric, line);
+  if (own) return own;
   if (BY_HOOK[hook]) return BY_HOOK[hook];
   if (name.endsWith(".render"))
     return `Keep its last result with the input on the instance and do this again only for another input, or move it out of the class if it never changes.`;
-  const isComponent = /^(use)?[A-Z]\w*$/.test(name) && !hook && stage.bundle.framework.id !== "vue";
-  return isComponent ? adviseComponent(stage, hot, metric, line) : adviseFunction(stage, hot, metric, source);
+  return adviseFunction(stage, hot, metric, source);
 }
 
-const isStep = (metric: string) => metric !== "mount" && metric !== "update";
-
-function adviseComponent(stage: Stage, { name, via = "" }: HotFunction, metric: string, line: string): string {
-  if (/\buseState(<.*>)?\((?!.*=>\s*$|\(\) =>|\w*\))/.test(line))
-    return "This first value is made anew for every render and used once: pass a function, useState(() => …).";
-  const [, called] = /\b(use(?!(?:Memo|Callback|State|Reducer|Ref)\b)[A-Z]\w*)\(/.exec(line) ?? [];
-  if (called)
-    return `The time is in ${called}(), and a useMemo cannot hold a hook: have fewer ${name} on the page at once, or give it less to work on.`;
-  if (stage.bundle.packages.has(via))
-    return `Have ${via} do this only when its input has changed, in a ${MEMO}, or for fewer rows at once.`;
-  const again =
-    " What this step itself changes is computed again all the same: prepare all that stays the same before.";
-  return `Move the slow part of ${name} into a ${MEMO}, or out of the component if it never changes.${isStep(metric) ? again : ""}`;
-}
+export const isStep = (metric: string) => metric !== "mount" && metric !== "update";
 
 function adviseFunction(stage: Stage, { name, hook, via }: HotFunction, metric: string, source: string): string {
   const it = /^An? /.test(name) ? "it" : name;
@@ -104,12 +88,11 @@ function adviseFunction(stage: Stage, { name, hook, via }: HotFunction, metric: 
   if (hook && metric === "update")
     return `Its ${hook} runs again although nothing changed: keep what it depends on the same between renders.`;
   if (hook) return `It is in a ${hook} already, so make it do less, or prepare the result where the data is loaded.`;
-  return stage.bundle.framework.id === "vue"
-    ? `The template calls ${it} on every render: use a computed in its place, for a list one for all rows.`
-    : `Call ${it} once: at the top level of the module if its input never changes, else in a ${MEMO}, for a list one for all rows.`;
+  return stage.bundle.framework.words.once(it);
 }
 
-const MEMO = "useMemo that depends on all it reads";
+/** Stands for the words of the framework. */
+const MEMO = "{memo}";
 const ADDS_STYLES = /insertRule|createElement\(["']style/g;
 const GIVES_BACK = /\breturn\s+[^;\s]|=>\s*[^\s{]/;
 

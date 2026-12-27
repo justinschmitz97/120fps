@@ -54,8 +54,7 @@ function describeLeak(stage: Stage, leak: string, kind: string): Finding[] {
   const own = kind.endsWith("listener") ? "remove the very same listener with the same options" : `call ${end}`;
   const foreign =
     "end what this starts: call what it returns, or the destroy(), dispose() or unsubscribe() of that. If it has none, update that package";
-  const place = stage.bundle.framework.id === "vue" ? "In onUnmounted, " : "Return a function from the effect to ";
-  const fix = `${place}${startsHere(stage, at) ? own : foreign}.`;
+  const fix = `${stage.bundle.framework.words.cleanup} ${startsHere(stage, at) ? own : foreign}.`;
   return [{ id: "leak", metric: "unmount", ms: 0, title: `Every mount leaves a ${kind} behind`, fix, at }];
 }
 

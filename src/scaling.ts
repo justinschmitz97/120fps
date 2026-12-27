@@ -77,7 +77,7 @@ async function explainGrowth(
   const title = `Cost grows faster than \`${prop}\`: ${items} take ${times}${hot ? `, mostly in ${hot.name}` : ""}`;
   const lookFor = hot
     ? `Look for what ${hot.name} does with the whole list for every item, and do that once for all of them.`
-    : "No function of yours explains that, so it is React, style or layout: render only the rows in view.";
+    : `No function of yours explains that, so it is ${stage.bundle.framework.name}, style or layout: render only the rows in view.`;
   const fix = advice?.isKnown ? advice.fix : lookFor;
   return { id: "superlinear", metric: `mount with ${last.count} ${prop}`, ms: total.ms, title, fix, at: advice?.at };
 }

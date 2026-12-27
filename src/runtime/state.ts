@@ -37,7 +37,32 @@ export interface Scene {
   view?: unknown;
 }
 
+/** What `start()` of every runtime gets, next to what its framework gives it. */
+export interface Harness {
+  /** With the component as `exportName`, or as its default export. */
+  module: Record<string, Any>;
+  exportName: string;
+  stories?: Record<string, Any>;
+  sidecar?: Record<string, Any>;
+  setup?: Record<string, Any>;
+  libraries: Record<string, unknown>;
+  /** What the providers' code comes to, the outermost first. Only this runtime calls them. */
+  providers: Any[];
+}
+
 export type Size = { key: string; count: number };
+
+/** With the fields of a vnode. */
+export interface PageNode {
+  /** The name of an element, or the function or class of a component. */
+  type: unknown;
+  props?: object;
+  /** `null` for an item of a list that should have one. */
+  key?: unknown;
+  children: PageNode[];
+  /** The element of the page. */
+  el?: Element;
+}
 
 export interface Adapter {
   /** Builds scenes from the JS source the props synthesizer emits; the first `fallbacks` are attempts at the same thing. */
@@ -45,6 +70,10 @@ export interface Adapter {
   scaleKey(scene: number): string | undefined;
   given(scene: number): Record<string, unknown> | undefined;
   gaps(): { waitsFor: string[]; hasOthers: boolean };
+  /** What is on the page, for the largest parts and the longest list. Of React and of what keeps its vnode on the root that is known. */
+  tree?(): PageNode;
+  /** Handlers of an element that listeners on it do not show; those of React are known. */
+  handlers?(target: object): [name: string, handler: unknown][];
   /** `size`: with this list prop (or count) at another size. */
   render(scene: number, size?: Size): void;
   update(): void;

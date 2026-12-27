@@ -4,6 +4,7 @@ import { explain, failOnMissingSheet, plainText, reasonOf } from "./build-error.
 import { findDocumentAttributes } from "./document.js";
 import { environment } from "./env.js";
 import { contentOf, pathOf, posix } from "./files.js";
+import { FRAMEWORKS } from "./frameworks/index.js";
 import { findGlobalImports } from "./global-styles.js";
 import { keepFiles, queue } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
@@ -24,7 +25,7 @@ import {
   type Project,
   type Vite,
 } from "./types.js";
-import { bundlerConfig, reactCompiler, userConfig, vuePlugins, type OwnConfig } from "./user-config.js";
+import { bundlerConfig, userConfig, type OwnConfig } from "./user-config.js";
 
 /** `notes` are filled even when the build fails: what it left out may be the reason. */
 export const bundle = (input: BundleInput, notes: string[] = []) =>
@@ -35,7 +36,7 @@ export const bundle = (input: BundleInput, notes: string[] = []) =>
   });
 
 /** All others may keep what they made of a file by its name, like Vue's: then the old and the new version would mix. */
-const KEEPS_NOTHING = /^(vite:react|vite-tsconfig-paths)/;
+const KEEPS_NOTHING = /^(vite:react|vite-tsconfig-paths|120fps:react-compiler)/;
 const oneByOne = queue();
 
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
@@ -58,15 +59,16 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   noteMissingStyles(input, styles, notes);
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
-  const { plugins: given, reactCompiler: compiling, ...ownConfig } = own;
+  const { plugins: given, reactCompiler: _, ...ownConfig } = own;
   const tailwind = tailwindPlugin(input, notes);
   // Its own plugin knows nothing of the old version, and searches the project again for each build.
   const ownPlugins = tailwind ? given?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : given;
   const reachable: Reachable = new Map();
   const { frame = findDocumentAttributes(project, notes, input.file) } = input;
-  const forVue = await vuePlugins(input, ownPlugins);
+  const { config: forFramework = {}, plugins } = project.framework;
+  const compilers = (await plugins?.(input, own, notes)) ?? [];
   const config: InlineConfig = {
-    ...vite.mergeConfig(defaults(input, env), ownConfig),
+    ...vite.mergeConfig(vite.mergeConfig(defaults(input, env), forFramework), ownConfig),
     ...fixedConfig(project),
     // Before Vite 8, the default import of a CommonJS package was its `default` everywhere.
     legacy: { inconsistentCjsInterop: isOlder },
@@ -77,10 +79,9 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     plugins: [
       harnessPlugin({ ...input, frame }, styles, reachable, notes),
       ...shimPlugins(project, notes, input.file),
-      await reactCompiler(project, notes, compiling),
       ownPlugins,
       tailwind,
-      forVue,
+      compilers,
       jsonAsCode,
       { name: "120fps:unread-files", enforce: "post" as const, transform: refuseUnread },
       "nuxt" in project.dependencies && nuxtPlugins(project),
@@ -90,7 +91,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   try {
     // Files load side by side, so what is noted about them comes in another order each time.
     const setting = { vite: vite.version, own, styles, env, frame, ignored };
-    const mayMix = [...(ownPlugins ?? []), ...forVue].some(({ name }) => !KEEPS_NOTHING.test(name));
+    const mayMix = [...(ownPlugins ?? []), ...compilers].some(({ name }) => !KEEPS_NOTHING.test(name));
     const start = () => runBuild(vite, config, ownPlugins, project, notes);
     const run = () => (mayMix ? oneByOne(start) : start());
     const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
@@ -145,30 +146,17 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
       global: "globalThis",
     },
     resolve: {
-      dedupe: ["react", "react-dom", "vue", "preact"],
+      dedupe: ["react-dom", ...FRAMEWORKS.flatMap(({ packages }) => packages)],
       // Packages keep their readable errors behind this condition.
       ...(development && { conditions: ["module", "browser", mode] }),
-      alias: [
-        ...(project.framework.name === "Preact"
-          ? [{ find: /^react(-dom)?(?=\/|$)/, replacement: "preact/compat" }]
-          : []),
-        ...(project.viteConfig || "nuxt" in project.dependencies ? [] : [webpackStyleImports]),
-      ],
+      alias: project.viteConfig || "nuxt" in project.dependencies ? [] : [webpackStyleImports],
       ...(!project.viteConfig && { tsconfigPaths: true }),
     },
-    // Vue's JSX is its plugin's, and an older one sets `esbuild`, which Vite ignores next to `oxc`.
-    ...((project.framework.id !== "vue" || !project.viteConfig) && {
-      oxc: {
-        ...(project.framework.id !== "vue" && { jsx: AUTOMATIC_JSX }),
-        // Next.js and Babel drop an import of nothing but types, whatever the tsconfig says.
-        ...(!project.viteConfig && { typescript: { onlyRemoveTypeImports: false } }),
-      },
-    }),
+    // Next.js and Babel drop an import of nothing but types, whatever the tsconfig says.
+    ...(!project.viteConfig && { oxc: { typescript: { onlyRemoveTypeImports: false } } }),
     envPrefix: env.prefixes,
   };
 }
-
-const AUTOMATIC_JSX = { runtime: "automatic", development: false } as const;
 
 const fixedConfig = (project: Project): InlineConfig => ({
   configFile: false,
@@ -187,8 +175,7 @@ const fixedConfig = (project: Project): InlineConfig => ({
     rollupOptions: {
       input: ENTRY,
       moduleTypes: { ".js": "jsx" },
-      // Without it, `.js` follows the tsconfig, which may leave the JSX in.
-      ...(project.framework.id !== "vue" && { transform: { jsx: AUTOMATIC_JSX } }),
+      ...project.framework.config?.build?.rollupOptions,
       // One icon from a package of thousands loads that icon only.
       experimental: { lazyBarrel: true },
       shimMissingExports: true,

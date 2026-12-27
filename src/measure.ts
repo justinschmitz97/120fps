@@ -13,7 +13,7 @@ import { checkInstalled } from "./packages.js";
 import { findProject, findSetup, findSidecar } from "./project.js";
 import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
-import { outerProviders } from "./providers.js";
+
 import { withNewName } from "./renamed.js";
 import { closeCalls, describeError, emptyReport } from "./report.js";
 import {
@@ -110,7 +110,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     const notes = input.overlay ? [] : buildNotes;
     notes.length = 0;
     noteProgress("building");
-    const built = bundle({ ...input, providers: [...outerProviders(input), ...input.providers] }, notes);
+    const built = bundle(input, notes);
     // From here on no plugin of the project is what everything waits for.
     void Promise.resolve(built).then(
       () => noteProgress("opening the page"),

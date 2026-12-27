@@ -1,5 +1,6 @@
 import { childrenOf, componentOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
 import { domNodes } from "./look.js";
+import { fps } from "./state.js";
 
 const NO_LIST = { type: -1, tag: "", item: "", props: "", code: "", count: 0, weight: 0, isKeyless: false };
 
@@ -108,7 +109,8 @@ export function longestList() {
     kinds.set(node.type, { ...kind, count: kind.count + 1 });
     return weight;
   };
-  const root = react.root?.current ?? Reflect.get(document.getElementById("root") ?? {}, "_vnode");
+  const vnode = Reflect.get(document.getElementById("root") ?? {}, "_vnode");
+  const root = react.root?.current ?? vnode ?? fps.adapter.tree?.();
   const size = root ? visit(root) : 0;
   // Rather the many items inside of a few heavy ones, but not what is written out, which has no key.
   const byWeight = Object.values(lists).sort((a, b) => b.weight - a.weight);

@@ -20,6 +20,14 @@
 - React 16 + 17: old `ReactDOM.render`; no `react/jsx-runtime`: `createElement`
 - Preact: `preact/compat` for `react` + `react-dom`; no findings about renders
 
+## frameworks
+
+- one object per framework in `src/frameworks/<id>.ts`, listed in `index.ts`
+- browser's half: `src/runtime/<id>.ts`; Preact uses React's
+- nothing else in `src` asks which framework it is
+- its Vite options: below the project's own
+- its compiler: the project's plugin first, else one of 120fps
+
 ## bundler
 
 - Vite in production mode; project's own if ≥ 8 and `vite.config` exists

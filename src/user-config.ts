@@ -3,16 +3,14 @@ import * as module from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts = require("typescript");
-import type { Plugin, Rollup, UserConfig } from "vite";
+import type { Plugin, UserConfig } from "vite";
 import { captured, contentOf } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { hashOf, Kept } from "./kept.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
-import { importFile, importPackage, installing, packageDirectory, readPackage } from "./packages.js";
+import { importFile, readPackage } from "./packages.js";
 import { nodesIn, parseText } from "./syntax.js";
-import { UserError, type BundleInput, type Project, type Vite } from "./types.js";
-import { compilerSfc } from "./vue-sfc.js";
+import type { Project, Vite } from "./types.js";
 
 /** Plugins that take over the whole build, write into the project or only matter for deployment. */
 const FOREIGN_PLUGINS =
@@ -134,64 +132,3 @@ const flatten = (given: object, prefix = ""): [name: string, code: string][] =>
   Object.entries(given).flatMap(([name, value]) =>
     value && typeof value === "object" ? flatten(value, `${prefix}${name}.`) : [[prefix + name, String(value)]],
   );
-
-export async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promise<Plugin[]> {
-  if (project.framework.id !== "vue") return [];
-  // Projects on webpack, Rspack or the Vue CLI do not have it, and Nuxt has it several packages deep.
-  const vue = own ? undefined : (await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default;
-  // Left to itself it looks the compiler up from the root, where a Nuxt project has no Vue.
-  const plugins = vue ? [vue({ compiler: compilerSfc(project.root) })] : [];
-  if (!/\.[jt]sx$/.test(file) || own?.some(({ name }) => name === "vite:vue-jsx")) return plugins;
-  const name = "@vitejs/plugin-vue-jsx";
-  const vueJsx = await importPackage(name, project.root);
-  if (vueJsx) return [...plugins, vueJsx()];
-  const message = `${name} is not installed; Vue needs it to compile ${path.basename(file)}.`;
-  throw new UserError(message, installing(name, project));
-}
-
-interface Compiled {
-  code: string;
-  map: Rollup.ExistingRawSourceMap;
-}
-/** Half of the build of an app that compiles all of its components. */
-const compiled = new Kept<Compiled>("react-compiler", 50 * 2 ** 20);
-
-/** For projects without a Vite config; the others have it among their own plugins. */
-export async function reactCompiler({ root }: Project, notes: string[], on?: boolean | object) {
-  if (!on) return;
-  const compiler = packageDirectory("babel-plugin-react-compiler", root);
-  const inNext = path.join(packageDirectory("next", root) ?? "", "dist/compiled/babel/core.js");
-  const babel = packageDirectory("@babel/core", root);
-  if (!compiler || !(babel || existsSync(inNext)))
-    return void notes.push(
-      "Built without the React Compiler, because @babel/core is not installed: your app may re-render less than this.",
-    );
-  let loaded: ReturnType<typeof importFile> | undefined;
-  // Most files are known, and Babel takes a while to load.
-  const load = () => (loaded ??= babel ? importPackage("@babel/core", root) : importFile(inNext));
-  const versions = [compiler, babel ?? path.join(inNext, "../../../..")].map((from) => readPackage(from).version);
-  const setting = JSON.stringify([versions, on]);
-  const plugin: Plugin = {
-    name: "120fps:react-compiler",
-    enforce: "pre",
-    async transform(code, id) {
-      if (id.includes("node_modules") || !/\.[jt]sx?$/.test(id)) return null;
-      const key = hashOf(setting + id + "\0" + code);
-      const known = compiled.get(key);
-      if (known) return known;
-      const { transformAsync } = await load();
-      const result: Compiled = await transformAsync(code, {
-        filename: id,
-        plugins: [[compiler, typeof on === "object" ? on : {}]],
-        parserOpts: { plugins: ["jsx", ...(/\.tsx?$/.test(id) ? ["typescript"] : [])] },
-        configFile: false,
-        babelrc: false,
-        sourceMaps: true,
-      });
-      const { map } = result;
-      compiled.set(key, { code: result.code, map });
-      return { code: result.code, map };
-    },
-  };
-  return plugin;
-}

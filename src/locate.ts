@@ -114,7 +114,7 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
   const used = names.join(", ") || `"${from}"`;
   if (existsSync(path.join(packageDirectory(from, path.dirname(at.file)) ?? "", `${names[0]}.js`)))
     return `Import ${used} from a file of its own, like "${from}/${names[0]}": "${from}" always comes whole.`;
-  const lazily = `into a file of its own and load that with ${bundle.framework.id === "vue" ? "defineAsyncComponent(() => import(…))" : "lazy(() => import(…))"}`;
+  const lazily = `into a file of its own and load that with ${bundle.framework.words.lazy}`;
   // A component, a hook, or what is called while the file loads.
   if (names.some((name) => /^(use)?[A-Z]/.test(name) || new RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
     return `This needs ${used} to show up, so move the part with it ${lazily}.`;

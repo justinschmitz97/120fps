@@ -1,7 +1,9 @@
 import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
+import { isMarkup } from "./component-files.js";
 import { posix } from "./files.js";
+import { FRAMEWORKS } from "./frameworks/index.js";
 import { CLEAR_SHARE } from "./limits.js";
 import { functionNode, once, rolesOf } from "./syntax.js";
 import type { Location } from "./types.js";
@@ -42,7 +44,7 @@ export interface Profiled {
   rendering: number;
 }
 
-export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
+export const isCore = (name: string) => FRAMEWORKS.some(({ core }) => core.test(name));
 export const REACTIVITY = "@vue/reactivity";
 const USUAL_ROUNDS = 3;
 const MAX_ROUNDS = 5;
@@ -149,7 +151,7 @@ class Seen {
       at: this.locate(callFrame.url, line - 1),
       time: (time * ticks) / ticked,
     }));
-    const importOf = (name: string) => (FRAMEWORK.test(name) ? name : (bundle.packages.get(name)?.through ?? name));
+    const importOf = (name: string) => (isCore(name) ? name : (bundle.packages.get(name)?.through ?? name));
     // By line, since the top level of all packages is a single function of the bundle.
     for (const { at, time } of spent) if (at) add(packages, importOf(at.external ?? posix(at.file)), time);
 
@@ -180,10 +182,10 @@ class Seen {
     const name = functionName.replace(/\$\d+$/, "");
     const head = this.locate(url, lineNumber, columnNumber);
     // Vue starts what it makes of <script setup> and of a template with one or two lines of its own.
-    const isOwnVue = (at: Frame["at"]) => !!at && !at.external && at.file.endsWith(".vue");
+    const isOwnMarkup = (at: Frame["at"]) => !!at && !at.external && isMarkup(at.file);
     // Those of a setup can pass for the component before it.
-    const lines = name === "setup" || (!name && !isOwnVue(head)) ? [1, 2] : [];
-    const body = lines.map((line) => this.locate(url, lineNumber + line)).find(isOwnVue);
+    const lines = name === "setup" || (!name && !isOwnMarkup(head)) ? [1, 2] : [];
+    const body = lines.map((line) => this.locate(url, lineNumber + line)).find(isOwnMarkup);
     return { name, place, at: body && body.file !== head?.file ? body : head };
   }
 
@@ -225,7 +227,7 @@ function add<Key>(times: Map<Key, number>, key: Key, time: number): void {
 const ranked = <Key>(times: Map<Key, number>, whole: number) =>
   [...times].map(([key, time]): [Key, number] => [key, time / whole]).sort(([, a], [, b]) => b - a);
 
-const isFramework = ({ at }: Frame) => at?.external !== REACTIVITY && FRAMEWORK.test(at?.external ?? "");
+const isFramework = ({ at }: Frame) => at?.external !== REACTIVITY && isCore(at?.external ?? "");
 
 /** The innermost function of the project before the framework, for a stack that starts with the innermost call. */
 function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefined {
@@ -268,24 +270,24 @@ function deepWatcher({ assets, locate }: Stage["bundle"]): Location | undefined 
       .filter(([, source]) => !source || new RegExp(`\\b${source} = .*\\breactive(\\$\\d+)?\\(`).test(text))
       .map(({ index }) => text.slice(0, index).split("\n"))
       .map((lines) => locate(asset, lines.length - 1, lines.at(-1)?.length))
-      .filter((at) => at && !FRAMEWORK.test(at.external ?? ""));
+      .filter((at) => at && !isCore(at.external ?? ""));
   });
   return another || found?.external ? undefined : found;
 }
 
+export interface Named {
+  name: string;
+  at: Location;
+  kind?: string;
+}
+
 /** "An effect in useCards.ts" for a function that has no name of its own. */
-function describe(bundle: Stage["bundle"], name: string, at: Location): { name: string; at: Location; kind?: string } {
-  const { base, ext } = path.parse(at.file);
-  if (ext === ".vue") {
-    const lines = bundle.sourceOf(at.file).split("\n");
-    const text = lines[at.line - 1] ?? "";
-    if (name === "setup" && !/\bsetup\b\s*[(:]/.test(text)) return { name: `The setup of ${base}`, at, kind: "setup" };
-    const line = lines.findIndex((text) => text.startsWith("<template")) + 1;
-    if (!name && /^\s*</.test(text)) return { name: `The template of ${base}`, at: { ...at, line } };
-  }
-  if (name.includes("._cache.")) return { name: `A handler in the template of ${base}`, at, kind: CALLBACK };
+function describe(bundle: Stage["bundle"], name: string, at: Location): Named {
+  const { base } = path.parse(at.file);
+  const compiled = bundle.framework.describe?.(name, at, bundle);
+  if (compiled) return compiled;
   const node = functionNode(bundle, at, name);
-  const known = node && kindOf(node, bundle.framework.id === "vue");
+  const known = node && kindOf(node, bundle);
   const owner = node && ts.isClassLike(node.parent) && node.parent.name;
   // The callback of `watch(…, { immediate: true })` is called "watch.immediate".
   if (name && !name.startsWith("watch.")) return { name: owner ? `${owner.text}.${name}` : name, at, kind: known };
@@ -296,9 +298,10 @@ function describe(bundle: Stage["bundle"], name: string, at: Location): { name: 
   return { name: `${/^(?!use)[aeiou]/.test(kind) ? "An" : "A"} ${kind} in ${base}`, at, kind };
 }
 
-function kindOf(node: ts.Node, isVue: boolean): string | undefined {
+function kindOf(node: ts.Node, { framework }: Stage["bundle"]): string | undefined {
   const roles = rolesOf(node);
-  return KINDS.slice(isVue ? 0 : ONLY_VUE).find(([pattern]) => roles.some((role) => pattern.test(role)))?.[1];
+  const kinds = [...(framework.kinds ?? []), ...KINDS];
+  return kinds.find(([pattern]) => roles.some((role) => pattern.test(role)))?.[1];
 }
 
 const KEPT_IN = /^(export )?const (\w+(?=[^=]* =$)|[A-Z]\w*(?=[^=]* = [\w.<>(]+\($))/;
@@ -308,14 +311,8 @@ const textBefore = (node: ts.Node) =>
 
 const CALLBACK = "callback";
 const HOOKS = ["effect", "useMemo", "computed", "setup", "watcher"];
-/** What holds others comes first: a computed may be called `created`. */
 const KINDS: [RegExp, string][] = [
-  [/^computed\w*$/, "computed"],
-  [/^watch/, "watcher"],
-  [/^(setup|data|(onB|b)efore(Create|Mount)|created)$/, "setup"],
-  [/^(onM|m)ounted$|^(onU|u)pdated$/, "effect"],
   [/^use\w*Effect$/, "effect"],
   [/^useMemo$/, "useMemo"],
   [/^on[A-Z]/, "event handler"],
 ];
-const ONLY_VUE = 4;

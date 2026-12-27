@@ -181,17 +181,16 @@ function sourceOf(id: string, importer: string): string | undefined {
 
 function entrySource(input: BundleInput, styleCount: number): string {
   const { file, project, exportName, setup, stories, sidecar, libraries, frame } = input;
-  const isVue = project.framework.id === "vue";
+  const { id, imports, given } = project.framework;
   const providers = allProviders(input);
   const parts = Object.entries({ module: file, setup, stories, sidecar }).filter(([, target]) => target);
-  const name = JSON.stringify(exportName);
-  const given = [
-    // Vue's runtime mounts the default export, which only a .vue file always has.
-    isVue && !file.endsWith(".vue") ? `module: { default: module[${name}] ?? module.default }` : "module",
-    ...parts.slice(1).map(([part]) => part),
+  const fields = [
+    given(project),
+    ...parts.map(([part]) => part),
+    `exportName: ${JSON.stringify(exportName)}`,
     `libraries: { ${libraries.map((library, index) => `${source(library)}: library${index}`).join(", ")} }`,
-  ].join(", ");
-  const wraps = providers.map(({ wrap }) => wrap).join();
+    `providers: [${providers.map(({ wrap }) => wrap).join()}]`,
+  ];
   // Packages compiled for old browsers count on it as a global, and Babel adds it to them in the app's build.
   const regenerator = !project.viteConfig && packageDirectory("regenerator-runtime", project.root);
   return [
@@ -200,17 +199,9 @@ function entrySource(input: BundleInput, styleCount: number): string {
     ...parts.map(([part, target]) => `import * as ${part} from ${source(target ?? "")};`),
     ...providers.map(({ imports }) => imports),
     ...libraries.map((library, index) => `import * as library${index} from ${source(library)};`),
-    isVue
-      ? `import * as vue from "vue";
-import { start } from ${source(path.join(RUNTIME, "vue.js"))};
-await start({ vue, ${given}, isNuxt: ${"nuxt" in project.dependencies}, install: [${wraps}] });`
-      : `import * as React from "react";
-import { anyData, anyValue as any } from ${source(path.join(RUNTIME, "values.js"))};
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
-import { start } from ${source(path.join(RUNTIME, "react.js"))};
-const h = React.createElement;
-await start({ React, createRoot, flushSync, ${given}, exportName: ${name}, providers: [${wraps}] });`,
+    imports,
+    `import { start } from ${source(path.join(RUNTIME, `${id}.js`))};`,
+    `await start({ ${fields.join(", ")} });`,
     // What a layout imports may be part of this file, so it is not awaited, and what it throws is not the component's fault.
     frame?.without
       ? `import("${frame.id}").catch(() => __fps.notes.push(${JSON.stringify(frame.without)})).then(() => (__fps.ready = true));`

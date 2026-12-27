@@ -4,7 +4,7 @@ import { posix } from "./files.js";
 import { findLeaks, LONGEST_ANIMATION_MS, startsHere } from "./leaks.js";
 import { CLEAR_SHARE, HEAVY, IDLE_CHANGES, IDLE_LIMIT_MS, LOOP_SHARE } from "./limits.js";
 import { findImport, findTags, adviseLighterImport, locateCode, locateStack } from "./locate.js";
-import { FRAMEWORK, profile } from "./profile.js";
+import { isCore, profile } from "./profile.js";
 import { findNewKeys, STABLE_KEY } from "./renders.js";
 import { median } from "./samples.js";
 import { measureScaling } from "./scaling.js";
@@ -146,8 +146,7 @@ function describeUnrest(stage: Stage, idle: Idle, { at, hasScript }: { at?: Loca
 
 export async function findHeavyImports({ bundle, device }: Stage, strictness: number): Promise<Finding[]> {
   const heavy = [...bundle.packages].filter(
-    ([name, { bytes }]) =>
-      bytes >= HEAVY.bytes * strictness && !FRAMEWORK.test(name) && name !== posix(bundle.files[0] ?? ""),
+    ([name, { bytes }]) => bytes >= HEAVY.bytes * strictness && !isCore(name) && name !== posix(bundle.files[0] ?? ""),
   );
   if (!heavy.length) return [];
   const empty = await Stage.open(device, { ...bundle, html: bundle.html.replace(/<script.*<\/script>/, "") });

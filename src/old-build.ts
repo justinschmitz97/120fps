@@ -106,7 +106,9 @@ function stateOf(file: string): string {
 
 function keyOf({ overlay, ...input }: OldInput, setting: Setting): string | undefined {
   // For whoever works on 120fps itself.
-  const own = readdirSync(import.meta.dirname).map((name) => statSync(path.join(import.meta.dirname, name)).mtimeMs);
+  const own = readdirSync(import.meta.dirname, { encoding: "utf8", recursive: true }).map(
+    (name) => statSync(path.join(import.meta.dirname, name)).mtimeMs,
+  );
   // A run has a temp folder of its own.
   const env = Object.entries(process.env).filter(([name]) => !/^(TE?MP|TMPDIR|KEPT_BY_120FPS)$/i.test(name));
   const { root, appRoot, workspace } = input.project;

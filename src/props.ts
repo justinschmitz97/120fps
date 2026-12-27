@@ -1,13 +1,14 @@
 import path from "node:path";
 import ts = require("typescript");
 import { pickComponent } from "./component.js";
-import { captured, contentOf, posix } from "./files.js";
+import { isMarkup, markupEndings } from "./component-files.js";
+import { captured, posix } from "./files.js";
+import { PROPS } from "./frameworks/index.js";
 import { loaderData } from "./made-up-data.js";
 import { createProgram, syntaxError } from "./program.js";
 import { PropCode, SKIPPED } from "./prop-code.js";
 import { UserError, type Overlay, type Project } from "./types.js";
 import { isFromPackage, isOptional, listsIn, OPEN, rangeName, ValueWriter } from "./value-writer.js";
-import { VUE_PROPS } from "./vue-sfc.js";
 
 export interface Synthesized {
   exportName: string;
@@ -39,25 +40,26 @@ export function synthesizeProps(
   project: Project,
   { hasScenes, overlay, known }: { hasScenes?: boolean; overlay?: Overlay; known?: string[] } = {},
 ): Synthesized {
-  const isVue =
-    file.endsWith(".vue") ||
-    (project.framework.id === "vue" && !requested && /\bexport\s+default\s*\{/.test(contentOf(file) ?? ""));
-  const entry = posix(isVue ? `${file}.${/\.(vue|ts)$/.test(file) ? "ts" : "tsx"}` : file);
-  const program = createProgram(entry, project, overlay, isVue ? file : undefined);
+  const text = overlay?.get(path.normalize(file)) ?? ts.sys.readFile(file) ?? "";
+  const declared = project.framework.propsOf?.(file, text, project, requested);
+  const entry = posix(declared ? `${file}.${isMarkup(file) || file.endsWith(".ts") ? "ts" : "tsx"}` : file);
+  const program = createProgram(entry, project, overlay, declared?.code);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(entry);
-  if (!source) throw new UserError(`${path.basename(file)} is no component. Name a .tsx, .jsx or .vue file.`);
-  // In JS, TypeScript also complains about Flow types, and Vue's compiler knows its files better.
-  const [broken] = /\.[mc]?jsx?$/.test(file) || isVue ? [] : program.getSyntacticDiagnostics(source);
+  const endings = ["tsx", "jsx", ...markupEndings()].map((ending) => `.${ending}`);
+  const kinds = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(endings);
+  if (!source) throw new UserError(`${path.basename(file)} is no component. Name a ${kinds} file.`);
+  // In JS, TypeScript also complains about Flow types, and a framework's compiler knows its files better.
+  const [broken] = /\.[mc]?jsx?$/.test(file) || declared ? [] : program.getSyntacticDiagnostics(source);
   if (broken) throw syntaxError(file, broken);
 
-  const picked = pickComponent(source, checker, isVue ? VUE_PROPS : requested, hasScenes);
+  const picked = pickComponent(source, checker, declared ? PROPS : requested, hasScenes);
   if (!picked) return { exportName: path.basename(file).replace(/\..*$/, ""), source: "[]", props: [], fallbacks: 0 };
   const { name, type, code, parts } = picked;
   const propCode = new PropCode(type, code);
   const values = new ValueWriter(checker, path.dirname(file), propCode, () => loaderData(file, project));
   const writer = new SceneWriter(checker, propCode, values, known);
-  return { exportName: isVue ? "default" : name, parts, ...writer.scenes(propsType(type, checker)) };
+  return { exportName: declared?.exportName ?? name, parts, ...writer.scenes(propsType(type, checker)) };
 }
 
 function propsType(component: ts.Type, checker: ts.TypeChecker): ts.Type | undefined {

@@ -1,3 +1,9 @@
+import type { Plugin, UserConfig } from "vite";
+import type { AppFile } from "../app-shell.js";
+import type { Stage } from "../browser.js";
+import type { HotFunction, Named } from "../profile.js";
+import type { Bundle, BundleInput, Import, Location, Project, Provider } from "../types.js";
+import type { OwnConfig } from "../user-config.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
 import { vue } from "./vue.js";
@@ -22,9 +28,66 @@ export interface Framework {
   entries?: string[];
   /** Files around whatever page is open, which are empty without one, and what those pages are called from there. */
   layouts: [layout: RegExp, pages: RegExp][];
-  /** The line that gives a file `h(tag, props, child)`. Without it, components are written in JSX. */
+  /** Vite options that the project's own ones go over; of `build` only `rollupOptions`. */
+  config?: UserConfig;
+  /** Its compiler: none when the project's own plugins bring it, else the project's or ours, else a UserError that says what to install. */
+  plugins?(input: BundleInput, own: OwnConfig, notes: string[]): Promise<Plugin[]>;
+  /** What the entry of the page imports for `start()` of its runtime and for the code of the providers. */
+  imports: string;
+  /** The names of these that `start()` gets next to the common ones, as fields of an object. */
+  given(project: Project): string;
+  /** For a file whose component is no function with the props as its parameter: TypeScript that declares it as a function `PROPS`, and which export is mounted. */
+  propsOf?(
+    file: string,
+    source: string,
+    project: Project,
+    requested?: string,
+  ): { code: string; exportName: string } | undefined;
+  /** For a framework without JSX: the line that gives the user's own file `h(tag, props, child)`. */
   h?: string;
+  /** Providers that need nothing from the app, by the error that asks for them; its words TEXTS, PATH, ROUTES and LOADED get their values. */
+  known: KnownProvider[];
+  /** All that goes around the component, in the order its runtime wants, with what every app has: router, translations. */
+  arrange(given: Record<"shells" | "providers" | "data", Provider[]>, input: BundleInput): Provider[];
+  /** The parent that a part asks for by an error, when the project or a library has it. */
+  parentOf?(message: string, input: BundleInput, at?: Location): Provider | undefined;
+  /** What this file of the app puts around its pages: a script that exports `__wrap` as a provider, or for a file with markup another one with a slot. */
+  shell?(file: AppFile, project: Project): string | undefined;
+  /** Global styles that no import names. */
+  styles?(project: Project): Import[];
+  /** Packages whose time belongs to the framework and not to a library. */
+  core: RegExp;
+  /** What a function is, by the name of the call or option that holds it: effect, computed, setup, watcher, callback. */
+  kinds?: [holder: RegExp, kind: string][];
+  /** For a function in a profile that only the compiler's output has. */
+  describe?(name: string, at: Location, bundle: Bundle): Named | undefined;
+  /** For a slow function whose code shows no reason; `line`: where most of its time goes. */
+  advise?(stage: Stage, hot: HotFunction, metric: string, line: string): string | undefined;
+  /** Parts of messages. */
+  words: {
+    /** What a setup file exports to give a value to a context or an injection key. */
+    provide(key: string, value: string): string;
+    /** What it exports to add something to the app, where a component around the children cannot do that. */
+    install?: string;
+    /** What it exports to make a tag known, where that takes more than an import. */
+    register?(tag: string): string;
+    /** What keeps a computed value, after "in a". */
+    memo: string;
+    /** Where to end what a component starts, before "call …" or "remove …". */
+    cleanup: string;
+    /** What loads a component late, after "load that with". */
+    lazy: string;
+    /** For a function that rendering calls every time. */
+    once(name: string): string;
+    /** How a component is not rendered again for the same props, for a runtime that records renders. */
+    skip?(name: string): string;
+  };
 }
+
+export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
+
+/** The component that `propsOf` declares. */
+export const PROPS = "Props__";
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
 export const FRAMEWORKS: Framework[] = [react, vue, preact];
