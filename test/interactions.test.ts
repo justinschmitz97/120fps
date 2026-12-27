@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeTopics, react, VUE, working } from "./apps.js";
-import { commitAll, FIXTURES, installed, lineOf, measure, reasons, tempDir, write } from "./files.js";
+import { commitAll, FIXTURES, installed, lineOf, measure, onEveryMachine, reasons, tempDir, write } from "./files.js";
 import type { Report } from "../src/types.js";
 
 const REACT = path.join(FIXTURES, "react");
@@ -422,6 +422,12 @@ export default function Tabs() {
       "controls without an effect on the page": {
         "Dead.tsx": [
           `import { useState } from "react";
+let isFirst = true;
+const typed = () => {
+  // As slow as a cold handler is on a slow machine.
+  if (isFirst) ${working(40)}
+  isFirst = false;
+};
 export default function Dead() {
   const [count, setCount] = useState(0);
   return (
@@ -431,7 +437,7 @@ export default function Dead() {
       <button onClick={() => { if (count > 99) setCount(0); }}>Reset</button>
       <button onClick={() => localStorage.setItem("draft", "kept")}>Keep</button>
       <button onClick={() => void fetch("/send", { method: "POST" })}>Send</button>
-      <input aria-label="Frozen" value="fixed" onChange={() => console.log("typed")} />
+      <input aria-label="Frozen" value="fixed" onChange={typed} />
     </div>
   );
 }
@@ -752,7 +758,7 @@ export default function Late() {
     });
     const { reports, output } = await measure(root, ".");
     expect(stepsOf(reports)["Late.tsx"]![0], output).toEqual(['click "Hint"', 'click "SAVE"', 'click "Add two"']);
-    expect(reports[0]!.notes, output).toEqual([]);
+    expect(onEveryMachine(reports[0]!.notes), output).toEqual([]);
   });
 
   it("know what a component of Vue and its parent both listen for", async () => {
