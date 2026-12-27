@@ -119,7 +119,7 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
   process.stdout.write = process.stderr.write.bind(process.stderr);
   try {
     const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
-    const loaded = await withoutExit(() => withLimit(loading, "it", 10_000));
+    const loaded = await withoutExit(() => withLimit(loading, "it", 30_000));
     for (const name of loaded?.dependencies ?? []) keep(path.resolve(name));
     return settingsOf((loaded?.config ?? {}) as NextConfig, root, path.basename(file));
   } finally {

@@ -111,6 +111,11 @@ describe("the text for coding agents", () => {
       ["1. leak"],
     ],
     [
+      "names three causes at most",
+      { verdict: "fail", metrics: [slow], findings: Array.from("abcde", (name, index) => finding(name, 50 - index)) },
+      ["1. a", "2. b", "3. c", "… 2 more"],
+    ],
+    [
       "leaves out minor and fixed causes",
       { findings: [finding("minor", 4), finding("gone", 90, { status: "fixed" })] },
       [],
@@ -150,13 +155,12 @@ describe("the text for coding agents", () => {
     expect(new ShortText(false).add(report(given)) === undefined).toBe(isCounted);
   });
 
-  it("ends with what fails, worst first", () => {
-    const reports = [
-      report({ verdict: "fail", metrics: [{ ...slow, total: 60 }] }),
-      report({ verdict: "fail", metrics: [slow], file: "src/b.tsx" }),
-    ];
+  it("ends with the ten worst of what fails", () => {
+    const reports = Array.from("abcdefghijkl", (name, index) =>
+      report({ verdict: "fail", metrics: [{ ...slow, total: 60 + index }], file: `${name}.tsx` }),
+    );
     expect(new ShortText(false).summary(reports)).toBe(
-      "2 components: 2 fail, 0 error, 0 pass\nWorst first: src/b.tsx, src/Card.tsx",
+      "12 components: 12 fail, 0 error, 0 pass\nWorst first: l.tsx, k.tsx, j.tsx, i.tsx, h.tsx, g.tsx, f.tsx, e.tsx, d.tsx, c.tsx",
     );
   });
 

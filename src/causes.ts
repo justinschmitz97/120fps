@@ -1,14 +1,14 @@
 import { availableParallelism } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import type { Stage } from "./browser.js";
 import { findHeavyImports, runChecks } from "./checks.js";
 import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
-import { ASKED_CLOSER, CLOSE_CALL, limitOf, MORE_NODES, relevantMs } from "./limits.js";
+import { ASKED_CLOSER, CLOSE_CALL, DIAGNOSED_INTERACTIONS, limitOf, MORE_NODES, relevantMs } from "./limits.js";
 import { fastestOf, summarize } from "./samples.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
-const DIAGNOSED_INTERACTIONS = 2;
 /** Two pages only look for causes at once when they do not take each other's processor. */
 const HAS_ROOM = availableParallelism() >= 4;
 /** Causes that are the same in every run, unlike what the profiler happens to see. */
@@ -26,18 +26,23 @@ export async function explain(versions: Versions, measured: Measured[], nodesBef
     const one = measured[index];
     if (one && isAsked(metric)) findings.push(...(await findCauses(versions, one, metric, nodesBefore)));
   }
-  const checks = await runChecks(versions.current, 1, heavy);
+  const checks = await runChecks(versions.current, 1, { heavy });
   report.scaling = checks.scaling;
   if (!before) findings.push(...checks.findings);
   if (checks.failure) throw checks.failure;
   if (!before) return;
-  const askOld = async () => (await runChecks(before, ASKED_CLOSER)).findings;
-  const compared = await compare(versions, checks.findings, await askOld(), async () => {
-    return (await runChecks(versions.current, ASKED_CLOSER)).findings;
-  });
+  // Loading the same packages takes one version as long as the other.
+  const isLoadedAlike = isDeepStrictEqual(versions.current.bundle.packages, before.bundle.packages);
+  const heavyOnes = isLoadedAlike ? checks.findings.filter(({ id }) => id === "heavy-import") : undefined;
+  const ask = async (stage: Stage, only?: Finding[]) => {
+    const options = { heavy: heavyOnes && Promise.resolve(heavyOnes), only: only && new Set(only.map(({ id }) => id)) };
+    return (await runChecks(stage, ASKED_CLOSER, options)).findings;
+  };
+  const compared = await compare(versions, checks.findings, await ask(before), (gone) => ask(versions.current, gone));
   // The first look at the old version may have missed it, or timed it too low.
   const isNew = ({ status, ms }: Finding) => status === "new" && ms > 0;
-  const old = compared.some(isNew) ? await askOld() : [];
+  const fresh = compared.filter(isNew);
+  const old = fresh.length ? await ask(before, fresh) : [];
   findings.push(...compared.flatMap((one) => (isNew(one) ? withStatus([one], old, versions.origin).slice(0, 1) : one)));
   report.findings = acrossMetrics(findings, versions);
 }
@@ -51,7 +56,7 @@ function acrossMetrics(findings: Finding[], { origin }: Versions): Finding[] {
     .map((one) => (one.status === "remaining" && one.ms && has("new", one) ? { ...one, status: "new" } : one));
 }
 
-function askedFor({ before }: Versions, metrics: Report["metrics"]) {
+function askedFor({ isCompared }: Versions, metrics: Report["metrics"]) {
   const worst = ({ total, before = 0 }: Metric) => Math.max(total, before);
   const interactions = metrics.filter(({ kind }) => kind === "interaction").sort((a, b) => worst(b) - worst(a));
   const slowest = interactions.slice(0, DIAGNOSED_INTERACTIONS);
@@ -60,16 +65,20 @@ function askedFor({ before }: Versions, metrics: Report["metrics"]) {
     const { kind, total, budget, fails, change } = metric;
     // Explaining the old version takes time. A faster render already shows what interactions gained.
     const isFaster = change === "faster" && !(kind === "interaction" && rendersFaster);
-    const isSlow = before ? isFaster || total > budget : total > relevantMs(budget);
+    const isSlow = isCompared ? isFaster || total > budget : total > relevantMs(budget);
     return fails || (isSlow && (kind !== "interaction" || slowest.includes(metric)));
   };
 }
 
+type AskCloser = (gone: Finding[]) => Promise<Finding[]>;
+
 /** The old side was also asked what is only close to a limit, so "fixed" needs the new one asked alike. */
-async function compare({ origin }: Versions, found: Finding[], known: Finding[], askCloser: () => Promise<Finding[]>) {
+async function compare({ origin }: Versions, found: Finding[], known: Finding[], askCloser: AskCloser) {
   const compared = withStatus(found, known, origin);
-  if (!compared.some(isFixed)) return compared;
-  const near = withStatus(await askCloser(), known, origin);
+  const gone = compared.filter(isFixed);
+  if (!gone.length) return compared;
+  const asked = known.filter(({ id }) => gone.some((one) => one.id === id));
+  const near = withStatus(await askCloser(gone), asked, origin);
   return [...compared.filter((one) => !isFixed(one)), ...near.filter(isFixed)];
 }
 
@@ -79,7 +88,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   // What was tried last may have left something behind here, too.
   if ((await measured.prepare(versions.current)) === false) await versions.replace(versions.current);
   // Next to an old version its number decides, not the budget.
-  const isClose = !versions.before && !fails && total > budget / CLOSE_CALL;
+  const isClose = !versions.isCompared && !fails && total > budget / CLOSE_CALL;
   const subject = { ...measured, fails, isClose, relevantMs: fails ? 1 : relevantMs(budget) };
   const askCloser = async (stage: Stage, samples: Sample[]) =>
     (await diagnose(stage, { ...subject, cost: summarize(samples), fastest: fastestOf(samples) }, ASKED_CLOSER)).causes;

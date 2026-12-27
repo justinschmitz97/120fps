@@ -1,6 +1,6 @@
 import { HangError, type Stage } from "./browser.js";
 import type { Thrown } from "./failure.js";
-import { FAR_TOO_SLOW, MAX_NODES } from "./limits.js";
+import { FAR_TOO_SLOW, MAX_NODES, TOO_LONG } from "./limits.js";
 import { UserError, type Report } from "./types.js";
 
 /** What the harness draws for it is nothing but the providers. */
@@ -28,9 +28,9 @@ export async function tryScenes(stage: Stage, { names, fallbacks }: Scenes, repo
       page.stage = await page.stage.reopen();
       const at = await page.stage.stuckAt(() => page.stage.step("render", index));
       if (!healthy.length)
-        throw new UserError("Rendering it takes over 15 s or never ends.", { kind: "hang", at, fix: advice });
+        throw new UserError(`Rendering it ${TOO_LONG} or never ends.`, { kind: "hang", at, fix: advice });
       const place = at ? `, see line ${at.line}` : "";
-      report.notes.push(`Scene "${name}" takes over 15 s to render or never ends${place}.`);
+      report.notes.push(`Scene "${name}" ${TOO_LONG} to render or never ends${place}.`);
       page.stage = await page.stage.reopen();
       break;
     }

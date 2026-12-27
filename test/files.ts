@@ -110,6 +110,16 @@ export const preload = (code: string) => ({
   NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(code)}`,
 });
 
+/** Changes the driver of the browser before 120fps gets it; `context` is a new page's, `first` runs before a start and `early` before all else. */
+export const driving = (change: string, early = "", first = "") =>
+  preload(
+    `import { createRequire } from "node:module"; ${early} const { chromium } = createRequire(${JSON.stringify(CLI)})("playwright-core");
+const launch = chromium.launch; chromium.launch = async function (options) {
+  ${first}
+  const browser = await launch.call(this, options); const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (options) => { const context = await newContext(options); ${change} return context; }; return browser; };`,
+  );
+
 /** The built command line as a build log shows it; with an empty `CI` as a coding agent sees it. */
 export function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
   const { GITHUB_STEP_SUMMARY: _, ...inherited } = process.env;
@@ -156,7 +166,7 @@ export const causes = ({ findings }: Report) => findings.map(({ id, at }) => `${
 
 /** Without what a slower or busier machine adds to any report. */
 export const onEveryMachine = (notes: string[]) =>
-  notes.filter((note) => !/varies by .* from round to round|^Close to budget, /.test(note));
+  notes.filter((note) => !/varies by .* from round to round|^Close to budget, |^Fonts did not load within/.test(note));
 
 /** What a reader sees of a component besides its numbers. */
 export const shown = ({ file, verdict, error, notes }: Report) =>
