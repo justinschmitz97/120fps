@@ -183,7 +183,7 @@ export default function Form() {
     const { output, of } = await compare(
       // Made anew by each render, the field loses the focus after the first letter.
       { "Form.tsx": form("", city, "if (count < 0) setCount(1);", "setCount(count + 1);") },
-      { "Form.tsx": form(city, "", "busy(30); setCount(9);", "busy(30); setCount(count + 1);") },
+      { "Form.tsx": form(city, "", "busy(12); setCount(9);", "busy(12); setCount(count + 1);") },
     );
     const { metrics, notes } = of("Form.tsx");
     expect(metrics.slice(2), output).toMatchObject([
