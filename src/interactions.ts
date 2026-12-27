@@ -1,5 +1,5 @@
 import { HangError, type Stage } from "./browser.js";
-import { looksChanged } from "./compare.js";
+import { looksChanged, noteFewer } from "./compare.js";
 import { discover, fileOld, perform, prepare, type Interaction } from "./interact.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { locateCode } from "./locate.js";
@@ -229,7 +229,7 @@ export class Interactions {
   private async countAfter(stage: Stage, trial: Trial): Promise<void> {
     const nodes = await countNodes(stage);
     if (stage === this.versions.current) trial.nodes = nodes;
-    else if (trial.nodes !== undefined) this.versions.noteFewer(trial.result.name, trial.nodes, nodes);
+    else if (trial.nodes !== undefined) noteFewer(this.versions.report, trial.result.name, trial.nodes, nodes);
   }
 
   /** Work that shows nothing, or leads to another page, still counts when it is much or new. */

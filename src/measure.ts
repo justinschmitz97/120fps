@@ -3,6 +3,7 @@ import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
+import { noteFewer } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { captured, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
@@ -127,7 +128,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     options.before && (await loader.loadBefore(mounted, withNewName(options.before, file, made.exportName)));
   const versions = new Versions(mounted.stage, before?.stage, budgets, report, options.before);
 
-  if (before) versions.noteFewer("mount", mounted.nodes, before.nodes);
+  if (before) noteFewer(report, "mount", mounted.nodes, before.nodes);
 
   progress("measuring");
   const measured = await sampleRenders(versions);
