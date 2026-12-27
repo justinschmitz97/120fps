@@ -22,18 +22,25 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
   const prop = await stage.run((scene) => window.__fps.adapter.scaleKey(scene), stage.scene);
   if (!prop) return;
   await stage.takeErrors();
-  const totals: Point[] = [];
-  /** Hidden in the total when drawing the items, which grows evenly, takes longer. */
-  const scripts: Point[] = [];
   const render = (count: number) => () => stage.step("render", stage.scene, { key: prop, count });
-  for (const count of SCALING_COUNTS) {
-    const costs = await sample(stage, render(count));
-    if ((await stage.takeErrors()).length) return;
-    const total = median(costs.map(({ total }) => total));
-    totals.push({ count, ms: total });
-    scripts.push({ count, ms: median(costs.map(({ script }) => script)) });
-    if (total > SCALING_STOP_MS) break;
-  }
+  const sampled = SCALING_COUNTS.map((count) => ({ count, costs: [] as Sample[], spentMs: 0 }));
+  // In turns, or a machine that gets faster or slower meanwhile would do so for one of the counts alone.
+  for (let round = 0; round < SCALING_ROUNDS.most; round++)
+    for (const [index, one] of sampled.entries()) {
+      // One long render says enough.
+      if (one.spentMs >= SCALING_ROUNDS.spentMs) continue;
+      await stage.step("unmount");
+      const cost = await stage.cost(render(one.count));
+      if ((await stage.takeErrors()).length) return;
+      one.costs.push(cost);
+      one.spentMs += cost.total;
+      if (cost.total > SCALING_STOP_MS) sampled.splice(index + 1);
+    }
+  const pointsOf = (key: "total" | "script"): Point[] =>
+    sampled.map(({ count, costs }) => ({ count, ms: median(costs.map((cost) => cost[key])) }));
+  const totals = pointsOf("total");
+  /** Hidden in the total when drawing the items, which grows evenly, takes longer. */
+  const scripts = pointsOf("script");
   const isFlat = totals.length > 1 && exponent([totals[0], totals.at(-1)]) < FLAT_GROWTH;
   const scaling: Scaling = { prop, points: totals, growth: isFlat ? "flat" : "linear" };
   const isSteep = (points: Point[]) =>
@@ -42,20 +49,6 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
   const grown = [totals, scripts].find(isSteep);
   const finding = grown && (await explainGrowth(stage, prop, render, grown, scripts, totals));
   return finding ? { scaling: { ...scaling, growth: "superlinear" }, findings: [finding] } : { scaling, findings: [] };
-}
-
-async function sample(stage: Stage, work: () => Promise<void>): Promise<Sample[]> {
-  const costs: Sample[] = [];
-  // One long render says enough.
-  for (
-    let spent = 0;
-    costs.length < SCALING_ROUNDS.most && spent < SCALING_ROUNDS.spentMs;
-    spent += costs.at(-1)?.total ?? 0
-  ) {
-    await stage.step("unmount");
-    costs.push(await stage.cost(work));
-  }
-  return costs;
 }
 
 /** The power by which the cost follows the number of items; none for a single point. */

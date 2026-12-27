@@ -38,8 +38,10 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
   const cost = { ...measured, script };
   await prepare(stage);
-  await stage.run(() => window.__fps.startRecording());
-  await work(stage);
+  const { layouts } = await stage.cost(async () => {
+    await stage.run(() => window.__fps.startRecording());
+    await work(stage);
+  });
   const recorded = await stage.run((scene) => window.__fps.stopRecording(scene), stage.scene);
   const { commits, self, page, list } = recorded;
   const components = recorded.types.map((type) => describeComponent(stage, type, profiled));
@@ -52,7 +54,10 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const candidates = [
     ...findSlowFunctions(stage, functions, cost, name),
     ...findRowProblems(stage, page, script, cost.total * rebuilt),
-    ...findRenderProblems(stage, commits, components, { ...cost, reactMs, rebuilt }).filter(({ at }) => at),
+    ...findRenderProblems(stage, commits, components, {
+      ...{ ...cost, reactMs, rebuilt },
+      layouts: Math.max(cost.layouts, layouts),
+    }).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
   if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection")) {

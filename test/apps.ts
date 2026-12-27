@@ -140,7 +140,7 @@ function expectFound(
   cases: Record<string, Case>,
 ): void {
   const problems = Object.entries(cases).flatMap(([name, [, causes, wrong = []]]) => {
-    const { findings, error, file: own } = reports.find(({ file }) => file === `${name}.${extension}`)!;
+    const { findings, error, notes, file: own } = reports.find(({ file }) => file === `${name}.${extension}`)!;
     const said = findings.map(({ id, at, title, fix }) => `${id} ${at?.file}:${at?.line} ${title} → ${fix}`);
     const isSaid = (cause: string | Cause) => {
       if (typeof cause === "string") return said.some((one) => one.startsWith(cause));
@@ -154,7 +154,7 @@ function expectFound(
     };
     const missing = causes.filter((cause) => !isSaid(cause));
     const unwanted = wrong.filter(isSaid);
-    return missing.length || unwanted.length ? [{ name, missing, unwanted, said, error }] : [];
+    return missing.length || unwanted.length ? [{ name, missing, unwanted, said, error, notes }] : [];
   });
   expect(problems).toEqual([]);
 }

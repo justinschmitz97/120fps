@@ -48,10 +48,14 @@ export function followFiles(given: Overlay) {
   const overlay = { ...given, read };
   const plugin: Plugin = {
     name: "120fps:followed-files",
-    configResolved({ plugins }) {
-      const all = plugins as Plugin[];
-      // Copies, since a package may give the same object to the build of the new version.
-      for (const [index, one] of all.entries()) all[index] = followed(one, seen, overlay);
+    configResolved: {
+      // Other plugins set the filters of their hooks here.
+      order: "post",
+      handler({ plugins }) {
+        const all = plugins as Plugin[];
+        // Copies, since a package may give the same object to the build of the new version.
+        for (const [index, one] of all.entries()) all[index] = followed(one, seen, overlay);
+      },
     },
     generateBundle() {
       for (const id of this.getModuleIds()) seen.add(path.normalize(pathOf(id)));
