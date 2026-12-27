@@ -1,3 +1,3 @@
-export default function Loop(): never {
-  for (;;);
+export default function Loop({ size }: { size: number }): undefined {
+  for (; size !== -1;);
 }

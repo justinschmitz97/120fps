@@ -57,6 +57,8 @@ export interface State {
   /** A stand-in for a server action has returned nothing since the last look at the errors. */
   calledAction?: boolean;
   isLate: boolean;
+  /** The names of the data that is made up here; absent when none is. */
+  madeUp?: Set<string>;
   notes: string[];
   ready: boolean;
   /** Whether the app gets every frame, or only those that a step waits for. */

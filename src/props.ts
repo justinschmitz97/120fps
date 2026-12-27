@@ -1,7 +1,8 @@
 import path from "node:path";
 import ts = require("typescript");
 import { pickComponent } from "./component.js";
-import { captured, posix } from "./files.js";
+import { captured, contentOf, posix } from "./files.js";
+import { loaderData } from "./made-up-data.js";
 import { createProgram, syntaxError } from "./program.js";
 import { PropCode, SKIPPED } from "./prop-code.js";
 import { UserError, type Overlay, type Project } from "./types.js";
@@ -38,8 +39,10 @@ export function synthesizeProps(
   project: Project,
   { hasScenes, overlay, known }: { hasScenes?: boolean; overlay?: Overlay; known?: string[] } = {},
 ): Synthesized {
-  const isVue = file.endsWith(".vue");
-  const entry = posix(isVue ? `${file}.ts` : file);
+  const isVue =
+    file.endsWith(".vue") ||
+    (project.framework === "vue" && !requested && /\bexport\s+default\s*\{/.test(contentOf(file) ?? ""));
+  const entry = posix(isVue ? `${file}.${/\.(vue|ts)$/.test(file) ? "ts" : "tsx"}` : file);
   const program = createProgram(entry, project, overlay, isVue ? file : undefined);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(entry);
@@ -52,7 +55,8 @@ export function synthesizeProps(
   if (!picked) return { exportName: path.basename(file).replace(/\..*$/, ""), source: "[]", props: [], fallbacks: 0 };
   const { name, type, code, parts } = picked;
   const propCode = new PropCode(type, code);
-  const writer = new SceneWriter(checker, propCode, new ValueWriter(checker, path.dirname(file), propCode), known);
+  const values = new ValueWriter(checker, path.dirname(file), propCode, () => loaderData(file, project));
+  const writer = new SceneWriter(checker, propCode, values, known);
   return { exportName: isVue ? "default" : name, parts, ...writer.scenes(propsType(type, checker)) };
 }
 
@@ -123,9 +127,9 @@ class SceneWriter {
       const isSet = !canMiss || this.isWorthSetting(name, type);
       if (!canMiss) required.push([name, value]);
       if (isSet) full.push([name, value]);
+      if (isSet && canMiss && this.code.hidesTheRest(name)) variants.push({ name, label: "none", value: "undefined" });
       if (isFromPackage(property)) continue;
       variants.push(...this.variantsOf(name, type, isSet ? value : undefined));
-      if (isSet && canMiss && this.code.hidesTheRest(name)) variants.push({ name, label: "none", value: "undefined" });
     }
     return { isTyped: properties.length > 0, required, full, variants };
   }

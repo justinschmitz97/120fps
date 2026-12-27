@@ -13,6 +13,7 @@ import { UserError, type BundleInput, type Report } from "./types.js";
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT =
   /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
+export const isMeant = ({ file, project }: BundleInput) => IS_MEANT.test(pathIn(project.root, file));
 const PREVIEW_SETUP = /decorators|initialGlobals|loaders/;
 
 interface Shown {
@@ -56,7 +57,7 @@ function missingPreview({ stories, project, shell }: BundleInput): string[] {
 function missingParts(stage: Stage, { lacks, waitsFor, hasOthers }: Tried, input: BundleInput): string[] {
   const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
   if (parts && !hasOthers) throw isAsyncOnly(input, parts);
-  const isMissing = lacks && !parts && !IS_MEANT.test(pathIn(input.project.root, input.file));
+  const isMissing = lacks && !parts && !isMeant(input);
   if (!isMissing && !waitsFor.length) return [];
   const missing = isMissing
     ? `Only ${lacks} was measured.`

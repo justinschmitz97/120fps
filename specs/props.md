@@ -58,7 +58,7 @@ First match wins:
 - global `JSX.Element`, `React.ReactElement`: an element, whatever `jsx` says
 - `labels` of a package type is filled, as charts draw nothing without it
 - Sanity `_ref`: an image reference
-- `open`, `visible`, `show`, `expanded`, `openPopover`, `isModalOpen`: `true`
+- `open`, `visible`, `show`, `expanded`, `openPopover`, `is…Open`: `true`
 - optional booleans and literal unions: not set, see variants
 - never set if optional: `ref`, `key`, `as`, `className`, `style`, `error`,
   `*Error`, `*ErrorMessage`, `aria-*`, `data-*`
@@ -95,12 +95,15 @@ First match wins:
   - ≤ 6 literals per prop, ≤ 12 scenes
 - props that are union: member with most lists first, others one scene each
   - same for prop whose type is union with discriminant
-- optional prop in `if (x) return` or `x ? <A /> : …`: one scene without it
+- optional prop in `if (x) return`, `x ? <A /> : …` or `x ?? <A />`: one scene
+  without it
+- scene with > 2 times the elements of the first: takes its place
 - slowest scene measured when > 1.25 times first scene + 4 ms
 
 ## vue
 
 - `defineProps` with types or runtime options, `defineModel`, `props:` option
+  - also of plain options that a `.js` | `.ts` file exports
 - defaults: `withDefaults`, destructuring, `default:`
 - slots without content of their own: text, as prop `v-slots`
   - no template: slots that code calls, `slots.x()`

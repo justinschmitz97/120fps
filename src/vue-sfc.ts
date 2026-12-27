@@ -15,9 +15,9 @@ interface TemplateNode {
 
 export const VUE_PROPS = "Props__";
 
-/** The script blocks of a `.vue` file's `source` as one TypeScript module with a component `VUE_PROPS` that takes its props. */
-export function virtualScript(source: string, root: string): string {
-  const { code, template } = parse(source, root);
+/** The script blocks of a `.vue` file's `source`, or a module that exports plain options, as one TypeScript module with a component `VUE_PROPS` that takes its props. */
+export function virtualScript(file: string, source: string, root: string): string {
+  const { code, template } = file.endsWith(".vue") ? parse(source, root) : { code: source };
   const { types, defaults } = propsOf(code);
   // A render function calls them: `this.$slots.default()`.
   const names = template ? emptySlots(template) : captured(code, /\bslots\.(\w+)/g);
