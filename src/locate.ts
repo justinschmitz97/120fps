@@ -108,15 +108,17 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
   const whole = new RegExp(`(?<!as |[.\\w])${names[0]}\\b(?!\\.)`);
   const source = bundle.sourceOf(at.file);
   if (source.includes(`${names[0]}[`))
-    return `Import the ones you show from "${from}" by name into an object of your own, and look them up in that.`;
+    return `If you only ever show a few from "${from}", import those by name into an object of your own and look them up in that; if any may show up, move that part into a file of its own and load it with ${bundle.framework.words.lazy}.`;
   if (takesAll && whole.test(source))
     return `Import what you use from "${from}" by name: ${names[0]} holds the whole package.`;
   const used = names.join(", ") || `"${from}"`;
   if (existsSync(path.join(packageDirectory(from, path.dirname(at.file)) ?? "", `${names[0]}.js`)))
     return `Import ${used} from a file of its own, like "${from}/${names[0]}": "${from}" always comes whole.`;
   const lazily = `into a file of its own and load that with ${bundle.framework.words.lazy}`;
+  // No component is used by calling a method of it, as `toast.success()` does.
+  const hasMethods = (name: string) => RegExp(`\\b${name}\\.\\w+\\(`).test(source);
   // A component, a hook, or what is called while the file loads.
-  if (names.some((name) => /^(use)?[A-Z]/.test(name) || new RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
+  if (names.some((name) => (/^(use)?[A-Z]/.test(name) && !hasMethods(name)) || RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
     return `This needs ${used} to show up, so move the part with it ${lazily}.`;
   return `Load ${used} once it is needed: with await import("${from}") in a handler or an async function; if rendering needs it, move that part ${lazily}.`;
 }

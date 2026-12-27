@@ -110,7 +110,7 @@ export const vue: Framework = {
     register: (tag) => `const install = (app) => app.component("${tag}", …);`,
     memo: "computed",
     cleanup: "In onUnmounted,",
-    lazy: "defineAsyncComponent(() => import(…))",
+    lazy: "defineAsyncComponent(() => import(…)), which shows nothing until it has loaded",
     once: (name) =>
       `The template calls ${name} on every render: use a computed in its place, for a list one for all rows.`,
   },

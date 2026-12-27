@@ -113,10 +113,12 @@
 - `heavy-import`: place is the import statement, `* as` before others, never
   a type import; cost is its code running once
   - `await import()` in a handler or async function; for rendering, a lazy
-    component in a file of its own
+    component in a file of its own, in React inside `<Suspense>`
     - component, hook, or used while the file loads: lazy component only
+    - capitalized, a method of it called: `await import()` as well
     - several components with an import each from the package: all named
   - `* as` used as a whole: import by name; looked up by variable: own object
+    for the few ever shown, else lazy component
   - package without an import in the project: not reported
   - package has a file of that name: import from it
 - `leak` left by a package: end it by what it offers, else update it

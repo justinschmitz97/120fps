@@ -173,6 +173,10 @@ export default function Card() {
           `import * as z from "big";\nexport default () => <button onClick={async () => {\n  document.title = z.object();\n}}>Save</button>;\n`,
           [["heavy-import", 'from "big"', /→ Load z once it is needed: with await import\("big"\)/]],
         ],
+        Called: [
+          `import { Table } from "big";\nexport default () => <button onClick={() => {\n  document.title = String(Table.call(null));\n}}>Save</button>;\n`,
+          [["heavy-import", 'from "big"', /→ Load Table once it is needed: with await import\("big"\)/]],
+        ],
         Loading: [
           `import {\n  Table,\n} from "big";\nexport const width = Table();\nexport default () => <p>{width}</p>;\n`,
           [["heavy-import", 'from "big"', /→ This needs Table to show up, so move the part with it/]],
@@ -187,7 +191,7 @@ export default function Card() {
         ],
         Lookup: [
           `import * as z from "big";\nexport default ({ name = "object" }) => <p>{String(z[name])}</p>;\n`,
-          [["heavy-import", 'from "big"', /→ Import the ones you show from "big" by name into an object/]],
+          [["heavy-import", 'from "big"', /→ If you only ever show a few from "big", import those by name into an object/]],
         ],
       },
     ));
