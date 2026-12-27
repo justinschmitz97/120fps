@@ -14,7 +14,7 @@ export interface Framework {
   id: string;
   /** As messages write it. */
   name: string;
-  /** An import of one or a dependency names the framework; the first has to be installed. */
+  /** An import of one or a dependency names the framework, see `SAYS_NOTHING`; the first has to be installed. */
   packages: [string, ...string[]];
   /** The first major version of that package which works here. */
   oldest?: number;

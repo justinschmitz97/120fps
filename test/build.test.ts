@@ -544,7 +544,14 @@ export const compile = async (css, { base, customCssResolver }) => {
       vueOptions: [
         {
           ...VUE,
-          "src/Card.js": `import { h, onMounted } from "vue";
+          ...installed("charts", 'throw new Error("loaded for another export");', {
+            type: "module",
+            exports: "./index.js",
+            sideEffects: false,
+          }),
+          "src/Card.js": `import * as charts from "charts";
+import { h, onMounted } from "vue";
+export const Chart = () => h(charts.Chart);
 export default {
   props: { title: { type: String, required: true } },
   setup: (props) => onMounted(() => { if (!props.title) throw new Error("no title"); }),
@@ -709,6 +716,28 @@ import css from "data-text:./card.css";`,
           "Wrapped in providers from ../../120fps.setup.tsx.",
         ],
         vueByFile: [{ ...react(), "src/Card.vue": vueCard("1", 1) }, "pass"],
+        reactByDependency: [
+          {
+            ...react(),
+            "node_modules/svelte/package.json": '{ "type": "module", "exports": { "./store": "./store.js" } }',
+            "node_modules/svelte/store.js": "export const get = (value) => value;\n",
+            "src/Card.jsx": `// Taken from "lit".
+import { get } from "svelte/store";
+const code = 'import { ref } from "vue";';
+export default () => <p>{get(code)}</p>;
+`,
+          },
+          "pass",
+        ],
+        reactInNuxt: [
+          {
+            ...react({ vue: "*", nuxt: "*" }),
+            "nuxt.config.ts": 'export default defineNuxtConfig({ css: ["~/assets/main.css"] });\n',
+            "src/assets/main.css": ".card { color: rgb(1, 2, 3) }",
+            "src/Card.jsx": card(styled("color"), "rgb(1, 2, 3)"),
+          },
+          "pass",
+        ],
         folders: [
           {
             ...react(),

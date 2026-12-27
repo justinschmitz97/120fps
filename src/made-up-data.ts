@@ -54,7 +54,8 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
   );
   return [
     silent(imports.join("\n"), "(node) => node"),
-    ...(hasStore ? [redux] : []),
+    // Its code is written with React.
+    ...(hasStore && /\bReact\b/.test(project.framework.imports) ? [redux] : []),
     ...contexts.map(({ name, from, value }, index) => ({
       ...silent(
         `import { ${path.isAbsolute(from) ? exposed(name) : name} as __context${index} } from ${JSON.stringify(from)};`,

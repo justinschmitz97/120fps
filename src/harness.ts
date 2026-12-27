@@ -184,10 +184,13 @@ function entrySource(input: BundleInput, styleCount: number): string {
   const { id, imports, given } = project.framework;
   const providers = allProviders(input);
   const parts = Object.entries({ module: file, setup, stories, sidecar }).filter(([, target]) => target);
+  const name = JSON.stringify(exportName);
   const fields = [
     given(project),
-    ...parts.map(([part]) => part),
-    `exportName: ${JSON.stringify(exportName)}`,
+    // Without JSX, runtimes need no more than the component, and the bundle leaves out what only other exports use.
+    project.framework.h && !isMarkup(file) ? `module: { default: module[${name}] ?? module.default }` : "module",
+    ...parts.slice(1).map(([part]) => part),
+    `exportName: ${name}`,
     `libraries: { ${libraries.map((library, index) => `${source(library)}: library${index}`).join(", ")} }`,
     `providers: [${providers.map(({ wrap }) => wrap).join()}]`,
   ];

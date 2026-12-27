@@ -4,7 +4,7 @@ import ts = require("typescript");
 import { moduleEndings } from "./component-files.js";
 import { ancestors, captured, firstExisting, nearest } from "./files.js";
 import { FRAMEWORKS, type Framework } from "./frameworks/index.js";
-import { packageDirectory, readPackage } from "./packages.js";
+import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 /** What 120fps knows by name only. */
@@ -57,12 +57,29 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
   const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const imported = captured(source, /(?:\bfrom\s+["']|@jsxImportSource\s+)((?:@[\w-]+\/)?[\w-]+)/g);
-  const named = imported.find((name) => names.includes(name)) ?? names.find((name) => name in dependencies) ?? "react";
+  const named =
+    importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name)) ??
+    names.find((name) => name in dependencies) ??
+    "react";
   // Through an alias, React's imports lead to Preact.
   const isPreact = named === "react" && "preact" in dependencies && !("react" in dependencies);
   const own = isPreact ? "preact" : named;
   return FRAMEWORKS.find(({ packages }) => packages.includes(own)) ?? OTHERS[own] ?? own;
+}
+
+/** Svelte's components are all in `.svelte`, and any file of a Nuxt app may import from it. */
+const SAYS_NOTHING = /^(svelte|nuxt)$/;
+
+/** The packages, without what strings and comments say. */
+function importedBy(file: string, source: string): string[] {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const code = tree.statements.find((statement) => !ts.isExpressionStatement(statement));
+  const head = source.slice(0, code?.getStart(tree));
+  const specifiers = tree.statements.flatMap((statement) => {
+    const from = ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement);
+    return from && statement.moduleSpecifier ? [(statement.moduleSpecifier as ts.StringLiteral).text] : [];
+  });
+  return [...captured(head, /@jsxImportSource\s+([@\w/-]+)/g), ...specifiers].map(packageNameOf);
 }
 
 export const setupName = ({ framework }: Pick<Project, "framework">) => `120fps.setup.${framework.h ? "ts" : "tsx"}`;

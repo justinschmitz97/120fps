@@ -6,8 +6,8 @@
 - workspace root: topmost `package.json`, no higher than repo's `.git`
 - framework, first match:
   - extension `.vue`, `.svelte`, `.astro`
-  - first import from `react`, `preact`, `vue`, `solid-js`, `lit` |
-    `@jsxImportSource`
+  - `@jsxImportSource` | first import from `react`, `preact`, `vue`,
+    `solid-js`, `lit`, `@angular/core`; not in strings and comments
   - dependencies: `react`, then `vue` | `nuxt`, then `preact`, then others
   - none: React
 - Solid, Svelte, Astro, Angular, Lit: `skip`, names library
