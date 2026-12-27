@@ -23,20 +23,32 @@ export default (phase, { defaultConfig }) => ({
   ...defaultConfig,
   env: { FROM_CONFIG: phase + " " + process.env.ONLY_IN_DOTENV },
   basePath: "/docs",
+  compiler: { define: { DEFINED: "by the compiler" } },
   turbopack: { resolveAlias: { "turbo-alias": "./src/turbo.js" } },
   webpack(config) {
     new webpack.Compiler().run();
     config.resolve.alias["webpack-alias"] = "./src/webpack.js";
+    config.resolve.modules.push("src/shared");
     config.module.rules.push({ use: "raw-loader" });
     return config;
   },
 });`,
           "src/turbo.js": `export default "by turbopack";`,
           "src/webpack.js": `export default "by webpack";`,
+          "src/shared/name.js": `export default "by its folder";`,
+          "src/shared/react.js": "",
           "src/Card.jsx": card(
-            "[a, b, process.env.FROM_CONFIG, process.env.NEXT_PUBLIC_VERSION, import.meta.env.BUN_PUBLIC_A]",
-            ["by turbopack", "by webpack", "phase-production-build from-dotenv", "by the config", "from-bun"],
-            `import a from "turbo-alias"; import b from "webpack-alias";`,
+            "[a, b, c, DEFINED, process.env.FROM_CONFIG, process.env.NEXT_PUBLIC_VERSION, import.meta.env.BUN_PUBLIC_A]",
+            [
+              "by turbopack",
+              "by webpack",
+              "by its folder",
+              "by the compiler",
+              "phase-production-build from-dotenv",
+              "by the config",
+              "from-bun",
+            ],
+            `import a from "turbo-alias"; import b from "webpack-alias"; import c from "name";`,
           ),
         },
         "pass",
@@ -133,7 +145,10 @@ export default (phase, { defaultConfig }) => ({
         {
           ...react({}, { alias: { "parcel-alias": "./src/target.js" }, babel: { plugins: ["macros"] } }),
           "webpack.config.js": `module.exports = (env, { mode }) => ({
-  module: { rules: [{ use: ["babel-loader", "yaml-loader"] }] },
+  module: { rules: [
+    { use: ["babel-loader", "yaml-loader?a"] },
+    { oneOf: [{ use: { loader: __dirname + "/loaders/texts.js", options: { use: "x" } } }] },
+  ] },
   resolve: { alias: { target$: "./src/exact.js" } },
   source: { define: { __RSBUILD__: '"by rsbuild"' } },
   tools: { swc: {} },
@@ -152,7 +167,16 @@ export default (phase, { defaultConfig }) => ({
         },
         "pass",
         "Built without babel.plugins of package.json.",
-        "Built without yaml-loader, tools.swc, SUM of webpack.config.js.",
+        "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
+      ],
+      craco: [
+        {
+          ...react(),
+          "craco.config.js": `const define = (definitions) => ({ definitions });
+module.exports = { webpack: { plugins: { add: [define({ FIRST: 1 }), [define({ SECOND: 2 }), "append"]] } } };`,
+          "src/Card.jsx": card("[FIRST, SECOND]", [1, 2]),
+        },
+        "pass",
       ],
       olderVite: [
         {
@@ -388,7 +412,12 @@ export const compile = async (css, { base, customCssResolver }) => {
       failingConfig: [
         { ...react(), "postcss.config.mjs": `throw new Error("no colors");`, "src/Card.jsx": PLAIN },
         "error",
-        expect.stringContaining("postcss.config.mjs fails: no colors"),
+        expect.stringContaining("postcss.config.mjs fails: no colors → Correct postcss.config.mjs"),
+      ],
+      brokenConfig: [
+        { ...react(), ".postcssrc.json": "{", "src/card.css": "", "src/Card.jsx": `import "./card.css";\n${PLAIN}` },
+        "error",
+        expect.stringMatching(/^\.postcssrc\.json fails: .*→ Correct \.postcssrc\.json/),
       ],
       missingImport: [
         {
@@ -420,6 +449,31 @@ export const compile = async (css, { base, customCssResolver }) => {
         },
         "pass",
         "This package loads no global stylesheet. Import the one of your app in 120fps.setup.tsx.",
+      ],
+      sheetOfApp: [
+        {
+          "package.json": "{}",
+          "ui/package.json": JSON.stringify({ name: "@acme/ui", peerDependencies: { react: "*", tailwindcss: "*" } }),
+          "ui/src/styles.css": "p { margin: 0 }",
+          "ui/Card.jsx": card(styled("color"), "rgb(1, 2, 3)"),
+          "tools/package.json": manifest({ "@acme/ui": "*" }),
+          "web/package.json": manifest({ "@acme/ui": "*", react: "*" }),
+          "web/src/main.jsx": `import "./index.css";`,
+          "web/src/index.css": "/* tailwind */ .card { color: rgb(1, 2, 3) }",
+        },
+        "pass",
+        "Styled like web, which uses this package.",
+      ],
+      brokenSheetOfApp: [
+        {
+          "package.json": "{}",
+          "ui/package.json": JSON.stringify({ name: "@acme/ui", peerDependencies: { react: "*" } }),
+          "ui/Card.jsx": PLAIN,
+          "web/package.json": manifest({ "@acme/ui": "*", react: "*" }),
+          "web/src/main.jsx": `import "./index.css";`,
+          "web/src/index.css": `@import "@/gone.css";`,
+        },
+        "pass",
       ],
       ownSheet: [
         {
@@ -643,9 +697,13 @@ import css from "data-text:./card.css";`,
         expect.stringContaining("No plugin of this build reads src/data.yaml."),
       ],
       native: [
-        { ...react(), "src/Card.jsx": `import { View } from "react-native"; export default () => <View />;` },
+        {
+          ...react(),
+          "src/[id].js": `import { View } from "react-native"; export default View;`,
+          "src/Card.jsx": `export { default } from "./[id]";`,
+        },
         "skip",
-        expect.stringContaining("Card.jsx uses React Native"),
+        expect.stringMatching(/^\[id\]\.js uses React Native/),
       ],
       syntax: [
         { ...react({}, { babel: { plugins: ["macros"] } }), "Card.jsx": "export default () => <p>{</p>;\n" },
@@ -690,6 +748,7 @@ import css from "data-text:./card.css";`,
       symlinkSync(path.join(root, target), path.join(root, name), "junction");
     };
     link("unbuilt/node_modules/@acme/ui", "unbuilt/packages/ui");
+    link("unbuiltSheet/node_modules/@acme/ui", "unbuiltSheet/packages/ui");
     link("unbuiltScript/node_modules/@acme/lib", "unbuiltScript/packages/lib");
     write(root, { "movedAway/packages/moved/package.json": "{}" });
     link("movedAway/node_modules/@acme/moved", "movedAway/packages/moved");
@@ -777,6 +836,16 @@ import css from "data-text:./card.css";`,
           },
           "error",
           expect.stringContaining("→ Build that package first, in packages/ui: npm run build"),
+        ],
+        unbuiltSheet: [
+          {
+            ...MISSING,
+            "packages/ui/package.json": JSON.stringify({ scripts: { build: "sass" } }),
+            "src/main.jsx": `import "@acme/ui/theme.css";`,
+            "src/Card.jsx": PLAIN,
+          },
+          "pass",
+          "Measured without @acme/ui/theme.css, which does not resolve. Build that package first, in packages/ui: pnpm run build",
         ],
         unbuiltScript: [
           {

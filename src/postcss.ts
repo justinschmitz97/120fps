@@ -3,9 +3,14 @@ import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { firstExisting, nearest, posix } from "./files.js";
 import { importFile, importPackage, packageDirectory, readPackage } from "./packages.js";
-import type { BundleInput, Overlay, Project } from "./types.js";
+import { UserError, type BundleInput, type Overlay, type Project } from "./types.js";
 
 const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.${ext}`);
+
+export function brokenConfig(file: string, reason: string): UserError {
+  const name = path.basename(file);
+  return new UserError(`${name} fails: ${reason}`, { kind: "build", fix: `Correct ${name}, then measure again.` });
+}
 
 /** Next.js accepts plugin names as strings, which Vite's own loader rejects; so the config is read here. */
 export async function loadPostcss({ project, overlay }: BundleInput): Promise<{ plugins: any[] } | undefined> {
@@ -13,7 +18,7 @@ export async function loadPostcss({ project, overlay }: BundleInput): Promise<{ 
   if (!file) return;
   const config = await importFile(file)
     .then((exported) => (typeof exported === "function" ? exported({ env: "production" }) : exported))
-    .catch((error) => Promise.reject(new Error(`${path.basename(file)} fails: ${error.message}`)));
+    .catch((error) => Promise.reject(brokenConfig(file, error.message)));
   const entries: unknown[] = Array.isArray(config.plugins)
     ? config.plugins
     : Object.entries(config.plugins ?? {}).filter(([, options]) => options !== false);
@@ -78,19 +83,25 @@ const TAILWIND = /@import\s+["']tailwindcss|@(tailwind|theme|apply|utility|refer
 const compiled = new WeakMap<Project, Map<string, Promise<string | undefined>>>();
 
 /** Tailwind 4, wherever the project sets it up. As a PostCSS plugin it would come after Vite's import step, which drops every `@import` below other rules. */
-export function tailwindPlugin({ project, overlay }: BundleInput, notes: string[]): Plugin | undefined {
+export function tailwindPlugin(
+  { project, overlay }: BundleInput,
+  notes: string[],
+  app = project.root,
+): Plugin | undefined {
   const { root } = project;
   const sheets = compiled.get(project) ?? new Map<string, Promise<string | undefined>>();
   compiled.set(project, sheets);
-  const tailwind = packageDirectory("tailwindcss", root);
+  const find = (name: string) => packageDirectory(name, root) ?? packageDirectory(name, app);
+  const tailwind = find("tailwindcss");
   if (!tailwind || Number.parseInt(readPackage(tailwind).version) < 4) return;
+  const host = find("@tailwindcss/postcss") ?? find("@tailwindcss/vite") ?? root;
   return {
     name: "120fps:tailwind",
     enforce: "pre",
     async transform(css, id) {
       if (!SHEET.test(id) || !TAILWIND.test(css)) return null;
       const key = [!!overlay, id, css].join("\0");
-      const sheet = sheets.get(key) ?? compileSheet(css, id, root, overlay, (...asked) => this.resolve(...asked));
+      const sheet = sheets.get(key) ?? compileSheet(css, id, root, host, overlay, (...asked) => this.resolve(...asked));
       sheets.set(key, sheet);
       const code = await sheet;
       if (code !== undefined) return { code, map: null };
@@ -105,13 +116,11 @@ async function compileSheet(
   css: string,
   id: string,
   root: string,
+  host: string,
   overlay: Overlay | undefined,
   resolve: Rollup.PluginContext["resolve"],
 ) {
-  const host = ["postcss", "vite"].map((name) => packageDirectory(`@tailwindcss/${name}`, root)).find(Boolean);
-  const [node, oxide] = await Promise.all(
-    ["node", "oxide"].map((name) => importPackage(`@tailwindcss/${name}`, host ?? root)),
-  );
+  const [node, oxide] = await Promise.all(["node", "oxide"].map((name) => importPackage(`@tailwindcss/${name}`, host)));
   if (!node || !oxide) return;
   const compiler = await node.compile(css, {
     base: path.dirname(id),

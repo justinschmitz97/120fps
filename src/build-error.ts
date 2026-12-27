@@ -1,8 +1,9 @@
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { markupEndings } from "./component-files.js";
-import { contentOf, filesIn, firstExisting, pathIn, pathOf, posix } from "./files.js";
+import { contentOf, filesIn, firstExisting, foldersUpTo, pathIn, pathOf, posix } from "./files.js";
 import { installing, packageNameOf } from "./packages.js";
+import { brokenConfig } from "./postcss.js";
 import { mappedPaths } from "./project.js";
 import { UserError, type BundleInput, type Location, type Project } from "./types.js";
 import { closest } from "./typos.js";
@@ -24,11 +25,14 @@ export function reasonOf(error: unknown, { root }: Project): string {
     .map((line) => line.trim());
   const reason = lines.find((line) => line && !NO_REASON.test(line)) ?? "";
   // The importer is a copy of the config that Vite deletes, under another name in every run.
-  return reason
-    .replace(/^((\w*Error: )|\[[^\]]+\]\s*)+/, "")
-    .replace(/ imported from .*\.timestamp-.*$/, "")
-    .replaceAll(root + path.sep, "")
-    .replaceAll(`${posix(root)}/`, "");
+  return (
+    reason
+      // What a tool puts in front, and no file like `[id].tsx`.
+      .replace(/^((\w*Error: )|\[[^\]]+\](\s+|$))+/, "")
+      .replace(/ imported from .*\.timestamp-.*$/, "")
+      .replaceAll(root + path.sep, "")
+      .replaceAll(`${posix(root)}/`, "")
+  );
 }
 
 /** The first line of the file that has one of these texts, or 0. */
@@ -100,6 +104,11 @@ function explainText(text: string, { project, file }: BundleInput): UserError | 
     text.match(/find stylesheet to import[^]*?["']([^"'\n]+)["'][^]*?\n +(\S.*\.s[ac]ss) \d/) ??
     [];
   if (missing) return unresolvedImport(missing, [path.resolve(importer)], project);
+  const [, wrong] = text.match(/Failed to load PostCSS config [^]*?\): (?:\[\w+\] )?(.+)/) ?? [];
+  const configs = foldersUpTo(project.workspace, project.root).flatMap((folder) =>
+    filesIn(folder, "{.postcssrc*,package.json}"),
+  );
+  if (wrong && configs[0]) return brokenConfig(configs[0], wrong);
   const [, command, written = ""] = text.match(/Command failed: (.+)([^]*?)(?=\n +at |$)/) ?? [];
   if (!command) return;
   // The reason comes last; cmd.exe needs two lines for it.

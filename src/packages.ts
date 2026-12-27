@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { managerIn } from "./command.js";
-import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
+import { ancestors, contentOf, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
 import { jsonError } from "./program.js";
 import { UserError, type Project } from "./types.js";
 
@@ -30,7 +30,8 @@ export function checkInstalled(project: Project): void {
       kind: "setup",
       fix: "Put nodeLinker: node-modules into .yarnrc.yml and run: yarn install",
     });
-  throw new UserError(`${name} is not installed in this project.`, { kind: "setup", ...installing(name, project) });
+  const folder = posix(path.relative(project.workspace, project.root)) || "this project";
+  throw new UserError(`${name} is not installed in ${folder}.`, { kind: "setup", ...installing(name, project) });
 }
 
 /** How to get a missing package. A folder or package of the repository never comes from the registry. */
@@ -52,23 +53,41 @@ export function installing(specifier: string, project: Project, importer = proje
   const broken = links.find((one) => lstatSync(one, { throwIfNoEntry: false }) && !existsSync(one));
   if (broken) return { fix: `Restore ${inWorkspace(path.resolve(broken, "..", readlinkSync(broken)))}, its folder.` };
   if (name in dependencies) return { fix: `Run: ${manager} install` };
-  const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
-  const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
+  const sibling = foldersWith(name, workspace).find((folder) => readPackage(folder).name === name);
   if (sibling) return { fix: `List ${inWorkspace(sibling)} in package.json, then run: ${manager} install` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
   return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run: ${manager} add ${name}` } : {};
 }
 
+/** Packages of the repository that have a name or list a package of this name. */
+export const foldersWith = (name: string, workspace: string): string[] =>
+  filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules")
+    // Templates may be no valid JSON.
+    .filter((file) => contentOf(file)?.includes(`"${name}"`))
+    .map((file) => path.dirname(file));
+
 const WRITES_FILES = /^(generate$|ready$|prepare$|build:|compile|bundle)/;
 
 /** Works for packages whose `exports` hide package.json, and for those pnpm keeps out of node_modules. */
 export function packageDirectory(name: string, from: string): string | undefined {
+  if (process.versions.pnp) return pnpDirectory(name, from);
   const found = ancestors(from)
     .flatMap((directory) =>
       ["", ".pnpm/node_modules"].map((hidden) => path.join(directory, "node_modules", hidden, name)),
     )
     .find((directory) => existsSync(path.join(directory, "package.json")));
   return found && realpathSync(found);
+}
+
+/** Under Yarn Plug'n'Play packages stay in zip files, which Node can read once Yarn has started it. */
+function pnpDirectory(name: string, from: string): string | undefined {
+  const { resolveToUnqualified } = createRequire(import.meta.url)("pnpapi");
+  try {
+    return resolveToUnqualified(name, `${from}/`) ?? undefined;
+  } catch {
+    // Not among the dependencies of the package at `from`.
+    return;
+  }
 }
 
 export function packageEntry(directory: string): string {

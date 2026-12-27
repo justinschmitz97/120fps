@@ -6,7 +6,7 @@ import ts = require("typescript");
 import type { Plugin, UserConfig } from "vite";
 import { captured, contentOf } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
+import { moduleAliases, nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
 import { importFile, readPackage } from "./packages.js";
 import { nodesIn, parseText } from "./syntax.js";
@@ -102,12 +102,14 @@ async function bundlerSettings(project: Project, notes: string[]): Promise<OwnCo
   const given = file && (await importFile(path.join(root, file)));
   const called = typeof given === "function" ? await given({ production: true }, { mode: "production" }) : given;
   const { module, plugins = [], resolve, source, tools, webpack } = [called].flat()[0] || {};
-  const defined = flatten({ ...source?.define, ...Object.assign({}, ...plugins.map(definitionsOf)) });
+  // Craco takes a list, or one to `add`, whose entries may be lists of a plugin and its place.
+  const added = [webpack?.plugins?.add ?? webpack?.plugins ?? []].flat(2);
+  const defined = flatten({ ...source?.define, ...Object.assign({}, ...[...plugins, ...added].map(definitionsOf)) });
   // Vite takes no other expressions.
   const isPlain = ([name, code]: [string, string]) =>
     /^[\w$.]+$/.test(name) && /^([\w$.]+|"([^"\\]|\\.)*"|[[{][^]*)$/.test(code);
   const leftOut = [
-    ...otherLoaders(module?.rules),
+    ...otherLoaders(module?.rules, root),
     ...Object.keys(tools ?? {}).map((name) => `tools.${name}`),
     ...defined.flatMap((one) => (isPlain(one) ? [] : one[0])),
   ];
@@ -115,7 +117,7 @@ async function bundlerSettings(project: Project, notes: string[]): Promise<OwnCo
   // Parcel reads them from package.json, and Craco has webpack's in a field of their own.
   const alias = { ...manifestOf(project).alias, ...source?.alias, ...webpack?.alias, ...resolve?.alias };
   return {
-    resolve: { alias: toAliases(alias, root) },
+    resolve: { alias: [...toAliases(alias, root), ...moduleAliases(resolve?.modules, root)] },
     define: Object.fromEntries(defined.filter((one) => isPlain(one) && one[0] !== "process.env.NODE_ENV")),
   };
 }

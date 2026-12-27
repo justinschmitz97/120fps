@@ -124,14 +124,15 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       "both/package.json": manifest({ react: "*", preact: "*" }),
       "both/Hook.tsx": `import { useState } from "preact/hooks";\n${COMPONENT}`,
       "both/Pragma.tsx": `/** @jsxImportSource preact */\n${COMPONENT}`,
-      "small/package.json": manifest({ preact: "*" }),
-      "small/Alias.tsx": `import { useState } from "react";\n${COMPONENT}`,
+      "small/package.json": "{}",
+      "small/app/package.json": manifest({ preact: "*" }),
+      "small/app/Alias.tsx": `import { useState } from "react";\n${COMPONENT}`,
     });
-    const forPreact = ["both/Hook.tsx", "both/Pragma.tsx", "small/Alias.tsx"];
+    const forPreact = ["both/Hook.tsx", "both/Pragma.tsx"];
     const [without, archived, { reports, output }] = await Promise.all([
       measure(outside, "Card.vue"),
       measure(tempDir({ "package.json": "{}", ".pnp.cjs": "", "Card.vue": "" }, OUTSIDE), "Card.vue"),
-      measure(root, "old/Card.vue", "docs/Go.tsx", ...forPreact),
+      measure(root, "old/Card.vue", "docs/Go.tsx", ...forPreact, "small/app/Alias.tsx"),
     ]);
     const said = [without, archived].map(({ reports: [report] }) => report!.error!.message);
     expect(said).toEqual([expect.stringMatching("vue is not installed"), expect.stringMatching("Yarn Plug'n'Play")]);
@@ -139,6 +140,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       { error: { message: expect.stringContaining("has Vue 2.7.16") } },
       { error: { kind: "setup", message: "@docusaurus/core is not installed in this project." } },
       ...forPreact.map((file) => ({ file, error: { message: "preact is not installed in this project." } })),
+      { error: { message: "preact is not installed in app." } },
     ]);
     expect(reports[1]!.error!.fix).toMatch(/^Run: pnpm install\nThis is about this machine/);
   });

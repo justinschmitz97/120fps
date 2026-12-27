@@ -51,25 +51,28 @@
   - config: `webpack.config`, `rspack.config`, `rsbuild.config`, `craco.config`,
     object | function
   - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco
-  - `DefinePlugin`, `EnvironmentPlugin`, `source.define`: applied; other values
-    than literals, names and objects: named in note
+  - `resolve.modules`: what lies in these folders; behind `node_modules` in the
+    list: only if no package has the name
+  - `DefinePlugin`, `EnvironmentPlugin`, also of Craco's `webpack.plugins`,
+    `source.define`: applied; other values than literals, names and objects:
+    named in note
   - `alias` of `package.json` (Parcel)
   - import with nothing but types: dropped, also under `verbatimModuleSyntax`
   - `react-native-web` in dependencies: used for `react-native`
     - `.web.*` files first
     - not in dependencies, file imports `react-native`: `skip`
   - React Compiler when Babel, bundler or Expo config turns it on
-  - loaders of webpack config, `tools` of `rsbuild.config`, `plugins` of Babel
-    config: named in note
+  - loaders of webpack config, package or file, unless Vite does the same,
+    `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
 - `next.config`: run once per root, 10 s limit, output dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
   - applied: `env`, `basePath`, `NEXT_PUBLIC_*` it sets in `process.env`,
     `sassOptions` (`additionalData`, include + load paths),
-    `resolveAlias` of Turbopack, `resolve.alias` of `webpack()`
+    `resolveAlias` of Turbopack, `resolve.alias` + `resolve.modules` of
+    `webpack()`, `compiler.define`
   - `reactCompiler`: off unless set, options passed on
-  - named in note: `compiler.styledComponents` | `emotion`
-    | `define`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
+  - named in note: `compiler.styledComponents` | `emotion`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
   - webpack builds that `webpack()` starts by itself: not run
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
@@ -97,6 +100,7 @@
 - example value of `*_URL` that is no address: `https://example.invalid`
 - Parcel: every name of the `.env` files the code reads
 - public names only `.env.development` sets: its values, note names them
+  - other value there than in production, read by the component's files: note
 - names no `.env` file sets: values of `.env.example` | `.sample` | `.template`
   (app and workspace root), in both; note
 - mount fails: once more with made-up values for variables the sources read;
@@ -204,11 +208,15 @@
 - Tailwind 4: compiled before Vite's `@import` step
   - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note
-- package of a workspace without global stylesheet, component with classes and
-  without a stylesheet of its own: note
+- package of a workspace without setup file and without global stylesheet, or
+  with Tailwind that none loads: `.css` files of an app that lists it, with note
+  - they break the build: without them
+  - none, component with classes and without a stylesheet of its own: note
 - stylesheet that is not there, behind an alias too: left out, with note
+  - of a workspace package: folder and command that builds it
   - one a plugin makes up under another name, like `uno.css`: kept
 - stylesheet that does not compile: error, exit 2, `file:line` + cause
+  - PostCSS config that fails, `.postcssrc*` too: named, not the stylesheet
   - undefined Sass variable: named, with `additionalData`
   - package it needs is missing: install command
   - missing font file, remote `@import`: no error
@@ -250,7 +258,7 @@
     - TanStack Router hook without a match: route the component names, loader
       data made up
     - next-intl, react-intl, vue-i18n (also `$t` missing): texts of
-      `{locales,messages,lang,translations}/en…json`, else keys
+      `{locales,messages,lang,translations}/en…json` | `.yml`, else keys
     - Vue: Unhead
   - React: parent component named by error, props made up from its types
     - hook that is `null`: `useCart` → `CartProvider`
