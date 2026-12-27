@@ -591,7 +591,7 @@ export default function Spinner() {
     ]);
     expect(given).toEqual({ title: "Title" });
     const budgets = new Set(metrics.map(({ kind, budget }) => `${kind} ${budget}`));
-    expect([...budgets]).toEqual(["mount 50", "update 16", "interaction 100"]);
+    expect([...budgets]).toEqual(["mount 50", "update 8", "interaction 100"]);
   });
 
   it("tries the main button first and look-alikes last, and times nothing that has no effect", async () => {

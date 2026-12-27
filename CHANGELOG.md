@@ -11,7 +11,7 @@ and some file names of 0.8 changed.
 - CI: replace `--save-baseline`, `--check` and `--budget` with
   `npx 120fps --vs origin/<target branch>` on a checkout with full history;
   delete `120fps-baseline.json`
-- `--budget` now takes limits: `--budget mount=50,update=16,interaction=100`
+- `--budget` now takes limits: `--budget mount=50,update=8,interaction=100`
 - `120fps.config.json` and `--threshold-*` → `--budget`; the limits hold for
   every component of a run
 - `--compare <ref>` → `--vs <ref>`

@@ -1,5 +1,5 @@
-/** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 60 fps, and what users still feel as instant. */
-export const DEFAULT_BUDGETS = { mount: 50, update: 16, interaction: 100 };
+/** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 120 fps, and what users still feel as instant. */
+export const DEFAULT_BUDGETS = { mount: 50, update: 8, interaction: 100 };
 
 export type Budgets = typeof DEFAULT_BUDGETS;
 

@@ -37,7 +37,7 @@ A component takes about 4 s on a developer machine, 9 of 10 under 15 s; with
 - `--json`: full report
 - `--init`: writes `Table.120fps.tsx` with editable props
 - `--budget <list>`: ms limits for every component, default
-  `mount=50,update=16,interaction=100`; with `--vs` the defaults only count for
+  `mount=50,update=8,interaction=100`; with `--vs` the defaults only count for
   new components and controls
 - `-v`, `--version`, `-h`, `--help`
 
