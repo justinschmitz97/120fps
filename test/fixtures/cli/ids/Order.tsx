@@ -3,29 +3,29 @@ function busy(ms: number) {
 }
 
 function sumAll() {
-  const end = busy(200);
+  const end = busy(50);
   while (performance.now() < end);
   return 1;
 }
 
 function sumSome() {
-  const end = busy(70);
+  const end = busy(18);
   while (performance.now() < end);
   return 2;
 }
 
 function exportAll() {
-  const end = busy(300);
+  const end = busy(75);
   while (performance.now() < end);
 }
 
 function printAll() {
-  const end = busy(150);
+  const end = busy(38);
   while (performance.now() < end);
 }
 
 function showHelp() {
-  const end = busy(10);
+  const end = busy(3);
   while (performance.now() < end);
 }
 

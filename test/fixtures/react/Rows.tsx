@@ -3,7 +3,7 @@ import { useState } from "react";
 const ROWS = Array.from({ length: 30 }, (_, id) => ({ id, name: `Row ${id}` }));
 
 function Row({ name }: { name: string }) {
-  const end = performance.now() + 4;
+  const end = performance.now() + 1;
   while (performance.now() < end);
   return <li>{name}</li>;
 }

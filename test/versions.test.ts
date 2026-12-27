@@ -1,0 +1,263 @@
+import { rmSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { react } from "./apps.js";
+import {
+  byName,
+  causes,
+  commitAll,
+  git,
+  installed,
+  manifest,
+  measure,
+  preload,
+  reportsOf,
+  run,
+  tempDir,
+  write,
+  type Files,
+} from "./files.js";
+
+/** What is said about both versions of these files, by the name of the component. */
+async function compare(before: Files, after: Files, ...args: string[]) {
+  const root = tempDir({ ...react(), ...before });
+  commitAll(root);
+  write(root, after);
+  const files = Object.keys(before).filter((file) => /\b[A-Z]\w+\.tsx$/.test(file) && !file.includes("Part"));
+  const { code, reports, output } = await measure(root, ...files, "--vs", "HEAD", ...args);
+  const statuses = (file: string) =>
+    reports.find((one) => one.file === file)!.findings.map(({ status, title }) => `${status}: ${title}`);
+  return { code, output, statuses, of: (file: string) => reports.find((one) => one.file === file)! };
+}
+
+describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
+  it("fails for a slow function that was added, and names the edit that makes other code cost more", async () => {
+    const card = (call: string) =>
+      `${call ? "function shout(text) {\n  const end = performance.now() + 40;\n  while (performance.now() < end);\n  return text;\n}\n" : ""}export default ({ title }: { title: string }) => <h2>{${call || "title"}}</h2>;\n`;
+    const list = (steps: number) =>
+      `import { Part } from "./Part";\n\nexport default function List() {\n  return <Part steps={${steps}} />;\n}\n`;
+    const props = (names: string, text: string, rest = "") =>
+      `export default function Props({ ${names} }: { ${text}: string${rest && "; tags?: string[]"} }) {\n${rest}  return <h2>{${text}}</h2>;\n}\n`;
+    const slow = "  if (tags) for (const end = performance.now() + 15; performance.now() < end; );\n";
+    const { code, output, of } = await compare(
+      {
+        "Card.tsx": card(""),
+        "List.tsx": list(1),
+        "Part.tsx": `export function Part({ steps }: { steps: number }) {\n  let sum = 0;\n  for (let step = 0; step < steps; step++) sum += Math.sqrt(step);\n  return <p>{String(sum > 0)}</p>;\n}\n`,
+        "Props.tsx": props("title", "title"),
+      },
+      { "Card.tsx": card("shout(title)"), "List.tsx": list(1e7), "Props.tsx": props("heading, tags", "heading", slow) },
+    );
+    expect(of("Card.tsx").verdict, output).toBe("fail");
+    expect(of("Card.tsx").metrics[0]).toMatchObject({ name: "mount", change: "slower" });
+    expect(of("Card.tsx").findings[0]).toMatchObject({
+      id: "hot-function",
+      status: "new",
+      at: { file: "Card.tsx", line: 3 },
+    });
+    expect(of("List.tsx").findings[0], output).toMatchObject({
+      status: "worse",
+      edited: [{ file: "List.tsx", line: 4 }],
+      at: { file: "Part.tsx" },
+    });
+    // Both versions get the props of the old one, apart from what the new one cannot do without.
+    expect(Object.keys(of("Props.tsx").given!), output).toEqual(["heading"]);
+    expect(of("Props.tsx").metrics.map(({ change }) => change)).toEqual(["same", "same"]);
+    expect(of("Props.tsx").notes).toEqual(["Not given, since the old version has no such prop: tags."]);
+    expect(code, output).toBe(1);
+  });
+
+  it("knows a control again that was reworded, and holds one in the place of another only against the budget", async () => {
+    const list = (count: number, ms: number, name: string) => `import { useState } from "react";
+export default function List() {
+  const [sum, setSum] = useState(0);
+  const wait = (ms: number) => () => {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+    setSum(sum + 1);
+  };
+  return <p><button onClick={wait(${ms})}>Sort ${count} rows</button><button onClick={wait(${ms + 1})}>${name}</button>{sum}</p>;
+}
+`;
+    const pager = (size: number, name: string) => `import { useState } from "react";
+export default function Pager() {
+  const [size, setSize] = useState(10);
+  return <div><button onClick={() => setSize(${size})}>${name}</button><ol>{Array.from({ length: size }, (_, row) => <li key={row}>{row}</li>)}</ol></div>;
+}
+`;
+    const part = (name: string, tag: string) =>
+      `const ${name} = ({ row }: { row: number }) => { let x = 0; for (let k = 0; k < 30000; k++) x += Math.sqrt(k); return <${tag}>{row} {x > 0}</${tag}>; };\n`;
+    const cells = (row: string, cell: string) =>
+      `import { memo } from "react";\nconst rows = Array.from({ length: 300 }, (_, row) => row);\n${part("Row", "p")}${part("Cell", "b")}const First = ${row};\nconst Second = ${cell};\nexport default () => <div>{rows.map((row) => <First key={row} row={row} />)}{rows.map((row) => <Second key={row} row={row} />)}</div>;\n`;
+    const keys = (key: string) =>
+      `export default () => <ul>{Array.from({ length: 12 }, (_, i) => <li${key}>{i}</li>)}</ul>;\n`;
+    const { output, of } = await compare(
+      {
+        "List.tsx": list(400, 40, "Recalculate"),
+        "Pager.tsx": pager(0, "Hide"),
+        "Cells.tsx": cells("Row", "memo(Cell)"),
+        "server/package.json": manifest({ next: "15", react: "19" }),
+        "server/node_modules/next/package.json": '{ "name": "next", "version": "15.0.0" }',
+        "server/app/Menu.tsx": keys(" key={i}"),
+      },
+      {
+        "List.tsx": list(200, 16, "Compute"),
+        "Pager.tsx": pager(200, "Show all"),
+        "Cells.tsx": cells("memo(Row)", "Cell"),
+        "server/app/Menu.tsx": keys(""),
+      },
+    );
+    expect(of("List.tsx").metrics.slice(2), output).toMatchObject([
+      { name: 'click "Sort 200 rows"', change: "faster" },
+      { name: 'click "Compute"', change: "faster" },
+    ]);
+    const { verdict, metrics } = of("Pager.tsx");
+    expect([verdict, metrics.at(-1)], output).toMatchObject(["pass", { name: 'click "Show all"', before: null }]);
+    // Another component re-renders now, although the update takes as long as before.
+    const { metrics: times, findings } = of("Cells.tsx");
+    expect(
+      times.find(({ name }) => name === "update"),
+      output,
+    ).toMatchObject({ change: "same" });
+    const wasted = findings.filter(({ id }) => id === "wasted-renders");
+    expect(wasted.map(({ status, title }) => `${status} ${title.split(" ")[0]}`)).toEqual(["new Cell"]);
+    // Nothing of a server component renders again, so its list needs no keys.
+    expect(of("server/app/Menu.tsx").findings, output).toEqual([]);
+  });
+
+  it("asks the old version again before it calls a cause new", async () => {
+    // The old one grows in a line on the first look at its page, and faster than that from then on.
+    // It loops more, since Chrome runs a loop faster that was skipped at first.
+    const grows = (isSlow: string, steps: number) => `let wasLong = false, isAgain = false;
+export default function List({ items }: { items: string[] }) {
+  wasLong ||= items.length === 800;
+  isAgain ||= wasLong && items.length < 50;
+  let sum = 0;
+  if (${isSlow}) for (let i = 0; i < items.length * items.length * ${steps}; i++) sum += Math.sqrt(i);
+  return <ul title={String(sum > 0)}>{items.map((item, at) => <li key={at}>{item}</li>)}</ul>;
+}
+`;
+    const { code, output, statuses } = await compare(
+      { "List.tsx": grows("isAgain", 45) },
+      { "List.tsx": grows("true", 30) },
+    );
+    expect(statuses("List.tsx"), output).toEqual([expect.stringMatching(/^remaining: Cost grows faster than `items`/)]);
+    expect(code, output).toBe(0);
+  });
+
+  it("tells what is new from what was there on the same line, in the same step or under another name", async () => {
+    // Work of its own: waiting for a time would be spent in the clock, which is slow in some virtual machines.
+    const code = (sort: string, steps: number, folder: string, onClick: string) =>
+      [
+        `import { useState } from "react";`,
+        `import { useSize } from "./${folder}/useSize";`,
+        `function ${sort}(text: string) { let sum = 0; for (let step = 0; step < ${steps}; step++) sum += Math.sqrt(step); return sum && text; }`,
+        `const fail = (text: string) => { throw new Error(text); };`,
+        "export default function Card() {",
+        "  const [count, setCount] = useState(0);",
+        "  useSize();",
+        `  return <button onMouseDown={() => fail("known")} onClick={() => { setCount(count + 1); ${onClick} }}>{${sort}("Go")}{count}</button>;`,
+        "}\n",
+      ].join("\n");
+    const size = `import { useEffect } from "react";\nexport const useSize = () => useEffect(() => addEventListener("resize", () => {}), []);\n`;
+    const root = tempDir({
+      ...react(),
+      "Card.tsx": code("sortAll", 1.6e7, "hooks", ""),
+      "hooks/useSize.ts": size,
+      // Only a search for all components that a change affects would stumble over it.
+      "other/package.json": "{",
+      "other/label.ts": "export const label = 1;\n",
+    });
+    commitAll(root);
+    rmSync(path.join(root, "hooks"), { recursive: true });
+    write(root, {
+      "Card.tsx": code("sortFast", 8e6, "lib", `fail("added");`),
+      "lib/useSize.ts": size,
+      "other/label.ts": "export const label = 2;\n",
+    });
+    git(root, "add", "-A");
+
+    const { reports } = await measure(root, "Card.tsx", "--vs", "HEAD");
+    expect(reports[0]!.findings.map(({ status, title }) => `${status}: ${title}`).sort()).toEqual([
+      "fixed: sortAll is slow",
+      'new: click "Go0" throws: "added"',
+      "new: sortFast is slow",
+      'remaining: Every mount leaves a "resize" listener behind',
+    ]);
+  });
+
+  it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {
+    const slow =
+      "export default function Slow() {\n  const end = performance.now() + 40;\n  while (performance.now() < end);\n  return <p>slow</p>;\n}\n";
+    const start = `import { useState } from "react";\nexport default function Start() {\n  const [label] = useState(() => {\n    const end = performance.now() + 70;\n    while (performance.now() < end);\n    return "started";\n  });\n  return <p>{label}</p>;\n}\n`;
+    const root = commitAll(
+      tempDir({ ...react(), "Slow.tsx": slow, "Start.tsx": start, "theme.css": "p { color: red }" }),
+    );
+    git(root, "checkout", "-qb", "feature");
+    write(root, { "Slow.tsx": `// Still the same.\n${slow}`, "Start.tsx": `// Still the same.\n${start}` });
+    git(root, "commit", "-qam", "comments");
+    rmSync(path.join(root, "theme.css"));
+    const { code, reports, output } = await measure(root, "--vs", "main", "--budget", "update=5");
+    const failing = reports.map(({ file, verdict, metrics }) => [
+      file,
+      verdict,
+      ...metrics.flatMap(({ fails, name }) => (fails ? name : [])),
+    ]);
+    // Both mounts are far over the default budget, which does not count next to --vs.
+    expect(failing, output).toEqual([
+      ["Slow.tsx", "fail", "update"],
+      ["Start.tsx", "pass"],
+    ]);
+    // Its cause is named, so nobody is sent to measure again.
+    expect(reports[1]!.notes).toContain("Not slower, but still over budget.");
+    expect(reports[1]!.findings.map(({ status }) => status)).toContain("remaining");
+    expect(code, output).toBe(1);
+  });
+
+  it("measures the 5 nearest users of changed code, and fails for what the change breaks, not for what was broken", async () => {
+    const user = `import { label } from "./label";\nexport default () => <p>{label()}</p>;\n`;
+    const blob = "x".repeat(310_000);
+    const root = commitAll(
+      tempDir({
+        ...react({ heavy: "*" }),
+        ...installed(
+          "heavy",
+          `export const blob = ["${blob}"];\nconst end = performance.now() + 60;\nwhile (performance.now() < end);\n`,
+        ),
+        "label.ts": `export const label = (): string => "a";\n`,
+        ...Object.fromEntries([1, 2, 3, 4].map((number) => [`User${number}.tsx`, user])),
+        "Broken.tsx": user.replace("<p>{label()}</p>", '{ throw new Error("no function" + label.name); }'),
+        "far/Last.tsx": `import User from "../User1";\nexport default () => <User />;\n`,
+        "Card.tsx": "export default function Card() {\n  return <h2>Card</h2>;\n}\n",
+      }),
+    );
+    write(root, { "label.ts": `export const label = (): string => (document.title === "x" ? "b" : "a");\n` });
+    // However slow the machine is: after a minute no further user would be started.
+    const slowClock = preload("const now = performance.now.bind(performance); performance.now = () => now() / 20;");
+    const { code, stdout, output } = await run(root, [], slowClock);
+    expect(stdout, output).toContain("note: Measured because it uses code that changed.");
+    expect(stdout, output).toContain("4 components compared with the last commit: 0 fail, 0 error, 4 pass; 2 skipped");
+    expect(stdout, output).toMatch(/SKIP {2}far\/Last\.tsx {2}Uses code that changed\. Only the 5 nearest/);
+    expect(stdout, output).toMatch(/SKIP {2}Broken\.tsx {2}Fails without the change too: "no functionlabel"/);
+    // None of the changed files is a component.
+    expect(code, output).toBe(0);
+    git(root, "commit", "-qam", "label");
+
+    write(root, {
+      "Card.tsx": `import { blob } from "heavy";\n\nexport default function Card() {\n  return <h2 title={blob[0]!.slice(0, 1)}>Card</h2>;\n}\n`,
+      "User1.tsx": user.replace("{label()}", '{((): string => { throw new Error("no label"); })()}'),
+    });
+    const changed = reportsOf(await run(root, ["--json"], slowClock));
+    const said = byName(changed.reports).map(({ file, verdict, error }) => [file, verdict, error?.message]);
+    expect(said, changed.output).toEqual([
+      ["Card.tsx", "fail", undefined],
+      ["far/Last.tsx", "error", '"no label"'],
+      ["User1.tsx", "error", '"no label"'],
+    ]);
+    // Nothing got slower: what the change added fails on its own.
+    const card = changed.reports.find(({ file }) => file === "Card.tsx")!;
+    expect(card.metrics.filter(({ fails }) => fails)).toEqual([]);
+    expect(causes(card)).toEqual(["heavy-import Card.tsx:1"]);
+    expect(changed.code).toBe(1);
+  });
+});

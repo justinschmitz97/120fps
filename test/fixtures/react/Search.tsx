@@ -2,21 +2,17 @@ import { useMemo, useState } from "react";
 
 function matches(query: string): number {
   let hits = 0;
-  for (let index = 0; index < 12_000_000; index++) hits = (hits + Math.sqrt(index + query.length)) % 1_000_003;
+  for (let index = 0; index < 3_000_000; index++) hits = (hits + Math.sqrt(index + query.length)) % 1_000_003;
   return Math.round(hits);
 }
 
 function debounce(run: (value: string) => void, wait: number) {
   let timer: ReturnType<typeof setTimeout>;
-  let last = 0;
   return (value: string) => {
-    const check = () => {
-      const left = wait - (Date.now() - last);
-      if (left > 0) timer = setTimeout(check, left);
-      else run(value);
-    };
-    last = Date.now();
     clearTimeout(timer);
+    const start = Date.now();
+    // Without a clock that jumps ahead along with the timers, the time would not be up.
+    const check = () => Date.now() - start > wait - 10 && run(value);
     timer = setTimeout(check, wait);
   };
 }

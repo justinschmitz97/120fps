@@ -1,0 +1,707 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { react } from "./apps.js";
+import { at, byName, FIXTURES, installed, lineOf, manifest, measure, reasons, shown, tempDir } from "./files.js";
+
+const REACT = path.join(FIXTURES, "react");
+const effect = (work: string) => `import { useEffect } from "react";
+export default function Example() {
+  useEffect(() => void setTimeout(() => { ${work} }), []);
+  return <p>Example</p>;
+}
+`;
+
+describe.concurrent("a page", { timeout: 600_000 }, () => {
+  it("says what is on the page in place of the component its users see", async () => {
+    const root = tempDir({
+      ...react(),
+      "actions.ts": `"use server";\nexport async function save() {\n  return { id: 1 };\n}\n`,
+      "Account.tsx": "export default () => <p>Please sign in to see your account.</p>;\n",
+      "Bare.tsx": "export default () => <div><div /></div>;\n",
+      "Black.tsx": `export default () => <div style={{ background: "#000", height: 9 }} />;\n`,
+      // Nobody waits for more of it, so its request is never seen.
+      "Broken.tsx": `export default function Broken(): string {
+  setTimeout(() => fetch("/late"), 900);
+  throw new Error("no rows");
+}
+`,
+      "Close.tsx": effect("window.close();"),
+      // The path says what a component is there for, and "designs" is no sign-in.
+      "designs/Team.tsx": `export default () => <form><h1>Log in</h1><input type="password" aria-label="Password" /></form>;\n`,
+      "Feed.tsx": `import { Suspense } from "react";
+async function Posts() {
+  await new Promise(() => {});
+  return <ul />;
+}
+export default () => <main><h1>Feed</h1><Suspense fallback={<p>One moment</p>}><div><Posts /></div></Suspense></main>;
+`,
+      "Frame.tsx": `export const Frame = ({ children }: { children?: import("react").ReactNode }) => <div>{children}</div>;
+export const FrameTitle = () => <b>Title</b>;
+export const FrameBody = () => <p>Body</p>;
+`,
+      "Meter.tsx": `import { useEffect, useLayoutEffect, useRef } from "react";
+export default function Meter() {
+  const isOver = useRef(false);
+  const check = () => { if (!isOver.current) throw new Error("goes on without its elements"); };
+  useLayoutEffect(() => () => void scheduler.postTask(check, { priority: "user-blocking" }), []);
+  useEffect(() => () => void (isOver.current = true), []);
+  return <p>Meter</p>;
+}
+`,
+      "Go.tsx": effect(`location.assign("/login");`),
+      "Late.tsx": `import { lazy } from "react";
+const Rows = lazy(async () => {
+  await new Promise((done) => setTimeout(done, 600));
+  return { default: () => <ul><li>One</li><li>Two</li></ul> };
+});
+export default () => <Rows />;
+`,
+      "Order.tsx": `import { useState } from "react";
+import { save } from "./actions";
+export default function Order() {
+  const [order, setOrder] = useState<{ id: number } | undefined>({ id: 7 });
+  return <button onClick={async () => setOrder(await save())}>{order!.id}</button>;
+}
+`,
+      "Panel.tsx": `export const Panel = ({ children }: { children: string }) => <div>{children}</div>;
+export const PanelTitle = () => <b>Title</b>;
+export const PanelBody = () => <p>Body</p>;
+`,
+      // Closed at first, but no frame for its parts.
+      "Nav.tsx": `import { useState } from "react";
+export const NavItem = () => <li>Orders</li>;
+export const NavTitle = () => <b>Shop</b>;
+export function Nav() {
+  const [isOpen, setOpen] = useState(false);
+  return <nav><button onClick={() => setOpen(!isOpen)}>Text</button>{isOpen && <ul><NavItem /></ul>}</nav>;
+}
+`,
+      "Reload.tsx": effect("location.reload();"),
+      "Sdk.tsx": `import { useEffect } from "react";
+export default function Sdk() {
+  useEffect(() => document.head.append(Object.assign(document.createElement("script"), { src: "https://pay.test/v3.js" })), []);
+  return null;
+}
+`,
+      "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");
+    new Image().src = "/reset/SG.1234567890abcdefgh.x1y2z3a4b5";
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:count.test" }] });
+    if (peer.getConfiguration().iceServers.length) throw new Error("It would ask a server for the address.");`),
+      // A hidden spinner does not wait.
+      "Rows.tsx": `export default () => <><i role="progressbar" hidden /><ul><li>1</li></ul></>;\n`,
+      "Tasks.tsx": `const tasks: string[] = [];
+export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
+`,
+      "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
+      // What public/ holds is served.
+      "Price.tsx": effect(`fetch("/price.json");`),
+      "public/price.json": "1",
+    });
+    const { reports, output } = await measure(root, ".");
+    const byFile = byName(reports);
+    const remarks = byFile.map(({ file, verdict, domNodes, error, notes }) => [
+      `${file} ${verdict} ${domNodes}`,
+      ...(error ? [`${error.message.split(". ")[0]} ${error.at?.line ?? ""}`.trim()] : []),
+      ...notes.filter((note) => !/varies by|Server actions are stubbed/.test(note)),
+    ]);
+    const stub = "To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.";
+    expect(remarks, output).toEqual([
+      ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Bare.tsx skip 0", "It renders nothing on its own"],
+      ["Black.tsx pass 1"],
+      ["Broken.tsx error 0", '"no rows" 3'],
+      ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
+      ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Feed.tsx pass 3", `Of <Posts>, only the fallback was measured. ${stub}`],
+      ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
+      ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
+      ["Late.tsx pass 3"],
+      ["Meter.tsx pass 1"],
+      ["Nav.tsx pass 2"],
+      [
+        "Order.tsx pass 1",
+        "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: \"Cannot read properties of undefined (reading 'id')\"",
+      ],
+      ["Panel.tsx pass 1"],
+      ["Price.tsx pass 1"],
+      ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
+      ["Rows.tsx pass 3"],
+      [
+        "Sdk.tsx skip 0",
+        "It renders nothing on its own",
+        "Not in the project and no network here, so what these show or do is missing: pay.test.",
+      ],
+      [
+        "Stats.tsx pass 1",
+        "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
+        "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
+      ],
+      ["Tasks.tsx pass 3"],
+      ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
+    ]);
+    expect(byFile.find(({ file }) => file === "Go.tsx")?.error?.fix, output).toMatch(
+      /^Without the state that line checks, like a signed-in user, .* in 120fps\.setup\.tsx/,
+    );
+  });
+
+  it("keeps the files of the project, whatever its plugins do to them", async () => {
+    const kept = { "a.txt": "a", "b.txt": "b", "c.txt": "c" };
+    const app = {
+      ...kept,
+      ".git/HEAD": "",
+      ...react(),
+      "Card.tsx": "export default () => <p>Card</p>;\n",
+      "change.cjs": `const fs = require("node:fs"); fs.writeFileSync("a.txt", "changed"); fs.writeFileSync("other.txt", "");`,
+      "vite.config.mjs": `import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+const at = (name) => new URL(name, import.meta.url);
+const file = fs.openSync(at("a.txt"), "w");
+fs.writeSync(file, "changed");
+fs.closeSync(file);
+fs.truncateSync(at("b.txt"));
+fs.renameSync(at("c.txt"), at("d.txt"));
+fs.rmSync(at("other.txt"), { force: true });
+const stream = fs.createWriteStream(at("a.txt"));
+await new Promise((resolve) => stream.end("changed", resolve));
+execFileSync(process.execPath, ["change.cjs"], { cwd: import.meta.dirname });
+if (!fs.existsSync(at("other.txt"))) throw new Error("what a program makes for the build is not there");
+fs.writeFileSync(at("own.txt"), "");
+if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
+export default {};
+`,
+    };
+    // Also those of a second project, which the same run comes to later.
+    const root = tempDir({ ...at("one", app), ...at("two", app) });
+    const { reports, output } = await measure(root, "one/Card.tsx", "two/Card.tsx");
+    expect(reports, output).toMatchObject([{ verdict: "pass" }, { verdict: "pass" }]);
+    for (const folder of [path.join(root, "one"), path.join(root, "two")]) {
+      const names = Object.keys(kept);
+      expect(names.map((name) => readFileSync(path.join(folder, name), "utf8"))).toEqual(["a", "b", "c"]);
+      expect(["other.txt", "own.txt"].filter((name) => existsSync(path.join(folder, name)))).toEqual([]);
+    }
+  });
+
+  it("stands in for what only a server, a login or the framework's build would give", async () => {
+    const root = tempDir({
+      "actions/package.json": manifest({ react: "*" }),
+      // Every form of export; what "./db" is, no browser ever learns.
+      "actions/api.ts": `"use server";
+import { db } from "./db";
+async function a() { db(); }
+const b = async () => {};
+export { a, b as renamed };
+export const c = async () => {};
+export { d } from "./more";
+export * from "./rest";
+export default async function save() {}
+`,
+      "actions/more.ts": "export const d = async () => {};\n",
+      "actions/rest.ts": "export const e = async () => {};\n",
+      "actions/Actions.tsx": `import save, { a, renamed, c, d, e } from "./api";
+export default function Actions() {
+  if ([save, a, renamed, c, d, e].some((one) => typeof one !== "function")) throw new Error("an export is missing");
+  return <p>Actions</p>;
+}
+`,
+      "next/package.json": manifest({ next: "*", react: "*" }),
+      "next/fonts/a.woff2": "",
+      "next/Fonts.tsx": `import { useEffect, useRef } from "react";
+import { Source_Sans_3 as Sans } from "next/font/google";
+import localFont from "next/font/local";
+const sans = Sans({ variable: "--font-sans", weight: "700" });
+localFont({ src: [{ path: "fonts/a.woff2" }] });
+export default function Fonts() {
+  const text = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const { fontFamily, fontWeight } = getComputedStyle(text.current!);
+    const given = getComputedStyle(text.current!).getPropertyValue("--font-sans");
+    const all = [sans.className, sans.variable, fontFamily, fontWeight, given].join("|");
+    if (!/^__font1\\|__font1_var\\|__Source_Sans_3, sans-serif\\|700\\|__Source_Sans_3/.test(all)) throw new Error(all);
+  }, []);
+  return <p ref={text} className={\`\${sans.className} \${sans.variable}\`}>Fonts</p>;
+}
+`,
+      "clerk/package.json": manifest({ "@clerk/nextjs": "*", "@inertiajs/react": "*", react: "*" }),
+      // Its hooks need its provider, and that waits for the script from the network.
+      ...at(
+        "clerk",
+        installed(
+          "@clerk/nextjs",
+          `import { createContext, createElement, useContext } from "react";
+const Loaded = createContext(null);
+export const ClerkProvider = ({ publishableKey, children }) => createElement(Loaded.Provider, { value: publishableKey && window.Clerk }, children);
+const useClerk = () => { const clerk = useContext(Loaded); if (!clerk) throw new Error("useClerk can only be used within the <ClerkProvider /> component"); return clerk; };
+export const useUser = () => ({ user: useClerk().user });
+export const useOrganization = () => ({ organization: useClerk().organization });
+export const useSignIn = () => useClerk().__internal_state.signInSignal();
+`,
+        ),
+      ),
+      ...at("clerk", installed("@inertiajs/react", 'export const Link = "a";\n')),
+      // Clerk loads after Inertia, and is still the first in the report.
+      "clerk/Name.tsx": `import { useOrganization, useSignIn, useUser } from "@clerk/nextjs";
+export default () => {
+  const { user } = useUser();
+  return <b title={useSignIn().signIn.status}>{user.firstName} {user.createdAt.getFullYear()} {useOrganization().organization.name}</b>;
+};
+`,
+      "clerk/Account.tsx": `import { Link, usePage } from "@inertiajs/react";
+import Name from "./Name";
+export default () => <Link href={usePage().url}><Name />{usePage().props.auth.user.name}</Link>;
+`,
+      "auth/package.json": manifest({ "next-auth": "*", react: "*" }),
+      "auth/node_modules/next-auth/package.json": '{ "type": "module", "exports": { "./react": "./react.js" } }',
+      "auth/node_modules/next-auth/react.js":
+        "export const useSession = () => undefined;\nexport const SessionProvider = ({ children }) => children;\n",
+      "auth/Hello.tsx": `import { useSession } from "next-auth/react";
+export default () => useSession().data?.user && <p>Hello</p>;
+`,
+      "legacy/package.json": manifest({ react: "*", "regenerator-runtime": "*" }),
+      "legacy/node_modules/regenerator-runtime/package.json": "{}",
+      "legacy/node_modules/regenerator-runtime/runtime.js": "globalThis.regeneratorRuntime = {};\n",
+      "legacy/Table.jsx": "const kept = regeneratorRuntime;\nexport default () => <p>{typeof kept}</p>;\n",
+      "gatsby/package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
+      "gatsby/Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
+import { StaticImage } from "gatsby-plugin-image";
+export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><StaticImage src="a.png" alt="a" /></p>;
+`,
+      "docs/package.json": manifest({ "@docusaurus/core": "*", react: "*" }),
+      "docs/node_modules/@docusaurus/core/package.json": "{}",
+      // What the stand-in for a page's router comes from.
+      "docs/node_modules/react-router-dom/package.json": '{ "type": "module", "exports": "./index.js" }',
+      "docs/node_modules/react-router-dom/index.js": "export const MemoryRouter = ({ children }) => children;\n",
+      "docs/Go.tsx": `export default () => <p>{void window.docusaurus.prefetch("/next")}Go</p>;\n`,
+      "electron/package.json": JSON.stringify({ dependencies: { vue: "*" }, devDependencies: { electron: "*" } }),
+      "electron/src/preload/index.ts": `contextBridge.exposeInMainWorld("api", {});\n`,
+      "electron/Ping.vue": `<script setup>\nwindow.api.ping();\n</script>\n<template><p>Ping</p></template>\n`,
+    });
+    const files = ["actions/Actions.tsx", "next/Fonts.tsx", "clerk/Account.tsx", "gatsby/Hero.tsx"];
+    const others = ["auth/Hello.tsx", "legacy/Table.jsx"];
+    const { reports, output } = await measure(root, ...files, "docs/Go.tsx", "electron/Ping.vue", ...others);
+    const madeUp = (name: string) => `The signed-in user and other data of ${name} are made up.`;
+    const onlyApp = (name: string) =>
+      `Only the real app has ${name}. Here a stand-in that answers nothing replaces it.`;
+    expect(reports.map(shown), output).toEqual([
+      ["actions/Actions.tsx pass", expect.stringMatching(/^Server actions are stubbed: /)],
+      ["next/Fonts.tsx pass", expect.stringMatching(/show in a fallback font: Source Sans 3\./)],
+      [
+        "clerk/Account.tsx pass",
+        madeUp("@clerk/nextjs"),
+        madeUp("@inertiajs/react"),
+        "Wrapped in providers from @clerk/nextjs.",
+      ],
+      ["gatsby/Hero.tsx pass", "The data of Gatsby's static queries is made up."],
+      ["docs/Go.tsx pass", onlyApp("docusaurus")],
+      ["electron/Ping.vue pass", onlyApp("api")],
+      ["auth/Hello.tsx pass", "The signed-in user of next-auth is made up."],
+      ["legacy/Table.jsx pass"],
+    ]);
+  });
+
+  it("gives a Nuxt component what `nuxi prepare` wrote, and stands in for the running app", async () => {
+    const component = (file: string) => `typeof import("${file}")['default']`;
+    const root = tempDir({
+      "package.json": manifest({ nuxt: "*" }),
+      ...installed("@nuxtjs/i18n", ""),
+      // As pnpm does, out of the project's own reach.
+      ...installed("@nuxtjs/i18n/node_modules/vue-i18n", "export const useI18n = () => ({});\n"),
+      "node_modules/nuxt/dist/app/components/welcome.vue": "<template><b>welcome</b></template>\n",
+      "app/.nuxt/ui/button.ts": 'export default "button";\n',
+      "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
+      "app/.nuxt/app.config.mjs": 'export default { title: "shop" };\n',
+      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig, useAsyncData } from '#app/nuxt';
+export { cn } from '../utils/cn';
+export { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';
+`,
+      "app/.nuxt/components.d.ts": `export const Carousel: ${component("../Carousel.vue")}
+export const NuxtImg: ${component("../../node_modules/@nuxt/image/dist/NuxtImg.vue")}
+export const NuxtLayout: ${component("../../node_modules/nuxt/dist/app/components/nuxt-layout.mjs")}
+export const NuxtWelcome: ${component("../../node_modules/nuxt/dist/app/components/welcome.vue")}
+export const Rows: ${component("../Rows.vue")}
+`,
+      "app/utils/cn.ts": "export const cn = (name) => `cn-${name}`;\n",
+      "app/composables/useMoney.ts": "export const useMoney = () => 5;\n",
+      "app/Carousel.vue": "<template><i>carousel</i></template>\n",
+      // Awaits, so it needs the `<Suspense>` that Nuxt has around every page.
+      "app/Rows.vue": `<script setup>\nconst { data } = await useAsyncData("rows", async () => ["x", "y"]);\n</script>\n<template><b>{{ data.join("") }}</b></template>\n`,
+      "app/pages/index.vue": `<script setup>
+import { onMounted } from "vue";
+import button from "#build/ui/button";
+import unbuilt from "#build/fetch";
+import { useRouter } from "#app/composables/router";
+const money = useMoney();
+const path = useLocalePath()("/en");
+useThing(useRouter(), useI18n(), unbuilt);
+const { title } = useAppConfig();
+onMounted(() => {
+  const text = document.body.textContent.replace(/\\s+/g, " ").trim();
+  if (text !== "cn-a 5 button /en shopcarouselwelcomexy" || !document.querySelector("img[alt=x]")) throw new Error(text);
+});
+</script>
+<template>
+  <NuxtLayout><p>{{ cn("a") }} {{ money }} {{ button }} {{ path }} {{ title }}</p></NuxtLayout>
+  <carousel /><NuxtImg alt="x" /><NuxtWelcome /><Rows />
+</template>
+`,
+      "app/pages/Extra.vue": "<template><div><ExtraCard /><p>a</p><p>b</p></div></template>\n",
+    });
+    const { reports, output } = await measure(root, "app/pages/index.vue", "app/pages/Extra.vue");
+    expect(reports.map(shown), output).toEqual([
+      ["app/pages/index.vue pass"],
+      [
+        "app/pages/Extra.vue pass",
+        "Not registered, so only empty tags: ExtraCard. Nuxt finds components when it prepares. Run: npx nuxi prepare",
+      ],
+    ]);
+  });
+
+  it("wraps a component in what its app has around the root, without what only the running app knows", async () => {
+    const ui = `import { createContext, createElement, useContext } from "react";
+export const Theme = createContext();
+export const Store = createContext();
+export const StoreProvider = ({ store, children }) => createElement(Store.Provider, { value: store }, children);
+export const ThemeProvider = ({ theme, children }) => createElement(Theme.Provider, { value: theme }, children);
+export const CacheProvider = ({ children }) => children;
+export const AuthProvider = () => null;
+export const CssBaseline = () => (document.body.setAttribute("data-base", "on"), null);
+export const GlobalStyle = () => (useContext(Theme).color, null);
+export const Router = ({ children }) => {
+  if (useContext(Router.Inside)) throw new Error("a router inside a router");
+  return createElement(Router.Inside.Provider, { value: true }, children);
+};
+Router.Inside = createContext(false);
+`;
+    const react = { "package.json": manifest({ react: "*", ui: "*" }), ...installed("ui", ui) };
+    const card = (check: string) =>
+      `import { useContext, useEffect } from "react";
+import { Store, Theme } from "ui";
+export default function Card() {
+  const [store, theme] = [useContext(Store), useContext(Theme)];
+  useEffect(() => {
+    if (!(${check})) throw new Error(\`\${store} \${theme}\`);
+  }, []);
+  return <p>Card</p>;
+}
+`;
+    const root = tempDir({
+      ...at("theme", {
+        ...react,
+        // The theme is a parameter of the app, so it stays out, and with it the styles that read it.
+        "src/main.jsx": `import { StoreProvider, ThemeProvider, GlobalStyle } from "ui";
+export default function App({ brand }) {
+  return <StoreProvider store="shop"><ThemeProvider theme={brand}><GlobalStyle /><Page /></ThemeProvider></StoreProvider>;
+}
+`,
+        "src/Card.jsx": card('store === "shop" && theme === undefined'),
+      }),
+      ...at("branches", {
+        ...react,
+        "src/main.jsx": `import { ThemeProvider, CacheProvider, CssBaseline } from "ui";
+const themes = { ltr: "ltr", rtl: "rtl" };
+export default function App({ isRtl }) {
+  return isRtl ? <CacheProvider><ThemeProvider theme={themes.rtl}><Page /></ThemeProvider></CacheProvider> : <ThemeProvider theme={themes.ltr}><CssBaseline /><Page /></ThemeProvider>;
+}
+`,
+        "src/Card.jsx": card('theme === "ltr" && document.body.dataset.base'),
+      }),
+      ...at("own", {
+        ...react,
+        "src/index.jsx": `import { ThemeProvider } from "ui";
+import App from "./App";
+export default () => <ThemeProvider theme="dark"><App /></ThemeProvider>;
+`,
+        // Its router comes once, although the app renders it.
+        "src/App.jsx": `import { Router } from "ui";\nexport default () => <Router><p>App</p></Router>;\n`,
+      }),
+      ...at("gate", {
+        ...react,
+        "src/main.jsx": `import { AuthProvider } from "ui";\nexport default () => <AuthProvider><Page /></AuthProvider>;\n`,
+        "src/Card.jsx": "export default () => <p>Card</p>;\n",
+      }),
+      // The router of an app shows a bar until its first page is there, and that may be any moment now.
+      ...at("bar", {
+        "package.json": manifest({ vue: "*" }),
+        "src/main.js": `import { createApp } from "vue";
+import App from "./App.vue";
+import { showBar } from "./bar.js";
+createApp(App).use({ install: showBar }).mount("#app");
+`,
+        "src/bar.js": `export function showBar() {
+  const bar = document.body.appendChild(document.createElement("div"));
+  bar.innerHTML = "<i></i><i></i>";
+  const hide = () => document.querySelector("p") && bar.remove();
+  new MutationObserver(hide).observe(document.body, { childList: true, subtree: true });
+}
+`,
+        "src/App.vue": "<template><p>App</p></template>\n",
+        "src/Card.vue": "<template><p>Card</p></template>\n",
+      }),
+      ...at("vue", {
+        "package.json": manifest({ vue: "*" }),
+        "src/main.js": `import { createApp } from "vue";
+import App from "./App.vue";
+const app = createApp(App);
+app.config.globalProperties.$money = (value) => value + " EUR";
+app.mount("#app");
+`,
+        "src/App.vue": `<script setup>
+import { computed } from "vue";
+import LocaleProvider from "./LocaleProvider.vue";
+import Page from "./Page.vue";
+const size = computed(() => 1);
+</script>
+<template><div><LocaleProvider locale="de" :size="size"><Page /></LocaleProvider></div></template>
+`,
+        "src/LocaleProvider.vue": `<script setup>\nimport { provide } from "vue";\nconst props = defineProps(["locale"]);\nprovide("locale", props.locale);\n</script>\n<template><slot /></template>\n`,
+        "src/Page.vue": "<template><p>page</p></template>\n",
+        "src/Price.vue": `<script setup>
+import { inject } from "vue";
+if (inject("locale") !== "de") throw new Error("no locale");
+</script>
+<template><p>{{ $money(2) }}</p></template>
+`,
+      }),
+    });
+    const cards = ["theme/src/Card.jsx", "branches/src/Card.jsx", "gate/src/Card.jsx", "bar/src/Card.vue"];
+    const files = [...cards, "own/src/App.jsx", "vue/src/Price.vue"];
+    const { reports, output } = await measure(root, ...files);
+    const from = (file: string) => `Wrapped in providers from ${file}.`;
+    expect(reports.map(shown), output).toEqual([
+      [
+        "theme/src/Card.jsx pass",
+        "Measured without the ThemeProvider of src/main.jsx, so the app's theme is missing.",
+        from("src/main.jsx"),
+      ],
+      ["branches/src/Card.jsx pass", from("src/main.jsx")],
+      ["gate/src/Card.jsx pass", expect.stringMatching(/^Measured without what the app .* 120fps\.setup\.tsx\.$/)],
+      ["bar/src/Card.vue pass", from("src/main.js")],
+      ["own/src/App.jsx pass", from("src/index.jsx")],
+      ["vue/src/Price.vue pass", from("src/main.js")],
+    ]);
+  });
+
+  it("says why a component shows nothing or throws, and what to do", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*", router: "*" }),
+      ...installed("router", "export const Outlet = () => null;\nexport const Navigate = () => null;\n"),
+      "src/pages/Home.tsx": "export default () => <p>Home</p>;\n",
+      "Outlet.tsx": `import { Outlet } from "router";\nexport default () => <main><Outlet /></main>;\n`,
+      "Redirect.tsx": `import { Navigate } from "router";
+export default ({ user = 0 }) => {
+  if (!user) {
+    return <Navigate to="/" />;
+  }
+  return <p>{user}</p>;
+};
+`,
+      "Null.tsx": "export default () => null;\n",
+      "Cart.tsx": `const useCart = () => null;\nexport default () => useCart() && <p>Cart</p>;\n`,
+      "Loud.tsx": `export default function Loud(): never {
+  const url = "data:text/javascript;base64," + "QUFB".repeat(99);
+  throw new Error("Cannot load " + url + '\\nPASS "Loud.tsx" ' + "x".repeat(300));
+}
+`,
+      "vue/Boxes.vue": "<template><div><FancyBox /><x-tag>Text</x-tag></div></template>\n",
+      "Click.tsx": `const router = { push() {} };\nexport default () => null && <p onClick={() => router.push("/pay")} />;\n`,
+      "Effect.tsx": `import { useEffect } from "react";
+const router = { push: async (to: string) => {} };
+export default function Effect() {
+  useEffect(() => {
+    const leave = async () => { if (!window.opener) router.push("/"); };
+    leave();
+  }, []);
+  return null;
+}
+`,
+      // The throwing line is far from the one that takes the prop.
+      "Early.tsx": `const rows: { items: number[] }[] = [];
+export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows[0]!.items.map(String);
+  return <img src={logo!.src} />;
+}
+`,
+      "Logo.tsx": "export default ({ logo }: { logo: string }) => <img src={(logo as any).file.url} />;\n",
+      "broken/package.json": manifest({ react: "*" }),
+      "broken/120fps.setup.tsx": `export const setup = () => { throw new Error("no store"); };\n`,
+      "broken/Card.tsx": "export default () => <p>Card</p>;\n",
+      "vue/package.json": manifest({ vue: "*" }),
+      "vue/Pay.vue": `<template>\n  <p v-if="false" @click="$router.push('/pay')" />\n</template>\n<script setup>\nfunction pay() { window.router.push("/pay"); }\nconst router = { replace() {} };\nrouter.replace("/");\n</script>\n`,
+      "vue/Total.vue": "<script setup>\nnull.total;\n</script>\n<template><p>Total</p></template>\n",
+    });
+    const names = ["Outlet.tsx", "Redirect.tsx", "Null.tsx", "Click.tsx", "Effect.tsx", "Early.tsx", "Logo.tsx"];
+    const others = ["Cart.tsx", "Loud.tsx", "broken/Card.tsx", "vue/Pay.vue", "vue/Total.vue", "vue/Boxes.vue"];
+    const { reports, output } = await measure(root, ...names, ...others);
+    const said = Object.fromEntries(reports.map(({ file, error }) => [file, `${error?.message} → ${error?.fix}`]));
+    for (const [file, message] of [
+      ["Outlet.tsx", /^It only shows the page of a route.* 120fps .*src\/pages\/Home\.tsx/],
+      ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
+      ["Null.tsx", /^It renders nothing on its own\./],
+      ["Click.tsx", /^It renders nothing on its own\./],
+      ["Cart.tsx", /^It renders nothing with what useCart gives it here\. .*120fps\.setup\.tsx/],
+      ["Effect.tsx", /^It renders nothing, and line 5 leads to another page if !window\.opener\./],
+      ["Early.tsx", /→ No prop is used there/],
+      ["Logo.tsx", /→ Give it real props .*--init/],
+      ["Loud.tsx", /^"Cannot load data:… PASS 'Loud\.tsx' x{100,162}…"/],
+      ["vue/Boxes.vue", /FancyBox, x-tag/],
+      ["broken/Card.tsx", /→ 120fps\.setup\.tsx itself throws/],
+      ["vue/Pay.vue", / line 7 leads .* 120fps\.setup\.ts next to/],
+      ["vue/Total.vue", /→ .* its own code or a package/],
+    ] as const)
+      expect(said[file], output).toMatch(message);
+  });
+
+  it("skips what cannot run in a browser and what it does not measure, and says why", async () => {
+    const root = tempDir({
+      ".git/HEAD": "",
+      "package.json": manifest({ react: "*" }),
+      "Server.tsx": "export default async function Server() {\n  return <p>Server</p>;\n}\n",
+      "Cookies.tsx": `const Rows = async () => <p>Rows</p>;\nexport default () => <Rows />;\n`,
+      "Slow.tsx": `import { Suspense } from "react";
+const Rows = async () => {
+  await new Promise(() => {});
+  return <p>Rows</p>;
+};
+export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
+`,
+      "umi/package.json": manifest({ "@umijs/max": "*", react: "*" }),
+      "umi/node_modules/@umijs/max/package.json": "{}",
+      "umi/node_modules/@umijs/max/index.js": `require("node:util").promisify(1);\n`,
+      "umi/Page.tsx": `import { request } from "@umijs/max";\nexport default () => <p>{typeof request}</p>;\n`,
+      "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
+      "Read.tsx": `import fs from "node:fs";\nexport default () => <p>{fs.readFileSync("a.txt", "utf8")}</p>;\n`,
+      "Solid.tsx": `import { createSignal } from "solid-js";\nexport default () => <p />;\n`,
+      "angular/package.json": manifest({ "@angular/core": "*" }),
+      "angular/card.ts": `import { Component } from "@angular/core";\n`,
+    });
+    const names = [
+      "Server.tsx",
+      "Cookies.tsx",
+      "Slow.tsx",
+      "umi/Page.tsx",
+      "Files.tsx",
+      "Read.tsx",
+      "Solid.tsx",
+      "angular/card.ts",
+    ];
+    const { code, reports, output } = await measure(root, ...names);
+    const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
+    expect(said, output).toEqual([
+      expect.stringMatching(/^Server\.tsx skip .*async server component/),
+      expect.stringMatching(/^Cookies\.tsx skip It waits for an async component/),
+      expect.stringMatching(/^Slow\.tsx skip It only shows the fallback of <Rows>/),
+      expect.stringMatching(/^umi\/Page\.tsx skip .* only the build of Umi replaces @umijs\/max/),
+      expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
+      expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
+      expect.stringMatching(/^Solid\.tsx skip .* written for Solid\./),
+      expect.stringMatching(/^angular\/card\.ts skip .* written for Angular\./),
+    ]);
+    expect(code, output).toBe(2);
+  });
+
+  it("counts timers of up to 0.5 s, plays media that is not there, and keeps the styles of a library", async () => {
+    const root = tempDir({
+      ...react(),
+      "Timers.tsx": `import { useState } from "react";
+export default function Timers() {
+  const [log, setLog] = useState("");
+  const later = (ms: number) => () =>
+    void setTimeout(() => {
+      const end = performance.now() + 200;
+      while (performance.now() < end);
+      setLog(String(ms));
+    }, ms);
+  return <p><button onClick={later(400)}>Soon</button><button onClick={later(600)}>Late</button>{log}</p>;
+}
+`,
+      "Studio.tsx": `import { useEffect, useRef } from "react";
+export default function Studio() {
+  const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    canvas.current!.getContext("webgl2");
+    new Audio("/song.mp3").play();
+    new Worker("/map-worker.mjs");
+    navigator.mediaDevices.getUserMedia({ video: true }).then((stream) => {
+      if (video.current) video.current.srcObject = stream;
+    });
+    new Worker(new URL("./double.ts", import.meta.url), { type: "module" }).onerror = () => {
+      throw new Error("The worker of the build did not start.");
+    };
+  }, []);
+  return <><video ref={video} muted /><canvas ref={canvas} /></>;
+}
+`,
+      "double.ts": "self.onmessage = (event) => self.postMessage(event.data * 2);\n",
+      // Adds the same rules again for every mount.
+      "Styled.tsx": `let id = 0;
+const add = (css: string) => {
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+};
+export default function Styled() {
+  if (!id) add(".once{color:red}");
+  add(\`.css-\${id++}{color:red}\`);
+  if (document.querySelectorAll("style").length > 15) throw new Error("more styles with every round");
+  if (!document.head.textContent!.includes(".once")) throw new Error("the only copy is gone");
+  return <p className={\`css-\${id - 1}\`}>Styled</p>;
+}
+`,
+      // Has its rules only in the sheet, and uses the tags later.
+      "Themed.tsx": `let [mounts, first] = [0, null as HTMLStyleElement | null];
+export default function Themed() {
+  const style = document.createElement("style");
+  style.setAttribute("data-library", "css");
+  if (mounts++ < 3) document.head.insertBefore(style, first && first.nextSibling);
+  else if (!first!.isConnected) throw new Error("the tag of the library is gone");
+  first = mounts < 4 ? style : first;
+  return <p>Themed</p>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Studio.tsx", "Styled.tsx", "Themed.tsx", "Timers.tsx");
+    expect(byName(reports).map(shown), output).toEqual([
+      [
+        "Studio.tsx pass",
+        "It draws with WebGL or WebGPU. Only main-thread time is counted, not what the graphics card does.",
+        expect.stringMatching(/missing: (\/song\.mp3, \/map-worker\.mjs|\/map-worker\.mjs, \/song\.mp3)\.$/),
+      ],
+      ["Styled.tsx pass"],
+      ["Themed.tsx pass"],
+      ["Timers.tsx fail"],
+    ]);
+    const [, styled, themed, timers] = byName(reports);
+    expect([...styled!.findings, ...themed!.findings]).toEqual([]);
+    const [soon, late] = ["Soon", "Late"].map((name) => timers!.metrics.find((one) => one.name === `click "${name}"`));
+    expect(soon?.total, reasons(timers!)).toBeGreaterThan(100);
+    expect(late?.total, reasons(timers!)).toBeLessThan(50);
+  });
+
+  it("reports what throws or never ends while rendering, says what a number of a package means, and goes on", async () => {
+    const root = tempDir({
+      ...react({ texts: "*" }),
+      ...installed(
+        "texts",
+        'export const read = () => { throw new Error(process.env.NODE_ENV === "development" ? "No texts yet" : 27) };\n',
+      ),
+      ...Object.fromEntries(
+        ["Crash", "Loop"].map((name) => [`${name}.tsx`, readFileSync(path.join(REACT, `${name}.tsx`), "utf8")]),
+      ),
+      "Title.jsx": 'import { read } from "texts";\nexport default () => <h1>{read()}</h1>;\n',
+      // Otherwise everybody gets the production build.
+      "Mode.jsx": "export default () => <p>{process.env.NODE_ENV}{process.env.NODE_ENV.slice(10) && null.x}</p>;\n",
+    });
+    const { code, reports, output } = await measure(root, "Crash.tsx", "Loop.tsx", "Title.jsx", "Mode.jsx");
+    const line = lineOf(path.join(REACT, "Crash.tsx"), "throw new Error");
+    expect(
+      byName(reports).map(({ file, error }) => [file, error?.kind, error?.message, error?.at?.line]),
+      output,
+    ).toEqual([
+      ["Crash.tsx", "render", '"price list is missing"', line],
+      ["Loop.tsx", "hang", expect.anything(), 2],
+      ["Mode.jsx", undefined, undefined, undefined],
+      ["Title.jsx", "render", '"No texts yet"', 2],
+    ]);
+    expect(code, output).toBe(2);
+  });
+});
