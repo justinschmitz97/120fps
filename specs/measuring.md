@@ -168,6 +168,7 @@ In this order, until one works:
    - router: made up loader data, again after each navigation
 4. React: provider or parent component named by error message
 5. made up props instead of stories
+6. made-up data, see build
 
 - else `error` with message, `file:line` and next step
   - renders nothing, throws nothing, no sidecar: `skip`
@@ -179,6 +180,7 @@ In this order, until one works:
 - no answer within 15 s: hang, whether it ends later or not
   - located with debugger
   - in one scene of several: scene left out, with note
+  - names made-up props as possible cause
 - 120 s without progress: run ends, component `error` of kind `hang` with name
   of step, those after it `skip`
   - progress: new step, file built, answer of a page, browser start, part of

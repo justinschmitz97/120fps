@@ -43,6 +43,8 @@ async function remount(scene: number): Promise<void> {
 async function run(action: Action, scene: number, size?: Size): Promise<void> {
   fps.left = undefined;
   const act = () => {
+    // Before React 18, what a component throws comes out of this call.
+    fps.isLate &&= action === "unmount";
     fps.adapter[action](scene, size);
     fps.isLate = action === "unmount";
   };

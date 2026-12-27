@@ -319,12 +319,12 @@ export class Stage {
     return locateStack(this, await withLimit(paused, "the debugger", 3000).catch(() => ""));
   }
 
-  async takeErrors() {
+  async takeErrors(step = "that step") {
     const errors = await this.run(() => window.__fps.takeErrors());
     return errors.filter(({ message, stack, isLate, afterAction }) => {
       const at = locateStack(this, stack);
       const place = at ? `${path.basename(at.file)}:${at.line}` : "a library";
-      const reason = "maybe since server actions return nothing here, so that step's number is not usable";
+      const reason = `maybe since server actions return nothing here, so the number of ${step} is not usable`;
       if (afterAction) this.fallout.add(`${place} throws, ${reason}: ${message}`);
       // A library that stumbles over its own animation once the component is gone does no harm.
       return !afterAction && (!isLate || at);

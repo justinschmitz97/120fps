@@ -94,6 +94,16 @@ describe.concurrent("what a component is shown with", { timeout: 600_000 }, () =
         "{ openPopover: boolean; isModalOpen: boolean }",
         "return openPopover && isModalOpen ? <p>Open</p> : null;",
       ),
+      "Mode.tsx": typed(
+        "{ mode }",
+        '{ mode: "compact" | "full" }',
+        'return mode === "full" ? <ul>{Array.from({ length: 9 }, (_, i) => <li key={i}>{i}</li>)}</ul> : <p>1</p>;',
+      ),
+      "Month.tsx": `import type { ComponentProps } from "react";
+export default ({ children, ...props }: ComponentProps<"section">) => (
+  <section {...props}>{children ?? (<ul>{Array.from({ length: 9 }, (_, i) => <li key={i}>{i}</li>)}</ul>)}</section>
+);
+`,
       "Kept.tsx": typed('{ tags = ["a", "b"] }', "{ tags?: string[] }", "return <p>{tags}</p>;"),
       "Deep.tsx": typed(
         "{ a }",
@@ -109,6 +119,8 @@ describe.concurrent("what a component is shown with", { timeout: 600_000 }, () =
       ["Deep.tsx", "default", expect.anything()],
       ["Flag.tsx", "compact=true", { label: "Label", compact: true }],
       ["Kept.tsx", "default", {}],
+      ["Mode.tsx", "mode=full", { mode: "full" }],
+      ["Month.tsx", "children=none", {}],
       ["Notice.tsx", "required props only", { rows: ["Row 0", "… 19 more"] }],
       ["Open.tsx", "default", { openPopover: true, isModalOpen: true }],
       ["Size.tsx", "size=large", { size: "large" }],

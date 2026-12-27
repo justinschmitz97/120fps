@@ -1,3 +1,5 @@
+import { fps } from "./state.js";
+
 /** Elements on the page; text without any element counts as one. */
 export function domNodes(): number {
   const elements = document.querySelectorAll("body *:not(script,style,link,template)").length - 1;
@@ -26,7 +28,9 @@ export function lacks(): string | undefined {
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
   if (isLogin || isGate.test(text)) return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
-  if (noData.test(text)) return "its message for missing data";
+  // Made-up data that does not fit ends in the component's own message, whatever it says.
+  const hasFailed = fps.madeUp && (/^(error|failed)\b/im.test(text) || has('[role="alert"]'));
+  if (hasFailed || noData.test(text)) return "its message for missing data";
 }
 
 /** Media, controls, and boxes with a color, a border or an icon font, even when only the app gives them a size. */

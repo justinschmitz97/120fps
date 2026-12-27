@@ -1,9 +1,10 @@
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { contentOf, filesIn, pathIn, pathOf, posix } from "./files.js";
-import { installing } from "./packages.js";
+import { contentOf, filesIn, firstExisting, pathIn, pathOf, posix } from "./files.js";
+import { installing, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { UserError, type BundleInput, type Location, type Project } from "./types.js";
+import { closest } from "./typos.js";
 
 interface BuildError extends Error {
   id?: string;
@@ -50,11 +51,29 @@ export function unresolvedImport(specifier: string, importers: string[], project
   const [mapped] = file && specifier[0] !== "." ? mappedPaths(specifier, file) : [];
   // With nothing but a baseUrl, every package counts as mapped onto its own name.
   const isMapped = mapped && !posix(mapped).endsWith(`/${specifier}`);
+  const name = packageNameOf(specifier);
+  const folder = firstExisting(project.root, [name, `src/${name}`, `app/${name}`]);
+  const isOwn = folder && specifier[0] !== ".";
+  const wanted = isOwn
+    ? path.join(folder, specifier.slice(name.length) || "index")
+    : path.resolve(`${file}`, "..", specifier);
   return new UserError(`"${specifier}" does not resolve${question}`, {
     ...(at && { at }),
+    ...(at && specifier[0] === "." && { fix: missingFile(wanted, project) }),
     ...installing(specifier, project, file && path.dirname(file)),
+    ...(isOwn && { fix: missingFile(wanted, project) }),
     ...(isMapped && { fix: `tsconfig.json maps it to ${pathIn(project.root, mapped)}, which does not exist.` }),
   });
+}
+
+function missingFile(file: string, { root }: Project): string {
+  const folder = path.dirname(file);
+  const similar = closest(
+    file,
+    filesIn(folder, "*").map((name) => path.basename(name)),
+  );
+  const has = similar ? `, but ${similar}` : "";
+  return `${pathIn(root, folder) || "The project folder"} has no such file${has}. Correct the import, restore the file, or run the script that writes it.`;
 }
 
 export function explain(error: unknown, input: BundleInput): UserError {
