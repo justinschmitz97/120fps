@@ -22,12 +22,18 @@ interface Checks {
 }
 
 /** What no single render or interaction shows. A `strictness` below 1 also reports what is close to a limit, so noise does not look like a change. */
-export async function runChecks(stage: Stage, strictness = 1): Promise<Checks> {
+export async function runChecks(
+  stage: Stage,
+  strictness = 1,
+  heavy = findHeavyImports(stage, strictness),
+): Promise<Checks> {
   const findings: Finding[] = [];
+  // Whoever waits for it gets to know, unless something else ends the search before that.
+  heavy.catch(() => {});
   try {
     findings.push(...(await findBadKeys(stage)));
     // On two pages, so that one does not have to wait for the other.
-    const checks = [findIdleWork(stage, strictness), findHeavyImports(stage, strictness)];
+    const checks = [findIdleWork(stage, strictness), heavy];
     findings.push(...(await Promise.all(checks)).flat());
     const scaled = await measureScaling(stage, strictness);
     // Last, since what it leaves running and how it looks at timers would disturb the others.
@@ -136,7 +142,7 @@ function describeUnrest(stage: Stage, idle: Idle, { at, hasScript }: { at?: Loca
   return { id: "idle-work", metric: "idle", ms, title, fix, at, ...cheap };
 }
 
-async function findHeavyImports({ bundle, device }: Stage, strictness: number): Promise<Finding[]> {
+export async function findHeavyImports({ bundle, device }: Stage, strictness: number): Promise<Finding[]> {
   const heavy = [...bundle.packages].filter(
     ([name, { bytes }]) =>
       bytes >= HEAVY.bytes * strictness && !FRAMEWORK.test(name) && name !== posix(bundle.files[0] ?? ""),
