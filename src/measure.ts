@@ -3,6 +3,7 @@ import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
+import { argument, COMMAND } from "./command.js";
 import { noteFewer } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
@@ -65,7 +66,10 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
   hasMeasured = true;
   try {
     if (!existsSync(file)) throw new UserError(`${target} does not exist.`);
-    if (stoppedAt) throw new NothingToMeasure(`Not measured, since the run stopped at ${stoppedAt}.`);
+    if (stoppedAt) {
+      const fix = `Measure it by itself: ${COMMAND} ${argument(file)}`;
+      throw new NothingToMeasure(`Not measured, since the run stopped at ${stoppedAt}.`, { fix });
+    }
     await endAtStandstill(() => run(file, options, report, buildNotes));
   } catch (error) {
     // One component that breaks the tool must not cost the results of the others.
