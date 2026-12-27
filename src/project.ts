@@ -107,7 +107,6 @@ export function checkInstalled(project: Project): void {
   throw new UserError(`${name} is not installed in this project.`, { kind: "setup", ...installing(name, project) });
 }
 
-/** How to get a missing package. A folder or package of the repository never comes from the registry. */
 export function installing(specifier: string, project: Project, importer = project.root): { fix?: string } {
   const { dependencies, workspace, root } = project;
   const name = packageNameOf(specifier);
@@ -179,7 +178,6 @@ export async function importPackage(name: string, from: string): Promise<any> {
 
 export const setupName = ({ framework }: { framework: string }) => `120fps.setup.${framework === "vue" ? "ts" : "tsx"}`;
 
-/** The provider wrapper for this component: the nearest `120fps.setup.*` up to the workspace root. */
 export function findSetup(file: string, project: Project): string | undefined {
   const names = MODULE.map((ext) => `120fps.setup.${ext}`);
   return nearest(path.dirname(file), names, project);
@@ -270,7 +268,6 @@ export function findEntry(project: Project): string | undefined {
   );
 }
 
-/** What the app loads globally and no component imports by itself: stylesheets and translations. */
 export function findGlobalImports(project: Project, file: string): Import[] {
   const { root, appRoot } = project;
   const entry = findEntry(project);

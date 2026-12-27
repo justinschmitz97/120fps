@@ -12,7 +12,6 @@ export interface Interaction {
   text?: string;
   /** The control's own text without what a counter or a random id changes, to notice when another one is in its place. */
   label: string;
-  /** Its action, the code behind it and the tags around it: the same for all days of a calendar and most fields of a form. */
   look: string;
   /** In a list, and where the pointer only passes, the text is what it holds, not which control it is. */
   isInRow: boolean;
@@ -195,7 +194,6 @@ export function inOrder<T extends { look: string }>(controls: T[]): T[] {
   return sorted.sort((a, b) => lateRankOf(a) - lateRankOf(b));
 }
 
-/** Finds each control in the old version: by name, else by a text that only counts something else, else by place, role and handler. */
 export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): void {
   const left = new Set(old);
   const byText = ({ name }: Interaction) => name.replace(/\d+/g, "#");

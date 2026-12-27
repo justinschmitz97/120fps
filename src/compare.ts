@@ -47,7 +47,6 @@ interface Changes {
   components: string[];
   /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed scripts and sheets without one, `framing` those of them that only the app's entry or a layout uses. */
   affected(): Record<"users" | "unused" | "framing", string[]>;
-  /** Changed components that git does not ignore, in a folder for build output. */
   leftOut: string[];
   /** Changed files that both sides would take as they are now: packages, variables, config. */
   uncomparable: string[];

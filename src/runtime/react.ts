@@ -94,7 +94,6 @@ export async function start(harness: ReactHarness): Promise<void> {
   };
 }
 
-/** Component Story Format: args, render functions and decorators, as Storybook applies them. */
 export function storyScenes(h: Any, stories: Module, component: Any, Controlled: Any): Promise<Scene[]> {
   const scenes = storiesOf(stories).map(async ({ name, story, meta }) => {
     const args = { ...meta.args, ...story.args };

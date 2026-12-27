@@ -16,7 +16,6 @@ export interface RenderRecord {
 
 export interface Commit {
   renders: RenderRecord[];
-  /** With the code of the component's effects that ran right before. */
   setState: { type: number; effects: string[] }[];
   remounted: { type: number; parents: number[]; weight: number }[];
   /** Mounted anew although the same data was on screen: its key changed. */
@@ -30,12 +29,10 @@ export interface Commit {
 export interface Scene {
   name: string;
   props?: Record<string, unknown>;
-  /** Draws the scene when it is more than the component with props. */
   view?: unknown;
 }
 
 export interface Adapter {
-  /** Builds scenes from the JS source the props synthesizer emits; the first `fallbacks` are attempts at the same thing. */
   addScenes(source: string, fallbacks: number): void;
   scaleKey(scene: number): string | undefined;
   given(scene: number): Record<string, unknown> | undefined;
@@ -61,7 +58,6 @@ interface State {
   scenes: Scene[];
   /** Props from a sidecar; what it leaves out is made up. */
   overrides?: Record<string, unknown>;
-  /** The measured component itself; renders above it belong to the harness. */
   measured: Function | null;
   adapter: Adapter;
   types: Function[];
@@ -289,7 +285,6 @@ function domNodes(): number {
   return elements || Number(!!document.body.innerText.trim());
 }
 
-/** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
 function lacks(): string | undefined {
   const text = document.body.innerText.trim();
   const has = (css: string) =>
@@ -315,7 +310,6 @@ function isPainted(element: Element): boolean {
   return isBox || /[1-9]/.test(borderWidth) || hasIcon || element.matches(media);
 }
 
-/** Elements no browser knows: what Vue makes of a component that is not registered. */
 function unknownTags(): string[] {
   return [...document.querySelectorAll("body *:not(svg, svg *)")]
     .filter((element) => element instanceof HTMLUnknownElement || element.localName.includes("-"))

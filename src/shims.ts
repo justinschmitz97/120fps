@@ -291,7 +291,6 @@ export function shimPlugin(project: Project, notes: string[], file = ""): Plugin
   };
 }
 
-/** Every export of a "use server" module, as a function that reaches no server. */
 export function serverActionStubs(code: string): string {
   const { outputText } = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
   const names = [...outputText.matchAll(/\bexports(?:\.|, ")(?!__)(\w+)/g)].map(([, name]) => name!);

@@ -98,7 +98,6 @@ export function findNewKeys({ bundle: { files, sourceOf } }: Stage, ms: number):
   });
 }
 
-/** What makes Vue render or build all rows of a list although only some of them show something else. */
 export function findRowProblems(stage: Stage, { shared }: Overview, script: number, rebuiltMs: number): Candidate[] {
   const found = shared.flatMap(({ tag, prop, count, others }): Candidate[] => {
     const isPassed = ({ isItem, text }: { isItem: boolean; text: string }) => isItem && text.includes(` :${prop}=`);
@@ -185,7 +184,6 @@ function describeWaste(stage: Stage, renders: RenderRecord[], component: (type: 
   };
 }
 
-/** Where the nearest of the components around it writes `prop` on such a tag; one that is made on the spot comes first. */
 function lineOfProp({ bundle }: Stage, parents: Component[], prop: string, isTag: (tag: string) => boolean) {
   for (const by of parents) {
     const found = (by.at ? elementsOf(bundle, by.at, isTag) : []).flatMap(({ tagName, attributes }) =>

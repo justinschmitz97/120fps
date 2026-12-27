@@ -9,13 +9,9 @@ export interface HotFunction {
   name: string;
   at: Location;
   lines: [line: number, share: number][];
-  /** Share of all script time spent in this function and the library or browser calls it makes itself. */
   share: number;
-  /** The packages and browser functions it called, the slowest first. */
   calls: [name: string, share: number][];
-  /** The one that took most of that time. */
   via?: string;
-  /** The hook it runs in, or `callback` when the browser called and not the framework. */
   hook?: string;
   hookAt?: Location;
 }
@@ -31,13 +27,11 @@ interface Frame {
 
 export interface Profiled {
   functions: HotFunction[];
-  /** Time in JavaScript for one round, on the reference device. */
   ms: number;
   /** The part of it that runs in each project file and in what a package imported there brings along. */
   packages: Map<string, number>;
   /** Share of all script time by the line of the output where a function starts, with everything it calls. */
   shares: Map<string, number>;
-  /** Share of the framework itself, so not of the project, packages or the browser. */
   rendering: number;
 }
 
@@ -157,7 +151,6 @@ const ranked = <Key>(times: Map<Key, number>, whole: number) =>
 
 const isFramework = ({ at }: Frame) => at?.external !== REACTIVITY && FRAMEWORK.test(at?.external ?? "");
 
-/** The innermost function of the project before the framework, for a stack that starts with the innermost call. */
 function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefined {
   const own = stack.findIndex((frame) => isFramework(frame) || (frame.at && !frame.at.external));
   if (own < 0 || isFramework(stack[own]!)) {
@@ -200,7 +193,6 @@ function deepWatcher({ assets, locate }: Stage["bundle"]): Location | undefined 
   return another || found?.external ? undefined : found;
 }
 
-/** "An effect in useCards.ts" for a function that has no name of its own. */
 function describe(bundle: Stage["bundle"], name: string, at: Location): { name: string; at: Location; kind?: string } {
   const { base, ext } = path.parse(at.file);
   const lines = bundle.sourceOf(at.file).split("\n");
@@ -228,7 +220,6 @@ function describe(bundle: Stage["bundle"], name: string, at: Location): { name: 
 }
 
 const KEPT_IN = /^(export )?const (\w+(?=[^=]* =$)|[A-Z]\w*(?=[^=]* = [\w.<>(]+\($))/;
-/** Its statement up to it. */
 const textBefore = (node: ts.Node) =>
   node.getSourceFile().text.slice(ts.findAncestor(node, ts.isStatement)!.getStart(), node.getStart()).trimEnd();
 

@@ -9,13 +9,11 @@ export interface Synthesized {
   exportName: string;
   /** JS source of a scene list, most complete props first, then one scene per variant. Uses `h`, `any(name, index)`, `lib(from)` and `use(hook)`. */
   source: string;
-  /** JS source of the first scene's props. */
   props: [name: string, value: string][];
   fallbacks: number;
   parts?: string[];
 }
 
-/** The packages and files whose exports a scene list takes with `lib(from)`. */
 export const librariesOf = (source: string): string[] => [...new Set(captured(source, /\blib\("([^"]+)"\)/g))];
 
 const TABLE_PARTS: Record<string, (index: string) => string> = {
@@ -386,7 +384,6 @@ class ValueWriter {
     return new RegExp(`\\bif \\(${local}\\)\\s*\\{?\\s*return\\b|${local} \\?\\s*\\(?\\s*<`).test(this.body);
   }
 
-  /** The names a component without prop types reads: `props.title` and `const { title } = props`. */
   private readNames(): string[] {
     const { body, receiver } = this;
     const read = captured(body, new RegExp(`\\b${receiver}\\??\\.(\\w+)`, "g"));
@@ -595,7 +592,6 @@ function exportedValue({ symbol }: ts.Type): string | undefined {
     return `lib("${posix(declaration.getSourceFile().fileName)}").${declaration.name.getText()}`;
 }
 
-/** A tree one level deep is enough to render the recursive part. */
 const isRecursive = (type: ts.Type, seen: ts.Type[]) => seen.filter((outer) => outer === type).length > 1;
 
 /** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */

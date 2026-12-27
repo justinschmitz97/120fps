@@ -270,7 +270,6 @@ async function bundlerSettings(project: Project, notes: string[]): Promise<OwnCo
   };
 }
 
-/** What webpack's or Rspack's DefinePlugin and EnvironmentPlugin put in place of names in the code. */
 function definitionsOf(plugin: any): object | undefined {
   if (plugin?.name === "DefinePlugin") return plugin._args[0];
   const { definitions, keys, defaultValues } = plugin ?? {};
@@ -577,7 +576,6 @@ function assemble(
   };
 }
 
-/** The first line of the file that has one of these texts, or 0. */
 const lineOf = (file: string, texts: string[]) =>
   (contentOf(pathOf(file)) ?? "").split("\n").findIndex((line) => texts.some((text) => line.includes(text))) + 1;
 

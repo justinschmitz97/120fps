@@ -449,7 +449,6 @@ export class Stage {
     }, this.made);
   }
 
-  /** Runs work that never ends and asks the debugger where it is. */
   async stuckAt(work: () => Promise<void>): Promise<Location | undefined> {
     const urls = new Map<string, string>();
     this.cdp.on("Debugger.scriptParsed", ({ scriptId, url }) => urls.set(scriptId, url));

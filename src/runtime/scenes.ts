@@ -57,7 +57,6 @@ function gaps() {
   return found;
 }
 
-/** What the props look like, for a report, in less than a kilobyte: one item of each list, the start of each text. */
 export function excerpt(props: Props): Props {
   const shorten = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") return value.length > 60 ? `${value.slice(0, 59)}…` : value;
@@ -102,7 +101,6 @@ function isStory(name: string, story: unknown, meta?: { excludeStories?: unknown
   return /^[A-Z]/.test(name) && !isExcluded && !Array.isArray(story) && /^(function|object)$/.test(typeof story);
 }
 
-/** The prop that decides how much the component renders: its longest list, else a count. */
 function scaleKey(props: Props = {}): string | undefined {
   const lists = Object.keys(props).filter((key) => Array.isArray(props[key]) && (props[key] as unknown[]).length > 1);
   const rank = (key: string) => (props[key] as unknown[]).length - Number(/columns|tabs|options|headers$/i.test(key));

@@ -116,7 +116,6 @@ const DOCUSAURUS = silent(
 
 const TEXT_FILES = "{,src/,app/,public/,i18n/,src/i18n/}{locales,messages,lang,translations}/en{,-US}{.json,/*.json}";
 
-/** The texts of the default language, where apps keep them: one file, or one for each namespace. */
 function defaultTexts(root: string): object | undefined {
   const files = filesIn(root, TEXT_FILES);
   const texts = files.sort().map((file) => {
@@ -133,7 +132,6 @@ const nextI18next = (root: string) =>
     `(node) => (__i18next.isInitialized || __i18next.use(__translate).init({ lng: "en", defaultNS: "common", initAsync: false, initImmediate: false, resources: { en: ${JSON.stringify(defaultTexts(root) ?? {})} } }), node)`,
   );
 
-/** What goes around the providers an error asked for. */
 export const outerProviders = ({ project }: BundleInput): Provider[] => [
   // Up to version 12 it brings the two along, where pnpm hides them from the project.
   ...("next-i18next" in project.dependencies &&
@@ -186,7 +184,6 @@ export function addKnownProvider(message: string, { project, file, providers }: 
   }
 }
 
-/** The provider or parent component that an error asks for, and the hook or part that needs it. */
 export function missingParent(message: string): { name?: string; asking?: string } {
   // "useCart must be used inside CartProvider", "`MenuItem` must be used within `Menu`"
   const needsParent =
@@ -225,7 +222,6 @@ export function ownProvider(message: string, input: BundleInput, at?: Location):
 
 export const isProvider = (name: string) => /Provider$/.test(name);
 
-/** The parent in the module that the part comes from; a project's DropdownMenuItem says MenuItem and belongs to its DropdownMenu. */
 function parentInReach(parent: string, part: string, file: string, project: Project) {
   const program = ts.createProgram([file], compilerOptions(file, project));
   const checker = program.getTypeChecker();
@@ -272,7 +268,6 @@ function vueParent(message: string, { file, project, providers }: BundleInput): 
   };
 }
 
-/** The hook that runs at this place, or the one it belongs to. */
 function hookAt({ file, line }: Location): string | undefined {
   const above = readFileSync(file, "utf8").split("\n", line).join("\n");
   return above.match(/\buse(?!Context\b)[A-Z]\w*(?=[(<]| = (async )?\()/g)?.at(-1);

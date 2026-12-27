@@ -56,7 +56,6 @@ export default () => typeof config === "function" ? config("phase-production-bui
 }
 
 const configs: Record<string, ReturnType<typeof readConfig>> = {};
-/** The project's next.config, read once for all builds of this run. */
 export const nextConfig = (vite: typeof import("vite"), project: Project) =>
   (configs[project.root] ??= readConfig(vite, project));
 

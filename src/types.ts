@@ -60,7 +60,6 @@ export interface Scaling {
 }
 
 export interface Report {
-  /** Of 120fps. */
   version: string;
   /** What the numbers depend on; `deviceFactor` turns times of this machine into those of a mid-range phone. */
   environment?: { browserVersion: string; deviceFactor: number; build: string; rounds: Record<MetricKind, number> };
@@ -77,7 +76,6 @@ export interface Report {
   metrics: Metric[];
   scaling?: Scaling;
   findings: Finding[];
-  /** Controls that were found, but not measured. */
   untried: { control: string; reason: string }[];
   notes: string[];
   next: string[];
@@ -105,7 +103,6 @@ export const ENDLESS_LOOP =
   "A loop in it never ends or does far too much: check when it stops and what it goes through.";
 
 export interface Project {
-  /** The nearest directory with a package.json or a config of its own. */
   root: string;
   /** Where index.html lies: Vite's `root`, which bundle() sets once it has loaded the config. */
   appRoot: string;
@@ -126,9 +123,7 @@ export interface Import {
 /** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
 export interface Overlay {
   get(file: string): string | null | undefined;
-  /** Where a moved file was, since that is what its old imports start from. */
   origin(file: string): string;
-  /** Where most of it is new. */
   editedLine(file: string): number;
 }
 
@@ -139,7 +134,6 @@ export interface BundleInput {
   setup?: string;
   stories?: string;
   sidecar?: string;
-  /** What the made-up props take from packages and files of the project. */
   libraries: string[];
   providers: Provider[];
   /** Values for variables nothing sets, used once the component did not load without them. */
@@ -173,15 +167,11 @@ export interface Bundle {
   publicDir: string;
   /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
   packages: Map<string, { bytes: number; through: string }>;
-  /** The project's files among it, the measured one first. */
   files: string[];
   notes: string[];
-  /** The project file that pulls in Node's own modules. */
   serverFile?: string;
   locate(asset: string, line: number, column?: number): (Location & { external?: string }) | undefined;
-  /** The file's text as this build saw it, empty when there is no such file. */
   sourceOf(file: string): string;
   framework: Project["framework"];
 }
-/** A finding before it is known whether it matters; without a place it is nothing the reader can change. */
 export type Candidate = Omit<Finding, "metric">;

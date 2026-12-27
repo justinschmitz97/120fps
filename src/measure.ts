@@ -27,9 +27,7 @@ import {
 } from "./types.js";
 
 interface MeasureOptions {
-  /** Still starting while the types are read. */
   device: Promise<Device>;
-  /** Those the user set; the others have defaults. */
   budgets: Partial<Budgets>;
   exportName?: string;
   /** What the project looked like at the ref to compare with; null for files that did not exist. */
@@ -651,7 +649,6 @@ function summarize(samples: Sample[]): Sample {
 }
 
 const STATUS: Finding["status"][] = [undefined, "new", "remaining", "fixed"];
-/** Causes that are the same in every run, unlike what the profiler happens to see. */
 const isCounted = ({ id }: Finding) => id === "wasted-renders" || id === "remount" || id === "cascade";
 const isFixed = ({ status }: Finding) => status === "fixed";
 

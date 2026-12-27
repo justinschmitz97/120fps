@@ -6,7 +6,6 @@ import { captured, findEntry, findPage, findPreview, localImports, posix, setupN
 import type { Project } from "./types.js";
 import { vueWrapper } from "./vue-sfc.js";
 
-/** The app's theme providers, and whether they need nothing that only the running app knows. */
 export type Themes = Map<ts.JsxOpeningElement, boolean>;
 const PROVIDER = /(Providers?|Router|Theme|Store|Context)$/;
 /** Styles for the whole page that libraries like styled-components and MUI render as an element. */
@@ -14,7 +13,6 @@ const GLOBAL_STYLES = /^(CssBaseline|\w*(Global|Base|Normalize|Reset)(Styles?|Cs
 const SYNTAX_ONLY: ts.CompilerOptions = { allowJs: true, noResolve: true, noLib: true, types: [] };
 const ATTRIBUTE = /^(class|className|lang|dir|data-[\w-]+)$/;
 
-/** Reads the providers around the app's root: for its entry file and what that imports, a module that wraps any component. */
 export function findAppShell(project: Project): { shell?: Map<string, string>; themes: Themes } {
   const entry = findEntry(project);
   // The index of a library renders nothing itself; its components' providers are not an app's.
@@ -127,7 +125,6 @@ export function findDocumentAttributes(project: Project, notes: string[], compon
   return { id, source: [...statements, put, ...blocks].join("\n"), without: top.size ? without : undefined };
 }
 
-/** `present` has the providers that files further out already bring. */
 function reactShell(
   tree: ts.SourceFile,
   checker: ts.TypeChecker,
@@ -178,7 +175,6 @@ function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
   return node.getChildren().flatMap(globalStyles);
 }
 
-/** The outermost provider element and the providers nested in it. Of `isRtl ? <RtlTheme>… : <Theme>…` the last branch that has any: the usual case. */
 function nestedProviders(node: ts.Node): ts.JsxElement[] {
   const isProvider = ts.isJsxElement(node) && PROVIDER.test(node.openingElement.tagName.getText());
   const branches = ts.isConditionalExpression(node) ? [node.whenFalse, node.whenTrue] : node.getChildren();

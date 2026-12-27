@@ -20,7 +20,6 @@ import {
   type Report,
 } from "./types.js";
 
-/** What the harness draws for it is nothing but the providers. */
 const EMPTY_SCENE = -1;
 /** Beyond, every mount takes seconds and gigabytes. */
 export const MAX_NODES = 50_000;
@@ -38,7 +37,6 @@ type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 
 type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>>;
 
-/** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT =
   /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
 
@@ -277,7 +275,6 @@ export class Loader {
     this.report.notes.push(`${message} ${fix}`);
   }
 
-  /** Tries it once with what the app sets up around its root. */
   private async loadInApp(input: BundleInput): Promise<Mounted | undefined> {
     if (this.triedShell) return;
     this.triedShell = true;
@@ -300,7 +297,6 @@ export class Loader {
       }
   }
 
-  /** Mounts every scene a few times. The first `fallbacks` scenes are attempts at one and the same thing. */
   private async tryScenes(stage: Stage, { names, fallbacks }: Scenes) {
     const healthy: Tried[] = [];
     let empty = await emptyNodes(stage);

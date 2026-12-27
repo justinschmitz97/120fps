@@ -35,7 +35,6 @@ export function locateStack(stage: On, stack: string): Location | undefined {
   }
 }
 
-/** The function that starts on this line with its last one, or all of a template or <script setup>. */
 export function functionAt({ bundle }: On, at: Location, name = ""): string {
   const all = bundle.sourceOf(at.file).split("\n");
   const lines = all.slice(at.line - 1);
@@ -49,7 +48,6 @@ export const lineIn = ({ file, line }: Location, source: string, index: number):
   line: line + source.slice(0, index).split("\n").length - 1,
 });
 
-/** Where a template or JSX has this tag: in the component `owner`, or in the whole project. */
 export function findTags(bundle: Bundle, tag: string, owner?: Location) {
   if (!/^[\w.]+$/.test(tag)) return [];
   // The lower-case spelling of a single word is a native element.
@@ -76,7 +74,6 @@ export const attributesOf = (tag: string) =>
     at ? `on${name![0]!.toUpperCase()}${name!.slice(1)}` : name!,
   );
 
-/** The statement that brings a package or project file into the bundle; one that takes everything comes first. */
 export function findImport({ files, sourceOf }: Bundle, target: string) {
   const isTarget = (from: string) =>
     path.isAbsolute(target) ? path.parse(from).name === path.parse(target).name : `${from}/`.startsWith(`${target}/`);

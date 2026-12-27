@@ -47,7 +47,6 @@ const locales = ref([{ code: "en", name: "English" }]);
 export const useI18n = (options) => Object.assign(__useI18n(options), { locales, localeProperties: ref(locales.value[0]), setLocale: async () => {} });
 export const useLocalePath = () => (to) => to, useSwitchLocalePath = () => () => "/", useRouteBaseName = () => (to) => to?.name, useLocaleHead = () => ref({ htmlAttrs: {}, link: [], meta: [] });`;
 
-/** What Nuxt UI's plugin writes into the page: the colors that the app config picks. */
 const UI_COLORS = `import * as palettes from "#build/ui-colors";
 export const addColors = async () => {
   const colors = palettes.colors ?? (await palettes.loadColors?.());
@@ -55,7 +54,6 @@ export const addColors = async () => {
   const rules = Object.entries(useAppConfig().ui?.colors ?? {}).map(([name, color]) => \`--ui-\${name}:var(--ui-color-\${name}-500);\` + [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(shade(name, color)).join(""));
   document.head.append(Object.assign(document.createElement("style"), { textContent: \`:root{\${rules.join("")}}\` })); };`;
 
-/** What `nuxt.config` hands to Sass and Less, like the variables every component may use. */
 export async function nuxtStyleOptions(vite: typeof import("vite"), { root }: Project, notes: string[]) {
   const file = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
   // Run only for them: the rest of the config needs Nuxt.
@@ -72,7 +70,6 @@ export async function nuxtStyleOptions(vite: typeof import("vite"), { root }: Pr
 
 type Source = Record<"from" | "name", string>;
 
-/** Nuxt's auto-imports, taken from the files `nuxi prepare` writes into .nuxt. */
 export function nuxtPlugin(project: Project): [Plugin, false | Promise<Plugin[] | undefined>] {
   const inside = globSync("*/.nuxt", { cwd: project.root });
   const generated = firstExisting(project.root, [".nuxt", ...inside]) ?? project.root;

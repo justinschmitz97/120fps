@@ -62,7 +62,6 @@ function sharedProps(tag: string, children: Fiber[]) {
   return [{ tag, prop, count: looks.length, others: looks.filter(({ isOther }) => isOther).length }];
 }
 
-/** The longest list, all lists, and how much each component renders, in React and in Vue. */
 function overview() {
   /** One for all that the same component renders of the same tag with the same props. */
   const lists: Record<string, typeof NO_LIST> = {};
@@ -187,7 +186,6 @@ function showsOther(next: Fiber): boolean {
   return names(prev) !== names(next) || childrenOf(next).some(showsOther);
 }
 
-/** Adds a render to the commit, with why it is wasted when only its own component is looked at. */
 function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number[], isInside: boolean): RenderRecord {
   const prev = fiber.alternate;
   const before = prev.memoizedProps ?? {};
@@ -221,7 +219,6 @@ const objectsIn = (props: object) =>
   Object.values(props).filter((value) => value && typeof value === "object" && !value.$$typeof);
 const textsIn = (props: object) => JSON.stringify(Object.values(props).filter((value) => typeof value === "string"));
 
-/** Adds components to the commit that were mounted anew although they were there: defined while rendering, or under a new key. */
 function rebuildFinder(commit: Commit) {
   /** All that one library makes, like styled components, are alike and have no name. */
   const nameIn = (type: Function) => type.name || String(type);
