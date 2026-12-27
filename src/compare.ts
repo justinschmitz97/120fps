@@ -121,7 +121,9 @@ export async function blameStyles(
   const edited = changes.within([...new Set([...files, ...sheets])]);
   await stage.step("render", stage.scene);
   const applied = new Map<string, boolean | undefined>();
-  for (const file of edited) applied.set(file, !STYLES.test(file) || (await isApplied(stage, file, changes)));
+  // Of a file that the component does not import, only its styles are on the page.
+  const isOwnCode = (file: string) => files.includes(file) && !STYLES.test(file);
+  for (const file of edited) applied.set(file, isOwnCode(file) || (await isApplied(stage, file, changes)));
   const causes = edited.filter((file) => applied.get(file));
   if (!causes.length || causes.length > 3 || edited.some((file) => applied.get(file) === undefined)) return;
   const places = causes.map((file) => ({ file, line: changes.editedLine(file) }));
