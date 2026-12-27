@@ -78,6 +78,7 @@
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
+- between components of a run: hooks of plugins and `process.env` as before
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
 - `.jsx` + `.tsx` in Vue projects, never React's runtime

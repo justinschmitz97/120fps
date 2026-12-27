@@ -4,7 +4,7 @@ import ts = require("typescript");
 import { unresolvedImport } from "./build-error.js";
 import type { Stage } from "./browser.js";
 import { argument, COMMAND } from "./command.js";
-import { markupEndings } from "./component-files.js";
+import { isMarkup, markupEndings } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { captured, contentOf, pathIn, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
@@ -115,11 +115,15 @@ function explainEmpty(attempt: Attempt): UserError {
   if (input.sidecar)
     return new UserError(`It renders nothing with the props in ${path.basename(input.sidecar)}.`, { kind: "render" });
   const { parts = [] } = made;
-  if (parts.length > 1 && made.props.some(([name]) => name === "children")) {
+  if (parts.length > 1 && made.props.some(([name]) => /^(children|v-slots)$/.test(name))) {
     const { name, ext } = path.parse(input.file);
     const { component } = report;
-    const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: export default () => <${component}>…</${component}>;`;
-    return new NothingToMeasure(`${component} alone is an empty frame for its parts ${parts.join(", ")}.`, { fix });
+    const scene = `<${component}>…</${component}>`;
+    const code = isMarkup(input.file) ? `<template>${scene}</template>` : `export default () => ${scene};`;
+    const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: ${code}`;
+    const isRoot = parts.every((part) => part.startsWith(component));
+    const what = isRoot ? "an empty frame for its parts" : "an empty part that belongs to";
+    return new NothingToMeasure(`${component} alone is ${what} ${parts.join(", ")}.`, { fix });
   }
   const reason = emptyBecause(input.file, input.project);
   if (reason) return new NothingToMeasure(reason);

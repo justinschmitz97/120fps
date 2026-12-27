@@ -79,7 +79,8 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
 /** `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts. */
 function isFrame({ isBare, cost }: Tried, { input, made: { parts = [], props } }: Shown): boolean {
   const hasSlots = parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
-  const isText = isBare && props.some(([name, value]) => name === "children" && value === '"Text"');
+  const isText =
+    isBare && props.some(([name, value]) => name === "v-slots" || (name === "children" && value === '"Text"'));
   const isCheap = cost < relevantMs(DEFAULT_BUDGETS.mount);
   return hasSlots && isText && isCheap && !input.sidecar && !input.stories;
 }

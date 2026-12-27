@@ -72,7 +72,8 @@ const subjectOf = ({ title }: Finding) =>
 export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
   // There is only one such number per component, wherever it is located this time.
   if (a.id !== b.id || a.id === "large-dom") return a.id === b.id;
-  if (!isSamePlace(a, b, origin)) return false;
+  // A package is in the build once, whichever file imports it first.
+  if (a.id !== "heavy-import" && !isSamePlace(a, b, origin)) return false;
   const [now, old] = [a, b].map(subjectOf);
   // A cost that grows has no function when the profiler did not see one.
   return a.id === "idle-work" || !now || !old || now === old;

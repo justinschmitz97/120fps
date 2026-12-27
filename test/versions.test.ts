@@ -158,6 +158,42 @@ export default function Form() {
     expect(of("server/app/Menu.tsx").findings, output).toEqual([]);
   });
 
+  it("compares a control that is repaired by now only where the old one did the same", async () => {
+    const form = (field: string, inside: string, dead: string, count: string) => `import { useState } from "react";
+const busy = (ms: number) => { for (const end = performance.now() + ms; performance.now() < end; ); };
+interface Props { text: string; onText(text: string): void }
+${field}
+export default function Form() {
+  const [text, setText] = useState("");
+  const [count, setCount] = useState(0);
+  if (text.length > 2) busy(40);
+  ${inside}
+  return (
+    <div>
+      <City text={text} onText={setText} />
+      <button onClick={() => { ${dead} }}>Open</button>
+      <button onClick={() => { ${count} }}>Count</button>
+      <p>{count}</p>
+    </div>
+  );
+}
+`;
+    const city = `const City = ({ text, onText }: Props) =>
+  <input aria-label="City" value={text} onChange={(event) => onText(event.target.value)} />;`;
+    const { output, of } = await compare(
+      // Made anew by each render, the field loses the focus after the first letter.
+      { "Form.tsx": form("", city, "if (count < 0) setCount(1);", "setCount(count + 1);") },
+      { "Form.tsx": form(city, "", "busy(30); setCount(9);", "busy(30); setCount(count + 1);") },
+    );
+    const { metrics, notes } = of("Form.tsx");
+    expect(metrics.slice(2), output).toMatchObject([
+      { name: 'type "City"', before: expect.any(Number), change: "same" },
+      { name: 'click "Open"', before: null, fails: false },
+      { name: 'click "Count"', change: "slower", fails: true },
+    ]);
+    expect(notes, output).toEqual(['Not compared, since it did nothing in the old version: click "Open".']);
+  });
+
   it("asks the old version again before it calls a cause new", async () => {
     // The old one grows in a line on the first look at its page, and faster than that from then on.
     // It loops more, since Chrome runs a loop faster that was skipped at first.

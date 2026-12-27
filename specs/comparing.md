@@ -82,6 +82,8 @@
   - by turn, with note: only if all other controls are the same in the same order,
     texts share a word or handlers a call with the same arguments, and the first
     round adds equally many DOM nodes; without a text of its own: same condition
+- slower control with an effect now and none in old version (`measuring.md`):
+  budget counts, note names it
 
 ## findings
 
@@ -99,7 +101,8 @@
   - `large-dom`: always the same; `idle-work`: by file only
 - `new`: no counterpart on old side, or > 1.5 times + 2 ms as expensive
   - `superlinear`: > 2 times
-  - `heavy-import` of the same package and size: never `new`
+  - `heavy-import` of the same package and size: never `new`, whichever file
+    imports it
   - `new` in one metric, `remaining` in another: `new`
   - `large-dom` only when nodes grew by > 10 %
   - `leak`: counted, one more of its kind than before: `new`

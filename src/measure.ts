@@ -240,8 +240,10 @@ async function sampleRenders(versions: Versions): Promise<Measured[]> {
   return measured;
 }
 
-function addNotes({ current, before, gone, report, budgets }: Versions, measured: Measured[]): void {
-  const added = report.metrics.filter((metric) => metric.kind === "interaction" && metric.before === undefined);
+function addNotes({ current, before, gone, idle, report, budgets }: Versions, measured: Measured[]): void {
+  const added = report.metrics.filter(
+    (metric) => metric.kind === "interaction" && metric.before === undefined && !idle.includes(metric.name),
+  );
   const rough = report.metrics.filter(
     ({ total, spread }, index) =>
       (measured[index]?.after.length ?? 0) > 3 && spread > Math.max(ROUGH.ms, total * ROUGH.share),
@@ -253,6 +255,7 @@ function addNotes({ current, before, gone, report, budgets }: Versions, measured
     gone.length > 0 &&
       added.length > 0 &&
       `New, so not compared: ${added.map((metric) => `${metric.name} (${msOf(metric)})`).join(", ")}. Gone: ${gone.join(", ")}.`,
+    idle.length > 0 && `Not compared, since it did nothing in the old version: ${idle.join(", ")}.`,
     closeCalls(report.metrics, budgets),
     ...rough.map(
       ({ name, spread }) =>

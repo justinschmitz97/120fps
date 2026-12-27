@@ -23,9 +23,12 @@ First match wins:
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
 - `Card` shows no text and nothing painted, file has ≥ 2 more exports
   `Card…`: `skip`, names parts + file to write
+  - `.vue`: parts are the files of the folder that start with its name, like
+    `tabs/TabsList.vue`
 - same when a lone made-up `ReactNode` text is all it shows and parts are named
   `…Content`, `…Item`, `…Header`, `…Title`, `…Trigger`, `…Fallback`
-  - whatever else it is given; a control or an image on the page: measured
+  - whatever else it is given; a control or an image on the page: measured,
+    unless `aria-hidden`
   - mount ≥ 10 ms: measured
 
 ## made up values

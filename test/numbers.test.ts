@@ -100,6 +100,12 @@ it.each([
   ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
   ["the same package on a busy machine", "remaining", { ...heavy("antd"), ms: 95 }, heavy("antd")],
   ["the same function on a busy machine", "new", { ...wasted("Row"), ms: 95 }, wasted("Row")],
+  [
+    "the same package behind another file",
+    "remaining",
+    { ...heavy("antd"), at: { file: "Row.tsx", line: 3 } },
+    heavy("antd"),
+  ],
   ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
   [
     "a package of some megabytes",
