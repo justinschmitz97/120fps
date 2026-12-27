@@ -83,18 +83,15 @@ const TAILWIND = /@import\s+["']tailwindcss|@(tailwind|theme|apply|utility|refer
 const compiled = new WeakMap<Project, Map<string, Promise<string | undefined>>>();
 
 /** Tailwind 4, wherever the project sets it up. As a PostCSS plugin it would come after Vite's import step, which drops every `@import` below other rules. */
-export function tailwindPlugin(
-  { project, overlay }: BundleInput,
-  notes: string[],
-  app = project.root,
-): Plugin | undefined {
+export function tailwindPlugin({ project, overlay }: BundleInput, notes: string[]): Plugin | undefined {
   const { root } = project;
   const sheets = compiled.get(project) ?? new Map<string, Promise<string | undefined>>();
   compiled.set(project, sheets);
-  const find = (name: string) => packageDirectory(name, root) ?? packageDirectory(name, app);
-  const tailwind = find("tailwindcss");
+  const tailwind = packageDirectory("tailwindcss", root);
   if (!tailwind || Number.parseInt(readPackage(tailwind).version) < 4) return;
-  const hosts = ["postcss", "vite", "turbopack", "webpack"].map((name) => find(`@tailwindcss/${name}`));
+  const hosts = ["postcss", "vite", "turbopack", "webpack"].map((name) =>
+    packageDirectory(`@tailwindcss/${name}`, root),
+  );
   const host = hosts.find(Boolean) ?? root;
   return {
     name: "120fps:tailwind",

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { managerIn } from "./command.js";
-import { ancestors, contentOf, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
+import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
 import { jsonError } from "./program.js";
 import { UserError, type Project } from "./types.js";
 
@@ -53,18 +53,12 @@ export function installing(specifier: string, project: Project, importer = proje
   const broken = links.find((one) => lstatSync(one, { throwIfNoEntry: false }) && !existsSync(one));
   if (broken) return { fix: `Restore ${inWorkspace(path.resolve(broken, "..", readlinkSync(broken)))}, its folder.` };
   if (name in dependencies) return { fix: `Run: ${manager} install` };
-  const sibling = foldersWith(name, workspace).find((folder) => readPackage(folder).name === name);
+  const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
+  const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
   if (sibling) return { fix: `List ${inWorkspace(sibling)} in package.json, then run: ${manager} install` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
   return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run: ${manager} add ${name}` } : {};
 }
-
-/** Packages of the repository that have a name or list a package of this name. */
-export const foldersWith = (name: string, workspace: string): string[] =>
-  filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules")
-    // Templates may be no valid JSON.
-    .filter((file) => contentOf(file)?.includes(`"${name}"`))
-    .map((file) => path.dirname(file));
 
 const WRITES_FILES = /^(generate$|ready$|prepare$|build:|compile|bundle)/;
 
