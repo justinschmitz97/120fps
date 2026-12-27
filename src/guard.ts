@@ -123,17 +123,11 @@ function unsaved(root: string): Map<string, Buffer | undefined> | undefined {
 
 function restore(root: string, before: Map<string, Buffer | undefined>): void {
   const after = unsaved(root);
-  const folders = [...before.keys()].filter((name) => name.endsWith("/"));
-  const isListed = (name: string, ...args: string[]) =>
-    gitIn(root, "ls-files", ...args, "--", `:(literal)${name}`).length > 0;
   for (const name of after ? new Set([...before.keys(), ...after.keys()]) : []) {
     const file = path.join(root, name);
     const known = before.get(name);
     if (before.has(name) ? !known || after?.get(name)?.equals(known) : isCreated(file)) continue;
-    // Git names the ignored files of a folder one by one as soon as it holds something new.
-    const wasInFolder = folders.some((folder) => name.startsWith(folder));
-    if (wasInFolder && !isListed(name, "--others", "--exclude-standard")) continue;
-    const isTracked = isListed(name);
+    const isTracked = gitIn(root, "ls-files", "--", `:(literal)${name}`).length > 0;
     // A folder or a submodule.
     if (existsSync(file) ? !isFile(file) : !known && !isTracked) continue;
     const content = known ?? (isTracked ? gitIn(root, "cat-file", "--filters", `:./${name}`) : undefined);
