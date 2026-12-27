@@ -4,7 +4,7 @@ import { discover, fileOld, perform, prepare, type Interaction } from "./interac
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { locateCode } from "./locate.js";
 import { isClearlySlower, summarize } from "./samples.js";
-import type { Report } from "./types.js";
+import type { Report, Sample } from "./types.js";
 import { remount, ROUNDS, type Measured, type Versions } from "./versions.js";
 
 const MAX_CONTROLS = 8;
@@ -26,6 +26,9 @@ interface Trial {
   /** How it left the page. */
   left: string;
 }
+
+/** Why there is nothing more to sample. */
+type Ended = "other row" | "of no use" | void;
 
 const keysOf = ({ look, label, path }: Interaction): [exact: string, place: string] => [
   `${look} ${label || path}`,
@@ -141,40 +144,44 @@ export class Interactions {
 
   /** Samples one control on both versions and returns the controls that only show up after it. */
   private async tryOut(result: Measured, interaction: Interaction): Promise<Interaction[]> {
-    const { versions, old } = this;
-    const { name } = interaction;
+    const { versions } = this;
     const trial: Trial = {
       ...{ result, interaction, revealed: [] },
       ...{ rounds: ROUNDS.interaction, isPointless: false, left: "" },
     };
     for (let round = 0; round < trial.rounds && !versions.isClear(result); round++)
       for (const side of versions.sides(round)) {
-        const isOld = side === versions.before;
         if (!this.controlOn(side, interaction)) continue;
-        try {
-          const stage = await this.reach(side, result);
-          if (typeof stage !== "string") {
-            if ((await this.tryOnce(stage, round, trial)) === "other row") return this.tryOut(result, interaction);
-          } else if (isOld) old.delete(name);
-          else {
-            this.leaveOut([interaction], stage);
-            result.after = [];
-            return trial.revealed;
-          }
-        } catch (error) {
-          if (!(error instanceof HangError)) throw error;
-          if (!isOld) {
-            await versions.reportHang(result, old.has(name) ? versions.before : null);
-            result.after = [];
-            return trial.revealed;
-          }
-          versions.report.notes.push(`${name} froze the old version.`);
-          await versions.replace(side);
-          old.delete(name);
+        const ended = await this.sampleOn(side, round, trial).catch((error) => this.handleHang(error, side, trial));
+        if (ended === "other row") return this.tryOut(result, interaction);
+        if (ended) {
+          result.after = [];
+          return trial.revealed;
         }
       }
     await this.judge(trial);
     return trial.revealed;
+  }
+
+  private async sampleOn(side: Stage, round: number, trial: Trial): Promise<Ended> {
+    const { result, interaction } = trial;
+    const stage = await this.reach(side, result);
+    if (typeof stage !== "string") return this.tryOnce(stage, round, trial);
+    if (side === this.versions.before) return void this.old.delete(interaction.name);
+    this.leaveOut([interaction], stage);
+    return "of no use";
+  }
+
+  private async handleHang(error: unknown, side: Stage, { result, interaction: { name } }: Trial): Promise<Ended> {
+    const { versions, old } = this;
+    if (!(error instanceof HangError)) throw error;
+    if (side !== versions.before) {
+      await versions.reportHang(result, old.has(name) ? versions.before : null);
+      return "of no use";
+    }
+    versions.report.notes.push(`${name} froze the old version.`);
+    await versions.replace(side);
+    old.delete(name);
   }
 
   /** The page with the control ready, or why it is no use. */
@@ -185,22 +192,15 @@ export class Interactions {
     return state === true ? stage : String(state || NEVER_THE_SAME);
   }
 
-  private async tryOnce(stage: Stage, round: number, trial: Trial): Promise<"other row" | void> {
+  private async tryOnce(stage: Stage, round: number, trial: Trial): Promise<Ended> {
     const { versions } = this;
     const { result, interaction } = trial;
-    const { kind, path, after } = interaction;
+    const { kind, after } = interaction;
     const isCurrent = stage === versions.current;
     // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
     const isDoubtful = !round && isCurrent && kind !== "scroll";
-    const codes = isDoubtful ? await stage.run((target) => window.__fps.watch(target), { kind, path }) : [];
-    const cost = await stage.cost(() => result.work(stage));
-    if (isDoubtful) {
-      const [isUnchanged, left] = await stage.run(() => [!window.__fps.hasChanged(), window.__fps.left ?? ""] as const);
-      if (isUnchanged && interaction.other && !after) return this.takeOtherRow(trial, interaction.other);
-      // Without a body a handler does nothing.
-      const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(stage, code));
-      Object.assign(trial, { left, isPointless: !!left || (isUnchanged && !isHandled) });
-    }
+    const cost = isDoubtful ? await this.watchOnce(stage, trial) : await stage.cost(() => result.work(stage));
+    if (!cost) return "other row";
     result[isCurrent ? "after" : "before"].push(cost);
     // The first one ran cold. When the second is far below the budget, a hover needs no others.
     const isEnough = kind === "hover" && round === 1 && !versions.before;
@@ -211,6 +211,19 @@ export class Interactions {
     if (trial.isPointless && !versions.before && cost.total < this.limit) trial.rounds = 1;
     if (isCurrent && kind === "type") await this.tryMoreText(result, interaction);
     if (!after && kind !== "hover") await this.findRevealed(stage, trial);
+  }
+
+  /** Its cost, and whether it had an effect; nothing when another row takes its place. */
+  private async watchOnce(stage: Stage, trial: Trial): Promise<Sample | undefined> {
+    const { kind, path, after, other } = trial.interaction;
+    const codes = await stage.run((target) => window.__fps.watch(target), { kind, path });
+    const cost = await stage.cost(() => trial.result.work(stage));
+    const [isUnchanged, left] = await stage.run(() => [!window.__fps.hasChanged(), window.__fps.left ?? ""] as const);
+    if (isUnchanged && other && !after) return void this.takeOtherRow(trial, other);
+    // Without a body a handler does nothing.
+    const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(stage, code));
+    Object.assign(trial, { left, isPointless: !!left || (isUnchanged && !isHandled) });
+    return cost;
   }
 
   /** Work that shows nothing, or leads to another page, still counts when it is much or new. */

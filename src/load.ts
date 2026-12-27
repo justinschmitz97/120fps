@@ -75,7 +75,8 @@ export class Loader {
     const chosen = typical && !isClearlySlower(slowest.cost, typical.cost) ? typical : slowest;
     // `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts.
     const { parts = [], props } = this.made;
-    const hasSlots = parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
+    const hasSlots =
+      parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
     const isText = chosen.isBare && props.every(([name, value]) => name === "children" && value === '"Text"');
     const isMadeUp = !input.sidecar && !input.stories;
     return hasSlots && isText && isMadeUp && !ACTS.test(readFileSync(input.file, "utf8")) ? undefined : chosen;

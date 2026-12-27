@@ -61,20 +61,26 @@ export async function aim({ path, kind, key = "", label }: Target) {
   if (!found || labelOf(found).replace(/\S*\d\S*/g, "") !== label) return;
   // An earlier control can leave the whole form waiting for an answer.
   if (found.closest(":disabled,[aria-disabled=true]")) return;
-  const { form, type, formNoValidate } = found as HTMLInputElement;
-  const isSent = key === "Enter" || (kind === "click" && type === "submit");
-  const own = /Enter|ArrowUp/.test(key) ? [found] : [];
-  const inputs = [...own, ...(isSent && form ? form.elements : [])] as HTMLInputElement[];
-  for (const box of inputs) if (box.matches("[type=checkbox]:invalid,[type=radio]:invalid")) box.click();
-  inputs.filter((one) => one.willValidate && !/file|submit|image|box|radio/.test(one.type)).forEach(fillIn);
-  // What was filled in may draw the form anew.
-  if (inputs.length) await settle();
+  await fillInAround(found as HTMLInputElement, kind, key);
   const element = elementAt(path) ?? found;
+  const { form, formNoValidate } = found as HTMLInputElement;
   const isChecked = /Enter|submit/.test(key) && !form?.noValidate && !formNoValidate;
   const invalid = isChecked && form?.querySelector<HTMLInputElement>(":is(input,select,textarea):invalid");
   if (invalid) return `no made-up value fits "${labelOf(invalid) || invalid.type}", so the form is not sent`;
   element.scrollIntoView({ block: "center", behavior: "instant" });
   return /^(type|press|choose)$/.test(kind) ? focus(element, kind) : freeSpot(element);
+}
+
+/** What the action needs: a value to count up, or a whole form that can be sent. */
+async function fillInAround(control: HTMLInputElement, kind: string, key: string): Promise<void> {
+  const { form, type } = control;
+  const isSent = key === "Enter" || (kind === "click" && type === "submit");
+  const own = /Enter|ArrowUp/.test(key) ? [control] : [];
+  const inputs = [...own, ...(isSent && form ? form.elements : [])] as HTMLInputElement[];
+  for (const box of inputs) if (box.matches("[type=checkbox]:invalid,[type=radio]:invalid")) box.click();
+  inputs.filter((one) => one.willValidate && !/file|submit|image|box|radio/.test(one.type)).forEach(fillIn);
+  // What was filled in may draw the form anew.
+  if (inputs.length) await settle();
 }
 
 function focus(element: Element, kind: string) {

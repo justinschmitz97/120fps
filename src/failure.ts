@@ -93,7 +93,7 @@ function explainEmpty(attempt: Attempt): UserError {
   if (reason) return new NothingToMeasure(reason);
   const values = valuesOf(attempt);
   const [host] = /(?<=^Only the real app has ).+(?=\. Here)/m.exec(stage.bundle.notes.join("\n")) ?? [];
-  const source = host ?? (stage.requests.size ? "an unanswered request" : !values && outerHooks(attempt));
+  const source = host ?? (stage.network.requests.size ? "an unanswered request" : !values && outerHooks(attempt));
   const why = source
     ? `with what ${source} gives it here. ${elsewhere(input.project)}`
     : `${values ? `with ${values}` : "on its own"}.`;

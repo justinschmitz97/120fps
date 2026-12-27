@@ -1,8 +1,8 @@
 import { report } from "./errors.js";
-import { fps } from "./state.js";
+import { fps, type Any } from "./state.js";
 
 /** A fiber of React or a vnode of Preact or Vue, whose fields no package declares. */
-export type Fiber = Record<string, any>;
+export type Fiber = Record<string, Any>;
 /** What React showed last. */
 export const react: { root?: Fiber } = {};
 

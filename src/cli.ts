@@ -89,7 +89,8 @@ async function measureAll(
     error: { message },
   });
   const reports: Report[] = [];
-  for (const [index, { file, exportName, latest }] of targets.entries()) {
+  for (const [index, target] of targets.entries()) {
+    const { file, exportName, latest } = target;
     if (latest && performance.now() > latest[0]) {
       reports.push(skip(file, latest[1]));
       continue;
@@ -102,7 +103,7 @@ async function measureAll(
     const report = format.tidy(await measure(file, options), secretsAbove(file));
     status("");
     if (!index && leftOut) report.notes.push(`Not measured: ${leftOut} tests, stories and 120fps files.`);
-    await addHints(report, targets, index, !!overlay);
+    await addHints(report, target, targets.length === 1 && !overlay);
     reports.push(report);
     onReport(report);
   }
@@ -110,8 +111,8 @@ async function measureAll(
 }
 
 /** What to run next. */
-async function addHints(report: Report, targets: Target[], index: number, isCompared: boolean): Promise<void> {
-  const { file, exportName, isNamed, isUser, latest } = targets[index]!;
+async function addHints(report: Report, target: Target, isAlone: boolean): Promise<void> {
+  const { file, exportName, isNamed, isUser, latest } = target;
   const { metrics, findings, notes, next, verdict, error } = report;
   const command = `${COMMAND} ${argument(file, exportName)}`;
   if (isUser) notes.unshift("Measured because it uses code that changed.");
@@ -120,7 +121,7 @@ async function addHints(report: Report, targets: Target[], index: number, isComp
     const isExplained = findings.some(({ status }) => status !== "fixed");
     notes.push(`Not slower, but still over budget.${isExplained ? "" : ` To see why: ${command}`}`);
   }
-  if (!latest && targets.length === 1 && !isCompared && metrics.length) {
+  if (!latest && isAlone && metrics.length) {
     if (verdict === "pass" && report.props.startsWith("made up"))
       next.push(`The props were made up. To measure with real ones: ${command} --init`);
     next.push(`After a change: ${command} --vs HEAD`);

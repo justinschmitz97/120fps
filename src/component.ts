@@ -45,14 +45,24 @@ function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.Typ
       throw new NothingToMeasure(
         `${path.basename(source.fileName)} reads what its route loads, and no server answers here. Measure the components it renders.`,
       );
-    const component = route.properties.find(({ name }) => name?.getText() === "component");
-    return component && checker.getTypeAtLocation(component.name!);
+    const names = route.properties.flatMap(({ name }) => name ?? []);
+    const component = names.find((name) => name.getText() === "component");
+    return component && checker.getTypeAtLocation(component);
   }
   // Asked for even when the name says no: a union lists its members in the order TypeScript first sees them.
   const type = checker.getTypeOfSymbol(target);
   if (symbol.name !== "default" && !isComponentName(symbol.name)) return;
   const isCallable = type.getCallSignatures().length + type.getConstructSignatures().length > 0 && !returnsData(type);
   return isCallable || type.getProperty("$$typeof") || type.flags & ts.TypeFlags.Any ? type : undefined;
+}
+
+function whyNoComponent(base: string, exports: ts.Symbol[], checker: ts.TypeChecker): string {
+  const compound = exports.find((symbol) => isComponentName(symbol.name) && !routeOptions(symbol));
+  const members = compound ? checker.getPropertiesOfType(checker.getTypeOfSymbol(compound)) : [];
+  const parts = members.flatMap(({ name }) => (isComponentName(name) ? `${compound?.name}.${name}` : []));
+  return parts.length
+    ? `${compound?.name} is a set of parts: ${parts.slice(0, 4).join(", ")}. Measure a component that puts them together, or do so in a story.`
+    : `${base} exports no component. Measure a component that uses it.`;
 }
 
 export function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, requested?: string, hasScenes = false) {
@@ -76,16 +86,7 @@ export function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, re
   if (!type && requested)
     throw new UserError(`${base} has no component "${requested}". It exports: ${names.join(", ") || "none"}`);
   if (!type && hasScenes) return;
-  if (!type) {
-    const compound = exports.find((symbol) => isComponentName(symbol.name) && !routeOptions(symbol));
-    const members = compound ? checker.getPropertiesOfType(checker.getTypeOfSymbol(compound)) : [];
-    const parts = members.filter(({ name }) => isComponentName(name)).map(({ name }) => `${compound!.name}.${name}`);
-    throw new NothingToMeasure(
-      parts.length
-        ? `${compound!.name} is a set of parts: ${parts.slice(0, 4).join(", ")}. Measure a component that puts them together, or do so in a story.`
-        : `${base} exports no component. Measure a component that uses it.`,
-    );
-  }
+  if (!type) throw new NothingToMeasure(whyNoComponent(base, exports, checker));
   const declaration = type.getCallSignatures()[0]?.declaration;
   if (declaration && ts.getCombinedModifierFlags(declaration as ts.Declaration) & ts.ModifierFlags.Async)
     throw new NothingToMeasure(
@@ -95,4 +96,3 @@ export function pickComponent(source: ts.SourceFile, checker: ts.TypeChecker, re
   const parts = requested ? [] : names.filter((other) => other !== name && other.startsWith(name));
   return { name, type, code: wrappedFunction(chosen, checker), parts };
 }
-

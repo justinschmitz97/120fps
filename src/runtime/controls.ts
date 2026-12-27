@@ -68,7 +68,7 @@ function scrollsOn(element: Element): string[] {
 /** `click`, `type a`, `press Enter`, `scroll x`, `drag`; what is in `NEVER` only gets listed. */
 function actionsOn(element: Element): string[] {
   const role = element.getAttribute("role") ?? "";
-  const { type = "", form, readOnly, inputMode } = element as HTMLInputElement;
+  const { type = "", form, readOnly } = element as HTMLInputElement;
   const hasKeys = !!handlerOf(element, /^key/);
   const hasArrows = hasKeys && /^(tab|tablist|combobox|menuitem|listbox|menu)$/.test(role);
   const arrows = hasArrows ? [/^tab/.test(role) ? "press ArrowRight" : "press ArrowDown"] : [];
@@ -78,19 +78,23 @@ function actionsOn(element: Element): string[] {
     if (readOnly && type !== "file") return [];
     const [, known] = BY_TYPE.find(([types]) => types.test(type)) ?? [];
     if (known) return known;
-    const letter = /number|tel|numeric|decimal/.test(type + inputMode) ? 1 : "a";
-    const opens = role === "combobox" && reactsToClick(element) ? ["click"] : [];
-    const enter = hasKeys || (submits && type !== "textarea") ? ["press Enter"] : [];
     if (!/checkbox|radio|button|submit|reset|image/.test(type))
-      return [`type ${letter}`, ...arrows, ...opens, ...enter, ...escape];
+      return [...typingIn(element, role, arrows, hasKeys || (submits && type !== "textarea")), ...escape];
   }
   if (role === "slider") return ["press ArrowRight"];
   if (/dialog$/.test(role)) return ["press Escape"];
   if (/^(listbox|menu|tablist)$/.test(role)) return [...arrows, ...escape, ...scrollsOn(element)];
   const isSubmit = submits && type === "submit";
+  if (!isSubmit && !isClicked(element, role)) return scrollsOn(element);
   const opens = role === "combobox" || element.matches("[aria-haspopup]:not([aria-haspopup=false])");
-  const click = [isSubmit ? "click submit" : opens ? "click opens" : "click", ...arrows, ...scrollsOn(element)];
-  return isSubmit || isClicked(element, role) ? click : scrollsOn(element);
+  return [isSubmit ? "click submit" : opens ? "click opens" : "click", ...arrows, ...scrollsOn(element)];
+}
+
+function typingIn(field: Element, role: string, arrows: string[], hasEnter: boolean): string[] {
+  const { type = "", inputMode } = field as HTMLInputElement;
+  const letter = /number|tel|numeric|decimal/.test(type + inputMode) ? 1 : "a";
+  const opens = role === "combobox" && reactsToClick(field) ? ["click"] : [];
+  return [`type ${letter}`, ...arrows, ...opens, ...(hasEnter ? ["press Enter"] : [])];
 }
 
 function isClicked(element: Element, role: string): boolean {

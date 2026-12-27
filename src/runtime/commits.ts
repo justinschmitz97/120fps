@@ -142,7 +142,7 @@ function record(root: Fiber): Commit {
   const addRebuilt = rebuildFinder(commit);
   /** `isInside`: below the measured component; `wasted`: the topmost thing around it that was rendered for nothing. */
   const visit = (fiber: Fiber, parents: number[], isInside: boolean, wasted?: Rebuilt | RenderRecord) => {
-    const prev = fiber.alternate;
+    const { alternate: prev, child } = fiber;
     const hasRendered = prev && flagsOf(fiber) & 1;
     // Fibers next to the changed ones are only cloned, which costs next to nothing.
     if (!prev || hasRendered || prev.memoizedProps !== fiber.memoizedProps) {
@@ -151,19 +151,18 @@ function record(root: Fiber): Commit {
       if (wasted) wasted.weight++;
     }
     const type = componentOf(fiber);
-    let topmost = wasted;
     // Within a wasted render it is a cause of its own, which goes on when something else asks for the render.
-    if (type && !prev && (!topmost || "isMemo" in topmost)) topmost = addRebuilt(fiber, type, parents) ?? topmost;
-    if (type && hasRendered) {
-      const render = addRender(commit, fiber, type, parents, isInside);
-      // Below a wasted render everything is wasted, but a memo() that does not hold has a cause of its own.
-      if (wasted && !(render.wasted === "identity" && render.isMemo)) render.wasted = undefined;
-      else if (render.wasted) topmost = render;
-    }
-    if (prev && prev.child === fiber.child) return;
+    const isCause = !prev && (!wasted || "isMemo" in wasted);
+    const rebuilt = type && isCause && addRebuilt(fiber, type, parents);
+    const render = type && hasRendered && addRender(commit, fiber, type, parents, isInside);
+    // Below a wasted render everything is wasted, but a memo() that does not hold has a cause of its own.
+    const isOwn = !wasted || (render && render.wasted === "identity" && render.isMemo);
+    if (render && !isOwn) render.wasted = undefined;
+    if (prev && prev.child === child) return;
+    const topmost = rebuilt || (render && render.wasted ? render : wasted);
     const owners = type ? [typeId(type), ...parents.slice(0, 9)] : parents;
     const isBelow = isInside || (!!type && (!fps.measured || type === fps.measured));
-    for (let child = fiber.child; child; child = child.sibling) visit(child, owners, isBelow, topmost);
+    for (let next = child; next; next = next.sibling) visit(next, owners, isBelow, topmost);
   };
   visit(root.current, [], false);
   return commit;

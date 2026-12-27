@@ -149,7 +149,7 @@ function untriedLines({ untried }: Report): string[] {
   const texts = [...groups].map(([reason, many]) => {
     const kinds = Map.groupBy(many, ({ control }) => control.replace(/^.* → /, "").split(" ")[0]);
     const counts = Array.from(kinds, ([kind, { length }]) => `${length} ${kind}`).join(", ");
-    return `${many.length > 1 ? counts : short(many[0]!.control)} (${reason})`;
+    return `${many.length > 1 ? counts : short(many[0]?.control ?? "")} (${reason})`;
   });
   return texts.length ? ["", `  not tried: ${texts.join("; ")}`] : [];
 }
@@ -157,49 +157,66 @@ function untriedLines({ untried }: Report): string[] {
 function measured(report: Report): string[] {
   const scene = report.scene === "default" ? "" : `, scene "${report.scene}"`;
   const nodes = `${count(report.domNodes)} DOM node${report.domNodes === 1 ? "" : "s"}`;
-  const lines = [`  props ${report.props}${scene} · ${nodes}`, ""];
+  const scaling = report.scaling ? [`  ${scalingText(report.scaling)}`] : [];
+  return [
+    `  props ${report.props}${scene} · ${nodes}`,
+    "",
+    ...metricLines(report),
+    ...scaling,
+    ...findingLines(report),
+  ];
+}
+
+function metricLines(report: Report): string[] {
   const shown = shownMetrics(report);
   const isCompared = report.metrics.some(({ change }) => change);
-  for (const metric of shown) {
+  return shown.map((metric) => {
     const texts = remarks(metric).map(([style, text]) => `  ${paint(style, text)}`);
     if (isCompared && !metric.change) texts.push("  new, no old value");
     const alike = shown.filter(({ name }) => short(name) === short(metric.name));
     const name = metric.kind === "update" ? "update (re-render)" : alike.length > 1 ? metric.name : short(metric.name);
-    lines.push(`  ${name.padEnd(MAX_NAME)} ${ms(metric.total).padStart(9)}${texts.join("")}`);
-  }
-  if (report.scaling) lines.push(`  ${scalingText(report.scaling)}`);
+    return `  ${name.padEnd(MAX_NAME)} ${ms(metric.total).padStart(9)}${texts.join("")}`;
+  });
+}
+
+function findingLines(report: Report): string[] {
   // An exception has no cost, but matters more than one.
   const costOf = ({ id, ms }: Finding) => (id === "idle-work" ? ms : ms || Infinity);
   const groups = Map.groupBy(report.findings, (finding) => groupOf(finding, report.metrics));
   const findings = [...groups]
     .flatMap(([group, all]) => all.sort((a, b) => costOf(b) - costOf(a) || 0).map((one) => ({ group, ...one })))
     .slice(0, MAX_FINDINGS);
-  if (findings.length) lines.push("");
   const isFine = report.verdict === "pass" && report.metrics.every(({ total, budget }) => total <= budget);
   const mountBudget = report.metrics.find(({ name }) => name === "mount")?.budget ?? 0;
-  for (const [index, { group, id, title, at, fix, ms: cost, metric, also, status, edited }] of findings.entries()) {
-    if (group !== findings[index - 1]?.group && (status || groups.size > 1)) lines.push(`  ${group}:`);
+  const lines = findings.flatMap(({ group, ...finding }, index) => {
+    const isFirst = group !== findings[index - 1]?.group && (finding.status || groups.size > 1);
     // With more data than the few made-up rows it would fail.
-    const isMinor = isFine && !(id === "superlinear" && cost > mountBudget);
-    lines.push(`  ${paint("bold", `${isMinor ? "minor: " : `${index + 1}. `}${title}`)}`);
-    // Its line is one of the old version, and nothing is left to do.
-    if (status === "fixed") continue;
-    const costs = cost >= 1 ? `~${ms(cost)} ${UNITS[metric] ?? `of ${metric}`}` : metric;
-    lines.push(`     ${at ? `${place(at)}  ` : ""}${costs}${also?.length ? ` (also ${also.join(", ")})` : ""}`);
-    if (edited?.length) lines.push(`     costs more since this changed: ${edited.map(place).join(", ")}`);
-    lines.push(`     → ${fix}`);
-  }
-  if (report.findings.length > findings.length)
-    lines.push(`  … ${report.findings.length - findings.length} more findings in --json`);
-  return lines;
+    const isMinor = isFine && !(finding.id === "superlinear" && finding.ms > mountBudget);
+    const title = paint("bold", `${isMinor ? "minor: " : `${index + 1}. `}${finding.title}`);
+    return [...(isFirst ? [`  ${group}:`] : []), `  ${title}`, ...whatToDo(finding)];
+  });
+  const left = report.findings.length - findings.length;
+  return [...(lines.length ? [""] : []), ...lines, ...(left > 0 ? [`  … ${left} more findings in --json`] : [])];
+}
+
+function whatToDo({ at, fix, ms: cost, metric, also, status, edited }: Finding): string[] {
+  // Its line is one of the old version, and nothing is left to do.
+  if (status === "fixed") return [];
+  const costs = cost >= 1 ? `~${ms(cost)} ${UNITS[metric] ?? `of ${metric}`}` : metric;
+  return [
+    `     ${at ? `${place(at)}  ` : ""}${costs}${also?.length ? ` (also ${also.join(", ")})` : ""}`,
+    ...(edited?.length ? [`     costs more since this changed: ${edited.map(place).join(", ")}`] : []),
+    `     → ${fix}`,
+  ];
 }
 
 /** The worst first; files that were skipped for the same reason share a row. */
 function rowsOf(reports: Report[]): { report: Report; names: string }[] {
   const groups = Map.groupBy(worstFirst(reports), (one) => (one.verdict === "skip" ? one.error?.message : one));
-  return [...groups.values()].map((group) => {
+  return [...groups.values()].flatMap((group) => {
+    const [report] = group;
     const names = group.slice(0, 3).map(nameOf).join(", ");
-    return { report: group[0]!, names: group.length > 3 ? `${names} and ${group.length - 3} more` : names };
+    return report ? { report, names: group.length > 3 ? `${names} and ${group.length - 3} more` : names } : [];
   });
 }
 
@@ -208,7 +225,7 @@ export function formatSummary(reports: Report[], base?: string, color = false): 
   const open = reports.filter(({ verdict }) => verdict !== "pass");
   const lines = rowsOf(open).map(
     ({ report, names }) =>
-      `${titleOf(report, 5, names)}  ${(problems(report)[0] ?? labelled(report.findings[0]!)).split("\n")[0]}`,
+      `${titleOf(report, 5, names)}  ${(problems(report)[0] ?? (report.findings[0] && labelled(report.findings[0])) ?? "").split("\n")[0]}`,
   );
   if (lines.length > MAX_LISTED) lines.splice(MAX_LISTED, Infinity, `… ${lines.length - MAX_LISTED} more in --json`);
   return withoutPaint([countsOf(reports, base), ...lines].join("\n"), color);
@@ -264,7 +281,7 @@ function countsOf(reports: Report[], base?: string): string {
 
 /** Times the limit, or times the old number. */
 const excess = ({ total, budget, before, change, fails }: Metric) =>
-  fails ? total / (change === "slower" ? Math.max(before!, 0.1) : budget) : 0;
+  fails ? total / (change === "slower" ? Math.max(before ?? 0, 0.1) : budget) : 0;
 
 function worstFirst(reports: Report[]): Report[] {
   const worst = ({ metrics }: Report) => Math.max(0, ...metrics.map(excess));
@@ -348,17 +365,17 @@ const ms = (value: number) =>
 export function wrap(text: string, width: number): string {
   const lengthOf = (part: string) => stripVTControlCharacters(part).length;
   return text.replace(/^.+$/gm, (line) => {
-    const [lead] = /^ *(\d+\. |→ |note: |[A-Z]{4,5} +|\S.*? {2,}(?=[\d,.]+ m?s\b))?/.exec(
-      stripVTControlCharacters(line),
-    )!;
+    const [lead = ""] =
+      /^ *(\d+\. |→ |note: |[A-Z]{4,5} +|\S.*? {2,}(?=[\d,.]+ m?s\b))?/.exec(stripVTControlCharacters(line)) ?? [];
     // Under the number of a row, unless that leaves no room on a narrow screen.
     const indent = " ".repeat(lead.length > width / 2 ? 4 : lead.length);
-    const lines = [""];
+    const lines: string[] = [];
+    let last = "";
     for (const word of line.match(/ *\S+/g) ?? []) {
-      const isFull = lengthOf(lines.at(-1)!.trimEnd()) > indent.length && lengthOf(lines.at(-1)! + word) > width;
-      if (isFull) lines.push(indent + word.trimStart());
-      else lines[lines.length - 1] += word;
+      const isFull = lengthOf(last.trimEnd()) > indent.length && lengthOf(last + word) > width;
+      if (isFull) lines.push(last);
+      last = isFull ? indent + word.trimStart() : last + word;
     }
-    return lines.join("\n");
+    return [...lines, last].join("\n");
   });
 }

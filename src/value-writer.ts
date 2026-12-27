@@ -87,26 +87,26 @@ export class ValueWriter {
     const { checker } = this;
     const next: Next = (inner, innerName = name) => this.value(inner, innerName, [...within, type]);
     const members = type.isUnion() ? type.types : [type];
-    const isElement =
-      members.some(({ symbol }) => symbol?.name === "ReactElement") &&
-      members.some((member) => member.flags & ts.TypeFlags.String);
-    if (isElement || /^(ReactNode|ReactChild|VNodeChild|Slot)$/.test(nameOf(type)))
-      return this.isInList ? "`Text ${i}`" : `"Text"`;
+    if (canBeText(type, members)) return this.isInList ? "`Text ${i}`" : `"Text"`;
     if ([type, ...members].some((one) => COMPONENT_TYPE.test(nameOf(one)))) return ICON;
     if (type.isUnion()) return this.unionValue(type, next);
-    if (type.flags & ts.TypeFlags.TypeParameter) {
-      const known = checker.getBaseConstraintOfType(type);
-      const saysMore = known?.isUnion() || known?.getCallSignatures().length || known?.getProperties().length;
-      // `T extends object` does not say what is in it.
-      return known && saysMore ? next(known) : this.untyped(name, within.length);
-    }
-    const primitive = type.isIntersection() && type.types.find(({ flags }) => flags & (TEXT_LIKE | ts.TypeFlags.BooleanLike));
+    if (type.flags & ts.TypeFlags.TypeParameter) return this.constrained(type, name, within.length, next);
+    const isPrimitive = ({ flags }: ts.Type) => flags & (TEXT_LIKE | ts.TypeFlags.BooleanLike);
+    const primitive = type.isIntersection() && type.types.find(isPrimitive);
     if (primitive) return next(primitive);
     if (checker.isTupleType(type) || checker.isArrayType(type)) return this.listOrTuple(type, name, within);
     if (type.getProperty("$$typeof")) return ICON;
     const [signature] = type.getCallSignatures();
-    if (signature) return this.callback(signature.getReturnType(), name, within.length < MAX_DEPTH ? next : () => undefined);
+    if (signature)
+      return this.callback(signature.getReturnType(), name, within.length < MAX_DEPTH ? next : () => undefined);
     return this.knownObject(type, within, next) ?? this.objectValue(type, within, next);
+  }
+
+  private constrained(type: ts.Type, name: string, depth: number, next: Next): string | undefined {
+    const known = this.checker.getBaseConstraintOfType(type);
+    const saysMore = known?.isUnion() || known?.getCallSignatures().length || known?.getProperties().length;
+    // `T extends object` does not say what is in it.
+    return known && saysMore ? next(known) : this.untyped(name, depth);
   }
 
   private callback(returned: ts.Type, name: string, next: Next): string {
@@ -241,4 +241,10 @@ function exportedValue({ symbol }: ts.Type): string | undefined {
   const declaration = symbol?.valueDeclaration && ts.findAncestor(symbol.valueDeclaration, ts.isVariableDeclaration);
   if (declaration && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
     return `lib("${posix(declaration.getSourceFile().fileName)}").${declaration.name.getText()}`;
+}
+
+function canBeText(type: ts.Type, members: ts.Type[]): boolean {
+  const isElement = members.some(({ symbol }) => symbol?.name === "ReactElement");
+  if (isElement && members.some((member) => member.flags & ts.TypeFlags.String)) return true;
+  return /^(ReactNode|ReactChild|VNodeChild|Slot)$/.test(nameOf(type));
 }

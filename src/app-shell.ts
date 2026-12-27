@@ -70,7 +70,7 @@ function reactShell(
   if (!usable.length && !usableSheets.length) return;
   const all = [...usable, ...usableSheets];
   for (const element of all) present.add(element.tagName.getText());
-  const included = declarationsFor(all, scope, checker)!;
+  const included = declarationsFor(all, scope, checker) ?? [];
   const content = `${usableSheets.map((element) => element.getText()).join("")}{children}`;
   const textOf = (isTop: boolean) =>
     included
@@ -136,11 +136,20 @@ function vueShell(tree: ts.SourceFile, checker: ts.TypeChecker): string | undefi
   };
   visit(tree);
   if (!calls.length) return;
-  const top = declarationsFor(used, scope, checker)!.map((statement) => statement.getText());
+  const top = (declarationsFor(used, scope, checker) ?? []).map((statement) => statement.getText());
   return `${top.join("\n")}\nexport const __wrap = (app) => {\n${calls.join("\n")}\n};`;
 }
 
 const BROWSER_GLOBALS = /^(undefined|window|document|localStorage|sessionStorage|navigator|location|matchMedia)$/;
+
+/** The name of a declaration, a field or an element of HTML refers to nothing. */
+function isOnlyName(node: ts.Identifier): boolean {
+  const { parent, text } = node;
+  if (ts.isShorthandPropertyAssignment(parent)) return false;
+  if ((parent as ts.NamedDeclaration).name === node) return true;
+  if (ts.isBindingElement(parent)) return parent.propertyName === node;
+  return (ts.isJsxOpeningLikeElement(parent) || ts.isJsxClosingElement(parent)) && /^[a-z]/.test(text);
+}
 
 /** The statements that declare what `nodes` use, and what these use in turn; undefined when something comes from elsewhere. */
 export function declarationsFor(
@@ -153,13 +162,9 @@ export function declarationsFor(
     const isAvailable = (node: ts.Node): boolean => {
       if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return true;
       if (!ts.isIdentifier(node)) return !ts.forEachChild(node, (child) => !isAvailable(child));
+      if (isOnlyName(node)) return true;
       const { parent, text } = node;
-      const isShorthand = ts.isShorthandPropertyAssignment(parent);
-      const isTag = ts.isJsxOpeningLikeElement(parent) || ts.isJsxClosingElement(parent);
-      // The name of a declaration, a field or an element of HTML refers to nothing.
-      if ((parent as ts.NamedDeclaration).name === node && !isShorthand) return true;
-      if ((ts.isBindingElement(parent) && parent.propertyName === node) || (isTag && /^[a-z]/.test(text))) return true;
-      const symbol = isShorthand
+      const symbol = ts.isShorthandPropertyAssignment(parent)
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(node);
       const [declaration] = symbol?.declarations ?? [];

@@ -1,4 +1,7 @@
 // The first of the scripts in `pageScript` of stage.ts: they run in the page before any other, all in one scope.
+// Modules and components of a project, whose types nobody knows here.
+export type Any = any;
+
 export interface RenderRecord {
   type: number;
   name: string;

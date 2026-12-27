@@ -47,16 +47,13 @@ export function labelOf(element: Element): string {
   const labelledBy = ids.map((id) => document.getElementById(id)?.textContent).join(" ");
   // A list, a dialog or an editor is not called by everything in it.
   const isContainer = element.matches(`${CONTAINERS},select,[contenteditable]`);
-  const icon = element.querySelector("img[alt],svg[aria-label],svg title");
   const text =
     element.getAttribute("aria-label") ||
     labelledBy.trim() ||
     // A label around a select also holds its options.
     field.labels?.[0]?.textContent.replace(element.textContent, "") ||
     field.placeholder ||
-    // What is read, with its blocks apart; SVG elements have no innerText.
-    (!isContainer && ((element as Partial<HTMLElement>).innerText ?? element.textContent)) ||
-    (!isContainer && (icon?.getAttribute("alt") || icon?.getAttribute("aria-label") || icon?.textContent)) ||
+    (!isContainer && textIn(element)) ||
     element.getAttribute("title") ||
     field.name ||
     (!isContainer && ICON.exec(element.outerHTML)?.[1]) ||
@@ -64,4 +61,11 @@ export function labelOf(element: Element): string {
     (/[\d:«]|_r_/.test(element.id) ? "" : element.id);
   // Made-up props leave these behind, and nobody calls a control that.
   return text.replace(/(\bundefined\b|\[object Object\]|\s)+/g, " ").trim();
+}
+
+/** What is read, with its blocks apart, or how its icon is called. SVG elements have no innerText. */
+function textIn(element: Element): string | null | undefined {
+  const text = (element as Partial<HTMLElement>).innerText ?? element.textContent;
+  const icon = element.querySelector("img[alt],svg[aria-label],svg title");
+  return text || icon?.getAttribute("alt") || icon?.getAttribute("aria-label") || icon?.textContent;
 }

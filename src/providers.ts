@@ -126,7 +126,8 @@ function defaultTexts(root: string): object | undefined {
     const { config } = ts.readConfigFile(file, ts.sys.readFile);
     return [path.basename(file, ".json"), config as object] as const;
   });
-  if (texts.length) return /^en(-US)?$/.test(texts[0]![0]) ? texts[0]![1] : Object.fromEntries(texts);
+  const [[name, first] = []] = texts;
+  if (name !== undefined) return /^en(-US)?$/.test(name) ? first : Object.fromEntries(texts);
 }
 
 /** `appWithTranslation` in pages/_app is what starts it in the app. */
@@ -177,7 +178,7 @@ export function addKnownProvider(message: string, { project, file, providers }: 
     const others = providers.filter((present) => present.from !== from);
     // One of the app's that was added after it may need it, too.
     const isMissing =
-      others.length === providers.length || !KNOWN.some(({ imports }) => imports === providers[0]!.imports);
+      others.length === providers.length || !KNOWN.some(({ imports }) => imports === providers[0]?.imports);
     if (!when.test(message) || !isMissing || !packageDirectory(from, path.dirname(file))) continue;
     const texts = known.wrap.includes("TEXTS") ? defaultTexts(project.root) : undefined;
     // TanStack Router: the route that the component names, else the front page.

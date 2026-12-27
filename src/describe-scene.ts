@@ -64,7 +64,7 @@ function missingParts(stage: Stage, { lacks, waitsFor, hasOthers }: Tried, input
     : `Of ${parts || "what a <Suspense> holds"}, only the fallback was measured.`;
   // Requests that nobody answers have a remedy in a note of their own.
   const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
-  return [stage.requests.size ? missing : missing + remedy];
+  return [stage.network.requests.size ? missing : missing + remedy];
 }
 
 function missingFromApp({ input, themes, isEmptyInApp }: Shown): string[] {

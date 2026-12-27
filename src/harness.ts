@@ -74,7 +74,12 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
 
 type Find = (target: string, kind?: string) => Promise<Rollup.ResolvedId | null>;
 
-async function resolveStyle(context: Rollup.PluginContext, { specifier, importer }: Import, project: Project, notes: string[]) {
+async function resolveStyle(
+  context: Rollup.PluginContext,
+  { specifier, importer }: Import,
+  project: Project,
+  notes: string[],
+) {
   const found = await context.resolve(specifier, importer);
   const file = pathOf(found?.id ?? "");
   // An alias becomes a path, file or not, and keeps the name. A plugin that makes a sheet up changes it.

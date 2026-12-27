@@ -1,4 +1,4 @@
-import { camelCase, IMAGE, isDate, PIXEL, QUERY } from "./runtime/values.js";
+import { camelCase, IMAGE, looksLikeDate, PIXEL, QUERY } from "./runtime/values.js";
 
 /** `authorId`, `parent_id`, `activeTab`, `selectedKey` */
 const REFERENCE = /[a-z]Id$|_id$|^(active|current|selected|default)[A-Z]/;
@@ -18,7 +18,7 @@ const TEXTS: [name: Pick<RegExp, "test">, alone: string, inList?: string][] = [
   [/([Ll]ink|LINK|[Pp]ath|PATH)$|^to$|To$/, `"#"`, "`#${i}`"],
   [/(phone|mobile)(Number)?$/i, `"+1 202 555 1000"`, "`+1 202 555 ${1000 + i}`"],
   [/^month$/i, `"2024-03"`],
-  [{ test: isDate }, `"2024-01-01T12:00:00.000Z"`],
+  [{ test: looksLikeDate }, `"2024-01-01T12:00:00.000Z"`],
   [/colou?r$/i, `"#3366ff"`],
   [/email/i, `"user@example.com"`, "`user${i}@example.com`"],
   // Whatever refers to another entry has to find it: ids count up, references stay among the first ones.
@@ -37,7 +37,7 @@ export function namedString(key: string, inList: boolean): string {
 }
 
 export function namedNumber(name: string, inList: boolean): string {
-  if (isDate(name)) return "1700000000000";
+  if (looksLikeDate(name)) return "1700000000000";
   if (/year$/i.test(name)) return "2024";
   if (/(page|index|offset|start|step)$/i.test(name) && !/^per/i.test(name)) return "1";
   if (/^(per|max|limit)|(count|total|rows|length|size|limit|max)$/i.test(name)) return "20";

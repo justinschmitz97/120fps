@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
-import { sourceFiles } from "./files.js";
+import { captured, sourceFiles } from "./files.js";
 import type { Project } from "./types.js";
 
 const PUBLIC = ["NEXT_PUBLIC_", "REACT_APP_", "PUBLIC_", "GATSBY_", "EXPO_PUBLIC_", "BUN_PUBLIC_"];
@@ -63,12 +63,12 @@ export function secretsAbove(file: string): string[] {
 /** A value for each variable the sources read, for when the component does not load without. */
 export function madeUpEnv({ workspace }: Project): Record<string, string> {
   const names = sourceFiles("**/*.{ts,tsx,js,jsx,mjs,vue}", workspace).flatMap((file) => [
-    ...readFileSync(file, "utf8").matchAll(/[Ee]nv\.([A-Z][A-Z0-9_]+)/g),
+    ...captured(readFileSync(file, "utf8"), /[Ee]nv\.([A-Z][A-Z0-9_]+)/g),
   ]);
   return Object.fromEntries(
-    names.flatMap(([, name]) => {
-      const value = MADE_UP.find(([pattern]) => pattern.test(name!))?.[1];
-      return value ? [[name!, value]] : [];
+    names.flatMap((name) => {
+      const value = MADE_UP.find(([pattern]) => pattern.test(name))?.[1];
+      return value ? [[name, value]] : [];
     }),
   );
 }
@@ -106,11 +106,12 @@ export function environment(
   const client: Record<string, string> = { ...load(directory, prefixes), ...shared };
   const inDevelopment = vite.loadEnv("development", directory, [...prefixes, ...PUBLIC]);
   const examples = exampleEnv(project).filter(([name]) => !(name in set || name in inDevelopment));
-  const only = Object.keys(inDevelopment).filter((name) => !(name in set));
-  const taken = [...examples, ...only.map((name) => [name, inDevelopment[name]!] as const)];
+  const only = Object.entries(inDevelopment).filter(([name]) => !(name in set));
+  const taken = [...examples, ...only];
   const added = { ...madeUp, ...Object.fromEntries(taken) };
   const notes: string[] = [];
-  if (only.length) notes.push(`Only .env.development sets ${only.join(", ")}, so its values were taken.`);
+  if (only.length)
+    notes.push(`Only .env.development sets ${only.map(([name]) => name).join(", ")}, so its values were taken.`);
   if (examples.length) notes.push("Took the variables no .env file sets from the .env example.");
   const invented = Object.keys(madeUp).filter((name) => !(name in client) && added[name] === madeUp[name]);
   if (invented.length)

@@ -1,30 +1,16 @@
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { adviseOn } from "./advice.js";
 import { Device, SCREEN_FRAMES, Stage } from "./browser.js";
 import { posix } from "./files.js";
-import {
-  CLEAR_SHARE,
-  FLAT_GROWTH,
-  HEAVY,
-  IDLE_CHANGES,
-  IDLE_LIMIT_MS,
-  LEAK_CYCLES,
-  LOOP_SHARE,
-  STEEP_GROWTH,
-} from "./limits.js";
+import { findLeaks, LONGEST_ANIMATION_MS, startsHere } from "./leaks.js";
+import { CLEAR_SHARE, HEAVY, IDLE_CHANGES, IDLE_LIMIT_MS, LOOP_SHARE } from "./limits.js";
 import { findImport, findTags, loadLess, locateCode, locateStack } from "./locate.js";
 import { FRAMEWORK, profile } from "./profile.js";
 import { findNewKeys, STABLE_KEY } from "./renders.js";
 import { median } from "./samples.js";
-import type { Finding, Location, Sample, Scaling } from "./types.js";
+import { measureScaling } from "./scaling.js";
+import type { Finding, Location, Scaling } from "./types.js";
 
-const SCALE_COUNTS = [50, 200, 800];
-/** Four times the items can take sixteen times as long, so stop well before it feels frozen. */
-const SCALE_LIMIT_MS = 500;
 const IDLE_WINDOW_MS = 250;
-/** Confetti and numbers that count up end by themselves until then. */
-const LONGEST_ANIMATION_MS = 5000;
 /** Of what runs most often, so many are stopped to see whether the page gets quiet. */
 const MAX_STOPPED = 4;
 
@@ -34,8 +20,6 @@ interface Checks {
   failure?: unknown;
   findings: Finding[];
 }
-
-type Point = Scaling["points"][number];
 
 /** What no single render or interaction shows. A `strictness` below 1 also reports what is close to a limit, so noise does not look like a change. */
 export async function runChecks(stage: Stage, strictness = 1): Promise<Checks> {
@@ -54,59 +38,6 @@ export async function runChecks(stage: Stage, strictness = 1): Promise<Checks> {
   }
 }
 
-async function measureScaling(stage: Stage, strictness: number): Promise<Checks | undefined> {
-  const prop = await stage.run((scene) => window.__fps.adapter.scaleKey(scene), stage.scene);
-  if (!prop) return;
-  await stage.takeErrors();
-  const totals: Point[] = [];
-  /** Hidden in the total when drawing the items, which grows evenly, takes longer. */
-  const scripts: Point[] = [];
-  const render = (count: number) => () => stage.step("render", stage.scene, { key: prop, count });
-  for (const count of SCALE_COUNTS) {
-    const costs: Sample[] = [];
-    // One long render says enough.
-    for (let spent = 0; costs.length < 3 && spent < 300; spent += costs.at(-1)!.total) {
-      await stage.step("unmount");
-      costs.push(await stage.cost(render(count)));
-    }
-    if ((await stage.takeErrors()).length) return;
-    totals.push({ count, ms: median(costs.map(({ total }) => total)) });
-    scripts.push({ count, ms: median(costs.map(({ script }) => script)) });
-    if (totals.at(-1)!.ms > SCALE_LIMIT_MS) break;
-  }
-  const exponent = (from: Point, to: Point) => Math.log(to.ms / from.ms) / Math.log(to.count / from.count);
-  const isFlat = totals.length > 1 && exponent(totals[0]!, totals.at(-1)!) < FLAT_GROWTH;
-  const scaling: Scaling = { prop, points: totals, growth: isFlat ? "flat" : "linear" };
-  const grown = [totals, scripts].find((points) => {
-    const [previous, last] = points.slice(-2);
-    return (
-      last &&
-      exponent(previous!, last) >= 1 + STEEP_GROWTH.above * strictness &&
-      last.ms >= STEEP_GROWTH.ms * strictness
-    );
-  });
-  if (!grown) return { scaling, findings: [] };
-  const [previous, last] = grown.slice(-2) as [Point, Point];
-  const { functions } = await profile(stage, render(last.count), () => stage.step("unmount"));
-  const unexpected = last.ms - (previous.ms * last.count) / previous.count;
-  const hot = functions.find(({ share }) => share * scripts.at(-1)!.ms >= unexpected / 2);
-  // JavaScript that no function of the project explains is React or garbage collection.
-  if (grown === scripts && !hot) return { scaling, findings: [] };
-  const advice = hot && adviseOn(stage, hot);
-  const metric = `mount with ${last.count} ${prop}`;
-  const times = `${Math.round(last.ms / previous.ms)}× ${grown === totals ? "as long" : "the JavaScript time"}`;
-  const title = `Cost grows faster than \`${prop}\`: ${last.count / previous.count}× the items take ${times}${hot ? `, mostly in ${hot.name}` : ""}`;
-  const fix = advice?.isKnown
-    ? advice.fix
-    : hot
-      ? `Look for what ${hot.name} does with the whole list for every item, and do that once for all of them.`
-      : "No function of yours explains that, so it is React, style or layout: render only the rows in view.";
-  return {
-    scaling: { ...scaling, growth: "superlinear" },
-    findings: [{ id: "superlinear", metric, ms: totals.at(-1)!.ms, title, fix, at: advice?.at }],
-  };
-}
-
 /** React complains about missing keys only in development, and Vue never about a key that is new each time. */
 async function findBadKeys(stage: Stage): Promise<Finding[]> {
   await stage.step("render", stage.scene);
@@ -120,57 +51,6 @@ async function findBadKeys(stage: Stage): Promise<Finding[]> {
   });
   return [...missing, ...findNewKeys(stage, 0)].map((found) => ({ ...found, metric: "update" }));
 }
-
-async function findLeaks(stage: Stage): Promise<Finding[]> {
-  const findFrequent = (starts: string[], mounts: number) =>
-    [...Map.groupBy(starts, String)].filter(([, { length }]) => length >= mounts).map(([start]) => start);
-  /** What is due for so many mounts, by what started it, except what was due at the last look. */
-  const findDue = async (mounts: number) => {
-    const due = await stage.run(() => {
-      const { timers } = window.__fps;
-      const starts = Object.values(timers.due);
-      timers.due = {};
-      return starts;
-    });
-    return findFrequent(due, mounts);
-  };
-  await stage.run(() => window.__fps.traceTimers());
-  await stage.step("unmount");
-  // Loops of the whole app, or of earlier mounts, which nobody saw starting.
-  const old = await findDue(1);
-  await stage.run(() => void (window.__fps.handles = new Map()));
-  for (let cycle = 0; cycle < LEAK_CYCLES; cycle++) {
-    await stage.step("render", stage.scene);
-    await stage.step("unmount");
-  }
-  let loops = (await findDue(LEAK_CYCLES)).filter((timer) => !old.includes(timer));
-  await stage.animate(true);
-  for (let waited = 0; loops.length && waited < LONGEST_ANIMATION_MS; waited += 1000) {
-    await sleep(1000);
-    const again = await findDue(LEAK_CYCLES);
-    loops = loops.filter((timer) => again.includes(timer));
-  }
-  const handles = await stage.run(() => [...(window.__fps.handles?.values() ?? [])]);
-  await stage.animate(false);
-  return [...findFrequent(handles, LEAK_CYCLES), ...loops].flatMap((leak) => {
-    const at = locateStack(stage, leak);
-    if (!at) return [];
-    const kind = `${leak.split(" Error", 1)[0]}${loops.includes(leak) ? " loop" : ""}`;
-    const end = /Interval/.test(kind)
-      ? "clearInterval()"
-      : "cancelAnimationFrame() or clearTimeout() with the latest id";
-    const own = kind.endsWith("listener") ? "remove the very same listener with the same options" : `call ${end}`;
-    const foreign =
-      "end what this starts: call what it returns, or the destroy(), dispose() or unsubscribe() of that. If it has none, update that package";
-    const place = stage.bundle.framework === "vue" ? "In onUnmounted, " : "Return a function from the effect to ";
-    const fix = `${place}${startsHere(stage, at) ? own : foreign}.`;
-    return [{ id: "leak", metric: "unmount", ms: 0, title: `Every mount leaves a ${kind} behind`, fix, at }];
-  });
-}
-
-/** Whether the project itself starts it on this line, and not something that is called there. */
-const startsHere = ({ bundle }: Stage, { file, line }: Location) =>
-  /setInterval|setTimeout|requestAnimationFrame|addEventListener/.test(bundle.sourceOf(file).split("\n")[line - 1]!);
 
 /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
 async function watchIdle(stage: Stage, strictness: number, windows = 1) {
@@ -260,7 +140,7 @@ function describeUnrest(stage: Stage, idle: Idle, { at, hasScript }: { at?: Loca
 async function findHeavyImports({ bundle, device }: Stage, strictness: number): Promise<Finding[]> {
   const heavy = [...bundle.packages].filter(
     ([name, { bytes }]) =>
-      bytes >= HEAVY.bytes * strictness && !FRAMEWORK.test(name) && name !== posix(bundle.files[0]!),
+      bytes >= HEAVY.bytes * strictness && !FRAMEWORK.test(name) && name !== posix(bundle.files[0] ?? ""),
   );
   if (!heavy.length) return [];
   const empty = await Stage.open(device, { ...bundle, html: bundle.html.replace(/<script.*<\/script>/, "") });

@@ -28,6 +28,22 @@ function keysOf(file: string): string[] {
   return [...keys, ...names, ...(isEntry ? [manifest.name] : [])];
 }
 
+/** Under which keys to look for what `importer` names with this. */
+function keysFor(specifier: string, importer: string): string[] {
+  // An address on the web.
+  if (specifier.includes("//")) return [];
+  const isSheet = STYLES.test(importer);
+  const isPackage = !specifier.includes("/") || /^@[\w-]+\/[^/]+$/.test(specifier);
+  const isRelative = specifier.startsWith(".") || ((isSheet || importer.endsWith(".html")) && isPackage);
+  const own = isPackage ? [specifier] : [];
+  if (isPackage && !isRelative) return own;
+  const target = isRelative ? path.resolve(path.dirname(importer), specifier) : specifier;
+  // Sass leaves out the extension.
+  const isShort = (isSheet || importer.endsWith(".vue")) && !path.extname(specifier);
+  const keys = [keyOf(target), ...(isShort ? [keyOf(target, true)] : [])];
+  return [...own, ...keys.map((name) => (isRelative ? name : `/${path.basename(name)}`))];
+}
+
 /** Reads every source file once, whatever the number of changes. */
 export function readImports(top: string) {
   const names = linesOf(top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/");
@@ -41,24 +57,9 @@ export function readImports(top: string) {
   const importers = new Map<string, Set<string>>();
   const add = (key: string, importer: string) =>
     importers.get(key)?.add(importer) ?? importers.set(key, new Set([importer]));
-  for (const [importer, source] of sources) {
-    const isSheet = STYLES.test(importer);
-    const directory = path.dirname(importer);
-    for (const [quoted] of source.matchAll(/(?<=['"])[^'"\n]+(?=['"])/g)) {
-      const specifier = quoted.replace(/\?.*/, "");
-      // An address on the web.
-      if (specifier.includes("//")) continue;
-      const isPackage = !specifier.includes("/") || /^@[\w-]+\/[^/]+$/.test(specifier);
-      const isRelative = specifier.startsWith(".") || ((isSheet || importer.endsWith(".html")) && isPackage);
-      const target = isRelative ? path.resolve(directory, specifier) : specifier;
-      const key = (name: string) => (isRelative ? name : `/${path.basename(name)}`);
-      if (isPackage) add(specifier, importer);
-      if (isPackage && !isRelative) continue;
-      add(key(keyOf(target)), importer);
-      // Sass leaves out the extension.
-      if ((isSheet || importer.endsWith(".vue")) && !path.extname(specifier)) add(key(keyOf(target, true)), importer);
-    }
-  }
+  for (const [importer, source] of sources)
+    for (const [quoted] of source.matchAll(/(?<=['"])[^'"\n]+(?=['"])/g))
+      for (const key of keysFor(quoted.replace(/\?.*/, ""), importer)) add(key, importer);
   const isAutoImporting = read(/(^|\/)package\.json$/).some(([, source]) =>
     /"(nuxt|unplugin-auto-import|unplugin-vue-components)"/.test(source),
   );
@@ -103,8 +104,9 @@ function addAutoImports(sources: Map<string, string>, add: (key: string, importe
       /.*[\\/]components[\\/](.*?)([\\/]index)?(\.(client|server|global))?\.(vue|[jt]sx)$/.exec(file) ?? [];
     if (!below) return isShared(file) ? namesIn(file).map((name) => `${name}()`) : [];
     // Its folders may stand in front of the name, and `Lazy` before them.
-    const parts = ["Lazy", ...below.split(/[\\/]/)];
-    const name = parts.pop()!;
+    const folder = path.dirname(below);
+    const parts = ["Lazy", ...(folder === "." ? [] : folder.split(/[\\/]/))];
+    const name = path.basename(below);
     return parts.reduceRight((tags, part) => [...tags, ...tags.map((tag) => part + tag)], [name]).map(plain);
   };
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import * as ts from "typescript";
+import ts = require("typescript");
 import { targetOf } from "./component.js";
 import { posix, sourceFiles } from "./files.js";
 import { packageDirectory, packageEntry } from "./packages.js";

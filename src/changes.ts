@@ -33,8 +33,26 @@ export function changesSince(ref: string, example: () => string | undefined = ()
       `Git finds no common commit with "${ref}". Is it spelled right? In CI, check out the full history (GitHub: actions/checkout with fetch-depth: 0, GitLab: GIT_DEPTH: 0).`,
       { fix: `Compare with the last commit: ${COMMAND} --vs HEAD` },
     );
+  const oldNames = oldNamesSince(top, base);
+  const present = [...oldNames.keys()].map((name) => path.join(top, name)).filter((file) => existsSync(file));
+  // Svelte and Astro files are listed too, so that measuring them says why it cannot.
+  const components = present.filter((file) => isComponent(file, top) || /\.(svelte|astro)$/.test(file));
+  // Also data and images, which a component can import.
+  const others = present.filter(
+    (file) =>
+      !/\.(test|spec|stories)\./.test(path.basename(file)) && !components.includes(file) && !FOR_EVERYTHING.test(file),
+  );
+  return {
+    overlay: overlayOf(top, base, oldNames),
+    components,
+    affected: () => usersOf([...others, ...components], top),
+    leftOut: present.filter((file) => /\.(tsx|jsx|vue)$/.test(file) && !isBeside(file) && isInOutput(file, top)),
+    uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
+  };
+}
 
-  /** What each changed file was called; null when it is new. */
+/** What each changed file was called; null when it is new. */
+function oldNamesSince(top: string, base: string): Map<string, string | null> {
   const oldNames = new Map<string, string | null>();
   for (const line of linesOf(top, "diff", "--name-status", "--find-renames", base)) {
     const [letter, name, newName] = line.split("\t") as [string, string, string?];
@@ -43,11 +61,14 @@ export function changesSince(ref: string, example: () => string | undefined = ()
   }
   for (const name of linesOf(top, "ls-files", "--others", "--exclude-standard", "--exclude=node_modules/"))
     oldNames.set(name, null);
+  return oldNames;
+}
 
+function overlayOf(top: string, base: string, oldNames: Map<string, string | null>): Overlay {
   // Git knows the real path, and the project may be open through a link.
   const nameOf = (file: string) => posix(path.relative(top, existsSync(file) ? realpathSync.native(file) : file));
   const contents = new Map<string, string>();
-  const overlay: Overlay = {
+  return {
     get(file) {
       const name = oldNames.get(nameOf(file));
       if (name && !contents.has(name)) contents.set(name, git("-C", top, "show", `${base}:${name}`));
@@ -62,22 +83,6 @@ export function changesSince(ref: string, example: () => string | undefined = ()
       const [largest] = [...blocks].sort(([, , a = 1], [, , b = 1]) => Number(b) - Number(a));
       return Number(largest?.[1]) || 1;
     },
-  };
-  const present = [...oldNames.keys()].map((name) => path.join(top, name)).filter((file) => existsSync(file));
-  // Svelte and Astro files are listed too, so that measuring them says why it cannot.
-  const components = present.filter((file) => isComponent(file, top) || /\.(svelte|astro)$/.test(file));
-  // Also data and images, which a component can import.
-  const others = present.filter(
-    (file) =>
-      !/\.(test|spec|stories)\./.test(path.basename(file)) && !components.includes(file) && !FOR_EVERYTHING.test(file),
-  );
-  const leftOut = present.filter((file) => /\.(tsx|jsx|vue)$/.test(file) && !isBeside(file) && isInOutput(file, top));
-  return {
-    overlay,
-    components,
-    affected: () => usersOf([...others, ...components], top),
-    leftOut,
-    uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
   };
 }
 
@@ -113,7 +118,8 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
   };
   // A dialog may mount itself as well, but then components import it.
   const isEntry = (file: string) =>
-    MOUNTS.test(sources.get(file)!) && !reach([file], importersOf).some((one) => one !== file && isComponent(one, top));
+    MOUNTS.test(sources.get(file) ?? "") &&
+    !reach([file], importersOf).some((one) => one !== file && isComponent(one, top));
   const isMeasurable = (file: string) =>
     isComponent(file, top) && !isEntry(file) && (file.endsWith(".vue") || !pagesOf(file).length);
   /** A stylesheet that an app loads outside of any component shows on its pages and on what its entry renders. */

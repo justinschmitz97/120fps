@@ -13,7 +13,15 @@ import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import { setupName } from "./project.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
-import { NothingToMeasure, UserError, type Bundle, type BundleInput, type Import, type Project, type Vite } from "./types.js";
+import {
+  NothingToMeasure,
+  UserError,
+  type Bundle,
+  type BundleInput,
+  type Import,
+  type Project,
+  type Vite,
+} from "./types.js";
 import { bundlerConfig, reactCompiler, userConfig, vuePlugins, type OwnConfig } from "./user-config.js";
 
 /** `notes` are filled even when the build fails: what it left out may be the reason. */

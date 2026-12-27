@@ -48,7 +48,7 @@ async function mountScene(page: { stage: Stage; empty: number }, index: number, 
     cost = Math.min(cost, (await stage.cost(() => stage.step("render", index))).total);
     const thrown = await stage.takeErrors();
     // A lazy component may still be on its way; what threw, or a request that nobody answers, is not.
-    const seen = await lookAt(stage, index + round === 1 && !thrown.length && !stage.requests.size);
+    const seen = await lookAt(stage, index + round === 1 && !thrown.length && !stage.network.requests.size);
     thrown.push(...(await stage.takeErrors()));
     await stage.step("unmount");
     thrown.push(...(await stage.takeErrors()));

@@ -1,4 +1,4 @@
-import * as ts from "typescript";
+import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { CLEAR_SHARE } from "./limits.js";
 import { findImport, functionAt, lineIn } from "./locate.js";
@@ -38,7 +38,7 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
     .filter((one) => one.fix === STYLE_ADVICE || timeOf(one) > CLEAR_SHARE / 2)
     .sort((a, b) => timeOf(b) - timeOf(a))[0];
   const [[slowest, share] = [at.line, 0]] = lines;
-  const names = [...(findImport(stage.bundle, via)?.names ?? []), /\w*$/.exec(via)![0]].filter(Boolean);
+  const names = [...(findImport(stage.bundle, via)?.names ?? []), ...(/\w+$/.exec(via) ?? [])].filter(Boolean);
   const call = names.length ? source.search(new RegExp(`\\b(${names.join("|")})\\b`)) : -1;
   const line = share > CLEAR_SHARE ? slowest : call >= 0 ? lineIn(at, source, call).line : at.line;
   const fix = best?.fix ?? fallbackAdvice(stage, hot, metric, source, source.split("\n")[line - at.line] ?? "");

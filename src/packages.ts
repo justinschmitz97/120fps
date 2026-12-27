@@ -7,7 +7,7 @@ import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "
 import { UserError, type Project } from "./types.js";
 
 /** `@scope/name` or `name` of what an import asks for. */
-export const packageNameOf = (specifier: string) => /^(@[^/]+\/)?[^/]*/.exec(specifier)![0];
+export const packageNameOf = (specifier: string) => specifier.replace(/^((@[^/]+\/)?[^/]*).*/s, "$1");
 
 export function readPackage(directory: string): Record<string, any> {
   const file = path.join(directory, "package.json");

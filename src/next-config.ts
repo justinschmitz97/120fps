@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Alias } from "vite";
+import type { Alias, SassPreprocessorOptions } from "vite";
 import { withLimit } from "./browser.js";
 import { firstExisting, nearest, posix } from "./files.js";
 import { withoutExit } from "./guard.js";
@@ -26,8 +26,35 @@ const DONE_BY_VITE = /^(next-.*|(babel|ts|swc|esbuild|css|style|sass|less|postcs
 export const otherLoaders = (rules: unknown): string[] =>
   [...new Set(JSON.stringify(rules ?? []).match(LOADER))].filter((name) => !DONE_BY_VITE.test(name));
 
+interface Turbopack {
+  resolveAlias?: object;
+  rules?: unknown;
+}
+
+interface WebpackConfig {
+  resolve?: { alias?: object };
+  module?: { rules?: unknown };
+  plugins?: unknown[];
+}
+
+/** What 120fps reads of a next.config. */
+interface NextConfig {
+  basePath?: string;
+  env?: Record<string, string>;
+  compiler?: Record<string, unknown>;
+  sassOptions?: Pick<SassPreprocessorOptions, "additionalData"> & {
+    prependData?: SassPreprocessorOptions["additionalData"];
+    loadPaths?: string[];
+    includePaths?: string[];
+  };
+  reactCompiler?: boolean | object;
+  turbopack?: Turbopack;
+  experimental?: { turbo?: Turbopack; swcPlugins?: unknown; reactCompiler?: boolean | object };
+  webpack?(config: WebpackConfig, options: object): WebpackConfig | undefined;
+}
+
 /** Enough of webpack's own config for the usual recipes to run on, SVGR's included. */
-function webpackSettings(config: any, dir: string) {
+function webpackSettings(config: NextConfig, dir: string): WebpackConfig | undefined {
   const images = { test: /\.(svg|png|jpe?g)$/, loader: "next-image-loader", issuer: {}, resourceQuery: { not: [] } };
   const resolve = { alias: {}, fallback: {}, extensions: [] };
   const module = { rules: [images] };
@@ -47,7 +74,7 @@ function webpackSettings(config: any, dir: string) {
 
 /** Vite hands a config function one argument and Next.js two, so a file of ours calls it. */
 function callerOf(file: string, workspace: string): string {
-  const { type } = readPackage(path.dirname(nearest(path.dirname(file), ["package.json"], { workspace })!));
+  const { type } = readPackage(path.dirname(nearest(path.dirname(file), ["package.json"], { workspace }) ?? ""));
   const ext = type === "module" || /\.m[jt]s$/.test(file) ? "mjs" : "cts";
   const caller = path.join(mkdtempSync(path.join(tmpdir(), `120f${process.pid}-`)), `next-config.${ext}`);
   const code = `import * as given from ${JSON.stringify(posix(file))};
@@ -74,33 +101,36 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
   try {
     const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
     const loaded = await withoutExit(withLimit(loading, "it", 10_000));
-    const config: any = loaded?.config ?? {};
-    const webpack = webpackSettings(config, root);
-    const turbopack = config.turbopack ?? config.experimental?.turbo;
-    const leftOut = [
-      ...(webpack ? [] : ["webpack()"]),
-      ...["styledComponents", "emotion", "define"].filter((name) => config.compiler?.[name]),
-      ...(config.experimental?.swcPlugins ? ["swcPlugins"] : []),
-      ...(webpack?.plugins.length ? ["webpack plugins"] : []),
-      ...otherLoaders([webpack?.module.rules, turbopack?.rules]),
-    ];
-    const notes = leftOut.length ? [`Built without ${leftOut.join(", ")} of ${path.basename(file)}.`] : [];
-    const { prependData, additionalData = prependData, loadPaths = [], includePaths = [] } = config.sassOptions ?? {};
-    const sass = { additionalData, loadPaths: [...loadPaths, ...includePaths].map((dir) => path.resolve(root, dir)) };
-    // The config may set some of these itself.
-    const shared = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("NEXT_PUBLIC_")));
-    const defined = Object.entries({ __NEXT_ROUTER_BASEPATH: config.basePath ?? "", ...shared, ...config.env });
-    return {
-      notes,
-      config: {
-        resolve: { alias: toAliases({ ...webpack?.resolve.alias, ...turbopack?.resolveAlias }, root) },
-        define: Object.fromEntries(defined.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])),
-        css: { preprocessorOptions: { scss: sass, sass } },
-        reactCompiler: (config.reactCompiler ?? config.experimental?.reactCompiler ?? false) as boolean | object,
-      },
-    };
+    return settingsOf((loaded?.config ?? {}) as NextConfig, root, path.basename(file));
   } finally {
     process.env = env;
     process.stdout.write = write;
   }
+}
+
+function settingsOf(config: NextConfig, root: string, name: string) {
+  const { compiler, experimental, sassOptions = {} } = config;
+  const webpack = webpackSettings(config, root);
+  const turbopack = config.turbopack ?? experimental?.turbo;
+  const leftOut = [
+    ...(webpack ? [] : ["webpack()"]),
+    ...["styledComponents", "emotion", "define"].filter((one) => compiler?.[one]),
+    ...(experimental?.swcPlugins ? ["swcPlugins"] : []),
+    ...(webpack?.plugins?.length ? ["webpack plugins"] : []),
+    ...otherLoaders([webpack?.module?.rules, turbopack?.rules]),
+  ];
+  const { prependData, additionalData = prependData, loadPaths = [], includePaths = [] } = sassOptions;
+  const sass = { additionalData, loadPaths: [...loadPaths, ...includePaths].map((dir) => path.resolve(root, dir)) };
+  // The config may set some of these itself.
+  const shared = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("NEXT_PUBLIC_")));
+  const defined = Object.entries({ __NEXT_ROUTER_BASEPATH: config.basePath ?? "", ...shared, ...config.env });
+  return {
+    notes: leftOut.length ? [`Built without ${leftOut.join(", ")} of ${name}.`] : [],
+    config: {
+      resolve: { alias: toAliases({ ...webpack?.resolve?.alias, ...turbopack?.resolveAlias }, root) },
+      define: Object.fromEntries(defined.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])),
+      css: { preprocessorOptions: { scss: sass, sass } },
+      reactCompiler: config.reactCompiler ?? experimental?.reactCompiler ?? false,
+    },
+  };
 }

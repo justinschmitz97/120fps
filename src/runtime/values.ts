@@ -21,7 +21,7 @@ const FLAG =
 const PROBED =
   /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
 
-export function isDate(name: string): boolean {
+export function looksLikeDate(name: string): boolean {
   return (
     /[a-z](At|On)$|^check(In|Out|_in|_out)$|^last(Seen|Login|Active|Activity|Visit|Sync|Run|Used)$/.test(name) ||
     DATE_WORD.test(name)
@@ -31,29 +31,40 @@ export function isDate(name: string): boolean {
 /** The literals the code compares a name with. */
 type Compared = Record<string, string[]>;
 
+const DAY_MS = 864e5;
+/** What the end or the beginning of a name says about its value. */
+const BY_NAME: [names: { test(name: string): boolean }, value: (index: number, name: string) => unknown][] = [
+  [/^[A-Z]\w*$|[iI]con$|[cC]omponent$/, () => () => null],
+  [FLAG, () => false],
+  [
+    { test: looksLikeDate },
+    (index, name) => new Date(1.7e12 + index * DAY_MS).toISOString().slice(0, /^month$/i.test(name) ? 7 : 24),
+  ],
+  [NUMBER, (index) => index + 1],
+  [IMAGE, () => PIXEL],
+  [/^link$/, () => "#"],
+  [/(url|website|href)$/i, (index) => `https://example.com/${index}`],
+  [/^(id|key)$|(_id|Id)$/, (index) => `id-${index}`],
+  [/colou?r$/i, () => "#3366ff"],
+  [/currency$/i, () => "USD"],
+];
+
 /** What `name` says about a value; `list` when the code calls a list method on it; `depth` counts the values around it. */
 export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 0, compared: Compared = {}): unknown {
   const name = camelCase(key);
   if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
   if (name === "children") return "Text";
-  if (!list && Object.hasOwn(compared, key)) return compared[key]![index % compared[key]!.length];
+  const literals = !list && Object.hasOwn(compared, key) && compared[key];
+  if (literals) return literals[index % literals.length];
   // Code that walks a tree would never get to the end of one that grows while it is read.
   const length = depth ? (depth < 3 ? 3 : 0) : 20;
   const itemName = name.replace(/s$/, "") || name;
   if (list) return Array.from({ length }, (_, item) => itemValue(itemName, item, depth + 1, compared));
-  if (/^[A-Z]\w*$|[iI]con$|[cC]omponent$/.test(name)) return () => null;
-  if (FLAG.test(name)) return false;
-  if (QUERY.test(name)) return unknownValue("", name, index, depth, compared);
-  if (isDate(name)) return new Date(1.7e12 + index * 864e5).toISOString().slice(0, /^month$/i.test(name) ? 7 : 24);
-  if (NUMBER.test(name)) return index + 1;
-  if (IMAGE.test(name)) return PIXEL;
-  if (name === "link") return "#";
-  if (/(url|website|href)$/i.test(name)) return `https://example.com/${index}`;
-  if (/^(id|key)$|(_id|Id)$/.test(name)) return `id-${index}`;
-  if (/colou?r$/i.test(name)) return "#3366ff";
-  if (/currency$/i.test(name)) return "USD";
-  const text = `${name} ${index + 1}`;
-  return TEXT.test(name) ? text : unknownValue(text, name, index, depth, compared);
+  const isQuery = QUERY.test(name);
+  const [, known] = BY_NAME.slice(0, isQuery ? 2 : undefined).find(([names]) => names.test(name)) ?? [];
+  if (known) return known(index, name);
+  const text = isQuery ? "" : `${name} ${index + 1}`;
+  return !isQuery && TEXT.test(name) ? text : unknownValue(text, name, index, depth, compared);
 }
 
 /** `messages` may be texts as well as objects, so an item is both. */

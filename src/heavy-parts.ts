@@ -7,7 +7,12 @@ import type { Component } from "./renders.js";
 import type { Overview } from "./runtime/lists.js";
 import type { Candidate, Sample } from "./types.js";
 
-export function describeLargeDom({ bundle }: Stage, cost: Sample, page: Overview, owners: (Component | undefined)[]): Candidate {
+export function describeLargeDom(
+  { bundle }: Stage,
+  cost: Sample,
+  page: Overview,
+  owners: (Component | undefined)[],
+): Candidate {
   const { nodes, tag, count } = page;
   const [owner, measured] = owners;
   const isList = count > LONG_LIST;

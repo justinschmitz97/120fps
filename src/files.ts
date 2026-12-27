@@ -42,7 +42,8 @@ export const modulesAt = (stem: string) => [
 ];
 
 /** What the first group of `pattern` finds in `text`, each time. */
-export const captured = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].flatMap(([, found]) => found ?? []);
+export const captured = (text: string, pattern: RegExp) =>
+  [...text.matchAll(pattern)].flatMap(([, found]) => found ?? []);
 
 export function firstExisting(directory: string, names: string[], test: (file: string) => boolean = existsSync) {
   return names.map((name) => path.join(directory, name)).find((file) => test(file));

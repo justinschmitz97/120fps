@@ -58,6 +58,18 @@ export function fileOld(filed: Map<string, Interaction>, controls: Interaction[]
     }
 }
 
+type Found = Awaited<ReturnType<typeof window.__fps.findControls>>["found"][number];
+
+/** `click "Save"`, or by its tag and line when it has no text. */
+function nameOf(stage: Stage, { action, label, tag, code }: Found): string {
+  const [kind, key] = action.split(" ");
+  // The text of whatever scrolls says nothing about it.
+  const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
+  const at = !text && code ? locateCode(stage, code) : undefined;
+  const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
+  return `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
+}
+
 /** The controls a user can reach right now, the main one first, and those that are left out. */
 export async function discover(stage: Stage): Promise<{ controls: Interaction[]; untried: Report["untried"] }> {
   const { found, shortcuts } = await stage.run(() => window.__fps.findControls());
@@ -66,27 +78,25 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
   const timesUsed = new Map<string, number>();
   const controls = new Map<string, Interaction>();
   const untried: Report["untried"] = [];
-  for (const { id, action, label, tag, code, path: indexes, place, reason, count, look, isGesture } of listed) {
-    const [kind, key] = action.split(" ") as [Interaction["kind"], string?];
-    // The text of whatever scrolls says nothing about it.
-    const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
-    const at = !text && code ? locateCode(stage, code) : undefined;
-    const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
-    const name = `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
+  for (const one of listed) {
+    const [kind, key] = one.action.split(" ") as [Interaction["kind"], string?];
+    const name = nameOf(stage, one);
     const used = (timesUsed.get(name) ?? 0) + 1;
     timesUsed.set(name, used);
-    const spot = { name: used > 1 ? `${name} (${used})` : name, path: indexes, label: label.replace(/\S*\d\S*/g, "") };
-    const isForeign = (kind === "hover" || isGesture) && !locateCode(stage, code);
+    const label = one.label.replace(/\S*\d\S*/g, "");
+    const spot = { name: used > 1 ? `${name} (${used})` : name, path: one.path, label };
+    const isForeign = (kind === "hover" || one.isGesture) && !locateCode(stage, one.code);
     // Libraries listen for gestures on every button they draw.
-    if (isForeign && isGesture) continue;
-    const why = reason ?? (isForeign ? "only a library listens to it" : undefined);
-    if (why) {
-      const first = controls.get(id);
-      if (first) first.other = spot;
-      untried.push({ control: name, reason: count > 1 ? `${why} (${count} alike)` : why });
+    if (isForeign && one.isGesture) continue;
+    const why = one.reason ?? (isForeign ? "only a library listens to it" : undefined);
+    if (!why) {
+      const isInRow = one.place.includes("*") || kind === "hover";
+      controls.set(one.id, { ...spot, kind, key, look: one.look, isInRow });
       continue;
     }
-    controls.set(id, { ...spot, kind, key, look, isInRow: place.includes("*") || kind === "hover" });
+    const first = controls.get(one.id);
+    if (first) first.other = spot;
+    untried.push({ control: name, reason: one.count > 1 ? `${why} (${one.count} alike)` : why });
   }
   // Those of a library are no shortcuts: it notices how the user moves the focus.
   if (shortcuts.some((code) => locateCode(stage, code)))
@@ -120,7 +130,7 @@ export async function perform(stage: Stage, interaction: Interaction): Promise<v
     if (kind === "press" || kind === "type") return keyboard.press(key);
     // On a Mac the arrow keys open a menu of the system instead.
     if (kind === "choose") return stage.run((path) => window.__fps.choose(path), interaction.path);
-    if (kind === "hover") return mouse.move(...hoverPoints.get(stage)!);
+    if (kind === "hover") return mouse.move(...(hoverPoints.get(stage) ?? [0, 0]));
     const drop = kind === "drag" && (await stage.run((path) => window.__fps.dropPoint(path), interaction.path));
     await mouse.down();
     // In steps, since a drag only starts once the pointer has moved a little.

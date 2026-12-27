@@ -70,8 +70,7 @@ export function fontPlugin(notes: string[]): Plugin {
       );
       // On the first line, so that every other line keeps its number.
       if (fonts !== code) fonts = `import __googleFont from "next/font/local";${fonts}`;
-      if (code.includes("next/font/local"))
-        fonts = fonts.replace(localFile, '$1new URL("./$2", import.meta.url).href');
+      if (code.includes("next/font/local")) fonts = fonts.replace(localFile, '$1new URL("./$2", import.meta.url).href');
       return fonts === code ? null : { code: fonts, map: null };
     },
     generateBundle() {

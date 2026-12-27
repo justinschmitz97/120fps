@@ -5,6 +5,7 @@ import { bodyAround, declarationsFor, SYNTAX_ONLY } from "./app-shell.js";
 import { findEntry, findPage } from "./entry.js";
 import { captured, filesIn, pathIn, posix } from "./files.js";
 import { setupName } from "./project.js";
+import { nodesIn } from "./syntax.js";
 import type { Frame, Project } from "./types.js";
 
 const ATTRIBUTE = /^(class|className|lang|dir|data-[\w-]+)$/;
@@ -69,40 +70,46 @@ function attributesInJsx(file: string, project: Project) {
   const program = ts.createProgram([file], SYNTAX_ONLY);
   const tree = program.getSourceFile(file);
   const checker = program.getTypeChecker();
-  const blocks: string[] = [];
   const top = new Set<ts.Statement>();
-  const visit = (node: ts.Node) => {
-    node.forEachChild(visit);
-    if (!tree || !ts.isJsxOpeningLikeElement(node)) return;
+  if (!tree) return { blocks: [], top: [] };
+  const roots = nodesIn(tree, ts.isJsxOpeningLikeElement).filter((node) =>
+    /^(html|body)$/i.test(node.tagName.getText()),
+  );
+  const blocks = roots.flatMap((node) => {
     const tag = node.tagName.getText().toLowerCase();
-    if (tag !== "html" && tag !== "body") return;
     // A hook's answer is there only while the app renders.
     const isOwn = (one: ts.Statement) => ts.isVariableStatement(one) && !/\buse([A-Z]\w*)?\(/.test(one.getText());
     const scope = [...tree.statements, ...bodyAround(node).filter(isOwn)];
-    for (const attribute of node.attributes.properties) {
-      const { name, given } = ts.isJsxSpreadAttribute(attribute)
-        ? { name: "", given: attribute.expression }
-        : { name: attribute.name.getText(), given: attribute.initializer };
-      const value = given && ts.isJsxExpression(given) ? given.expression : given;
-      if (!value || (name && !ATTRIBUTE.test(name))) continue;
-      const parts = knownParts(value, scope, checker);
-      const isWhole = parts[0] === value;
-      // Half of a language or of a theme's name would be a wrong one.
-      if (!parts.length || (!isWhole && !name.startsWith("class"))) continue;
-      const needed = declarationsFor(parts, scope, checker) ?? [];
+    return node.attributes.properties.flatMap((attribute) => {
+      const known = valueOf(attribute, scope, checker);
+      if (!known) return [];
+      const { name, code, needed } = known;
       for (const statement of needed) if (statement.parent === tree) top.add(statement);
-      const inside = needed.filter(({ parent }) => parent !== tree);
-      const code = parts.map((one) => (ts.isTemplateLiteralToken(one) ? JSON.stringify(one.text) : one.getText()));
-      const joined = isWhole ? code[0] : `[${code.join()}].filter((part) => typeof part === "string").join(" ")`;
+      const inside = needed.filter(({ parent }) => parent !== tree).map((statement) => statement.getText());
       const failed = `Measured without what ${pathIn(project.root, file)} writes on <${tag}>${name && ` as ${name}`}, which fails here. If it matters, set it in ${setupName(project)}.`;
-      blocks.push(`try {
-${inside.map((statement) => statement.getText()).join("\n")}
-__put("${tag}", ${name ? `{ "${name}": ${joined} }` : joined});
-} catch (error) { __fps.notes.push(${JSON.stringify(failed)} + " " + error.message); }`);
-    }
-  };
-  if (tree) visit(tree);
+      return `try {
+${inside.join("\n")}
+__put("${tag}", ${name ? `{ "${name}": ${code} }` : code});
+} catch (error) { __fps.notes.push(${JSON.stringify(failed)} + " " + error.message); }`;
+    });
+  });
   return { blocks, top: [...top] };
+}
+
+/** The code of what is known of an attribute, and the statements that it needs. */
+function valueOf(attribute: ts.JsxAttributeLike, scope: ts.Statement[], checker: ts.TypeChecker) {
+  const isSpread = ts.isJsxSpreadAttribute(attribute);
+  const name = isSpread ? "" : attribute.name.getText();
+  const given = isSpread ? attribute.expression : attribute.initializer;
+  const value = given && ts.isJsxExpression(given) ? given.expression : given;
+  if (!value || (name && !ATTRIBUTE.test(name))) return;
+  const parts = knownParts(value, scope, checker);
+  const isWhole = parts[0] === value;
+  // Half of a language or of a theme's name would be a wrong one.
+  if (!parts.length || (!isWhole && !name.startsWith("class"))) return;
+  const texts = parts.map((one) => (ts.isTemplateLiteralToken(one) ? JSON.stringify(one.text) : one.getText()));
+  const joined = `[${texts.join()}].filter((part) => typeof part === "string").join(" ")`;
+  return { name, code: isWhole ? texts[0] : joined, needed: declarationsFor(parts, scope, checker) ?? [] };
 }
 
 /** Of `cn("a", isDark && "dark")` the first part is known. */

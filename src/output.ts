@@ -16,19 +16,7 @@ export function assemble(
   notes: string[],
   publicDir: string,
 ): Bundle {
-  const assets = new Map<string, string | Uint8Array>();
-  const chunks = new Map<string, Chunk>();
-  for (const item of output) {
-    const name = `/${item.fileName}`;
-    assets.set(name, item.type === "chunk" ? item.code : item.source);
-    if (item.type !== "chunk") continue;
-    const unresolved = item.imports.find((from) => !output.some(({ fileName }) => fileName === from));
-    if (unresolved) throw unresolvedImport(unresolved, [file, ...Object.keys(item.modules)], project);
-    if (!item.map) continue;
-    const chunk = new Chunk(item.code, item.map);
-    chunks.set(name, chunk);
-    assets.set(name, chunk.code);
-  }
+  const { assets, chunks } = filesOf(output, { file, project });
   const sheets = [...assets.keys()].flatMap((name) =>
     name.endsWith(".css") ? `<link rel="stylesheet" href="${name}">` : [],
   );
@@ -53,6 +41,23 @@ export function assemble(
       return { file, line: originalLine + 1, ...(external && { external }) };
     },
   };
+}
+
+function filesOf(output: Output, { file, project }: Pick<BundleInput, "file" | "project">) {
+  const assets = new Map<string, string | Uint8Array>();
+  const chunks = new Map<string, Chunk>();
+  for (const item of output) {
+    const name = `/${item.fileName}`;
+    assets.set(name, item.type === "chunk" ? item.code : item.source);
+    if (item.type !== "chunk") continue;
+    const unresolved = item.imports.find((from) => !output.some(({ fileName }) => fileName === from));
+    if (unresolved) throw unresolvedImport(unresolved, [file, ...Object.keys(item.modules)], project);
+    if (!item.map) continue;
+    const chunk = new Chunk(item.code, item.map);
+    chunks.set(name, chunk);
+    assets.set(name, chunk.code);
+  }
+  return { assets, chunks };
 }
 
 function weigh(output: Output, reachable: Reachable): Bundle["packages"] {

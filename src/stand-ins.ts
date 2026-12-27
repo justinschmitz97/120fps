@@ -102,4 +102,3 @@ export const createRoot = (container) => ({ render: (node) => ReactDOM.render(no
   "react/jsx-runtime": `import { createElement, Fragment } from "react"; export { Fragment };
 export const jsx = (type, props, key) => createElement(type, key === undefined ? props : { ...props, key }); export const jsxs = jsx;`,
 };
-

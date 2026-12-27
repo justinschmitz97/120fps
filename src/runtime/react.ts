@@ -1,7 +1,6 @@
 import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
-import type { Scene } from "./state.js";
+import type { Any, Scene } from "./state.js";
 
-type Any = any;
 type Module = Record<string, Any>;
 
 export interface ReactHarness {

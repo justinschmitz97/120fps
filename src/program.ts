@@ -13,7 +13,7 @@ declare namespace JSX { interface Element { props: object } }`;
 export function syntaxError(file: string, { messageText, start, file: source }: ts.Diagnostic): UserError {
   return new UserError(`Syntax error: ${ts.flattenDiagnosticMessageText(messageText, " ")}`, {
     kind: "build",
-    at: { file, line: source!.getLineAndCharacterOfPosition(start!).line + 1 },
+    at: { file, line: (source?.getLineAndCharacterOfPosition(start ?? 0).line ?? 0) + 1 },
   });
 }
 
@@ -25,7 +25,7 @@ export function createProgram(entry: string, project: Project, overlay?: Overlay
   const cache = ts.createModuleResolutionCache(project.root, host.getCanonicalFileName, options);
   const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
   // Made up front, since TypeScript keeps quiet about a file it cannot read.
-  const script = vueFile && virtualScript(read(vueFile)!, project.root);
+  const script = vueFile && virtualScript(read(vueFile) ?? "", project.root);
   host.readFile = (name) => (script && name === entry ? script : read(name));
   host.fileExists = (name) => name === entry || fileExists(name);
   host.jsDocParsingMode = ts.JSDocParsingMode.ParseNone;
@@ -100,4 +100,3 @@ export function compilerOptions(file: string, project: Project): ts.CompilerOpti
     libReplacement: false,
   };
 }
-
