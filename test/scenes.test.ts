@@ -262,11 +262,7 @@ export default ({ isOpen, items, chart }) => (
     ).toEqual([
       ["", 0, "Chart alone is an empty frame for its parts ChartTitle, ChartContent, ChartNote."],
       ["made up, put together as in Page.tsx", 4, ""],
-      [
-        "made up, put together as in Help.tsx",
-        1,
-        "Shows nothing until it is opened, so not measured with the rest: TipContent.",
-      ],
+      ["made up, put together as in Help.tsx", 1, "Not shown at first, so not part of the mount: TipContent."],
     ]);
   });
 
