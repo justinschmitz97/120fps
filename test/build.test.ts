@@ -411,6 +411,22 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         "pass",
         expect.stringContaining("these stylesheets are missing: //fonts.test/a.css."),
       ],
+      globals: [
+        {
+          ...react(),
+          "index.html": `<script>window.CONFIG = { base: "/app" };</script><script>window.VERSION = {{ version }};</script>
+<script>window.TYPES = missing.types;</script><script type="text/template">window.TEXT = 1;</script>
+<script src="/env.js"></script><script type="module" src="/src/main.js"></script>`,
+          "public/env.js": "window.ENV = 1;",
+          "src/config.js": "export const base = window.CONFIG.base;",
+          "src/Card.jsx": card(
+            "[base, window.ENV, window.VERSION, window.TEXT]",
+            ["/app", 1, null, null],
+            `import { base } from "./config";`,
+          ),
+        },
+        "pass",
+      ],
     },
   });
 

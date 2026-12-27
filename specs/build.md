@@ -199,6 +199,11 @@
 - page fails to load, and a project file pulls in Node's modules: `skip`,
   names file; the same for a call into them while rendering
 
+- scripts of `index.html` that set `window.X` or a `var`: run before the
+  component; inline or a file in `public/`, no module
+  - not: those that create elements, or placeholders of a server break
+  - an error in one is ignored
+
 ## global styles
 
 - stylesheets + i18n imports of entry file, its imports, Storybook preview
@@ -311,6 +316,7 @@
     - others stay unanswered, also beyond 500 per second
   - React contexts the component reads, ≤ 3 hooks deep: fields of the type that
     nothing sets; also contexts their module keeps to itself
+    - nothing shows at all: `open`, `is…Open` and their kind are on
   - Redux: what `useSelector` reads and state does not hold; same object until
     state sets it
 - never set: `next*`, `*cursor`, `hasNext*`, `hasMore*`, `*error(s)`,

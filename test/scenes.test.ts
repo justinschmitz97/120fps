@@ -97,6 +97,11 @@ ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR"
         "{ openPopover: boolean; isModalOpen: boolean }",
         "return openPopover && isModalOpen ? <p>Open</p> : null;",
       ),
+      "Errors.tsx": typed(
+        "{ errors }",
+        "{ errors?: string[] }",
+        "return errors?.length ? <ul>{errors.map((one) => <li key={one}>{one}</li>)}</ul> : null;",
+      ),
       "Mode.tsx": typed(
         "{ mode }",
         '{ mode: "compact" | "full" }',
@@ -120,6 +125,7 @@ export default ({ children, ...props }: ComponentProps<"section">) => (
       output,
     ).toEqual([
       ["Deep.tsx", "default", expect.anything()],
+      ["Errors.tsx", "with an error", { errors: ["Error 0", "… 19 more"] }],
       ["Flag.tsx", "compact=true", { label: "Label", compact: true }],
       ["Kept.tsx", "default", {}],
       ["Mode.tsx", "mode=full", { mode: "full" }],

@@ -19,7 +19,7 @@ First match wins:
 - preview's decorators, loaders, `initialGlobals`: not run, with note
 - broken story: skipped; none renders → made up props, with note
 - made up props throw or render nothing → required props only → every
-  optional boolean `true`
+  optional boolean `true` → optional errors set
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
 - `Card` shows no text and nothing painted, file has ≥ 2 more exports
   `Card…`: put together as in the file of the project that uses most of them
@@ -97,7 +97,7 @@ First match wins:
 ## which export
 
 - default, else name of file, else first that is no provider
-- `Route` of TanStack Router: component its options name
+- `Route` of TanStack Router: component its options name, else `shellComponent`
   - none → skip
 - function returning function or plain object literal: no component
 

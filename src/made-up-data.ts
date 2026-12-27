@@ -11,7 +11,7 @@ import { comparedLiterals, PropCode } from "./prop-code.js";
 import { UNSET } from "./runtime/values.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project, Provider } from "./types.js";
-import { librariesOf, ValueWriter } from "./value-writer.js";
+import { librariesOf, OPEN, ValueWriter } from "./value-writer.js";
 
 /** How many hooks deep a context may be read. */
 const MAX_DEPTH = 3;
@@ -21,10 +21,12 @@ interface Context {
   name: string;
   from: string;
   value: string;
+  /** Flags that say whether it is open. */
+  opens: string[];
 }
 
-/** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. */
-export function madeUpData({ file, project }: BundleInput, requests: Set<string>): Provider[] {
+/** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. One that `isEmpty` may only be closed. */
+export function madeUpData({ file, project }: BundleInput, requests: Set<string>, isEmpty: boolean): Provider[] {
   const text = readFileSync(file, "utf8");
   const isAsking = [...requests].some((request) => request.startsWith("GET "));
   // What it does not ask for itself or through a module, it does not ask for.
@@ -55,10 +57,10 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
     silent(imports.join("\n"), "(node) => node"),
     // Its code is written with React.
     ...(hasStore && /\bReact\b/.test(project.framework.imports) ? [redux] : []),
-    ...contexts.map(({ name, from, value }, index) => ({
+    ...contexts.map(({ name, from, value, opens }, index) => ({
       ...silent(
         `import { ${path.isAbsolute(from) ? exposed(name) : name} as __context${index} } from ${JSON.stringify(from)};`,
-        `__data.fillContext(React, __context${index}, "${name}", ((any) => (${value}))(anyData), ${JSON.stringify(captured(value, /"(\w+)":/g))})`,
+        `__data.fillContext(React, __context${index}, "${name}", ((any) => (${value}))(anyData), ${JSON.stringify(captured(value, /"(\w+)":/g))}, ${JSON.stringify(isEmpty ? opens : [])})`,
       ),
       exposes: { file: from, name },
     })),
@@ -159,7 +161,9 @@ function contextsOf(program: ts.Program, file: string): Context[] {
     const known = held.flags & ts.TypeFlags.Never ? checker.getAnyType() : held;
     const name = symbol.name.replace(/Context$/, "").replace(/^./, (letter) => letter.toLowerCase());
     const value = valueOf(known, name, checker, file);
-    if (value) found.set(context, { name: symbol.name, from, value });
+    const isFlag = (field: ts.Symbol) => !!(checker.getTypeOfSymbol(field).flags & ts.TypeFlags.BooleanLike);
+    const opens = known.getProperties().filter((field) => OPEN.test(field.name) && isFlag(field));
+    if (value) found.set(context, { name: symbol.name, from, value, opens: opens.map((field) => field.name) });
   };
   const seen = new Set<ts.Node>();
   const visit = (node: ts.Node, depth: number): void => {

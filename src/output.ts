@@ -2,6 +2,7 @@ import path from "node:path";
 import type { Rollup } from "vite";
 import { unresolvedImport } from "./build-error.js";
 import { Chunk } from "./chunk.js";
+import { scriptsInPage } from "./document.js";
 import { contentOf, packageOf, pathOf, RUNTIME } from "./files.js";
 import type { Reachable } from "./harness.js";
 import type { Bundle, BundleInput } from "./types.js";
@@ -19,6 +20,7 @@ export function assemble(
   const sheets = [...assets.keys()].flatMap((name) =>
     name.endsWith(".css") ? `<link rel="stylesheet" href="${name}">` : [],
   );
+  const scripts = scriptsInPage(project).map((code) => `<script>${code}</script>`);
   const isOwn = (id: string) => path.isAbsolute(id) && !packageOf(id);
   return {
     assets,
@@ -26,7 +28,7 @@ export function assemble(
     packages: weigh(output, reachable),
     notes,
     serverFile: [...reachable].find(([id]) => id.includes("__vite-browser-external"))?.[1].importer,
-    html: `<!doctype html><html><head><meta charset="utf-8"><style>:where(html,body,#root){height:100%}</style>${sheets.join("")}</head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`,
+    html: `<!doctype html><html><head><meta charset="utf-8"><style>:where(html,body,#root){height:100%}</style>${[...sheets, ...scripts].join("")}</head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`,
     framework: project.framework,
     // The script, template and styles of a .vue file are modules of their own.
     files: [...new Set([...reachable.keys()].filter(isOwn).map((id) => path.normalize(pathOf(id))))],

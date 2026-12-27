@@ -87,15 +87,17 @@ const isPlain = (value: unknown): value is Any =>
   typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
 
 /** Around the component: what the app has in the context, with made-up values where nothing is set yet. */
-export function fillContext(React: Any, context: Any, name: string, made: Any, keys: string[]) {
+export function fillContext(React: Any, context: Any, name: string, made: Any, keys: string[], opens: string[]) {
   // An old version may not have it yet.
   if (!context) return (node: unknown) => node;
   function Filled({ children }: { children: unknown }) {
     const value = React.useContext(context);
     const filled = React.useMemo(() => {
-      if (isUnset(value, "")) return made;
+      const open = Object.fromEntries(opens.map((key) => [key, true]));
+      if (isUnset(value, "")) return opens.length ? { ...made, ...open } : made;
       const unset = isPlain(value) && isPlain(made) ? Object.keys(made).filter((key) => isUnset(value[key], key)) : [];
-      return unset.length ? { ...value, ...Object.fromEntries(unset.map((key) => [key, made[key]])) } : value;
+      if (!unset.length && !opens.length) return value;
+      return { ...value, ...Object.fromEntries(unset.map((key) => [key, made[key]])), ...open };
     }, [value]);
     if (filled !== value) {
       noteOnce(`Values of ${name} are made up, since nothing sets them here.`);
