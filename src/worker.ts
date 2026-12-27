@@ -4,9 +4,11 @@ import { Device } from "./browser.js";
 import { argument, COMMAND, relative } from "./command.js";
 import { ancestors } from "./files.js";
 import { removeCreated } from "./guard.js";
+import { isStopped } from "./measure.js";
 import { describeError, formatReport, formatSummary } from "./report.js";
 import { closeBrowser, measureAll } from "./run.js";
 import { remove, useScratch } from "./scratch.js";
+import { forgetSearched } from "./sheets.js";
 import { ShortText } from "./short-report.js";
 import { selectTargets, whatElse, type Target } from "./targets.js";
 
@@ -62,6 +64,7 @@ void device.then(() => process.on("exit", () => remove(scratch))).catch(() => (h
 
 async function work({ files, vs, isFull }: Job): Promise<Answer> {
   const start = performance.now();
+  forgetSearched();
   const selection = selectTargets(files, vs);
   const { targets, skipped, base } = selection;
   if (isStale(targets)) return { isLast: true };
@@ -101,7 +104,7 @@ process.on("message", (job: Job) => {
     })
     .then((answer) => {
       removeCreated();
-      const isFit = hasBrowser && process.memoryUsage.rss() < MAX_BYTES;
+      const isFit = hasBrowser && !isStopped() && process.memoryUsage.rss() < MAX_BYTES;
       if (process.connected) process.send?.({ isLast: !isFit, ...answer });
     });
 });

@@ -40,6 +40,9 @@
 - worker replaced before next measurement when, beside a `package.json` at or
   above a component, a config, lockfile, `package.json`, `.env` or `.…rc` file
   changed
-- worker ends: 5 min without a call, call cancelled, > 2 GB after a call, server
-  gone; browser and temp files go with it
+- worker ends: 5 min without a call, call cancelled, > 2 GB after a call, run at a
+  standstill (see measuring), server gone; browser and temp files go with it
+  - what the browser still holds: removed by the next run
+- Sass + Less: kept between calls (see build), except where PostCSS searched the
+  project's files for classes
 - files that plugins created in project: removed after every call
