@@ -190,7 +190,12 @@ function metricLines(report: Report): string[] {
     const texts = remarks(metric).map(([style, text]) => `  ${paint(style, text)}`);
     if (isCompared && !metric.change) texts.push("  new, no old value");
     const alike = shown.filter(({ name }) => short(name) === short(metric.name));
-    const name = metric.kind === "update" ? `update (${report.update ?? "same props"})` : alike.length > 1 ? metric.name : short(metric.name);
+    const name =
+      metric.kind === "update"
+        ? `update (${report.update ?? "same props"})`
+        : alike.length > 1
+          ? metric.name
+          : short(metric.name);
     return `  ${name.padEnd(MAX_NAME)} ${msOf(metric).padStart(9)}${texts.join("")}`;
   });
 }

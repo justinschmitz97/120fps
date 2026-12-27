@@ -12,7 +12,8 @@ export const TEXT_ELEMENT = `h("span", null, "Text")`;
 export const OPEN =
   /^((is|default)?(open(ed)?|visible|shown?|expanded)|(open|show)(Modal|Popover)|is\w+(Open|Visible))$/i;
 
-const COMPONENT_TYPE = /^((Function|Functional|Define|Parent|Void|Flow|Valid)?Component|Component(Type|Class)|FC|ElementType)$/;
+const COMPONENT_TYPE =
+  /^((Function|Functional|Define|Parent|Void|Flow|Valid)?Component|Component(Type|Class)|FC|ElementType)$/;
 const MAX_DEPTH = 5;
 const TEXT_LIKE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.Index;
 const NOTHING =

@@ -310,7 +310,7 @@ const textBefore = (node: ts.Node) =>
   node.getSourceFile().text.slice(ts.findAncestor(node, ts.isStatement)?.getStart(), node.getStart()).trimEnd();
 
 const CALLBACK = "callback";
-const HOOKS = ["effect", "useMemo", "computed", "setup", "watcher"];
+const HOOKS = ["effect", "useMemo", "memo", "computed", "setup", "watcher"];
 const KINDS: [RegExp, string][] = [
   [/^use\w*Effect$/, "effect"],
   [/^useMemo$/, "useMemo"],
