@@ -52,10 +52,10 @@ const CAUSE = { share: 0.05, failing: 1, passing: 5 };
 /** What a fix has to save to be worth it, in a metric that passes. */
 export const relevantMs = (budget: number) => Math.min(10, budget / 4);
 /** Causes this close to the dearest one are as good a place to start. */
-export const ALMOST_AS_MUCH = 0.75;
+export const ALMOST_AS_MUCH = 0.85;
 /** From this share on, one line or call stands for all the time of a function. */
 export const CLEAR_SHARE = 0.4;
-/** Of a metric, when a package or a render has to explain what no function does. */
+/** Of a metric, when a package or a render has to explain what no function does; of the cost of many nodes, when a mistake counts as much. */
 export const NOTABLE_SHARE = 0.25;
 /** From this share on, a list is what the page shows, or what a budget is spent on, or a change what its rows show. */
 export const MOST = 0.5;

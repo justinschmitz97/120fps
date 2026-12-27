@@ -154,10 +154,10 @@ it("lists a function once, with the metric it costs the most, or the first one w
 });
 
 it.each([
-  ["what one line ends before the nodes it draws again", ["large-dom 48", "remount 36", "hot-function 4"], [1, 0, 2]],
-  ["the nodes first where little else costs much", ["hot-function 10", "large-dom 40"], [1, 0]],
+  ["what one line ends before the nodes it draws again", ["large-dom 60", "remount 18", "hot-function 4"], [1, 0, 2]],
+  ["the nodes first where little else costs much", ["hot-function 7", "large-dom 60"], [1, 0]],
   ["two functions that cost almost the same by their lines", ["hot-function 34", "hot-function 38"], [0, 1]],
-  ["the clearly dearer one first", ["hot-function 20", "hot-function 38"], [1, 0]],
+  ["the clearly dearer one first", ["hot-function 30", "hot-function 38"], [1, 0]],
   ["what a package takes to load last", ["heavy-import 38", "wasted-renders 4"], [1, 0]],
 ])("lists %s", (_, costs, order) => {
   const found = costs.map((cost, line): Finding => {

@@ -1,6 +1,14 @@
 import { compareSamples } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
-import { ALMOST_AS_MUCH, ALWAYS_FAILS, CLOSE_CALL, DEFAULT_BUDGETS, MIN_ROUNDS, OVER_BUDGET } from "./limits.js";
+import {
+  ALMOST_AS_MUCH,
+  ALWAYS_FAILS,
+  CLOSE_CALL,
+  DEFAULT_BUDGETS,
+  MIN_ROUNDS,
+  NOTABLE_SHARE,
+  OVER_BUDGET,
+} from "./limits.js";
 import { hasBudget } from "./report.js";
 import { dearestFirst, spreadOf, summarize } from "./samples.js";
 import type { Budgets, Finding, Metric, MetricKind, Overlay, Report, Sample } from "./types.js";
@@ -29,8 +37,8 @@ const KINDS: Finding["id"][] = [
   ...(["style-injection", "layout-thrash", "remount", "cascade", "wasted-renders"] as const),
   ...(["hot-function", "superlinear", "idle-work", "large-dom", "heavy-import"] as const),
 ];
-/** Work done twice draws the same nodes twice, so half of their price may be gone with another cause. */
-const weightOf = ({ id, ms }: Finding) => (id === "large-dom" ? ms / 2 : ms);
+/** Nodes are the price of showing that much, so a mistake that costs a notable part of it is the better place to start. */
+const weightOf = ({ id, ms }: Finding) => (id === "large-dom" ? ms * NOTABLE_SHARE : ms);
 const byKindAndPlace = (a: Finding, b: Finding) =>
   KINDS.indexOf(a.id) - KINDS.indexOf(b.id) ||
   (a.at?.file ?? "").localeCompare(b.at?.file ?? "") ||
