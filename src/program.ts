@@ -23,6 +23,8 @@ export function createProgram(entry: string, project: Project, overlay?: Overlay
   const host = ts.createCompilerHost(options);
   const { readFile, fileExists, getSourceFile } = host;
   const cache = ts.createModuleResolutionCache(project.root, host.getCanonicalFileName, options);
+  // Else TypeScript reads the package.json above every file once more.
+  host.getModuleResolutionCache = () => cache;
   const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
   // Made up front, since TypeScript keeps quiet about a file it cannot read.
   const script = vueFile && virtualScript(read(vueFile) ?? "", project.root);
