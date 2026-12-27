@@ -9,7 +9,6 @@ import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 /** What 120fps knows by name only. */
 const OTHERS: Record<string, string> = {
-  "solid-js": "Solid",
   svelte: "Svelte",
   "@angular/core": "Angular",
   lit: "Lit",
