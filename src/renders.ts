@@ -6,6 +6,7 @@ import type { Overview } from "./runtime/lists.js";
 import type { Commit, Rebuilt, RenderRecord } from "./runtime/state.js";
 import { elementsOf, lineOf, loopsAround, runsAlways } from "./syntax.js";
 import type { Candidate, Location, Sample } from "./types.js";
+import { ENDLESS_RENDERS } from "./limits.js";
 
 export interface Component {
   name: string;
@@ -20,7 +21,6 @@ type Cost = Sample & { reactMs: number; rebuilt: number };
 
 /** Goes with every memo(): it compares the props and not what is in them. */
 export const IN_PLACE = "What it shows has to be replaced by a new object then, never changed in place.";
-const ENDLESS_RENDERS = 50;
 export const RUNS_ALWAYS =
   "It has no list of dependencies, so it runs after every render: give it one as its second argument, with all it reads.";
 export const READS_LAYOUT =

@@ -1,8 +1,17 @@
 import path from "node:path";
 import { Device, SCREEN_FRAMES, Stage } from "./browser.js";
 import { posix } from "./files.js";
-import { findLeaks, LONGEST_ANIMATION_MS, startsHere } from "./leaks.js";
-import { CLEAR_SHARE, HEAVY, IDLE_CHANGES, IDLE_LIMIT_MS, LOOP_SHARE } from "./limits.js";
+import { findLeaks, startsHere } from "./leaks.js";
+import {
+  CLEAR_SHARE,
+  HEAVY,
+  IDLE_CHANGES,
+  IDLE_LIMIT_MS,
+  LOOP_SHARE,
+  IDLE_WINDOW_MS,
+  LONGEST_ANIMATION_MS,
+  QUIET_SHARE,
+} from "./limits.js";
 import { findImport, findTags, adviseLighterImport, locateCode, locateStack } from "./locate.js";
 import { isCore, profile } from "./profile.js";
 import { findNewKeys, STABLE_KEY } from "./renders.js";
@@ -10,7 +19,6 @@ import { median } from "./samples.js";
 import { measureScaling } from "./scaling.js";
 import type { Finding, Location, Scaling } from "./types.js";
 
-const IDLE_WINDOW_MS = 250;
 /** Of what runs most often, so many are stopped to see whether the page gets quiet. */
 const MAX_STOPPED = 4;
 
@@ -128,7 +136,7 @@ async function causeOfUnrest(calm: Stage, idle: Idle, strictness: number) {
     const stacks = group.map(([stack]) => stack);
     await calm.run((stacks) => void window.__fps.timers.stopped.push(...stacks), stacks);
     const rest = await watchIdle(calm, strictness);
-    if (idle.isSlow ? rest.ms > idle.ms / 2 : rest.perSecond > idle.perSecond / 2) continue;
+    if (idle.isSlow ? rest.ms > idle.ms * QUIET_SHARE : rest.perSecond > idle.perSecond * QUIET_SHARE) continue;
     const at = locateStack(calm, stacks[0] ?? "");
     if (at) return { at, hasScript: true };
     break;

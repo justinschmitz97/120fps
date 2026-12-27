@@ -1,11 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Stage } from "./browser.js";
-import { LEAK_CYCLES } from "./limits.js";
+import { LEAK_CYCLES, LONGEST_ANIMATION_MS } from "./limits.js";
 import { locateStack } from "./locate.js";
 import type { Finding, Location } from "./types.js";
-
-/** Confetti and numbers that count up end by themselves until then. */
-export const LONGEST_ANIMATION_MS = 5000;
 
 const findFrequent = (starts: string[], mounts: number) =>
   [...Map.groupBy(starts, String)].filter(([, { length }]) => length >= mounts).map(([start]) => start);

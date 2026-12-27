@@ -1,12 +1,12 @@
 import { HangError, type Stage } from "./browser.js";
 import { looksChanged, noteFewer } from "./compare.js";
 import { discover, fileOld, perform, prepare, type Interaction } from "./interact.js";
-import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
+import { DEFAULT_BUDGETS, relevantMs, ROUNDS } from "./limits.js";
 import { locateCode } from "./locate.js";
 import { isReplaced } from "./renamed.js";
 import { isClearlySlower, summarize } from "./samples.js";
 import type { Report, Sample } from "./types.js";
-import { remount, ROUNDS, type Measured, type Versions } from "./versions.js";
+import { remount, type Measured, type Versions } from "./versions.js";
 
 const MAX_CONTROLS = 8;
 const MAX_REVEALED = 6;

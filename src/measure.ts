@@ -7,7 +7,7 @@ import { noteFewer } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { posix } from "./files.js";
 import { Interactions } from "./interactions.js";
-import { MAX_NODES, ROUGH } from "./limits.js";
+import { MAX_NODES, ROUGH, ROUNDS } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { collectGarbage } from "./memory.js";
 import { checkInstalled } from "./packages.js";
@@ -29,7 +29,7 @@ import {
   type Report,
 } from "./types.js";
 import { conclude, toMetric } from "./verdict.js";
-import { RENDERS, ROUNDS, Versions, type Measured } from "./versions.js";
+import { RENDERS, Versions, type Measured } from "./versions.js";
 
 interface MeasureOptions {
   /** Still starting while the types are read. */

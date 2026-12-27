@@ -1,13 +1,9 @@
 import { adviseOn } from "./advice.js";
 import type { Stage } from "./browser.js";
-import { FLAT_GROWTH, STEEP_GROWTH } from "./limits.js";
+import { FLAT_GROWTH, STEEP_GROWTH, EXPLAINED_GROWTH, SCALING_COUNTS, SCALING_STOP_MS } from "./limits.js";
 import { profile } from "./profile.js";
 import { median } from "./samples.js";
 import type { Finding, Sample, Scaling } from "./types.js";
-
-const COUNTS = [50, 200, 800];
-/** Four times the items can take sixteen times as long, so stop well before it feels frozen. */
-const LIMIT_MS = 500;
 
 type Point = Scaling["points"][number];
 interface Scaled {
@@ -23,13 +19,13 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
   /** Hidden in the total when drawing the items, which grows evenly, takes longer. */
   const scripts: Point[] = [];
   const render = (count: number) => () => stage.step("render", stage.scene, { key: prop, count });
-  for (const count of COUNTS) {
+  for (const count of SCALING_COUNTS) {
     const costs = await sample(stage, render(count));
     if ((await stage.takeErrors()).length) return;
     const total = median(costs.map(({ total }) => total));
     totals.push({ count, ms: total });
     scripts.push({ count, ms: median(costs.map(({ script }) => script)) });
-    if (total > LIMIT_MS) break;
+    if (total > SCALING_STOP_MS) break;
   }
   const isFlat = totals.length > 1 && exponent([totals[0], totals.at(-1)]) < FLAT_GROWTH;
   const scaling: Scaling = { prop, points: totals, growth: isFlat ? "flat" : "linear" };
@@ -70,7 +66,7 @@ async function explainGrowth(
   // Chrome does not count promise callbacks as script, and Vue renders in one.
   const scriptMs = Math.max(script.ms, Math.min(ms, total.ms));
   const unexpected = last.ms - (previous.ms * last.count) / previous.count;
-  const hot = functions.find(({ share }) => share * scriptMs >= unexpected / 2);
+  const hot = functions.find(({ share }) => share * scriptMs >= unexpected * EXPLAINED_GROWTH);
   // JavaScript that no function of the project explains is React or garbage collection.
   if (grown === scripts && !hot) return;
   const advice = hot && adviseOn(stage, hot);

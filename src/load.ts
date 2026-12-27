@@ -18,6 +18,7 @@ import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
 import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
 import { NothingToMeasure, UserError, type BundleInput, type Location, type Overlay, type Report } from "./types.js";
+import { FAR_FEWER_OLD_NODES } from "./limits.js";
 
 export interface Mounted {
   stage: Stage;
@@ -204,7 +205,7 @@ export class Loader {
       const [last, isFit] = [this.old?.opening, this.old?.input === input && changes === this.changes];
       if (!isFit) await last?.then((stage) => stage.close()).catch(() => {});
       let old = await this.mountOld({ ...input, overlay }, this.made, isFit ? last : undefined);
-      const isPoor = old.problem || old.nodes < nodes / 2;
+      const isPoor = old.problem || old.nodes < nodes * FAR_FEWER_OLD_NODES;
       const own = isPoor && synthesizeProps(input.file, input.exportName, input.project, { overlay });
       if (own && own.source !== this.made.source) {
         const second = await this.mountOld({ ...input, overlay }, own);

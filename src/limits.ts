@@ -1,4 +1,4 @@
-import type { Sample } from "./types.js";
+import type { MetricKind, Sample } from "./types.js";
 
 // Every number that decides a verdict or a finding. README.md and specs/ name the same ones.
 
@@ -72,6 +72,38 @@ export const IDLE_CHANGES = 30;
 /** Of its frames in which a loop changes the page. */
 export const LOOP_SHARE = 0.9;
 export const HEAVY = { bytes: 300_000, ms: 5 };
+
+/** Rounds of each metric at most. */
+export const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction: 5 };
+export const WARMUP_ROUNDS = 2;
+/** After so long no further round starts, so that a slow component does not take for ever. */
+export const PHASE_LIMIT_MS = 4000;
+/** Rounds before a number can be clear: on its own, and next to an old version. */
+export const MIN_ROUNDS = { alone: 3, compared: 5 };
+/** Of the change that counts, or of what a fix has to save: below it no further round changes the answer. */
+export const CLEARLY_BELOW = 0.5;
+/** Times the budget above or, for an interaction, below which a steady number needs no further round. */
+export const FAR_FROM_BUDGET = { above: 2, below: 0.25 };
+/** Rounds that lie closer together than this, in milliseconds or as a share of the total, are steady. */
+export const STEADY = { ms: 1, share: 0.1 };
+/** Of the nodes of the new version: with fewer, the old one is mounted again with props of its own. */
+export const FAR_FEWER_OLD_NODES = 0.5;
+
+/** How long a page that nobody touches is watched at a time. */
+export const IDLE_WINDOW_MS = 250;
+/** The page has become quiet when so little of its work is left once a timer is stopped. */
+export const QUIET_SHARE = 0.5;
+/** Confetti and numbers that count up end by themselves until then. */
+export const LONGEST_ANIMATION_MS = 5000;
+
+/** Numbers of items with which a list is measured. */
+export const SCALING_COUNTS = [50, 200, 800];
+/** Four times the items can take sixteen times as long, so stop well before it feels frozen. */
+export const SCALING_STOP_MS = 500;
+/** Of the growth that is not even: a function with so much of it explains it. */
+export const EXPLAINED_GROWTH = 0.5;
+/** More renders than this count as a render without end. */
+export const ENDLESS_RENDERS = 50;
 
 export interface Costly {
   cost: Sample;

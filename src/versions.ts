@@ -2,7 +2,20 @@ import { HangError, type Stage } from "./browser.js";
 import { isSamePlace, looksChanged } from "./compare.js";
 import type { Work } from "./diagnose.js";
 import { contentOf } from "./files.js";
-import { DEFAULT_BUDGETS, FAR_TOO_SLOW, MIN_CHANGE, relevantMs, RETRIED } from "./limits.js";
+import {
+  DEFAULT_BUDGETS,
+  FAR_TOO_SLOW,
+  MIN_CHANGE,
+  relevantMs,
+  RETRIED,
+  CLEARLY_BELOW,
+  FAR_FROM_BUDGET,
+  MIN_ROUNDS,
+  PHASE_LIMIT_MS,
+  ROUNDS,
+  STEADY,
+  WARMUP_ROUNDS,
+} from "./limits.js";
 import { locateStack } from "./locate.js";
 import { missingParent } from "./missing-provider.js";
 import { spreadOf, summarize } from "./samples.js";
@@ -16,10 +29,6 @@ import {
   type Sample,
 } from "./types.js";
 import { toMetric, type Sampled } from "./verdict.js";
-
-export const ROUNDS: Record<MetricKind, number> = { mount: 12, update: 12, interaction: 5 };
-const WARMUP_ROUNDS = 2;
-const PHASE_LIMIT_MS = 4000;
 
 export type Measured = Work & Sampled;
 
@@ -35,9 +44,11 @@ export const RENDERS: Omit<Measured, "after" | "before">[] = [
 /** Too little for any change to count, or less than half of what one takes. */
 function isDecided(after: Sample[], before: Sample[]): boolean {
   const least = Math.min(after.length, before.length);
-  if (least < 3 || [...after, ...before].every(({ total }) => total < MIN_CHANGE.tiny.ms)) return least > 2;
+  const isTiny = [...after, ...before].every(({ total }) => total < MIN_CHANGE.tiny.ms);
+  if (least < MIN_ROUNDS.alone || isTiny) return least >= MIN_ROUNDS.alone;
   const [now, then] = [after, before].map((samples) => summarize(samples).total) as [number, number];
-  return least > 4 && Math.abs(now - then) < Math.max(MIN_CHANGE.tiny.ms, then * MIN_CHANGE.share) / 2;
+  const counts = Math.max(MIN_CHANGE.tiny.ms, then * MIN_CHANGE.share);
+  return least >= MIN_ROUNDS.compared && Math.abs(now - then) < counts * CLEARLY_BELOW;
 }
 
 /** The component as it is and, when asked to compare, as it was: measured side by side. */
@@ -75,7 +86,7 @@ export class Versions {
 
   async sample(one: Measured): Promise<void> {
     const deadline = Date.now() + PHASE_LIMIT_MS;
-    const needed = this.before ? 5 : 3;
+    const needed = this.before ? MIN_ROUNDS.compared : MIN_ROUNDS.alone;
     const isGoing = (round: number) => round < needed || (Date.now() < deadline && round < ROUNDS.mount);
     for (let round = -WARMUP_ROUNDS; isGoing(round) && !this.isClear(one); round++)
       for (const stage of this.sides(round)) {
@@ -89,13 +100,15 @@ export class Versions {
   /** So far from its budget, or so close to the old version, that another round would change nothing. */
   isClear({ kind, after, before }: Measured): boolean {
     if (this.before) return isDecided(after, before);
-    if (after.length < 3) return after.some(({ total }) => total > FAR_TOO_SLOW);
+    if (after.length < MIN_ROUNDS.alone) return after.some(({ total }) => total > FAR_TOO_SLOW);
     const budget = this.budgetOf(kind);
     // The first interaction runs cold.
     const warm = after.slice(Number(kind === "interaction"));
     const { total } = summarize(warm);
-    const isFar = total > budget * 2 || (kind === "interaction" && total < budget / 4);
-    return total < relevantMs(budget) / 2 || (isFar && warm.length > 2 && spreadOf(warm) < Math.max(1, total / 10));
+    const { above, below } = FAR_FROM_BUDGET;
+    const isFar = total > budget * above || (kind === "interaction" && total < budget * below);
+    const isSteady = warm.length >= MIN_ROUNDS.alone && spreadOf(warm) < Math.max(STEADY.ms, total * STEADY.share);
+    return total < relevantMs(budget) * CLEARLY_BELOW || (isFar && isSteady);
   }
 
   private async resample(one: Measured): Promise<Pick<Measured, "after" | "before">> {
