@@ -20,14 +20,14 @@ Node ≥ 22.12 and installed dependencies.
 
 ## use
 
-| command                              | measures                      |
-| ------------------------------------ | ----------------------------- |
-| `npx 120fps src/Table.tsx`           | one component                 |
-| `npx 120fps src/Table.tsx#Row`       | another export                |
-| `npx 120fps src/components`          | a folder or quoted glob       |
-| `npx 120fps src/Table.tsx --vs HEAD` | did my change help?           |
-| `npx 120fps`                         | changes since the last commit |
-| `npx 120fps --vs origin/main`        | what this branch changed      |
+| command | measures |
+|---|---|
+| `npx 120fps src/Table.tsx` | one component |
+| `npx 120fps src/Table.tsx#Row` | another export |
+| `npx 120fps src/components` | a folder or quoted glob |
+| `npx 120fps src/Table.tsx --vs HEAD` | did my change help? |
+| `npx 120fps` | changes since the last commit |
+| `npx 120fps --vs origin/main` | what this branch changed |
 
 A component takes about 4 s on a developer machine, 9 of 10 under 15 s; with
 `--vs` longer, since both versions are measured.
@@ -78,9 +78,9 @@ pnpm: run `pnpm add -D 120fps` once (`-Dw` in the root of a workspace) and
 change:
 
 ```yaml
-- uses: pnpm/action-setup@v6 # before setup-node; needs packageManager
-- run: pnpm install --frozen-lockfile # instead of npm ci
-- run: pnpm exec 120fps --vs origin/${{ github.base_ref }}
+      - uses: pnpm/action-setup@v6 # before setup-node; needs packageManager
+      - run: pnpm install --frozen-lockfile # instead of npm ci
+      - run: pnpm exec 120fps --vs origin/${{ github.base_ref }}
 ```
 
 - Measures changed components, and the 5 nearest that only use changed code.
@@ -101,9 +101,7 @@ Your app's providers and global styles are picked up. Add others in
 
 ```tsx
 export default ({ children }) => <div className="dark">{children}</div>;
-export const setup = () => {
-  globalThis.fetch = async () => Response.json([]);
-};
+export const setup = () => { globalThis.fetch = async () => Response.json([]); };
 ```
 
 Vue plugins, here Pinia, in `120fps.setup.ts`:
