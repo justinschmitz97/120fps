@@ -20,14 +20,14 @@ Node ≥ 22.12 and installed dependencies.
 
 ## use
 
-| command | measures |
-|---|---|
-| `npx 120fps src/Table.tsx` | one component |
-| `npx 120fps src/Table.tsx#Row` | another export |
-| `npx 120fps src/components` | a folder or quoted glob |
-| `npx 120fps src/Table.tsx --vs HEAD` | did my change help? |
-| `npx 120fps` | changes since the last commit |
-| `npx 120fps --vs origin/main` | what this branch changed |
+| command                              | measures                      |
+| ------------------------------------ | ----------------------------- |
+| `npx 120fps src/Table.tsx`           | one component                 |
+| `npx 120fps src/Table.tsx#Row`       | another export                |
+| `npx 120fps src/components`          | a folder or quoted glob       |
+| `npx 120fps src/Table.tsx --vs HEAD` | did my change help?           |
+| `npx 120fps`                         | changes since the last commit |
+| `npx 120fps --vs origin/main`        | what this branch changed      |
 
 A component takes about 4 s, 9 of 10 under 15 s; `--vs` measures two versions.
 
@@ -92,7 +92,9 @@ Your app's providers and global styles are picked up. Add others in
 
 ```tsx
 export default ({ children }) => <div className="dark">{children}</div>;
-export const setup = () => { globalThis.fetch = async () => Response.json([]); };
+export const setup = () => {
+  globalThis.fetch = async () => Response.json([]);
+};
 ```
 
 Vue plugins, here Pinia, in `120fps.setup.ts`:
@@ -117,10 +119,10 @@ Skipped changes are listed and leave the exit code.
 - Skipped: Svelte, Solid, Angular, Node.js code, async server components,
   components that show nothing with made-up props (`--init` helps).
 - Run code generators like `prisma generate` first.
-- Yarn Plug'n'Play: `yarn add -D 120fps`, then `yarn 120fps`.
+- Yarn Plug'n'Play: install it, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
-- `CHROME_PATH`: browser to use, for example offline.
-- Times: scaled to a mid-range phone, runs usually differ by 5 to 15 %.
+- `CHROME_PATH`: browser to use offline.
+- Times: scaled to a mid-range phone, runs differ by 5 to 15 %.
 
 More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),
 [numbers](https://github.com/justinschmitz97/120fps/blob/main/specs/measuring.md#cost),
