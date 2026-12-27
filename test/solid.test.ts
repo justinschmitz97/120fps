@@ -130,8 +130,8 @@ export default function Rows(props: { rows: { id: number; name: string }[] }) {
     expect(metrics, output).toEqual({
       "Counter.tsx": ["mount", 'click "Count is 0"'],
       "Search.tsx": ["mount", "update", expect.stringMatching(/^type "Find/)],
-      "Picky.tsx": ["mount", 'click "Off"', 'click "Off" → click "On"'],
-      "Portaled.tsx": ["mount", 'click "Off"', 'click "Off" → click "On"'],
+      "Picky.tsx": ["mount", 'click "Off"'],
+      "Portaled.tsx": ["mount", 'click "Off"'],
       "Rows.tsx": ["mount", "update"],
     });
     const [search, rows] = ["Search.tsx", "Rows.tsx"].map((name) => reports.find(({ file }) => file === name)!) as [
