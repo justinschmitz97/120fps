@@ -88,11 +88,13 @@ export default function Sdk() {
     new Image().src = "/reset/SG.1234567890abcdefgh.x1y2z3a4b5";
     const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:count.test" }] });
     if (peer.getConfiguration().iceServers.length) throw new Error("It would ask a server for the address.");`),
-      // A hidden spinner does not wait.
-      "Rows.tsx": `export default () => <><i role="progressbar" hidden /><ul><li>1</li></ul></>;\n`,
+      // Neither a hidden spinner nor one without height waits, as Vuetify has in each field.
+      "Rows.tsx": `const flat = { display: "block", height: 0 };
+export default () => <><i role="progressbar" hidden /><i role="progressbar" style={flat} /><ul><li>1</li></ul></>;\n`,
       "Tasks.tsx": `const tasks: string[] = [];
 export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
 `,
+      "Line.tsx": `export default () => <div className="animate-pulse" style={{ height: 20 }} />;\n`,
       "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
       // What public/ holds is served.
       "Price.tsx": effect(`fetch("/price.json");`),
@@ -117,6 +119,7 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
+      ["Line.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
       [
@@ -126,7 +129,7 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
       ["Panel.tsx pass 1"],
       ["Price.tsx pass 1"],
       ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
-      ["Rows.tsx pass 3"],
+      ["Rows.tsx pass 4"],
       [
         "Sdk.tsx skip 0",
         "It renders nothing on its own",

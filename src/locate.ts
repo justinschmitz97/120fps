@@ -90,7 +90,13 @@ export function findImport({ files, sourceOf }: Bundle, target: string) {
       return [{ at, names, from, takesAll: !!clause?.includes("*") }];
     }),
   );
-  return found.find(({ takesAll }) => takesAll) ?? found[0];
+  const [first] = found;
+  // Of components with a file each in the package nobody knows which one is the large one.
+  const alike = found.filter(
+    ({ at, names }) => at.file === first?.at.file && names.every((name) => /^[A-Z]/.test(name)),
+  );
+  const names = alike.length > 1 ? alike.flatMap(({ names }) => names) : (first?.names ?? []);
+  return found.find(({ takesAll }) => takesAll) ?? (first && { ...first, names });
 }
 
 export function adviseLighterImport(statement: ReturnType<typeof findImport>, bundle: Bundle): string {

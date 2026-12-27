@@ -315,6 +315,101 @@ export default function Example() {
       "mount=1,interaction=1",
     ));
 
+  it("names the long list a library draws, and the prop of the library against it", () =>
+    expectCauses(
+      {
+        ...PACKAGES,
+        "package.json": manifest({ react: "*", kit: "*", chart: "*" }),
+        ...installed(
+          "kit",
+          `import { createElement as h, useState } from "react";
+import { createRoot } from "react-dom/client";
+const Text = ({ children }) => h("b", null, h("i", null, children));
+const Wrapper = ({ children }) => h("li", null, h(Text, null, children));
+const MenuItem = ({ item }) => h(Wrapper, null, h(Text, null, item));
+export function Menu({ items }) {
+  const [isOpen, open] = useState(false);
+  const show = () => {
+    open(!isOpen);
+    // Like the wave that spreads from a button of antd.
+    setTimeout(() => createRoot(document.body.appendChild(document.createElement("div"))).render(h("i")));
+  };
+  return h("div", null, h("button", { onClick: show }, "Open"), isOpen && h("ul", null, items.map((item) => h(MenuItem, { key: item, item }))));
+}
+const SelectItem = ({ children }) => h(Wrapper, null, h(Text, null, children));
+export const Select = {
+  Root: ({ children }) => h("div", null, h("button", null, "Choose"), children),
+  Content: ({ children }) => h("ul", { hidden: true }, children),
+  Item: SelectItem,
+};
+`,
+          { type: "module", exports: { types: "./index.d.ts", default: "./index.js" } },
+        ),
+        "node_modules/kit/index.d.ts": `type Component<P> = (props: P & { children?: any }) => any;
+export declare const Menu: Component<{ items: number[]; virtual?: boolean }>;
+export declare const Select: { Root: Component<{ lazyMount?: boolean }>; Content: Component<{}>; Item: Component<{}> };
+`,
+      },
+      {
+        Opens: [
+          `import { Menu } from "kit";
+const items = Array.from({ length: 250 }, (_, i) => i);
+export default function Example() {
+  return (
+    <section>
+      <Menu items={items} />
+    </section>
+  );
+}
+`,
+          [
+            [
+              "large-dom",
+              "<Menu items",
+              /^250 <MenuItem> at once .* <Menu> can do that itself: see its prop virtual\.$/,
+            ],
+          ],
+        ],
+        Closed: [
+          `import { Select } from "kit";
+export default function Example() {
+  return (
+    <Select.Root>
+      <Select.Content>
+        {Array.from({ length: 250 }, (_, i) => (
+          <Select.Item key={i}>{i}</Select.Item>
+        ))}
+      </Select.Content>
+    </Select.Root>
+  );
+}
+`,
+          [
+            [
+              "large-dom",
+              "<Select.Item",
+              /→ They are not to be seen yet: .* <Select\.Root> .* see its prop lazyMount\.$/,
+            ],
+          ],
+        ],
+        Beside: [
+          `import { Chart } from "chart";
+export default function Example() {
+  return (
+    <main>
+      <ul>{Array.from({ length: 150 }, (_, i) => <li key={i}>{i}</li>)}</ul>
+      {[1, 2, 3, 4, 5].map((n) => <Chart key={n} />)}
+    </main>
+  );
+}
+`,
+          [[HOT, "<Chart key"]],
+          ["large-dom"],
+        ],
+      },
+      "mount=1,interaction=1",
+    ));
+
   const MODULE = `export const makeRows = (count: number) => {
   let sum = 0;
   for (let i = 0; i < count; i++) sum += Math.sqrt((i * sum) % 7);

@@ -17,7 +17,10 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
       const { line } = lineIn(at, source, match.index);
       // Chrome counts most of a call into its own code for the statement after it.
       const [, call = "", next = ""] = /^(.*?[;)]\n\s*)(\w[^\n]*)/s.exec(source.slice(match.index)) ?? [];
-      const isFast = /clone|JSON/i.test(match[0]) || !/\b(for|while)\b|=>/.test(next);
+      const [, made = ""] = /(\w+) = [^\n]*$/.exec(source.slice(0, match.index)) ?? [];
+      // Of a statement that calls something else nobody knows which of the two took the time.
+      const isAboutIt = !next.includes("(") || (made && new RegExp(`\\b${made}\\b`).test(next));
+      const isFast = /clone|JSON/i.test(match[0]) || (isAboutIt && !/\b(for|while)\b|=>/.test(next));
       return { line, text: match[0], fix: advise(match), after: isFast ? line + call.split("\n").length - 1 : 0 };
     }),
   );

@@ -27,8 +27,14 @@ function nameWithin(node: Fiber): string {
   const name = nameOf(node);
   return child && /^$|(Component|Element|Wrapper|Provider)$/.test(name) ? nameWithin(child) : name;
 }
-const elementWithin = (node?: Fiber): Element | undefined =>
-  node && ([node.stateNode, node.el].find((it) => it instanceof Element) ?? elementWithin(childrenOf(node)[0]));
+function elementWithin(node: Fiber | undefined): Element | undefined {
+  const own = [node?.stateNode, node?.el].find((it) => it instanceof Element);
+  if (own || !node) return own;
+  for (const child of childrenOf(node)) {
+    const element = elementWithin(child);
+    if (element) return element;
+  }
+}
 
 /** The first one in the longest list, at the last look. */
 export let listElement: Element | undefined;

@@ -49,7 +49,7 @@ export function describeLargeDom(
   const isLarge = nodes > LARGE_DOM;
   const title = isLarge
     ? `${nodes.toLocaleString("en-US")} DOM nodes${isList ? items : ""}`
-    : `${count.toLocaleString("en-US")} <${tag}> at once take the time, not your own code`;
+    : `${count.toLocaleString("en-US")} <${tag}> at once take the time, not a function of yours`;
   const advice = isList
     ? "Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those."
     : "Render only what is in view or open, and the rest when somebody gets there.";

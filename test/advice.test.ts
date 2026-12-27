@@ -75,6 +75,11 @@ describe.concurrent("the advice for what is slow", { timeout: 600_000 }, () => {
           `${DATA}const many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nfunction toRows() {\n  const format = new Intl.NumberFormat();\n  const text = format.format(1);\n  const least = text + many.length;\n  return least + many.toSorted()[0];\n}\n${show()}`,
           [[HOT, "many.toSorted", /→ Sort many once: in a useMemo/]],
         ],
+        After: [
+          `const text = "row 1,".repeat(200_000);\nexport default function Card() {\n  const format = new Intl.NumberFormat("en");\n  const size = text.replaceAll("1", "2").split(",").join(";").length;\n  return <p>{format.format(size)}</p>;\n}\n`,
+          [[HOT, "const size", /→ Move the slow part of Card/]],
+          [[HOT, "new Intl"]],
+        ],
         Kept: [
           `import { useMemo } from "react";\nconst many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nexport default function Card() {\n  const sorted = useMemo(() => [...many].sort(), [many]);\n  return <p>{sorted[0]}</p>;\n}\n`,
           [[HOT, "[...many].sort", /→ Sort many once: outside of the component, where the data is loaded\.$/]],
