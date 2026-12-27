@@ -376,7 +376,7 @@ function scalingText({ prop, points, growth }: Scaling): string {
   return `mount by number of \`${prop}\`: ${costs} (${trend})`;
 }
 
-const UNITS: Record<string, string> = { load: "to load the module", idle: "per second without input" };
+const UNITS: Record<string, string> = { load: "of load time, in no step", idle: "per second without input" };
 
 /** Of a control that another one reveals only the last step; the end stays, since it may be a number. */
 function short(name: string): string {

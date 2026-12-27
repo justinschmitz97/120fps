@@ -99,7 +99,8 @@
   - `large-dom`: always the same; `idle-work`: by file only
 - `new`: no counterpart on old side, or > 1.5 times + 2 ms as expensive
   - `superlinear`: > 2 times
-  - `heavy-import` of the same package and size: never `new`
+  - `heavy-import` of the same package and size: never `new`, wherever it is
+    imported
   - `new` in one metric, `remaining` in another: `new`
   - `large-dom` only when nodes grew by > 10 %
   - `leak`: counted, one more of its kind than before: `new`

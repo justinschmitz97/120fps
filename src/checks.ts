@@ -148,8 +148,12 @@ function describeUnrest(stage: Stage, idle: Idle, { at, hasScript }: { at?: Loca
   // A slow machine squeezes more than a second of the reference device into one of its own.
   const ms = Math.min(1000, idle.ms);
   const isPausing = at && /IntersectionObserver|visibilitychange/.test(stage.bundle.sourceOf(at.file));
+  const [, loop] =
+    /(?:requestAnimationFrame|setInterval|setTimeout)\(\s*([a-z]\w*)\b(?!\s*[.(=])/.exec(
+      (at && stage.bundle.sourceOf(at.file).split("\n")[at.line - 1]) ?? "",
+    ) ?? [];
   const fix = at
-    ? `${startsHere(stage, at) ? "Do" : "What is called here keeps running: have it do"} less each time, or run it less often${isPausing ? "" : ", and stop it while it is out of view"}.`
+    ? `${startsHere(stage, at) ? "Do" : "What is called here keeps running: have it do"} less${loop ? ` in ${loop}()` : ""} each time, or run it less often${isPausing ? "" : ", and stop it while it is out of view"}.`
     : idle.isOften
       ? "Update the page less often, and only when there is something new to show."
       : hasScript
