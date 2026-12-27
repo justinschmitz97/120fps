@@ -163,8 +163,7 @@ function handlersAround(control: Element | undefined, kind: string): string[] {
   for (let at: Element | null | undefined = control; at; at = at.parentElement) handlers.push(...handlersOf(at));
   // The button of a library calls what the project gave it.
   let fiber = Object.entries(control ?? {}).find(([name]) => name.startsWith("__reactFiber$"))?.[1];
-  for (; fiber; fiber = fiber.return)
-    handlers.push(...handlersOf({ __reactProps$: fiber.memoizedProps }));
+  for (; fiber; fiber = fiber.return) handlers.push(...handlersOf({ __reactProps$: fiber.memoizedProps }));
   const names = EVENTS.get(kind) ?? /^(click|press|select|change|input|submit|drag|drop|(mouse|pointer)(down|up))/;
   const sends = kind === "press" || (control as HTMLButtonElement | undefined)?.type === "submit";
   const reached = handlers.filter(([name]) => names.test(name) && (sends || name !== "submit"));

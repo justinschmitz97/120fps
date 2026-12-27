@@ -160,6 +160,8 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
     const label = path.isAbsolute(name) ? path.basename(name) : name;
     const via = path.isAbsolute(name) || through === name ? "" : ` through ${through}`;
     const title = `Pulls in ${Math.round(bytes / 1000)} kB of ${label} (unminified)${via}`;
-    return [{ id: "heavy-import", metric: "load", ms, title, fix: adviseLighterImport(statement, bundle), at: statement?.at }];
+    return [
+      { id: "heavy-import", metric: "load", ms, title, fix: adviseLighterImport(statement, bundle), at: statement?.at },
+    ];
   });
 }
