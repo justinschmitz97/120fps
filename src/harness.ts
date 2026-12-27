@@ -119,9 +119,11 @@ async function resolveSource(find: Find, id: string, importer: string, { project
 function withSourceMap(id: string, { workspace }: Project) {
   if (!/\.[mc]?jsx?$/.test(id) || id.includes("node_modules") || !posix(id).startsWith(posix(workspace))) return;
   const code = contentOf(id) ?? "";
-  const [, map] = code.match(/\/\/# sourceMappingURL=(?!data:)(\S+)\s*$/) ?? [];
+  const [, map] = code.match(/\/\/# sourceMappingURL=(\S+)\s*$/) ?? [];
   try {
-    return map && { code, map: JSON.parse(readFileSync(path.resolve(path.dirname(id), map), "utf8")) };
+    const [, inline] = map?.split(";base64,") ?? [];
+    const text = inline ? Buffer.from(inline, "base64") : map && readFileSync(path.resolve(path.dirname(id), map));
+    return text && { code, map: JSON.parse(String(text)) };
   } catch {
     // Not there, half written, or a pointer to where Git keeps the real one.
   }
