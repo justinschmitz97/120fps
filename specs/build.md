@@ -31,8 +31,9 @@
   `tailwindcss/nesting`, or path
 - own `vite.config`: loaded, without:
   - `build`, `server`, `base`, `test`
-  - deploy, check, report and whole-build framework plugins; from Node 22.15
-    their packages are not even loaded, unless the config needs more of them
+  - deploy, check, report and whole-build framework plugins
+    - from Node 22.15 the slow ones on a fixed list are not even loaded, if the
+      config only calls them in `plugins`
 - config fails to load: built without it, with note
 - own plugin fails in `buildStart`, like a PHP generator: built without it,
   with note
