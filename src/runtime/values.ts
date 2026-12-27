@@ -68,7 +68,7 @@ export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 
   const itemName = name.replace(/s$/, "") || name;
   if (list) return Array.from({ length }, (_, item) => itemValue(itemName, item, depth + 1, compared));
   const isQuery = QUERY.test(name);
-  // Money in one object, whose amount every shop's API sends as a text.
+  // Money of Shopify, whose amount is a text.
   if (literals) return unknownValue("3", name, index, depth, { ...compared, amount: ["3"] });
   const [, known] = BY_NAME.slice(0, isQuery ? 2 : undefined).find(([names]) => names.test(name)) ?? [];
   if (known) return known(index, name);

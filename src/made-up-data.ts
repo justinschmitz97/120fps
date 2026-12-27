@@ -30,7 +30,8 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
   const text = readFileSync(file, "utf8");
   const isAsking = [...requests].some((request) => request.startsWith("GET "));
   // What it does not ask for itself or through a module, it does not ask for.
-  const hasNuxt = isNothing && "nuxt" in project.dependencies;
+  const hasNuxt =
+    isNothing && "nuxt" in project.dependencies && /\bawait\b|\$fetch|\buse(Fetch|AsyncData)\b/.test(text);
   if (!isAsking && !hasNuxt && !/^\s*import\s/m.test(text)) return [];
   const program = isMarkup(file) ? undefined : ts.createProgram([file], compilerOptions(file, project));
   const own = program?.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));

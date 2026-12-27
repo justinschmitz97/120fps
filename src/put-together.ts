@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { isBeside } from "./component-files.js";
-import { pathIn, posix, source, sourceFiles } from "./files.js";
+import { isBeside, modulesAt } from "./component-files.js";
+import { localImport } from "./entry.js";
+import { isFile, pathIn, posix, source, sourceFiles } from "./files.js";
+import { mappedPaths } from "./project.js";
 import { nodesIn, parseText } from "./syntax.js";
 import type { BundleInput, Together } from "./types.js";
 import { OPEN } from "./value-writer.js";
@@ -55,36 +57,40 @@ function written(node: ts.Node, parts: Map<string, string>): string {
   return ts.isJsxElement(node) ? `<${start}>${content || "Text"}</${tag}>` : `<${start} />`;
 }
 
-/** What a file imports of this one, by the names it uses. */
-function importedParts(tree: ts.SourceFile, stem: string): Map<string, string> {
+/** What another file imports of this one, by the names it uses. */
+function importedParts(tree: ts.SourceFile, user: string, { file, project }: BundleInput): Map<string, string> {
+  const isThis = (specifier: string) => {
+    const mapped = mappedPaths(specifier, user).flatMap(modulesAt).find(isFile);
+    return path.relative(mapped ?? localImport(specifier, user, project) ?? "", file) === "";
+  };
   const imports = tree.statements.filter(ts.isImportDeclaration);
-  const own = imports.filter(
-    ({ moduleSpecifier }) => path.posix.parse(moduleSpecifier.getText().slice(1, -1)).name === stem,
-  );
+  const own = imports.filter(({ moduleSpecifier }) => isThis(moduleSpecifier.getText().slice(1, -1)));
   const bound = own.flatMap(({ importClause }) => importClause?.namedBindings ?? []);
   const names = bound.flatMap((one) => (ts.isNamedImports(one) ? [...one.elements] : []));
   return new Map(names.map(({ name, propertyName = name }) => [name.text, propertyName.getText()]));
 }
 
 /** A set of parts the way a file of the project puts it together, of several the one with most kinds of them. */
-export function putTogether({ file, exportName, project }: BundleInput): Together | undefined {
+export function putTogether(input: BundleInput): Together | undefined {
+  const { file, exportName, project } = input;
   const { dir, name } = path.parse(file);
   const stem = name === "index" ? path.basename(dir) : name;
   const uses = sourceFiles("**/*.{tsx,jsx,js}", project.workspace).flatMap((user) => {
     const text = readFileSync(user, "utf8");
     if (user === file || isBeside(user) || !text.includes(exportName) || !text.includes(stem)) return [];
     const tree = parseText(user, text);
-    const parts = importedParts(tree, stem);
+    const parts = importedParts(tree, user, input);
     const isPart = (node: ts.Node): node is Element => isElement(node) && parts.has(tagOf(node));
     const outermost = nodesIn(tree, isPart).filter((element) => !ts.findAncestor(element.parent, isPart));
     return outermost.flatMap((element) => {
       const used = new Set(nodesIn(element, isPart).map(tagOf));
       if (used.size < 2 || ![...used].some((one) => parts.get(one) === exportName)) return [];
-      const names = [...used].map((one) => `${parts.get(one)} as ${one}`).join(", ");
-      const code = `import { ${names} } from ${source(file)};\nexport default () => ${written(element, parts)};`;
-      return { kinds: used.size, code, from: pathIn(project.root, user) };
+      const imported = [...used].map((one) => `${parts.get(one)} as ${one}`).join(", ");
+      const code = `import { ${imported} } from ${source(file)};\nexport default () => ${written(element, parts)};`;
+      const names = [...used].map((one) => parts.get(one) ?? "");
+      return { parts: names, code, from: pathIn(project.root, user) };
     });
   });
-  const [best] = uses.sort((a, b) => b.kinds - a.kinds || a.code.length - b.code.length);
-  return best && { id: `${posix(file)}?120fps-together`, code: best.code, from: best.from };
+  const [best] = uses.sort((a, b) => b.parts.length - a.parts.length || a.code.length - b.code.length);
+  return best && { id: `${posix(file)}?120fps-together`, ...best };
 }

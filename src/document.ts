@@ -1,35 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { Script } from "node:vm";
 import ts = require("typescript");
 import { bodyAround, declarationsFor, SYNTAX_ONLY } from "./app-shell.js";
-import { findEntry, findPage, fromHtml } from "./entry.js";
+import { findEntry, findPage } from "./entry.js";
 import { captured, filesIn, pathIn, posix } from "./files.js";
 import { setupName } from "./project.js";
 import { nodesIn } from "./syntax.js";
 import type { Frame, Project } from "./types.js";
-
-/** `window.CONFIG = {…}`, but no handler of the page's own. */
-const SETS_GLOBAL = /\bwindow\.(?!on[a-z]+\s*=)[\w$]+\s*=(?!=)|^\s*var\s/m;
-
-/** The scripts of `index.html` that set globals before the app starts, whose modules read them as they load. */
-export function scriptsInPage(project: Project): string[] {
-  const page = findPage(project);
-  const scripts = /<!--[^]*?-->|<script(?![^>]*\s(?:src|type=["']?(?!text\/javascript)))[^>]*>([^]*?)<\/script>/g;
-  const inline = page ? captured(readFileSync(page, "utf8"), scripts) : [];
-  const files = fromHtml(project, /<script(?![^>]*\stype=)[^>]*\ssrc=["']([^"']+)["']/g, ["public"]);
-  return [...files.map((file) => readFileSync(file, "utf8")), ...inline]
-    .filter((code) => SETS_GLOBAL.test(code) && !/\bcreateElement\b/.test(code))
-    .map((code) => `try {\n${code}\n} catch {}`)
-    .filter((code) => {
-      try {
-        return new Script(code);
-      } catch {
-        // A server puts in what makes it JavaScript.
-        return false;
-      }
-    });
-}
 
 const ATTRIBUTE = /^(class|className|lang|dir|data-[\w-]+)$/;
 

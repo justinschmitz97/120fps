@@ -26,7 +26,8 @@ First match wins:
   - parts, plain elements, texts, literal props; `value` gets one value,
     `open` and its kind are on
   - other components: their content; below `asChild` a button
-  - `props` names that file
+    - imports of this file only, not of another with its name
+  - `props` names that file; note names parts that stay closed
   - no such file, or it throws: `skip`, names parts + file to write
   - `.vue`: parts are the files of the folder that start with its name, like
     `tabs/TabsList.vue`
@@ -88,9 +89,8 @@ First match wins:
 - compared literals are given: `x === "a"`, `switch (x) { case "a": }`,
   `xs.includes("a")` for a plural name
   - list items take them in turn; blank ones and `id`, `key`, `length` not
-- `x.amount`, `x.currencyCode`, `<Money data={x} />`, prices of files with
-  `@shopify/hydrogen`: object, amount as text, `USD`
-- component that renders itself, prop read as `x[key]`: `{}`, typed too
+- file with `@shopify/hydrogen`: `<Money data={x} />` and amounts of a cart are
+  objects, amount as text, `USD`
 - rest: guessed from name, else value that answers any property
   - list items do both: `message 1` as text, and any field that is read
   - field `entries` of such a value: a list, not the method of arrays

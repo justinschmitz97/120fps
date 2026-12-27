@@ -89,9 +89,9 @@ function standIn(config: string, id: string): string | undefined {
 async function withoutVite(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
   const textOf = (file = "") => contentOf(path.join(project.root, file)) ?? "";
   const [babel = ""] = globSync("{.babelrc{,.*},babel.config.*}", { cwd: project.root });
+  if (/\bplugins\b/.test(textOf(babel))) notes.push(`Built without plugins of ${babel}.`);
   const own = manifestOf(project).babel;
-  noteBabelPlugins(textOf(babel), babel, notes);
-  if (own) noteBabelPlugins(JSON.stringify(own), "package.json", notes);
+  if (own?.plugins) notes.push("Built without babel.plugins of package.json.");
   const next = await nextConfig(vite, project);
   if (next) notes.push(...next.notes);
   if (next) return next.config;
@@ -100,26 +100,6 @@ async function withoutVite(vite: Vite, project: Project, notes: string[]): Promi
   const files = [babel, bundlerConfig(project), ...globSync("app.{json,config.*}", { cwd: project.root })];
   const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test(JSON.stringify(own) + files.map(textOf));
   return { reactCompiler, ...(await bundlerSettings(project, notes)), ...(css && { css }) };
-}
-
-/** What browsers of today and Vite do without them. */
-const NEEDLESS_PLUGIN =
-  /(plugin-)?(proposal|syntax)-|transform-(runtime|class|object|private|react|typescript|modules)|react-refresh|react-hot-loader|dynamic-import|react-compiler/;
-
-function noteBabelPlugins(text: string, from: string, notes: string[]): void {
-  if (!/\bplugins\b/.test(text)) return;
-  const properties = nodesIn(parseText("babel.js", from.endsWith("js") ? text : `(${text})`), ts.isPropertyAssignment);
-  const isOfTests = (node: ts.Node) => ts.isPropertyAssignment(node) && /^\W?(test|development)\b/.test(node.getText());
-  const inUse = properties.filter((one) => !ts.findAncestor(one, isOfTests));
-  const lists = inUse.flatMap(({ name, initializer }) =>
-    /plugins/.test(name.getText()) && ts.isArrayLiteralExpression(initializer) ? [...initializer.elements] : [],
-  );
-  const first = lists.map((one) => (ts.isArrayLiteralExpression(one) ? one.elements[0] : one));
-  const isKnown = first.length > 0 && first.every((one) => one && ts.isStringLiteralLike(one));
-  const names = captured(first.map((one) => one?.getText()).join("\n"), /^["'`](.+)["'`]$/gm);
-  const missing = [...new Set(names)].filter((name) => !NEEDLESS_PLUGIN.test(name));
-  if (missing.length || !isKnown)
-    notes.push(`Built without plugins ${[...missing, ""].join(", ").replace(/, $/, " ")}of ${from}.`);
 }
 
 const manifestOf = ({ root }: Project) => (existsSync(path.join(root, "package.json")) ? readPackage(root) : {});
@@ -136,8 +116,9 @@ export function bundlerConfig(project: Project): string | undefined {
 async function bundlerSettings(project: Project, notes: string[]): Promise<OwnConfig> {
   const { root } = project;
   const file = bundlerConfig(project);
-  const given = file && (await importFile(path.join(root, file)));
-  const called = typeof given === "function" ? await given({ production: true }, { mode: "production" }) : given;
+  const given = file && (await withoutExit(() => importFile(path.join(root, file))));
+  const called =
+    typeof given === "function" ? await withoutExit(() => given({ production: true }, { mode: "production" })) : given;
   const { module, plugins = [], resolve, source, tools, webpack } = [called].flat()[0] || {};
   // Craco takes a list, or one to `add`, whose entries may be lists of a plugin and its place.
   const added = [webpack?.plugins?.add ?? webpack?.plugins ?? []].flat(2);

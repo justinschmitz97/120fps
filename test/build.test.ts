@@ -225,7 +225,7 @@ export default (phase, { defaultConfig }) => ({
           ),
         },
         "pass",
-        "Built without plugins macros of package.json.",
+        "Built without babel.plugins of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
       ],
       workerOfMonaco: [
@@ -253,6 +253,15 @@ export default function Card() {
         },
         "pass",
       ],
+      webpackThatEnds: [
+        {
+          ...react({}, { scripts: { build: "webpack --config prod.js" } }),
+          "prod.js": "process.exit(1);",
+          "Card.jsx": PLAIN,
+        },
+        "pass",
+        "prod.js could not be loaded, built without it: It calls process.exit(1).",
+      ],
       webpackInParts: [
         {
           ...react(
@@ -261,12 +270,10 @@ export default function Card() {
           ),
           "build/webpack.common.js": `exports.module = { rules: [{ use: "./build/token-loader.js" }] };`,
           "build/webpack.prod.js": `module.exports = { ...require("./webpack.common.js"), resolve: { alias: { target: "./src/exact.js" } } };`,
-          "babel.config.js": `module.exports = { plugins: ["@babel/plugin-transform-runtime", ["lodash", {}]], env: { test: { plugins: ["istanbul"] } } };`,
           "src/exact.js": `export default "by exact name";`,
           "src/Card.jsx": card("a", "by exact name", `import a from "target";`),
         },
         "pass",
-        "Built without plugins lodash of babel.config.js.",
         "Built without build/token-loader.js of build/webpack.prod.js.",
       ],
       moduleFolders: [
@@ -451,22 +458,6 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         },
         "pass",
         expect.stringContaining("these stylesheets are missing: //fonts.test/a.css."),
-      ],
-      globals: [
-        {
-          ...react(),
-          "index.html": `<script>window.CONFIG = { base: "/app" };</script><script>window.VERSION = {{ version }};</script>
-<script>window.TYPES = missing.types;</script><script type="text/template">window.TEXT = 1;</script>
-<script src="/env.js"></script><script type="module" src="/src/main.js"></script>`,
-          "public/env.js": "window.ENV = 1;",
-          "src/config.js": "export const base = window.CONFIG.base;",
-          "src/Card.jsx": card(
-            "[base, window.ENV, window.VERSION, window.TEXT]",
-            ["/app", 1, null, null],
-            `import { base } from "./config";`,
-          ),
-        },
-        "pass",
       ],
     },
   });
@@ -884,7 +875,7 @@ import css from "data-text:./card.css";`,
         { ...react({}, { babel: { plugins: ["macros"] } }), "Card.jsx": "export default () => <p>{</p>;\n" },
         "error",
         expect.stringMatching(/ at syntax\/Card\.jsx:1 → /),
-        "Built without plugins macros of package.json.",
+        "Built without babel.plugins of package.json.",
       ],
       macro: [
         {
@@ -895,7 +886,7 @@ import css from "data-text:./card.css";`,
         },
         "error",
         expect.stringContaining('→ "node.macro" is a Babel macro'),
-        "Built without plugins macros of package.json.",
+        "Built without babel.plugins of package.json.",
       ],
       ownReactDom: [
         {
@@ -1029,7 +1020,7 @@ export default () => <p>{get(code)}</p>;
           ...react(),
           ".gitignore": "*.log\n/src/routes\nsrc/gen/\n",
           "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
-          "src/enums.js": `import { Kind } from "./gen/enums.js"; export const kind = Kind.NOT_NEW;`,
+          "src/enums.js": `import { Kind } from "./gen/role.js"; export const kind = Kind.NOT_NEW;`,
           "src/Card.jsx": card(
             "[`${home()}`, posts.map(({ title }) => title).length, typeof Page.edit.form(), kind, new Client.Prisma() instanceof Object]",
             ["home 1", 20, "object", "NOT_NEW", true],
@@ -1038,9 +1029,27 @@ export default () => <p>{get(code)}</p>;
         },
         "pass",
         expect.stringMatching(/^Not generated yet, so .*: Prisma's client\. Run: npx prisma generate$/),
-        expect.stringMatching(
-          /^Not generated yet, so .*: (src\/(routes\/web|gen\/enums\.js)(, |\. )){2}Run the script/,
-        ),
+        expect.stringMatching(/^Not generated yet, so .*: (src\/(routes\/web|gen\/role\.js)(, |\. )){2}Run the script/),
+      ],
+      typoInGenerated: [
+        {
+          ...react(),
+          ".gitignore": "/src/gen\n",
+          "src/gen/client.jsx": "export const Client = 1;",
+          "src/Card.jsx": `import { Client } from "./gen/cleint";\nexport default () => <p>{Client}</p>;\n`,
+        },
+        "error",
+        expect.stringContaining("→ src/gen has no such file, but client.jsx."),
+      ],
+      ungeneratedAndMissing: [
+        {
+          ...react(),
+          ".gitignore": "/src/gen\n",
+          "src/Card.jsx": `import { Role } from "./gen/users";\nimport format from "date-fnz";\nexport default () => <p>{format(Role.ADMIN)}</p>;\n`,
+        },
+        "error",
+        expect.stringMatching(/^"date-fnz" does not resolve.* → (?!Run the script)/),
+        expect.stringMatching(/^Not generated yet, .*: src\/gen\/users\./),
       ],
       unbuilt: [
         {

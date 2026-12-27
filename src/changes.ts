@@ -124,11 +124,14 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
 
 /** Whether a component has all classes and tags of a selector whose rule is not the same on both sides. */
 function styledBy(sheets: string[], old: Overlay): (text: string) => boolean {
-  const rulesOf = (css: string) => new Set(css.replace(/\/\*[^]*?\*\//g, "").match(/[^{};]+\{[^{}]*\}/g));
+  const plainOf = (css: string) => css.replace(/\/\*[^]*?\*\//g, "").replace(/\s*([{};:,]|\s)\s*/g, "$1");
+  const rulesOf = (css: string) => new Set(plainOf(css).match(/[^{};]+\{[^{}]*\}/g));
   const changed = sheets.flatMap((file) => [
     ...rulesOf(old.get(file) ?? "").symmetricDifference(rulesOf(readFileSync(file, "utf8"))),
   ]);
-  const selectors = changed.flatMap((rule) => (rule.includes("@") ? [] : rule.replace(/\{[^]*/, "").split(",")));
+  const selectors = changed
+    .flatMap((rule) => rule.replace(/\{[^]*/, "").split(","))
+    .filter((one) => !one.includes("@"));
   const patterns = selectors.map((selector) => {
     const plain = selector.replace(/::?[\w-]+(\([^)]*\))?|\[[^\]]*\]|\.dark\b|\b(html|body)\b/g, "");
     const classes = captured(plain, /\.([\w-]+)/g).map((name) => `["'\`\\s]${name}["'\`\\s]`);
@@ -182,7 +185,6 @@ function usersOf(files: string[], top: string, old: Overlay): ReturnType<Changes
   );
   const isStyled = shared.length ? styledBy(shared, old) : () => false;
   const styled = [...sources].flatMap(([file, text]) => (isMeasurable(file) && isStyled(text) ? [file] : []));
-  // Some of each: a page shows how all of it looks, a component where it costs.
-  const users = new Set([...styled.slice(0, 3), ...reached, ...styled]);
+  const users = new Set([...reached, ...styled.slice(0, 3)]);
   return { users: [...users].filter((file) => !files.includes(file)), unused, framing, shared };
 }

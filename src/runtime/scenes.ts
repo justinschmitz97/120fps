@@ -1,3 +1,4 @@
+import { nameOf } from "./fibers.js";
 import type { Adapter, Any, Scene } from "./state.js";
 import { anyValue } from "./values.js";
 
@@ -44,25 +45,35 @@ function listsIn({ tag, memoizedProps }: Node): unknown[] {
   return written.length && !written[0]?.key ? written.filter(Array.isArray) : [written];
 }
 
-/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async, and what awaits in its setup. */
+/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async, what awaits in its setup, and components of React without a tag of their own. */
 function gaps() {
   const { measured } = window.__fps;
-  const found = { waitsFor: [] as string[], awaits: [] as string[], hasOthers: false, lists: { empty: 0, filled: 0 } };
-  const visit = (node: Node | string | null, isInside: boolean): void => {
-    if (!node || typeof node !== "object") return;
+  const found = {
+    waitsFor: [] as string[],
+    awaits: [] as string[],
+    hasOthers: false,
+    empty: [] as string[],
+    lists: { empty: 0, filled: 0 },
+  };
+  /** Whether something of it is on the page. */
+  const visit = (node: Node | string | null, isInside: boolean): boolean => {
+    if (!node || typeof node !== "object") return !!node;
     const { type, tag, memoizedProps, suspense, patchFlag } = node;
     const children = [node.component?.subTree ?? suspense?.activeBranch ?? node.children ?? []].flat();
     for (let { child } = node; child; child = child.sibling) children.push(child);
     if (isInside && (suspense?.isInFallback || (tag === 13 && node.memoizedState))) {
       const onServer = partsOf(memoizedProps?.children).filter((one) => one.type?.constructor.name === "AsyncFunction");
-      return void found.waitsFor.push("", ...onServer.map((one) => one.type.name));
+      return found.waitsFor.push("", ...onServer.map((one) => one.type.name)) > 0;
     }
     if (isInside && node.component?.asyncDep && !node.component.asyncResolved)
       found.awaits.push(type.name ?? type.__name ?? "");
     const lists = tag === undefined ? [patchFlag > 0 && patchFlag & VUE_LIST && node.children] : listsIn(node);
     if (isInside) for (const list of lists) if (Array.isArray(list)) found.lists[list.length ? "filled" : "empty"]++;
     found.hasOthers ||= isInside && typeof type === "string";
-    for (const child of children) visit(child, isInside || [type, type?.render].includes(measured));
+    const shown = children.filter((child) => visit(child, isInside || [type, type?.render].includes(measured)));
+    if (shown.length || typeof type === "string" || tag === 6) return true;
+    if (tag !== undefined && type) found.empty.push(nameOf(node));
+    return false;
   };
   const root = document.getElementById("root") as Node;
   const key = Object.keys(root).find((name) => name.startsWith("__reactContainer$"));

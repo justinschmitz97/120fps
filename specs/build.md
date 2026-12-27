@@ -67,8 +67,7 @@
   - a build error without a place: says whose own build to run
   - React Compiler when Babel, bundler or Expo config turns it on
   - loaders of webpack config, package or file, unless Vite does the same,
-    `tools` of `rsbuild.config`, plugins of Babel config by name: named in note
-    - not Babel's own that browsers or Vite make needless, nor those of tests
+    `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
 - `next.config`: run once per root, 10 s limit, output dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
@@ -99,9 +98,10 @@
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
 - code that is not generated yet: Prisma's client, and missing scripts under a
   path of a `.gitignore`, without its patterns: stand-in
+  - only if nothing is there under that path; else it is a typo: error
   - each export answers as text, list, function, component or object of them;
     names in capitals: themselves, as values of an enum
-  - note names files + command; build or render error: that command is the fix
+  - note names files + command; fix of an error only if that names one of them
 
 ## variables
 
@@ -203,10 +203,6 @@
 - page fails to load, and a project file pulls in Node's modules: `skip`,
   names file; the same for a call into them while rendering
 
-- scripts of `index.html` that set `window.X` or a `var`: run before the
-  component; inline or a file in `public/`, no module
-  - not: those that create elements, or placeholders of a server break
-  - an error in one is ignored
 
 ## global styles
 
@@ -323,7 +319,8 @@
     - nothing shows at all: `open`, `is…Open` and their kind are on
   - Redux: what `useSelector` reads and state does not hold; same object until
     state sets it
-  - Nuxt, nothing shows or it throws: `$fetch`, `useFetch`, `useAsyncData`
+  - Nuxt, component that awaits or fetches, nothing shows or it throws:
+    `$fetch`, `useFetch`, `useAsyncData`
 - never set: `next*`, `*cursor`, `hasNext*`, `hasMore*`, `*error(s)`,
   `*failure`, `*failed`; flags: false
 - step that throws on a line with a made-up name: note, number not usable, no

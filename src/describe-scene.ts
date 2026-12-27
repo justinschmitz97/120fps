@@ -71,6 +71,7 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
     ...unregistered,
     ...(given ? missingPreview(input) : []),
     ...missingParts(stage, scene, input),
+    ...closedParts(scene, input),
     ...missingFromApp(shown),
     ...fromPage,
     ...stage.bundle.notes,
@@ -126,6 +127,13 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   // Requests that nobody answers have a remedy in a note of their own.
   const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
   return [requests ? missing : missing + remedy];
+}
+
+function closedParts({ empty }: Tried, { together }: BundleInput): string[] {
+  const closed = together?.parts.filter((name) => empty.includes(name)) ?? [];
+  return closed.length
+    ? [`Shows nothing until it is opened, so not measured with the rest: ${closed.join(", ")}.`]
+    : [];
 }
 
 function missingFromApp({ input, themes, isEmptyInApp }: Shown): string[] {

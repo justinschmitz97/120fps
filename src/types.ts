@@ -180,6 +180,7 @@ export interface Together {
   id: string;
   code: string;
   from: string;
+  parts: string[];
 }
 
 export interface Provider {

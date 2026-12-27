@@ -24,8 +24,9 @@
   - that imports it, first one that shows something by itself
     - never one without an export (app entry) or with an async one
   - else, and for server code: the nearest that shows something by itself
-  - by itself: own markup, one export; no `children`, `await`, server module or
-    hook that is not React's
+  - never columns, config or data: a script has to export a component
+  - by itself: own markup, one component; no `children`, `await`, server module
+    or hook that is not React's
 - same target twice: measured once; `#Export` of folder or glob: refused
 - targets run one after another in one browser
 

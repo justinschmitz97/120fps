@@ -99,6 +99,8 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       "ui/a/Frame.tsx": "export default ({ children }) => <p>{children}</p>;\n",
       "ui/a/Set.tsx": "export const Set = () => <p>Set</p>;\nexport const SetItem = () => <p>Item</p>;\n",
       "ui/a/User.tsx": "export default () => <p>{useUser().name}</p>;\n",
+      "ui/a/Config.tsx": "export const Config = { icon: <svg /> };\n",
+      "ui/a/columns.tsx": "export const columns = [{ cell: () => <span /> }];\n",
       "ui/Far.tsx": "export default () => <p>Far</p>;\n",
       "ui/a/Near.tsx": "export default () => <p>Near</p>;\n",
     });

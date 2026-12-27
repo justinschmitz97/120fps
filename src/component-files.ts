@@ -48,11 +48,27 @@ export function isComponent(file: string, root: string): boolean {
 /** Hooks that bring something from outside: a context, a store, data. */
 export const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/;
 
+/** The components that a script exports, by name; columns, data and config are none. */
+function exportedComponents(text: string): string[] {
+  const declared = captured(
+    text,
+    /^export (?:default )?(?:function|class|const(?= \w+(?:: [^=]+)? = (?![[{"'`\d]))) ([A-Z]\w*)/gm,
+  );
+  const wrapped = captured(text, /^export default (?:[\w.]+\()*([A-Z]\w*)\)*;?$/gm);
+  const listed = captured(text, /^export \{([^}]*)\}(?! from)/gm).flatMap((names) =>
+    captured(names, /\b([A-Z]\w*)\s*(?=,|$)/g),
+  );
+  const unnamed = captured(text, /^(export default) (?:function\s*\(|\(|\w+ =>)/gm);
+  return [...new Set([...declared, ...wrapped, ...listed, ...unnamed])].filter(
+    (name) => !/^[A-Z][A-Z\d_]+$/.test(name),
+  );
+}
+
 /** What starts the app exports nothing, and an async server component cannot be measured. */
 export const isMeasurable = (file: string, text: string) =>
   isComponent(file, "") &&
   (!/\.[jt]sx?$/.test(file) ||
-    (/^export\b/m.test(text) && !/^export (default )?async\b(?! function [a-z])/m.test(text)));
+    (exportedComponents(text).length > 0 && !/^export (default )?async\b(?! function [a-z])/m.test(text)));
 
 const SERVER_CODE =
   /^\s*import\b[^;]*?["'](server-only|node:.*|fs|path|next\/headers|.*\b(prisma|server|auth|db)\b.*)["']/m;
@@ -66,9 +82,8 @@ export function showsMarkup(text: string): boolean {
 
 /** Whether it surely shows something by itself. Read from its text, since trying takes as long as measuring. */
 export function isSelfContained(file: string, text: string): boolean {
-  const exported = captured(text, /^export (?:default )?(?:const|function|class) ([A-Z]\w*)/gm);
   const isOnServer = SERVER_CODE.test(text) || (/\bawait\b/.test(text) && !/["']use client["']/.test(text));
-  const isPart = exported.length > 1 || /^export \{[^}]*,/m.test(text) || PART.test(text);
+  const isPart = exportedComponents(text).length > 1 || PART.test(text);
   const needsApp = isOnServer || OUTER_HOOK.test(text);
   return (
     isMeasurable(file, text) && !needsApp && !isPart && /<(a|button|h\d|img|input|label|p|span|svg|table)\b/.test(text)

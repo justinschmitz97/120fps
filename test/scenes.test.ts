@@ -37,18 +37,9 @@ describe.concurrent("what a component is shown with", { timeout: 600_000 }, () =
       Price: `/** @typedef {{ amount: string; currencyCode: "EUR" | "USD" }} Money */
 /** @param {{ price: Money }} props */
 ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR" && String(note) === "note 1"')}`,
-      Cart: check(
-        "{ cart }",
-        'cart.cost.totalAmount?.amount === "3" && cart.cost.totalAmount.currencyCode === "USD" && cart.cards[0].amountUsed.amount === "3" && cart.quantity * 2 === 2',
-        "{cart.cards.map((card) => <Money data={card.amountUsed} />)}",
-      ).concat(
-        "const Money = ({ data }) => <b>{new Intl.NumberFormat('en', { style: 'currency', currency: data.currencyCode }).format(data.amount)}</b>;\n",
-      ),
-      Line: `export default function Line({ line, inside }) {
-  const lines = inside[line.id];
-  return <li>{line.title}{lines && <ul>{lines.map((one) => <Line key={one.id} line={one} inside={inside} />)}</ul>}</li>;
-}
-`,
+      Cart: `import { Money } from "@shopify/hydrogen";
+${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 === 2', "{cart.cards.map((card) => <Money data={card.balance} />)}")}`,
+      Bill: check("{ payment }", 'payment.amount.toFixed(2) === "1.00" && payment.price * 2 === 2'),
       Link: check("{ href, month }", 'new URL(href).protocol === "https:" && /^\\d{4}-\\d{2}$/.test(month)'),
       Tree: `const count = (nodes) => nodes.reduce((sum, { items }) => sum + count(items), nodes.length);\n${check("{ routes, checkout }", "routes.map((route) => count(route.items)).join() === Array(20).fill(12).join() && checkout.lines !== undefined")}`,
       Tasks:
@@ -63,7 +54,11 @@ ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR"
       Memo: `import { memo } from "react";\nfunction Links({ links, tone = "calm", ...rest }) {\n  if (links.length !== 20 || tone !== "calm" || Object.keys(rest).length) throw new Error(JSON.stringify([links, tone, rest]));\n  return <p>{links.map(String)}</p>;\n}\nexport default memo(Links);\n`,
     };
     const files = Object.fromEntries(Object.entries(cases).map(([name, source]) => [`${name}.jsx`, source]));
-    const { reports, output } = await measure(tempDir({ ...react(), ...files }), ".");
+    const hydrogen = installed(
+      "@shopify/hydrogen",
+      `export const Money = ({ data }) => { if (data.amount !== "3" || data.currencyCode !== "USD") throw new Error("no money"); return data.amount; };`,
+    );
+    const { reports, output } = await measure(tempDir({ ...react(), ...hydrogen, ...files }), ".");
     expect(byName(reports).map(shown), output).toEqual(
       Object.keys(files)
         .sort()
@@ -231,7 +226,17 @@ export function MenuItem({ value, children }) {
 export const Chart = ({ children }: { children: ReactNode }) => <>{children}</>;
 export const ChartTitle = ({ of }) => <h2>{of.title}</h2>;
 export const ChartContent = ({ children }) => <div>{children}</div>;
+export const ChartNote = () => <i>Note</i>;
 `,
+      ...installed("kit", "", { exports: { "./chart": "./index.js" } }),
+      // Of the same name, but from elsewhere.
+      "Other.tsx": `import { Chart, ChartContent, ChartNote } from "kit/chart";\nexport default () => <Chart><ChartContent>a</ChartContent><ChartNote /></Chart>;\n`,
+      "ui/tip.tsx": `import { useState, type ReactNode } from "react";
+export const Tip = ({ children }: { children: ReactNode }) => <>{children}</>;
+export const TipTrigger = () => <button>Help</button>;
+export const TipContent = ({ children }) => useState(false)[0] && <p>{children}</p>;
+`,
+      "Help.tsx": `import { Tip, TipContent, TipTrigger } from "./ui/tip";\nexport default () => <Tip><TipTrigger /><TipContent>Long</TipContent></Tip>;\n`,
       "Small.tsx": `import { Menu, MenuContent } from "./ui/menu";\nexport default () => <Menu><MenuContent /></Menu>;\n`,
       "Page.tsx": `import { Chart, ChartTitle } from "./ui/chart";
 import { Menu, MenuContent, MenuItem as Item, MenuTrigger } from "./ui/menu";
@@ -252,11 +257,16 @@ export default ({ isOpen, items, chart }) => (
     });
     const { reports, output } = await measure(root, "ui");
     expect(
-      byName(reports).map(({ props, domNodes, error }) => [props, domNodes, error?.message]),
+      byName(reports).map(({ props, domNodes, error, notes }) => [props, domNodes, error?.message ?? notes.join()]),
       output,
     ).toEqual([
-      ["", 0, "Chart alone is an empty frame for its parts ChartTitle, ChartContent."],
-      ["made up, put together as in Page.tsx", 4, undefined],
+      ["", 0, "Chart alone is an empty frame for its parts ChartTitle, ChartContent, ChartNote."],
+      ["made up, put together as in Page.tsx", 4, ""],
+      [
+        "made up, put together as in Help.tsx",
+        1,
+        "Shows nothing until it is opened, so not measured with the rest: TipContent.",
+      ],
     ]);
   });
 
