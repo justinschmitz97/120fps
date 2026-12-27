@@ -164,10 +164,10 @@ export async function watch({ kind, path }: Pick<Target, "kind" | "path">): Prom
   observeAll(observer, document, { childList: true, characterData: true });
   // A click moves the focus by itself, a key only when somebody reads it. The browser scrolls the page for both.
   const stateOf = (element: Element) => {
-    const { attributes, value, checked, scrollTop, scrollLeft } = element as HTMLInputElement;
+    const { attributes, value, checked, scrollTop, scrollLeft, shadowRoot } = element as HTMLInputElement;
     const moved = element !== document.documentElement && [scrollTop, scrollLeft];
     const hasFocus = isKey && element === focused();
-    return `${Array.from(attributes, (one) => one.value)} ${[value, checked, moved, hasFocus]}`;
+    return `${Array.from(attributes, (one) => one.value)} ${[value, checked, moved, hasFocus, !!shadowRoot]}`;
   };
   const look = () =>
     new Map<Node, string>([

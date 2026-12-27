@@ -1,7 +1,7 @@
 import { finishAnimations } from "./clock.js";
 import { handlersOf } from "./listeners.js";
 import { labelOf } from "./look.js";
-import { closestTo, elementsIn, outsideOf, parentOf, partsOf } from "./shadow.js";
+import { closestTo, elementsIn, hostOf, outsideOf, parentOf, partsOf } from "./shadow.js";
 
 const POINTER = /^(click|(pointer|mouse)(down|up)|touchstart)$/;
 const HOVER = /^(mouse|pointer)(enter|over|move)/;
@@ -77,6 +77,14 @@ function scrollsOn(element: Element): string[] {
   return isWide && handlerOf(element, /^scroll/) ? ["scroll x"] : [];
 }
 
+const hasSubmit = (form?: Element | null) => !!form && !!handlerOf(form, /^(submit|action)$/);
+
+/** The button inside of a custom element that submits a form itself. */
+function isOfSubmit(element: Element): boolean {
+  const host = hostOf(element) as HTMLButtonElement | null;
+  return !!host && ((host.type === "submit" && hasSubmit(host.form)) || isOfSubmit(host));
+}
+
 /** `click`, `type a`, `press Enter`, `scroll x`, `drag`; what is in `NEVER` only gets listed. */
 function actionsOn(element: Element, isBox: boolean): string[] {
   const role = element.getAttribute("role") ?? "";
@@ -85,7 +93,7 @@ function actionsOn(element: Element, isBox: boolean): string[] {
   const hasArrows = hasKeys && /^(tab|tablist|combobox|menuitem|listbox|menu)$/.test(role);
   const arrows = hasArrows ? [/^tab/.test(role) ? "press ArrowRight" : "press ArrowDown"] : [];
   const escape = hasKeys ? ["press Escape"] : [];
-  const submits = !!form && !!handlerOf(form, /^(submit|action)$/);
+  const submits = hasSubmit(form);
   if (element.matches(FIELDS)) {
     const [, known] = BY_TYPE.find(([types]) => types.test(type)) ?? [];
     // Nobody types into a read-only field, but as a select it opens on a click.
@@ -120,9 +128,16 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
 
 /** Of a custom element it is the button inside that gets clicked, and tells its host. */
 function isShell(element: Element): boolean {
-  const sizeOf = (one: Element) => one.clientWidth * one.clientHeight;
-  const inner = element.shadowRoot && elementsIn(element.shadowRoot, "button,a[href],input,select,textarea,summary");
-  return !!inner?.some((control) => sizeOf(control) > sizeOf(element) / 2);
+  const inner =
+    element.shadowRoot && elementsIn(element.shadowRoot, "button,a[href],input,select,textarea,summary,label");
+  const isControl = (one: Element) => isVisible(one) && (!(one instanceof HTMLLabelElement) || !!one.control);
+  return !!inner?.some((one) => isControl(one) && sizeOf(one) > sizeOf(element) / 2);
+}
+
+/** `clientWidth` is 0 for inline elements, and that is what custom elements are unless they say otherwise. */
+function sizeOf(element: Element): number {
+  const { width, height } = element.getBoundingClientRect();
+  return width * height;
 }
 
 function isClicked(element: Element, role: string): boolean {
@@ -130,8 +145,8 @@ function isClicked(element: Element, role: string): boolean {
   if ((element.matches("button,a[href],input") || ROLES.test(role)) && reactsToClick(element)) return true;
   if (element.matches("summary,input[type=checkbox],input[type=radio]")) return true;
   // What lies around a dialog only watches for clicks next to it, and a label passes them on to its field.
-  const isAround =
-    element.matches("[role=presentation],[tabindex='-1'],form") || !!(element as HTMLLabelElement).control;
+  const label = (hostOf(element) ? element.closest("label") : element) as HTMLLabelElement | null;
+  const isAround = element.matches("[role=presentation],[tabindex='-1'],form") || !!label?.control;
   return !isAround && !!handlerOf(element, POINTER);
 }
 
@@ -219,7 +234,7 @@ export async function findControls() {
   const boxes = boxesOfSelects();
   const found = new Map<string, Found>();
   for (const element of elementsIn(document.body)) {
-    if (closestTo(element, "[aria-hidden=true],[inert]")) continue;
+    if (closestTo(element, "[aria-hidden=true],[inert]") || isOfSubmit(element)) continue;
     // Behind a styled checkbox is often a hidden one, and the label is what gets clicked.
     const control = element instanceof HTMLLabelElement ? element.control : null;
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;

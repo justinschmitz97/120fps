@@ -566,6 +566,125 @@ export default function Panel() {
     expect(reports[0], output).toMatchObject({ verdict: "pass", domNodes: 69, notes: [] });
   });
 
+  it("click a web component once, itself or the button that fills it", async () => {
+    const element = (
+      tag: string,
+      inside: string,
+      props = "",
+      content = "",
+      rest = "",
+    ) => `import { useState } from "react";
+class Element120 extends HTMLElement {
+  static formAssociated = true;
+  internals = this.attachInternals();
+  get form() { return this.internals.form; }
+  type = "";
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = ${JSON.stringify(inside)};
+  }
+}
+customElements.define("${tag}", Element120);
+export default function Page() {
+  const [count, setCount] = useState(0);
+  const add = () => setCount(count + 1);
+  return <div><${tag} ${props}>${content}</${tag}><p>{count}</p>${rest}</div>;
+}
+`;
+    const box = "width:200px;height:40px;";
+    const root = tempDir({
+      ...react(),
+      "Card.tsx": element(
+        "card-120",
+        `<div style="width:300px;height:200px"><slot></slot><button>x</button></div>`,
+        "onClick={add}",
+        "Rome",
+      ),
+      "Slotted.tsx": element(
+        "slotted-120",
+        `<button style="${box}padding:0;border:0"><slot></slot></button>`,
+        "onClick={add}",
+        `<b style={{ display: "block", width: 200, height: 40 }}>Save</b>`,
+      ),
+      "Transparent.tsx": element(
+        "transparent-120",
+        `<input type="checkbox" style="${box}opacity:0">`,
+        `onClick={add} aria-label="Agree"`,
+      ),
+      "Labelled.tsx": element(
+        "labelled-120",
+        `<style>:host{display:inline-block}</style><label style="display:block;${box}"><input type="checkbox" style="opacity:0"><slot></slot></label>`,
+        "onClick={add}",
+        "Wifi",
+      ),
+      "Send.tsx": element(
+        "send-120",
+        `<button style="${box}"><slot></slot></button>`,
+        `type="submit" onClick={add}`,
+        "Send",
+      ).replace(/<div>(.*)<\/div>/, "<form onSubmit={(event) => event.preventDefault()}>$1</form>"),
+    });
+    const { reports, output } = await measure(root, ".");
+    const only = (name: string) => [[`click "${name}"`], []];
+    expect(stepsOf(reports), output).toEqual({
+      "Card.tsx": [['click "Romex"', 'click "x"'], []],
+      "Labelled.tsx": only("Wifi"),
+      "Send.tsx": only("Send"),
+      "Slotted.tsx": only("Save"),
+      "Transparent.tsx": only("Agree"),
+    });
+  });
+
+  it("read the page as before when a shadow root is closed or comes late", async () => {
+    const root = tempDir({
+      ...react(),
+      "Late.tsx": `import { useState } from "react";
+class Root120 extends HTMLElement {
+  connectedCallback() {
+    if (!this.shadowRoot) this.attachShadow({ mode: this.title as ShadowRootMode }).innerHTML = "<p>hint</p>";
+  }
+}
+customElements.define("root-120", Root120);
+export default function Late() {
+  const [count, setCount] = useState(0);
+  const [isOpen, setOpen] = useState(false);
+  return <div>
+    <root-120 title="closed" />
+    <button onClick={() => setOpen(true)}>Hint</button>
+    <button style={{ textTransform: "uppercase" }} onClick={() => setCount(count + 1)}>Save</button>
+    <button onClick={() => setCount(count + 2)}>Add<br />two</button>
+    <p>{count}</p>
+    <details><summary>More</summary>{isOpen && <root-120 title="open" />}<p>Loading…</p></details>
+  </div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports)["Late.tsx"]![0], output).toEqual(['click "Hint"', 'click "SAVE"', 'click "Add two"']);
+    expect(reports[0]!.notes, output).toEqual([]);
+  });
+
+  it("know what a component of Vue and its parent both listen for", async () => {
+    const root = tempDir({
+      ...VUE,
+      "Chat.vue": `<script setup lang="ts">
+import { ref } from "vue";
+import Wrapper from "./Wrapper.vue";
+const sent = ref(0);
+const send = (event: KeyboardEvent) => { if (event.key === "Enter") sent.value++; };
+</script>
+<template><Wrapper @keydown="send"><input placeholder="Message" /><p>{{ sent }}</p></Wrapper></template>
+`,
+      "Wrapper.vue": `<script setup lang="ts">
+const leave = (event: KeyboardEvent) => { if (event.key === "Tab") event.stopPropagation(); };
+</script>
+<template><div @keydown="leave"><slot /></div></template>
+`,
+    });
+    const { reports, output } = await measure(root, "Chat.vue");
+    expect(stepsOf(reports)["Chat.vue"]![0], output).toContain('press Enter in "Message"');
+  });
+
   it("count a control in thousands of rows once and still reach what comes after them", async () => {
     const root = tempDir({
       ...react(),
