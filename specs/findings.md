@@ -143,6 +143,7 @@
     with frames running; ends sooner: an animation
   - a loop that was there before: not counted, keeps running
 - `idle-work`: renders with animations and frames paused, then lets them run
+  - advice names the function that the line hands to a frame or timer
   - quiet again within 5 s: not reported
   - only attributes change, ≤ 100 ms per second: `ms` 0, does not fail
   - timers and frames stopped by where they started, up to 4,

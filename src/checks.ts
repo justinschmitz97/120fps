@@ -149,7 +149,7 @@ function describeUnrest(stage: Stage, idle: Idle, { at, hasScript }: { at?: Loca
   const ms = Math.min(1000, idle.ms);
   const isPausing = at && /IntersectionObserver|visibilitychange/.test(stage.bundle.sourceOf(at.file));
   const [, loop] =
-    /(?:requestAnimationFrame|setInterval|setTimeout)\(\s*([a-z]\w*)\b(?!\s*[.(=])/.exec(
+    /(?:requestAnimationFrame|setInterval|setTimeout)\(\s*([a-z]\w*)\s*[,)]/.exec(
       (at && stage.bundle.sourceOf(at.file).split("\n")[at.line - 1]) ?? "",
     ) ?? [];
   const fix = at

@@ -120,7 +120,7 @@ export default function Example() {
   return <p>{now}</p>;
 }
 `,
-        [["idle-work", "requestAnimationFrame(next)"]],
+        [["idle-work", "requestAnimationFrame(next)", /→ Do less in next\(\) each time/]],
       ],
     },
     "a clock, a count and a timer that ran once": {
