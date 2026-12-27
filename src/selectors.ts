@@ -17,7 +17,7 @@ const FIX =
 export async function findSlowSelector(stage: Stage, { name, prepare, work }: Work, cost: Sample): Promise<Finding[]> {
   if (cost.layout < cost.total * SLOW_SELECTOR) return [];
   const { cdp, bundle, device } = stage;
-  await prepare(stage);
+  if ((await prepare(stage)) === false) return [];
   const events: SelectorTimes[] = [];
   const collect = ({ value }: { value: object[] }) => events.push(...(value as SelectorTimes[]));
   cdp.on("Tracing.dataCollected", collect);
