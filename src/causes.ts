@@ -5,7 +5,7 @@ import { findHeavyImports, runChecks } from "./checks.js";
 import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
 import { ASKED_CLOSER, CLOSE_CALL, DIAGNOSED_INTERACTIONS, limitOf, MORE_NODES, relevantMs } from "./limits.js";
-import { fastestOf, summarize } from "./samples.js";
+import { dearestFirst, fastestOf, summarize } from "./samples.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
@@ -56,10 +56,10 @@ function acrossMetrics(findings: Finding[], { origin }: Versions): Finding[] {
     .map((one) => (one.status === "remaining" && one.ms && has("new", one) ? { ...one, status: "new" } : one));
 }
 
-function askedFor({ isCompared }: Versions, metrics: Report["metrics"]) {
+export function askedFor({ isCompared }: Pick<Versions, "isCompared">, metrics: Report["metrics"]) {
   const worst = ({ total, before = 0 }: Metric) => Math.max(total, before);
-  const interactions = metrics.filter(({ kind }) => kind === "interaction").sort((a, b) => worst(b) - worst(a));
-  const slowest = interactions.slice(0, DIAGNOSED_INTERACTIONS);
+  const interactions = metrics.filter(({ kind }) => kind === "interaction");
+  const slowest = dearestFirst(interactions, worst, () => 0).slice(0, DIAGNOSED_INTERACTIONS);
   const rendersFaster = metrics.some(({ kind, change }) => kind !== "interaction" && change === "faster");
   return (metric: Metric): boolean => {
     const { kind, total, budget, fails, change } = metric;
