@@ -29,7 +29,7 @@ import {
   type Report,
 } from "./types.js";
 import { conclude, toMetric } from "./verdict.js";
-import { RENDERS, Versions, type Measured } from "./versions.js";
+import { remount, RENDERS, Versions, type Measured } from "./versions.js";
 
 interface MeasureOptions {
   /** Still starting while the types are read. */
@@ -102,6 +102,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   };
   const project = findProject(file);
   checkInstalled(project);
+  report.update = project.framework.words.update;
   // Tailwind 3, browserslist and friends look for their config in the working directory.
   process.chdir(project.root);
   progress("reading props");
@@ -217,6 +218,7 @@ async function sampleRenders(versions: Versions): Promise<Measured[]> {
   for (const work of RENDERS.filter(({ kind }) => kind === "mount" || !isStatic)) {
     const one: Measured = { ...work, after: [], before: [] };
     try {
+      if (one.kind === "update" && !(await remount(versions.current))) continue;
       await versions.sample(one);
       await versions.reportErrors(one.name);
       measured.push(one);

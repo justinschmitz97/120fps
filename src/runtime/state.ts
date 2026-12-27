@@ -81,6 +81,8 @@ export interface Adapter {
   /** `size`: with this list prop (or count) at another size. */
   render(scene: number, size?: Size): void;
   update(): void;
+  /** Whether an update has anything to change in what is shown; absent when it always runs. */
+  hasUpdate?(): boolean;
   unmount(): void;
 }
 

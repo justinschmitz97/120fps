@@ -43,13 +43,14 @@ async function arrive(isStill = false): Promise<void> {
 }
 
 /** Mounts it anew for what is measured next. Nobody looks at the empty page in between. */
-async function remount(scene: number): Promise<void> {
+async function remount(scene: number): Promise<boolean> {
   await run("unmount", scene);
   // What the old one still has to clean up must not hit the new one.
   if (!isSettled()) await settle();
   await run("render", scene);
   await settle(true);
   await arrive(true);
+  return fps.adapter.hasUpdate?.() ?? true;
 }
 
 async function run(action: Action, scene: number, size?: Size): Promise<void> {
