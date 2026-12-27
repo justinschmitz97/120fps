@@ -4,7 +4,7 @@ import type * as Browser from "../src/browser.js";
 import type { Stage } from "../src/browser.js";
 import { askedFor } from "../src/causes.js";
 import { looksChanged, withStatus } from "../src/compare.js";
-import { limitOf, listedFrom } from "../src/limits.js";
+import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
@@ -251,13 +251,6 @@ it.each([
 ])("wants a cause to cost %s", (_, total, fails, limit) => {
   const [cost] = samples(total);
   expect(limitOf({ cost: cost!, fails, relevantMs: 1, fastest: (total * 2) / 3 })).toBeCloseTo(limit);
-});
-
-it.each([
-  ["half of what a fix has to save", 48, 10, 5],
-  ["5 % of it, where that is more", 240, 10, 12],
-])("wants a cause to cost %s in what is just within its budget", (_, total, relevantMs, limit) => {
-  expect(listedFrom({ cost: samples(total)[0]!, fails: false, relevantMs, fastest: total })).toBe(limit);
 });
 
 it.each([

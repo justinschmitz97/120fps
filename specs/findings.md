@@ -7,8 +7,7 @@
     in its fastest round too
   - metric fails, or, without old version, passes with ≥ 80 % of its budget:
     ≥ 1 ms, or ≥ half of it
-    - passes: ≥ 5 ms, update ≥ 1 ms; listed only, `style-injection` as in any
-      metric that passes
+    - passes: listed only, `style-injection` as in any metric that passes
   - never more than the metric; what one function made (`styled()`, factories)
     shares its time
   - framework's share: without the round where it is highest, if several
@@ -49,8 +48,7 @@
 - callback without name: charged to named function, effect or `useMemo`
   around it; one kept in a variable, also inside `memo()`: that name
 - function has no pattern in > 20 % of its time: general advice
-- metric fails, or passes with ≥ 80 % of its budget, causes explain less than
-  half of it
+- failing metric, causes explain less than half
   - first, longest list with > 100 items and ≥ half of what is rendered, drawn
     or removed in that step, ≥ 25 % of metric: `large-dom`, however few nodes
     - cost: its part of framework, layout and painting, plus its items' code

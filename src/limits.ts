@@ -136,6 +136,3 @@ export function limitOf({ cost: { total }, fails, relevantMs, fastest }: Costly)
   // In one that passes, a busy moment must not lift a cause over a limit that it never reaches in a quiet one.
   return (least * total) / fastest;
 }
-
-/** Just within its budget, a metric names what the next run may name over it, but nothing below half of what a fix has to save. */
-export const listedFrom = (costly: Costly) => limitOf({ ...costly, fails: true, relevantMs: costly.relevantMs / 2 });

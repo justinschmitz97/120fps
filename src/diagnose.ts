@@ -5,7 +5,6 @@ import {
   ALWAYS_FAILS,
   LARGE_DOM,
   limitOf,
-  listedFrom,
   NOTABLE_SHARE,
   STYLES_SHARE,
   THRASHING,
@@ -30,11 +29,11 @@ type Subject = Work & Costly & { isClose: boolean };
 export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const { name, cost: measured, fails, isClose, prepare, work } = subject;
   const needed = limitOf(subject) * strictness;
-  const listed = isClose ? listedFrom(subject) : needed;
-  const isAsked = fails || isClose;
-  // Packages are only looked at in a metric that fails or nearly does, and their share takes several rounds to be the same each time.
+  // Names what a run over the budget would name, as far as it is seen without looking longer.
+  const listed = isClose ? limitOf({ ...subject, fails: true, relevantMs: 1 }) : needed;
+  // Packages are only looked at in a metric that fails, and their share takes several rounds to be the same each time.
   const limit = needed / (measured.total - measured.layout);
-  const profiled = await profile(stage, work, prepare, limit, isAsked ? undefined : 1);
+  const profiled = await profile(stage, work, prepare, limit, fails ? undefined : 1);
   // Chrome does not count promise callbacks as script, and Vue renders in one.
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
   const cost = { ...measured, script };
@@ -69,7 +68,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   // What fails a run by itself has to be as much as in any other metric that passes.
   let causes = candidates.filter(({ id, ms }) => ms >= (ALWAYS_FAILS.includes(id) ? needed : listed));
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
-  const isUnexplained = (found = causes) => isAsked && unexplained(found) > cost.total * UNEXPLAINED;
+  const isUnexplained = (found = causes) => (fails || isClose) && unexplained(found) > cost.total * UNEXPLAINED;
   // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
   const isRendered = renders.some(({ type, isMemo }) => type === self && !isMemo);
   if (name === "update" && isRendered && isUnexplained()) {
