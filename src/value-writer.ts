@@ -109,6 +109,8 @@ export class ValueWriter {
     if (signature && nameOf(type) === "Snippet") return TEXT_ELEMENT;
     if (signature)
       return this.callback(signature.getReturnType(), name, within.length < MAX_DEPTH ? next : () => undefined);
+    const isMap = !!this.checker.getIndexInfoOfType(type, ts.IndexKind.String);
+    if (isMap && !within.length && this.code.feedsItself(name)) return "{}";
     return this.knownObject(type, within, next) ?? this.objectValue(type, within, next);
   }
 

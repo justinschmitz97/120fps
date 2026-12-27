@@ -44,6 +44,11 @@ ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR"
       ).concat(
         "const Money = ({ data }) => <b>{new Intl.NumberFormat('en', { style: 'currency', currency: data.currencyCode }).format(data.amount)}</b>;\n",
       ),
+      Line: `export default function Line({ line, inside }) {
+  const lines = inside[line.id];
+  return <li>{line.title}{lines && <ul>{lines.map((one) => <Line key={one.id} line={one} inside={inside} />)}</ul>}</li>;
+}
+`,
       Link: check("{ href, month }", 'new URL(href).protocol === "https:" && /^\\d{4}-\\d{2}$/.test(month)'),
       Tree: `const count = (nodes) => nodes.reduce((sum, { items }) => sum + count(items), nodes.length);\n${check("{ routes, checkout }", "routes.map((route) => count(route.items)).join() === Array(20).fill(12).join() && checkout.lines !== undefined")}`,
       Tasks:

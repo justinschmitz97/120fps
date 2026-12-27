@@ -88,6 +88,9 @@ First match wins:
 - compared literals are given: `x === "a"`, `switch (x) { case "a": }`,
   `xs.includes("a")` for a plural name
   - list items take them in turn; blank ones and `id`, `key`, `length` not
+- `x.amount`, `x.currencyCode`, `<Money data={x} />`, prices of files with
+  `@shopify/hydrogen`: object, amount as text, `USD`
+- component that renders itself, prop read as `x[key]`: `{}`, typed too
 - rest: guessed from name, else value that answers any property
   - list items do both: `message 1` as text, and any field that is read
   - field `entries` of such a value: a list, not the method of arrays

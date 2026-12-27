@@ -55,12 +55,20 @@ export class PropCode {
     return [...new Set([...plain, ...read, ...taken])].filter((name) => /^\w+$/.test(name));
   }
 
+  /** `rows[id].map(() => <Row />)` in Row itself: with entries that are made up it would find more of them for ever. */
+  feedsItself(name: string): boolean {
+    const [, own] = /(?:function|const)\s+(\w+)/.exec(this.body) ?? [];
+    const isRead = new RegExp(`(?<![.\\w])(?:props\\.)?${this.localName(name)}(?:\\?\\.)?\\[`).test(this.body);
+    return isRead && !!own && new RegExp(`<${own}\\b`).test(this.body);
+  }
+
   /** Without a type, the name and what the code does with it are all there is. `index` is the one to count with. */
   untyped(name: string, index: string, depth = 0): string {
     const local = this.localName(name);
     const uses = (pattern: string) => !depth && new RegExp(pattern).test(this.body);
     if (uses(`(?<![.\\w])${local}\\(|\\bon\\w+=\\{${local}\\}`)) return "() => {}";
     if (uses(`<${local}\\b`) && /^[A-Z]/.test(local)) return ICON;
+    if (!depth && this.feedsItself(name)) return "{}";
     // A proxy has no keys to list.
     if (uses(`\\bObject\\.(keys|values|entries)\\((?:\\w+\\??\\.)?${local}\\b`))
       return `Object.fromEntries(Array.from({ length: 20 }, (_, i) => ["id-" + i, any("entry", i)]))`;
@@ -71,6 +79,8 @@ export class PropCode {
   any = (name: string, index: string, isList?: boolean, depth = 0) =>
     `any(${JSON.stringify(name)}, ${index}, ${isList}, ${depth}, ${this.compared})`;
 }
+
+const SHOPIFY_MONEY = ["price", "compareAtPrice", "subtotalAmount", "totalAmount", "amountPerQuantity", "amountUsed"];
 
 /** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */
 export function comparedLiterals(body: string, file = body): string {
@@ -85,9 +95,10 @@ export function comparedLiterals(body: string, file = body): string {
   const usable = found.filter(({ name, value }) => !/^(id|key|length)$/.test(name) && !BLANK.test(value));
   const byName = [...Map.groupBy(usable, ({ name }) => name)];
   // `price.amount`: money in one object, as Shopify's `<Money data={price} />` takes it.
-  const money = captured(file, /(\w+)(?:\??\.(?:amount|currencyCode)\b|(?<=<Money\s+data=\{[\w?.]+)\})/g).map(
-    (name): [string, string[]] => [name, []],
-  );
+  const read = captured(file, /(\w+)(?:\??\.(?:amount|currencyCode)\b|(?<=<Money\s+data=\{[\w?.]+)\})/g);
+  // Hands it on to components in other files.
+  const ofShopify = file.includes("@shopify/hydrogen") ? SHOPIFY_MONEY : [];
+  const money = [...ofShopify, ...read].map((name): [string, string[]] => [name, []]);
   const literals = byName.map(([name, all]): [string, string[]] => [name, all.map(({ value }) => value)]);
   return JSON.stringify(Object.fromEntries([...money, ...literals]));
 }
