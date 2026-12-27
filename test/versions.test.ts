@@ -21,6 +21,7 @@ import {
   tempDir,
   write,
   type Files,
+  shown,
 } from "./files.js";
 
 /** What is said about both versions of these files, by the name of the component. */
@@ -320,7 +321,7 @@ export default function Menu() {
     write(root, { "Card.tsx": "export function Card() {\n  return <p>{4}</p>;\n}\n" });
     const { reports, output } = await measure(root, "Fresh.tsx", "Menu.tsx", "Card.tsx", "--vs", "HEAD");
     expect(
-      reports.map(({ verdict, metrics: [mount], notes }) => [verdict, mount!.change, ...notes]),
+      reports.map((report) => [report.verdict, report.metrics[0]!.change, ...shown(report).slice(1)]),
       output,
     ).toEqual([
       ["fail", "slower", "After mount, 26 DOM nodes in place of 41. If that was not the aim, something is missing."],
