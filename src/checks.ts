@@ -1,7 +1,7 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { adviseOn } from "./advice.js";
 import { Device, SCREEN_FRAMES, Stage } from "./browser.js";
-import { adviseOn } from "./diagnose.js";
 import { posix } from "./files.js";
 import {
   CLEAR_SHARE,
