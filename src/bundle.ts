@@ -106,7 +106,9 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
     const output = await building.finally(() => notes.push(...notes.splice(noted).sort()));
     const sources = env.differing.length ? [...reachable.keys()].filter((id) => !packageOf(id)) : [];
-    const read = env.differing.filter((name) => sources.some((id) => contentOf(pathOf(id))?.includes(name)));
+    const read = env.differing.filter((name) =>
+      sources.some((id) => new RegExp(`\\b${name}\\b`).test(contentOf(pathOf(id)) ?? "")),
+    );
     if (read.length)
       notes.push(`.env.development has another value for ${read.join(", ")}: measured as in production.`);
     if (app) notes.push(`Styled like ${pathIn(project.workspace, app)}, which uses this package.`);

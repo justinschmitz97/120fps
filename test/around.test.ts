@@ -359,8 +359,9 @@ export const useSelector = () => { const { store } = useStoreContext(); return s
       variables: [
         {
           ...react(),
-          ".env": "NEXT_PUBLIC_SET=real\nSERVER_SECRET=hidden\n",
-          ".env.development": "NEXT_PUBLIC_SET=development\nNEXT_PUBLIC_GAP=development\nPRIVATE=hidden\n",
+          ".env": "NEXT_PUBLIC_SET=real\nNEXT_PUBLIC_SE=real\nSERVER_SECRET=hidden\n",
+          ".env.development":
+            "NEXT_PUBLIC_SET=development\nNEXT_PUBLIC_SE=development\nNEXT_PUBLIC_GAP=development\nPRIVATE=hidden\n",
           ".env.example":
             "NEXT_PUBLIC_SET=example\nNEXT_PUBLIC_GAP=example\nSERVER_SECRET=example\nVITE_GAP=example\nEMPTY=\n",
           "Card.jsx": card(
