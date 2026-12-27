@@ -371,7 +371,9 @@ for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.su
 export default function Card() {
   const [rows, setRows] = useState<any>();
   useEffect(() => void fetch("/api/posts").then((answer) => answer.json()).then(() => {
-    for (const end = Date.now() + 9000; Date.now() < end; ) if (kept.length < 3800) kept.push(noise.slice());
+    // macOS moves out what nobody touches, and then it no longer counts.
+    for (let end = Date.now() + 9000, turn = 0; Date.now() < end; turn++)
+      kept.length < 3800 ? kept.push(noise.slice()) : kept[turn % 3800].reverse();
     setRows(kept);
   }), []);
   return rows ? <p>{rows.length}</p> : null;
