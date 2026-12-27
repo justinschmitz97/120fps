@@ -864,6 +864,22 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
       `import { createElement } from "react";\nexport const styled = { li: () => ({ children }) => createElement("li", null, children) };`,
     ),
   };
+  it("does not take a machine that gets slower meanwhile for a cost that grows", async () => {
+    const root = tempDir({
+      ...react(),
+      "List.tsx": `let isSlow = false;
+export default function List({ items }: { items: string[] }) {
+  isSlow ||= items.length === 800;
+  let sum = 0;
+  for (let i = 0; i < items.length * (isSlow ? 10_000 : 1000); i++) sum += Math.sqrt((i * sum) % 7);
+  return <ul title={String(sum > 0)}>{items.map((item, at) => <li key={at}>{item}</li>)}</ul>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "List.tsx");
+    expect(reports[0]!.scaling, output).toMatchObject({ prop: "items", growth: "linear" });
+  });
+
   it("names an effect that renders again where the frame in between comes too late", async () => {
     const root = tempDir({
       ...react(),
