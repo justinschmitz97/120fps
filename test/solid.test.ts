@@ -241,10 +241,36 @@ ${context("Cart", giver("Cart", "CartProvider", "{ name: `${useTheme().name} car
 import { useTheme } from "./theme";
 export const Themed = () => <p>{useTheme().name} {useCart().name}</p>;
 `,
-      // Its name says nothing about the context.
-      "menu.tsx": context("Menu", giver("Menu", "Root")),
-      "Item.tsx": `import { useMenu } from "./menu";
-export const Item = () => <p>{useMenu().name}</p>;
+      // Its name says nothing about the context, and with an id it would only be there for parts with the same one.
+      "menu.tsx": context("Menu", ""),
+      "Root.tsx": `import type { Component } from "solid-js";
+import type { JSX } from "${jsx}";
+import { MenuContext } from "./menu";
+const Root: Component<{ menuId?: string; children?: JSX.Element }> = (props) =>
+  props.menuId ? <>{props.children}</> : (
+    <${provider("MenuContext")} value={{ name: "Menu" }}>{props.children}</${provider("MenuContext")}>
+  );
+export default Root;
+`,
+      "Item.tsx": `import { useContext as getContext } from "solid-js";
+import { MenuContext } from "./menu";
+export const Item = () => {
+  const menu = getContext(MenuContext);
+  if (!menu) throw new Error("Outside");
+  return <p>{menu.name}</p>;
+};
+`,
+      // Nor does this one, which is also written without JSX.
+      "tabs.tsx": `import { createComponent, createContext, useContext, type ParentProps } from "solid-js";
+const TabsContext = createContext<{ name: string }>();
+export function Tabs(props: ParentProps) {
+  return createComponent(${provider("TabsContext")}, { value: { name: "Tabs" }, get children() { return props.children; } });
+}
+export function Tab() {
+  const tabs = useContext(TabsContext);
+  if (!tabs) throw new Error("Outside");
+  return <p>{tabs.name}</p>;
+}
 `,
       "Lost.tsx": `import { createContext, useContext } from "solid-js";
 export const LostContext = createContext<{ name: string }>();
@@ -254,7 +280,7 @@ export function Lost() {
 }
 `,
     });
-    const { said } = await names(root, "Themed.tsx", "Item.tsx", "Lost.tsx");
+    const { said } = await names(root, "Themed.tsx", "Item.tsx", "tabs.tsx#Tab", "Lost.tsx");
     expect(said).toEqual({
       "Themed.tsx": [
         "Themed.tsx pass",
@@ -262,6 +288,7 @@ export function Lost() {
         "Wrapped in providers from CartProvider.",
       ],
       "Item.tsx": ["Item.tsx pass", "Wrapped in providers from Root."],
+      "tabs.tsx": ["tabs.tsx pass", "Wrapped in providers from Tabs."],
       "Lost.tsx": [
         "Lost.tsx error",
         expect.stringMatching(
@@ -410,13 +437,21 @@ ${body}
     const root = project({
       "tone.ts": `import { createContext } from "solid-js";\nexport const Tone = createContext("none");\n`,
       "Label.tsx": `import { useContext } from "solid-js";
+import { useRegisterSW } from "virtual:pwa-register/solid";
+import { title } from "./config";
 import { Tone } from "./tone";
-export default function Label(props: { text: string }) {
-${sees("[props.text, useContext(Tone)]", ["from the sidecar", "from the setup file"])}
+// A helper that says nothing about what it returns.
+const named = (component: Function): Function => component;
+function Label(props: { text: string }) {
+${sees("[props.text, useContext(Tone), title, useRegisterSW().needRefresh[0]()]", ["from the sidecar", "from the setup file", "configured", false])}
 }
+export default named(Label);
 `,
+      // Read while it loads, so the setup file has to come first.
+      "config.ts": `export const title = (globalThis as { CONFIG?: { title: string } }).CONFIG!.title;\n`,
       "Label.120fps.tsx": `export default { text: "from the sidecar" };\n`,
       "120fps.setup.tsx": `import { Tone } from "./tone";
+globalThis.CONFIG = { title: "configured" };
 export default (props) => <${provider("Tone")} value="from the setup file">{props.children}</${provider("Tone")}>;
 `,
     });

@@ -36,6 +36,8 @@
 - known: `@solidjs/router`, `@solidjs/meta`, `@tanstack/solid-query`
 - Solid 2 names no context in its error: library whose import is used on that
   line
+- `useContext` imported under another name: read as `useContext`
+- `virtual:pwa-register/solid`: no service worker, nothing to refresh
 - context without value: component in its module whose name ends in `Provider`,
   else first one of the project that renders `<Context value>` |
   `<Context.Provider value>`, with `open: true`

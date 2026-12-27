@@ -135,10 +135,17 @@ function librariesAt({ file, line }: Location): string[] {
 function giverOf(message: string, at: Location, project: Project) {
   const context = contextAt(message, at, project);
   if (!context?.file) return;
-  for (const file of sourceFiles("**/*.{tsx,jsx}", project.root)) {
-    const [before = "", after] = readFileSync(file, "utf8").split(new RegExp(`<${context.key}(?:\\.Provider)?\\s`));
-    const name = after && before.match(/(?<=^export (?:default )?(?:function|const) )[A-Z]\w*/gm)?.at(-1);
-    if (name) return { name, file, from: posix(file) };
+  // Of a monorepo, a drawer takes it from the package of the dialog.
+  const manifest = ts.findConfigFile(path.dirname(context.file), ts.sys.fileExists, "package.json");
+  for (const file of sourceFiles("**/*.{tsx,jsx}", manifest ? path.dirname(manifest) : project.root)) {
+    const text = readFileSync(file, "utf8");
+    const [before = "", after] = text.split(new RegExp(`(?:<|createComponent\\()${context.key}(?:\\.Provider)?[\\s,]`));
+    const name = after && before.match(/(?<=^(?:export (?:default )?)?(?:function|const) )[A-Z]\w*/gm)?.at(-1);
+    if (!name) continue;
+    const isDefault = new RegExp(`^export default (function )?${name}\\b`, "m").test(text);
+    const isExported = new RegExp(`^export ((function|const) ${name}\\b|\\{[^}]*\\b${name}\\b)`, "m").test(text);
+    // An optional name or id may tie it to parts that ask for the same one.
+    if (isDefault || isExported) return { name, file, from: posix(file), isDefault, isBare: true };
   }
 }
 
@@ -172,13 +179,23 @@ function listAt(bundle: Bundle, { file, line }: Location) {
 
 const isFirst = ({ root }: Project) => /^1\./.test(readPackage(packageDirectory("solid-js", root) ?? root).version);
 
+const PWA = "virtual:pwa-register/solid";
+const NEVER = "[() => false, () => {}]";
+
 /** Solid 2 has the part for the browser in a package of its own. */
 const webOf = (project: Project): Plugin => ({
   name: "120fps:solid-web",
   enforce: "pre",
+  load: {
+    filter: { id: /^\0virtual:pwa-register/ },
+    // The plugin behind it is left out: no service worker gets registered here.
+    handler: () =>
+      `export const useRegisterSW = () => ({ needRefresh: ${NEVER}, offlineReady: ${NEVER}, updateServiceWorker: async () => {} });`,
+  },
   resolveId: {
-    filter: { id: /^120fps:solid-web$/ },
-    handler(_, importer) {
+    filter: { id: /^(120fps:solid-web|virtual:pwa-register\/solid)$/ },
+    handler(id, importer) {
+      if (id === PWA) return `\0${PWA}`;
       return this.resolve(isFirst(project) ? "solid-js/web" : "@solidjs/web", importer);
     },
   },
