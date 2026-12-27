@@ -317,7 +317,10 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         {
           ...react(),
           "main.css": `@import "tailwindcss";`,
-          "src/main.jsx": `import "../main.css";`,
+          // Built twice, with the login and without.
+          "src/main.jsx": `import "../main.css"; import { createRoot } from "react-dom/client";
+const LoginProvider = () => { throw new Error("no session"); };
+createRoot(document.body).render(<LoginProvider><i /></LoginProvider>);`,
           "vite.config.js": `export default { plugins: [{ name: "ui", resolveId: (id) =>
   id === "#build/ui.css" ? "/ui.css" : id === "tw-animate-css" ? Promise.reject(new Error("not exported")) : null }] };`,
           ...Object.fromEntries(
@@ -328,14 +331,16 @@ export default { plugins: [{ name: "routes", resolveId(id) {
           ),
           "node_modules/tailwindcss/index.mjs": "",
           "node_modules/@tailwindcss/oxide/index.mjs": "export class Scanner { scan() { return []; } }",
-          "node_modules/@tailwindcss/node/index.mjs": `export const compile = async (css, { base, customCssResolver }) => {
+          "node_modules/@tailwindcss/node/index.mjs": `let times = 0;
+export const compile = async (css, { base, customCssResolver }) => {
   const found = await Promise.all(["#build/ui.css", "tailwindcss", "tw-animate-css"].map((id) => customCssResolver(id, base)));
-  return { root: "none", sources: [], build: () => ".card { --found: " + found.map(String).join(" ").replaceAll("/", "|") + " }" };
+  return { root: "none", sources: [], build: () => ".card { --found: " + ++times + " " + found.map(String).join(" ").replaceAll("/", "|") + " }" };
 };`,
           // The stylesheets of packages are Tailwind's to find.
-          "src/Card.jsx": card(styled("--found"), "|ui.css undefined undefined"),
+          "src/Card.jsx": card(styled("--found"), "1 |ui.css undefined undefined"),
         },
         "pass",
+        'Measured without what the app sets up around its root: "no session"',
       ],
       postcss: [
         {
