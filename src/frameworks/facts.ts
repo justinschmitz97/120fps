@@ -16,8 +16,9 @@ export const PROPS = "Props__";
 export const REACT = { core: /^(react|react-dom|scheduler)$/ } satisfies Facts;
 export const VUE = { ending: "vue", entries: ["{,app/}app.vue"], core: /^(vue|@vue(\/.*)?)$/ } satisfies Facts;
 export const LIT = {
+  // Libraries pass on what they take from Lit in a module of their own; others have a `@customElement` too, but no render().
   marks:
-    /\bfrom\s*["']lit(-element)?(\/[^"']*)?["'][^]*(@customElement\(|\bcustomElements\.define\(|(?<!abstract )\bclass\s+\w+\s+extends\s[^{]*Element\b[^]*\bhtml`)/,
+    /\bfrom\s*["']lit(-element)?(\/[^"']*)?["'][^]*(@customElement\(|\bcustomElements\.define\(|(?<!abstract )\bclass\s+\w+\s+extends\s[^{]*Element\b[^]*\bhtml`)|^(@customElement\(\s*["'`]|(export\s+(default\s+)?)?class\s+\w+\s+extends\s[^{]*\bLitElement\b)[^]*\brender\(\)/m,
   core: /^(lit|lit-html|lit-element|@lit\/.*)$/,
 } satisfies Facts;
 

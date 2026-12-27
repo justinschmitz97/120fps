@@ -170,6 +170,38 @@ export class Accessors extends LitElement {
     });
   });
 
+  it("takes a file for Lit that has it from a module of the project, and one with JSX only when it holds an element", async () => {
+    const root = project({
+      "package.json": manifest({ react: "*", lit: "*" }),
+      "base/index.ts": `export * from "lit"; export * from "lit/decorators.js";`,
+      "tagged.ts": `import { html, customElement } from "./base/index.js";
+import { Box } from "./box.js";
+@customElement("x-tagged")
+export class Tagged extends Box { render() { return html\`<p>Tagged</p>\`; } }`,
+      "box.ts": `import { LitElement } from "./base/index.js";
+export abstract class Box extends LitElement {}`,
+      "named.ts": `import { LitElement, html } from "./base/index.js";
+export class Named extends LitElement { render() { return html\`<p>Named</p>\`; } }`,
+      "example.ts": `/**
+ * class Mine extends LitElement {}
+ */
+export const example = 1;`,
+      // Of another library, with templates that look the same.
+      "fast.ts": `import { FASTElement, customElement, html } from "@microsoft/fast-element";
+@customElement({ name: "x-fast", template: html\`<p>Fast</p>\` })
+export class Fast extends FASTElement {}`,
+      "styled.tsx": `import { css } from "lit";
+export const styles = css\`p { color: red }\`;
+export default function Styled() { return <p>Styled</p>; }`,
+    });
+    expect(await saidOf(root, ".")).toEqual({
+      "named.ts": ["Named"],
+      "tagged.ts": ["Tagged"],
+      "styled.tsx": ["styled"],
+    });
+    expect(await saidOf(root, "named.ts")).toEqual({ "named.ts": ["Named"] });
+  });
+
   it("finds the element of a file by its class or tag, exported or not, and defines one that has no tag", async () => {
     const element = (name: string, rest = "") =>
       `class ${name} extends LitElement { render() { return html\`<p>${name}</p>\`; } }\n${rest}`;
@@ -398,6 +430,28 @@ class Drawn extends LitElement {
           ),
           [["wasted-renders", ".draw=", /If <x-drawn> calls it to render, also pass it `big`/]],
         ],
+        Drawn: [
+          element(
+            `private drawn = 0;
+  render() {
+    this.drawn++;
+    return html\`<button @click=\${() => this.requestUpdate()}>Next</button><x-plot .isOn=\${(n: number) => n === this.drawn % 2}></x-plot><x-pick .isOn=\${(n: number) => n === this.drawn % 2}></x-pick>\`;
+  }`,
+            `@customElement("x-plot")
+class Plot extends LitElement {
+  @property({ attribute: false }) isOn!: (n: number) => boolean;
+  updated() { for (let i = 0; i < 9; i++) if (this.isOn(i)) this.renderRoot.querySelector("canvas")!.getContext("2d")!.fillRect(i, 0, 1, 9); }
+  render() { return html\`<canvas></canvas>\${busy(1)}\`; }
+}
+@customElement("x-pick")
+class Pick extends LitElement {
+  @property({ attribute: false }) isOn!: (n: number) => boolean;
+  render() { return html\`<input type="checkbox" .checked=\${this.isOn(1)}>\${busy(1)}\`; }
+}`,
+          ),
+          [],
+          ["wasted-renders"],
+        ],
         Own: [
           element(
             `updated() { window.dispatchEvent(new Event("ping")); }
@@ -501,6 +555,7 @@ export class List extends LitElement {
     ]);
     const update = reports.find(({ file }) => file === "list.ts")!.metrics.find(({ name }) => name === "update")!;
     expect(update.total).toBeGreaterThan(20);
+    expect((await run(root, ["list.ts"])).output).toContain("update (full render)");
 
     await run(root, ["list.ts", "--init"]);
     expect(readFileSync(path.join(root, "list.120fps.ts"), "utf8")).toBe(
@@ -557,7 +612,18 @@ export class Card extends Base {
     return html\`<p>\${seen}</p>\`;
   }
 }`;
-    const waiting = project({ "waits.ts": card("setConfig"), "other.ts": card("load") });
+    const waiting = project({
+      "waits.ts": card("setConfig"),
+      "other.ts": card("load"),
+      // A value where the default is a function that gives one.
+      "either.ts": `${IMPORTS}
+@customElement("x-either")
+export class Either extends LitElement {
+  @property() label: string | (() => string) = () => "None";
+  ${sees("this.label", "Given")}
+}`,
+      "either.120fps.ts": `export default { label: "Given" };`,
+    });
     write(waiting, {
       "parts.ts": `${IMPORTS}
 @customElement("x-parts")
@@ -567,6 +633,7 @@ export class Parts extends LitElement {
     });
     expect(await saidOf(waiting, ".")).toEqual({
       "waits.ts": ["Card"],
+      "either.ts": ["Either"],
       "other.ts": [
         "Card",
         "It renders nothing with made-up values for unit. Measure a component that uses it, or give it props that show something: npx 120fps other.ts --init",
@@ -579,6 +646,12 @@ export class Parts extends LitElement {
     await run(waiting, ["waits.ts", "--init"]);
     expect(readFileSync(path.join(waiting, "waits.120fps.ts"), "utf8")).toContain('setConfig: { title: "Title" },');
 
+    const parts = tempDir({
+      "package.json": manifest({ "lit-html": "^3.3.0" }),
+      "part.js": `import { html, render } from "lit-html";
+customElements.define("x-part", class extends HTMLElement { connectedCallback() { render(html\`<p>Part</p>\`, this); } });`,
+    });
+    expect((await run(parts, ["part.js"])).output).toContain("This project has lit-html ^3.3.0, but not lit.");
     const old = tempDir({
       "package.json": manifest({ "lit-element": "^2.5.1" }),
       "old.js": `import { LitElement, html } from "lit-element";

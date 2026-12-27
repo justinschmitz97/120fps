@@ -1,6 +1,6 @@
 import { elementTree } from "./elements.js";
 import { storyScenes } from "./react.js";
-import { looksSame } from "./same.js";
+import { looksSame, typeId } from "./same.js";
 import { resize, sceneMethods } from "./scenes.js";
 import type { Any, Harness, RenderRecord } from "./state.js";
 
@@ -32,11 +32,13 @@ export async function start(harness: LitHarness): Promise<void> {
           name === "default" ? content : html`<span slot=${name}>${content}</span>`,
         )
       : children;
+  const isProperty = (element: Any, key: string) => !!element.constructor.elementProperties?.has(key);
   /** As a template does it: with all its properties before it is on the page. */
   const elementOf = (of: Any, { children, ...props }: Record<string, unknown>, element?: Any) => {
     element ??= typeof of === "string" ? document.createElement(of) : new of();
     for (const [key, value] of Object.entries(props))
-      if (typeof element[key] === "function" && typeof value !== "function") element[key](value);
+      if (typeof element[key] === "function" && typeof value !== "function" && !isProperty(element, key))
+        element[key](value);
       else element[key] = value;
     if (children !== undefined) draw(partsOf(children), element);
     return element;
@@ -100,15 +102,21 @@ function ownersOf(element: Any): Any[] {
   return owners;
 }
 
+const holdsFunction = (value: Any, depth = 0): boolean =>
+  typeof value === "function" ||
+  (typeof value === "object" && depth < 5 && Object.values(value ?? {}).some((one) => holdsFunction(one, depth + 1)));
+
+/** With what is in its fields, which the markup does not say. */
+function shownIn(root: Element): string {
+  const fields = [...root.querySelectorAll<HTMLInputElement>("input,select,textarea")];
+  return [root.innerHTML, ...fields.map(({ value, checked }) => `${value} ${checked}`)].join();
+}
+
 /** Keeps each update of the elements inside, and whether all that is new for it looks like what it had. */
 function recordUpdates(prototype: Any, measured: Function): void {
   const fps = window.__fps;
   const { performUpdate } = prototype;
   let wasted = new Map<unknown, RenderRecord>();
-  const typeId = (type: Function) => {
-    if (!fps.types.includes(type)) fps.types.push(type);
-    return fps.types.indexOf(type);
-  };
   const record = (element: Any) => {
     const owners = ownersOf(element);
     const types = owners.map(({ constructor }) => constructor);
@@ -123,8 +131,10 @@ function recordUpdates(prototype: Any, measured: Function): void {
     const changed: [string, unknown][] = element.hasUpdated ? [...(element._$AL ?? [])] : [];
     // What it sets itself nobody has passed.
     const isOwn = (key: string) => element.constructor.elementProperties.get(key)?.state;
+    // What these draw with a function, or set with it, no markup shows.
+    const isBlind = element.updated !== prototype.updated || element.firstUpdated !== prototype.firstUpdated;
     const isSame = ([key, old]: [string, unknown]) =>
-      !isOwn(key) && old !== element[key] && looksSame(old, element[key]);
+      !isOwn(key) && old !== element[key] && looksSame(old, element[key]) && !(isBlind && holdsFunction(old));
     const above = owners.map((owner) => wasted.get(owner)).find(Boolean);
     const render: RenderRecord = {
       ...{ type: typeId(element.constructor), name: element.localName, weight: 1, isMemo: false },
@@ -146,9 +156,9 @@ function recordUpdates(prototype: Any, measured: Function): void {
     const render = fps.commits && this.isUpdatePending ? record(this) : undefined;
     if (!render?.wasted) return performUpdate.call(this);
     // Functions with the same source count as the same, but not when they make it show something else.
-    const before = this.renderRoot.innerHTML;
+    const before = shownIn(this.renderRoot);
     const result = performUpdate.call(this);
-    if (this.renderRoot.innerHTML !== before) delete render.wasted;
+    if (shownIn(this.renderRoot) !== before) delete render.wasted;
     return result;
   };
 }

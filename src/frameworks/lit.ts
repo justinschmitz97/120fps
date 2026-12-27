@@ -24,12 +24,16 @@ export const lit: Framework = {
   config: { oxc: { target: "es2022" } },
   imports: `import * as lit from "lit";`,
   given: () => "lit",
-  /** Version 2 of lit-element is what Lit was before it had that name. */
+  /** Version 2 of lit-element is what Lit was before it had that name, and the others are parts of it. */
   checkVersion(root, dependencies) {
-    const directory = packageDirectory("lit-element", root);
-    const version = directory ? readPackage(directory).version : dependencies["lit-element"];
-    if (version && !packageDirectory("lit", root) && !dependencies.lit)
-      throw new UserError(`This project has lit-element ${version}, but not lit. 120fps needs Lit 2.`);
+    const versionOf = (name: string) => {
+      const directory = packageDirectory(name, root);
+      return directory ? readPackage(directory).version : dependencies[name];
+    };
+    const [whole, ...parts] = lit.packages;
+    const part = parts.find((name) => name in dependencies) ?? parts.find(versionOf);
+    if (part && !versionOf(whole!))
+      throw new UserError(`This project has ${part} ${versionOf(part)}, but not lit. 120fps needs Lit 2.`);
   },
   propsOf(file, source, project, requested) {
     const tree = parseText(file, source);
@@ -76,6 +80,7 @@ export const lit: Framework = {
   words: {
     provide: (key, value) => `const contexts = new Map([[${key}, ${value}]])`,
     register: (tag) => `const setup = () => import("FILL_IN"); with the file that defines <${tag}>`,
+    update: "full render",
     memo: "field that willUpdate() sets when its input has changed",
     cleanup: "In disconnectedCallback(), or hostDisconnected() of a controller,",
     lazy: "import(), until which its tag stays empty",
@@ -135,24 +140,24 @@ interface Scope {
 
 const plain = (name: string) => name.replace(/\W|_/g, "").toLowerCase();
 
+const hasModifier = (node: ts.Node, kind: ts.SyntaxKind) =>
+  ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((one) => one.kind === kind);
+
 /** The classes of a file that are custom elements, by what they are exported as, else by their tag. */
 function elementsOf(tree: ts.SourceFile): Found[] {
   const text = tree.text;
   return nodesIn(tree, ts.isClassLike).flatMap((node) => {
     const holder = ts.isClassDeclaration(node) ? node : ts.findAncestor(node, ts.isVariableDeclaration);
     const statement = ts.findAncestor(node, (one) => one.parent === tree);
-    const isAbstract = node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.AbstractKeyword);
     // One inside of a function is a mixin, and not an element yet.
     const extended = node.heritageClauses?.find(({ token }) => token === ts.SyntaxKind.ExtendsKeyword)?.getText() ?? "";
-    if (isAbstract || ts.findAncestor(node, ts.isFunctionLike)) return [];
+    if (hasModifier(node, ts.SyntaxKind.AbstractKeyword) || ts.findAncestor(node, ts.isFunctionLike)) return [];
     if (!extended || /^extends\s+\w*(Event|Error|Controller)\b/.test(extended)) return [];
     const name = (holder?.name ?? node.name)?.getText() ?? "";
-    const has = (kind: ts.SyntaxKind) =>
-      !!statement && ts.canHaveModifiers(statement) && !!ts.getModifiers(statement)?.some((one) => one.kind === kind);
-    const [, listed] = text.match(new RegExp(`\\bexport\\s*\\{[^}]*?\\b${name}\\b(?:\\s+as\\s+(\\w+))?`)) ?? [];
-    const isListed = new RegExp(`\\bexport\\s*\\{[^}]*\\b${name}\\b`).test(text);
+    const has = (kind: ts.SyntaxKind) => !!statement && hasModifier(statement, kind);
+    const list = text.match(new RegExp(`\\bexport\\s*\\{[^}]*?\\b${name}\\b(?:\\s+as\\s+(\\w+))?`));
     const isDefault = has(ts.SyntaxKind.DefaultKeyword) || new RegExp(`\\bexport\\s+default\\s+${name}\\b`).test(text);
-    const isExported = isDefault || isListed || has(ts.SyntaxKind.ExportKeyword);
+    const isExported = isDefault || !!list || has(ts.SyntaxKind.ExportKeyword);
     const [written = ""] = [
       ...captured(node.getFullText(), /@customElement\(\s*(["'`]?[\w-]+)/g),
       ...captured(text, new RegExp(`\\bcustomElements\\.define\\(\\s*(["'\`]?[\\w-]+)["'\`]?,\\s*${name}\\b`, "g")),
@@ -160,7 +165,7 @@ function elementsOf(tree: ts.SourceFile): Found[] {
     // Some keep the tag in a constant.
     const constant = new RegExp(`\\bconst\\s+${written}\\s*=\\s*["'\`]([\\w-]+)`);
     const tag = /^\w/.test(written) ? text.match(constant)?.[1] : written.slice(1) || undefined;
-    const exportName = isDefault ? "default" : isExported ? (listed ?? name) : tag;
+    const exportName = isDefault ? "default" : isExported ? (list?.[1] ?? name) : tag;
     return exportName ? [{ node, name, exportName, tag, isExported }] : [];
   });
 }
@@ -277,9 +282,7 @@ function classesBehind(
   // Files that import from the index which also exports them lead back to where it began.
   if (seen.has(`${file} ${name}`)) return [];
   seen.add(`${file} ${name}`);
-  const isDefault = (node: ts.Node) =>
-    ts.isExportAssignment(node) ||
-    (ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some(({ kind }) => kind === ts.SyntaxKind.DefaultKeyword));
+  const isDefault = (node: ts.Node) => ts.isExportAssignment(node) || hasModifier(node, ts.SyntaxKind.DefaultKeyword);
   const isDeclared = (node: ts.Statement) =>
     ts.isVariableStatement(node)
       ? node.declarationList.declarations.some((one) => one.name.getText() === name)
