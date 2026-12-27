@@ -1,8 +1,9 @@
 import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
+import { captured } from "./files.js";
 import { CLEAR_SHARE, LARGE_DOM, LONG_LIST, MOST, NOTABLE_SHARE } from "./limits.js";
-import { attributesOf, findCode, findImport, findTags, lineIn } from "./locate.js";
+import { attributesOf, findCode, findImport, findImports, findTags, lineIn } from "./locate.js";
 import { findOwnOption } from "./own-options.js";
 import { isCore, placeOf, type Profiled } from "./profile.js";
 import type { Component } from "./renders.js";
@@ -111,10 +112,16 @@ function findMainPart(bundle: Stage["bundle"], { parts, size }: Overview) {
     .find(([name]) => findTags(bundle, name).length)?.[0];
 }
 
+/** What a provider holds is not of its making. */
+const weightIn =
+  ({ parts }: Overview) =>
+  ({ name }: { name: string }) =>
+    /Provider$/.test(name) ? 0 : (parts[name] ?? 0);
+
 /** Which of these the page has the most of, or the outermost, and its line: in the measured file, or else in another one. */
 function findUse(bundle: Stage["bundle"], page: Overview, names = [findMainPart(bundle, page) ?? ""]) {
   const own = { ...bundle, files: bundle.files.slice(0, 1) };
-  const weigh = ({ name }: { name: string }) => page.parts[name] ?? 0;
+  const weigh = weightIn(page);
   const find = (names: string[] = [], where = own) =>
     names
       .flatMap((name) => findTags(where, name).map(({ at, text }) => ({ name, at, text })))
@@ -167,12 +174,19 @@ export function findPackages({ bundle }: Stage, page: Overview, profiled: Profil
   // The function that calls it is the better place.
   const isKnown = (name: string) => profiled.functions.slice(0, 3).some(({ via }) => via === name);
   return [...profiled.packages]
-    .map(([name, ms]) => ({ name, ms: ms * (cost.script / profiled.ms), ...findImport(bundle, name) }))
+    .map(([name, ms]) => ({ name, ms: ms * (cost.script / profiled.ms), imports: findImports(bundle, name) }))
     .filter(({ name, ms }) => ms >= cost.total * NOTABLE_SHARE && isPackage(name) && !isKnown(name))
-    .flatMap(({ name, ms, at, names }): Candidate[] => {
+    .flatMap(({ name, ms, imports }): Candidate[] => {
       const title = `${name} and what it loads take the time, not your own code`;
       // Without an import it is a component that the build makes known everywhere.
-      const use = findUse(bundle, page, names);
+      const tagsOf = ({ at, names }: (typeof imports)[number]) =>
+        names.flatMap((one) => [one, ...captured(bundle.sourceOf(at.file), new RegExp(`<(${one}\\.\\w+)`, "g"))]);
+      const tags = imports.length ? imports.map(tagsOf) : [undefined];
+      const uses = tags.flatMap((names) => findUse(bundle, page, names) ?? []);
+      const weigh = weightIn(page);
+      // Several files of the project may each wrap another part of it.
+      const [use] = uses.sort((a, b) => weigh(b) - weigh(a));
+      const [{ at, names } = {}] = imports;
       const count = page.counts[use?.name ?? ""] ?? 0;
       const fix = !use
         ? `Call ${names?.join(", ") || name} less often, or with less to work on.`

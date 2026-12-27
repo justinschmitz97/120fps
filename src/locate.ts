@@ -81,8 +81,8 @@ export const attributesOf = (tag: string) =>
     at ? `on${name.charAt(0).toUpperCase()}${name.slice(1)}` : name,
   );
 
-/** The statement that brings a package or project file into the bundle; one that takes everything comes first. */
-export function findImport({ files, sourceOf }: Bundle, target: string) {
+/** The statement of each file that brings a package or project file into the bundle. */
+export function findImports({ files, sourceOf }: Bundle, target: string) {
   const isTarget = (from: string) =>
     path.isAbsolute(target) ? path.parse(from).name === path.parse(target).name : `${from}/`.startsWith(`${target}/`);
   const found = files.flatMap((file) =>
@@ -94,11 +94,19 @@ export function findImport({ files, sourceOf }: Bundle, target: string) {
       return [{ at, names, from, takesAll: !!clause?.includes("*") }];
     }),
   );
-  const [first] = found;
-  // Of components with a file each in the package nobody knows which one is the large one.
-  const all = found.filter(({ at }) => at.file === first?.at.file).flatMap(({ names }) => names);
-  const names = all.every((name) => /^[A-Z]/.test(name)) ? all : (first?.names ?? []);
-  return found.find(({ takesAll }) => takesAll) ?? (first && { ...first, names });
+  return [...Map.groupBy(found, ({ at }) => at.file).values()].flatMap((inFile) => {
+    // Of components with a file each in the package nobody knows which one is the large one.
+    const all = inFile.flatMap(({ names }) => names);
+    const areComponents = all.every((name) => /^[A-Z]/.test(name));
+    const [first] = inFile.map((one) => (areComponents ? { ...one, names: all } : one));
+    return inFile.find(({ takesAll }) => takesAll) ?? first ?? [];
+  });
+}
+
+/** One that takes everything comes first. */
+export function findImport(bundle: Bundle, target: string) {
+  const found = findImports(bundle, target);
+  return found.find(({ takesAll }) => takesAll) ?? found[0];
 }
 
 export function adviseLighterImport(statement: ReturnType<typeof findImport>, bundle: Bundle): string {
