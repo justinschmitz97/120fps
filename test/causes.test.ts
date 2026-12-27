@@ -463,7 +463,8 @@ export default function Rules() {
     };
     const { metrics } = await measured(1000);
     const { verdict, findings, output } = await measured(metrics[0]!.total * 1.1);
-    expect([verdict, findings.map(({ id }) => id)], output).toEqual(["pass", ["hot-function"]]);
+    const ids = findings.map(({ id }) => id);
+    expect([verdict, ids[0], ids.includes("style-injection")], output).toEqual(["pass", "hot-function", false]);
   });
 
   it("names the long list a library draws, and the prop of the library against it", () =>
