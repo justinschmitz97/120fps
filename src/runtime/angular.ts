@@ -111,8 +111,8 @@ export async function start(harness: AngularHarness): Promise<void> {
       clear();
       if (scene) show(index, view ?? component, view ? {} : sized);
     },
-    // What a click elsewhere in the app does.
-    update: () => act(() => shown?.ref.changeDetectorRef.markForCheck()),
+    // Its own view: the reference of `ref` is that of the host around it, which skips an OnPush component.
+    update: () => act(() => shown?.ref.injector.get(core.ChangeDetectorRef).markForCheck()),
     unmount: clear,
     tree: () => elementTree(root),
   };

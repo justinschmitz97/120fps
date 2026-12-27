@@ -361,6 +361,9 @@ bootstrapApplication(App, { providers: [{ provide: "name", useValue: "${name}" }
     expect(causes(found["Computed"]!), output).toContain(`hot-function ${placeOf("Computed", "performance.now()")}`);
     expect(causes(found["Handler"]!), output).toContain(`hot-function ${placeOf("Handler", "performance.now()")}`);
     expect(causes(found["Called"]!), output).toContain(`hot-function ${placeOf("Called", "performance.now()")}`);
+    // Once, as in the app.
+    const update = found["Called"]!.metrics.find(({ name }) => name === "update");
+    expect(update!.total / found["Called"]!.metrics[0]!.total, output).toBeGreaterThan(0.5);
     expect(says("Called")).toMatch(/on every change detection: keep the result in a computed\(\)/);
     expect(causes(found["Leak"]!), output).toContain(`leak ${placeOf("Leak", "addEventListener")}`);
     expect(says("Leak")).toMatch(/In ngOnDestroy, /);
