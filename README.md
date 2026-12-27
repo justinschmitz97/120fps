@@ -132,7 +132,9 @@ Skipped changes are listed and leave the exit code.
 - Skipped: Svelte, Solid, Node.js code, async server components,
   components that show nothing with made-up props (`--init` helps).
 - Angular: a page inside `<router-outlet>` is not shown, `scripts` of
-  `angular.json` are not loaded, needless change detection is not reported.
+  `angular.json` are not loaded, needless change detection is not reported,
+  named slots of `<ng-content select>` stay empty, a story counts with its
+  `args` only, a default export of the setup file is ignored.
 - Run code generators like `prisma generate` first.
 - Yarn Plug'n'Play: install it, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
