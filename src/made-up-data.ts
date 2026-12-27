@@ -11,6 +11,7 @@ import { comparedLiterals, PropCode } from "./prop-code.js";
 import { librariesOf } from "./props.js";
 import { silent } from "./providers.js";
 import { UNSET } from "./runtime/values.js";
+import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project, Provider } from "./types.js";
 import { ValueWriter } from "./value-writer.js";
 
@@ -89,12 +90,43 @@ export function loaderData(file: string, project: Project): string | undefined {
   const exports = module ? checker.getExportsOfModule(module) : [];
   const loader = ["clientLoader", "loader"].flatMap((name) => exports.find((one) => one.name === name) ?? [])[0];
   const [signature] = loader ? checker.getTypeOfSymbol(loader).getCallSignatures() : [];
-  const returned = signature && checker.getAwaitedType(signature.getReturnType());
-  // One of them may be a redirect.
-  const sent = (returned?.isUnion() ? returned.types : [returned]).find((one) => one?.symbol?.name !== "Response");
+  const sent = signature && sentBy(signature, checker);
   // `data({ posts }, { status: 201 })`
   const inner = sent?.getProperty("init") && sent.getProperty("data");
   return sent && valueOf(inner ? checker.getTypeOfSymbol(inner) : sent, "loader", checker, file);
+}
+
+function sentBy(loader: ts.Signature, checker: ts.TypeChecker): ts.Type | undefined {
+  const returned = checker.getAwaitedType(loader.getReturnType());
+  // One of them may be a redirect.
+  return (returned?.isUnion() ? returned.types : [returned]).find((one) => one?.symbol?.name !== "Response");
+}
+
+/** What `Route.useLoaderData()` and the like return in the file of a TanStack route, whose loader does not run here. */
+export function routeData({ file, project }: BundleInput): Provider[] {
+  const text = readFileSync(file, "utf8");
+  const hooks = new Set(captured(text, /\bRoute\.(use(?:LoaderData|LoaderDeps|RouteContext|Params|Search))\(/g));
+  if (!hooks.size || !/\bRoute\s*=\s*create\w*Route/.test(text)) return [];
+  const program = ts.createProgram([file], compilerOptions(file, project));
+  const checker = program.getTypeChecker();
+  const source = program.getSourceFile(posix(file)) as ts.SourceFile;
+  const calls = nodesIn(source, ts.isCallExpression);
+  const loader = nodesIn(source, ts.isObjectLiteralElement).find(({ name }) => name?.getText() === "loader");
+  const [signature] = loader ? checker.getTypeAtLocation(loader).getCallSignatures() : [];
+  const given = [...hooks].map((hook) => {
+    const call = calls.find(({ expression }) => expression.getText() === `Route.${hook}`) as ts.CallExpression;
+    const isLoaded = hook === "useLoaderData" && signature;
+    const type = isLoaded ? sentBy(signature, checker) : checker.getTypeAtLocation(call);
+    const name = hook.replace(/^use/, "").replace(/^./, (letter) => letter.toLowerCase());
+    return `${hook}: give(${(type && valueOf(type, name, checker, file)) ?? `any("${name}")`})`;
+  });
+  const note = `What ${[...hooks].map((hook) => `Route.${hook}()`).join(", ")} returns is made up, since the route is not open here.`;
+  return [
+    silent(
+      `import { Route as __Route } from ${JSON.stringify(posix(file))};`,
+      `(node) => { const any = anyData; const give = (value) => (options) => (options?.select ? options.select(value) : value); Object.assign(__Route, { ${given.join(", ")} }); __fps.notes.push(${JSON.stringify(note)}); return node; }`,
+    ),
+  ];
 }
 
 const exposed = (name: string) => `__${name}120fps`;

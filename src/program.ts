@@ -31,13 +31,13 @@ export function jsonError(file: string, text: string): UserError | undefined {
   }
 }
 
-/** Reads each file and package.json only once, and no documentation. */
+/** Reads each file and package.json only once, and documentation only in JavaScript, where it may hold the types. */
 export function createHost(options: ts.CompilerOptions, project: Project): ts.CompilerHost {
   const host = ts.createCompilerHost(options);
   const { getSourceFile } = host;
   const cache = ts.createModuleResolutionCache(project.root, host.getCanonicalFileName, options);
   host.getModuleResolutionCache = () => cache;
-  host.jsDocParsingMode = ts.JSDocParsingMode.ParseNone;
+  host.jsDocParsingMode = ts.JSDocParsingMode.ParseForTypeInfo;
   host.getSourceFile = (name, language, ...rest) => {
     const parsed =
       declarations.get(name) ??

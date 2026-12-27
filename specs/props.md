@@ -25,7 +25,7 @@ First match wins:
   `Card…`: `skip`, names parts + file to write
 - same when a lone made-up `ReactNode` text is all it shows and parts are named
   `…Content`, `…Item`, `…Header`, `…Title`, `…Trigger`, `…Fallback`
-  - file has a hook, handler or `this.state`: measured
+  - whatever else it is given; a control or an image on the page: measured
 
 ## made up values
 
@@ -36,7 +36,8 @@ First match wins:
     text: a number
   - `month`: `2024-03`; `href`: absolute URL, `link`, `path`, `to`: `#`
   - `from` and `to` in one object, both text: dates
-- lists: 20 entries, 3 below top level; ids, links and URLs unique
+- lists: 20 entries, also in an object; 3 in another list,
+  a package type, > 2 types deep; ids, links and URLs unique
 - references to another entry (`authorId`, map keys, `order`): existing ids
 - self-containing type: 1 level deep
 - depth limit 5, below: value that answers any property
@@ -70,6 +71,7 @@ First match wins:
 ## without types
 
 - names come from destructuring, `props.x` and `const { x } = props`
+  - JSDoc in JavaScript: its types; what it leaves out by these rules
 - code of `memo()` and `forwardRef()` components is read through the wrapper
 - use decides shape: call, list method, component tag, field access
 - `Object.keys|values|entries(x)`: object with 20 entries
@@ -86,7 +88,7 @@ First match wins:
 
 - default, else name of file, else first that is no provider
 - `Route` of TanStack Router: component its options name
-  - none, or it reads `Route.useLoaderData()` and the like → skip
+  - none → skip
 - function returning function or plain object literal: no component
 
 ## variants

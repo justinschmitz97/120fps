@@ -7,6 +7,7 @@ import { bodyAround, declarationsFor, type AppFile } from "../app-shell.js";
 import type { Stage } from "../browser.js";
 import { nearest, posix, RUNTIME, source, sourceFiles } from "../files.js";
 import { hashOf, Kept } from "../kept.js";
+import { routeData } from "../made-up-data.js";
 import { contextAt, hookAt, isProvider, missingParent, parentInReach } from "../missing-provider.js";
 import { importFile, importPackage, packageDirectory, readPackage } from "../packages.js";
 import type { HotFunction } from "../profile.js";
@@ -116,14 +117,16 @@ import { createRoot } from "react-dom/client";
 const h = React.createElement;`,
   given: () => "React, createRoot, flushSync",
   known: KNOWN,
-  arrange: ({ shells, providers, data }, { project }) => [
+  arrange: ({ shells, providers, data }, input) => [
     // Up to version 12 it brings the two along, where pnpm hides them from the project.
-    ...("next-i18next" in project.dependencies &&
-    ["i18next", "react-i18next"].every((name) => packageDirectory(name, project.root))
-      ? [nextI18next(project.root)]
+    ...("next-i18next" in input.project.dependencies &&
+    ["i18next", "react-i18next"].every((name) => packageDirectory(name, input.project.root))
+      ? [nextI18next(input.project.root)]
       : []),
-    ...(nearest(project.root, ["node_modules/@tanstack/react-router"], project) ? [TANSTACK_ROUTER] : []),
-    ...("@docusaurus/core" in project.dependencies ? [DOCUSAURUS] : []),
+    ...(nearest(input.project.root, ["node_modules/@tanstack/react-router"], input.project)
+      ? [TANSTACK_ROUTER, ...routeData(input)]
+      : []),
+    ...("@docusaurus/core" in input.project.dependencies ? [DOCUSAURUS] : []),
     ...providers,
     ...shells,
     ...data,

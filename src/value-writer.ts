@@ -156,7 +156,9 @@ export class ValueWriter {
     this.isInList = true;
     const source = item();
     this.isInList = outer;
-    const length = within.length ? 3 : 20;
+    const holder = within.at(-1)?.symbol;
+    // `{ status: "success", items }` holds the component's rows as much as a prop does; a library's object is a small sample.
+    const length = outer || within.length > 2 || (holder && isFromPackage(holder)) ? 3 : 20;
     return source && `Array.from({ length: ${length} }, ${/\bi\b/.test(source) ? "(_, i)" : "()"} => (${source}))`;
   }
 

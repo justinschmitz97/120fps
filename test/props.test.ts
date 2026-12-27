@@ -58,7 +58,7 @@ describe("--init writes props that make the component show something", () => {
       component(
         "{ currency_code: string; balance: string; priceRange: { min: string; max: string }; query: string; emailError?: string }",
       ),
-      { currency_code: "USD", balance: "3", priceRange: { min: "3", max: "3" }, query: "" },
+      { currency_code: "USD", balance: "3", priceRange: { min: "3", max: "20" }, query: "" },
     ],
     Unions: [
       "the member of a union that has something to show",
@@ -100,7 +100,7 @@ describe("--init writes props that make the component show something", () => {
       component(
         `{ state: { status: "loading" } | { status: "ready"; rows: string[] } | { status: "failed"; message: string } }`,
       ),
-      { state: { status: "ready", rows: expect.arrayContaining([text]) } },
+      { state: { status: "ready", rows: Array(20).fill(text) } },
     ],
     Columns: [
       "columns the keys of the rows",
@@ -142,7 +142,6 @@ function Home(props: { title: string }) { return null; }`;
       "next/Kept.tsx": component("{ trigger: JSX.Element }"),
       "Home.tsx": route("{ component: Home }"),
       "Loader.tsx": route("{ loader: () => 1 }"),
-      "Reader.tsx": route("{ loader: () => 1, component: () => Route.useLoaderData() }"),
       "Broken.tsx": "export default function Card() {\n  return <p>{title</p>;\n}\n",
       "Data.tsx": "export default function tableData() { return { columns: [], rows: [] }; }",
       "Saga.tsx": "export default function withSaga(key: string) { return (Wrapped: unknown) => Wrapped; }",
@@ -182,7 +181,6 @@ function Home(props: { title: string }) { return null; }`;
     expect(propsIn(written["Home.120fps"])).toEqual({ title: "Title" });
     for (const [file, message] of [
       ["Loader", "exports no component"],
-      ["Reader", "reads what its route loads"],
       ["Broken", "Syntax error: '}' expected."],
       ["Data", "exports no component"],
       ["Saga", "exports no component"],

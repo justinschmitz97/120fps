@@ -34,6 +34,9 @@ describe.concurrent("what a component is shown with", { timeout: 600_000 }, () =
       ),
       User: check("props", "/\\S/.test(String(props.user.name)) && props.user.tags.map(String).length === 20"),
       Entries: check("{ config }", "config.sections.map(({ entries }) => entries.map(String).length).includes(3)"),
+      Price: `/** @typedef {{ amount: string; currencyCode: "EUR" | "USD" }} Money */
+/** @param {{ price: Money }} props */
+${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR" && String(note) === "note 1"')}`,
       Link: check("{ href, month }", 'new URL(href).protocol === "https:" && /^\\d{4}-\\d{2}$/.test(month)'),
       Tree: `const count = (nodes) => nodes.reduce((sum, { items }) => sum + count(items), nodes.length);\n${check("{ routes, checkout }", "routes.map((route) => count(route.items)).join() === Array(20).fill(12).join() && checkout.lines !== undefined")}`,
       Tasks:

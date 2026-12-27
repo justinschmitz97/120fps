@@ -41,10 +41,6 @@ function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.Typ
   if (!(target.flags & ts.SymbolFlags.Value)) return;
   const route = routeOptions(target);
   if (route) {
-    if (/\bRoute\.use(?!Navigate)[A-Z]/.test(source.text))
-      throw new NothingToMeasure(
-        `${path.basename(source.fileName)} reads what its route loads, and no server answers here. Measure the components it renders.`,
-      );
     const names = route.properties.flatMap(({ name }) => name ?? []);
     const component = names.find((name) => name.getText() === "component");
     return component && checker.getTypeAtLocation(component);

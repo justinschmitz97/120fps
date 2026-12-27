@@ -12,7 +12,8 @@ const TEXTS: [name: Pick<RegExp, "test">, alone: string, inList?: string][] = [
   [/(locale|language|lang)$/i, `"en-US"`],
   [/country(Code)?$/i, `"US"`],
   [/time_?zone$/i, `"UTC"`],
-  [/(amount|price|total|cost|balance|quantity|qty)$|^(min|max)$/i, `"3"`, "`${i + 1}`"],
+  [/^max$/i, `"20"`, "`${i + 20}`"],
+  [/(amount|price|total|cost|balance|quantity|qty)$|^min$/i, `"3"`, "`${i + 1}`"],
   // Absolute, since `new URL(href)` takes nothing else.
   [/(url|website|href)$/i, `"https://example.com/"`, "`https://example.com/${i}`"],
   [/([Ll]ink|LINK|[Pp]ath|PATH)$|^to$|To$/, `"#"`, "`#${i}`"],

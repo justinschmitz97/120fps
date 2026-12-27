@@ -90,9 +90,12 @@ class SceneWriter {
       .slice(0, MAX_MEMBERS)
       .map((member) => ({ ...this.propSet(member), label: this.labelOf(member, members) }))
       .sort((a, b) => listsIn(`${b.full}`) - listsIn(`${a.full}`) || b.full.length - a.full.length);
-    const full = best?.isTyped
-      ? best.full
-      : this.code.readNames().map((name): Given => [name, this.values.untyped(name)]);
+    // The comments of plain JavaScript may name only some of them.
+    const typed = new Set(
+      members.flatMap((member) => this.checker.getPropertiesOfType(member)).map(({ name }) => name),
+    );
+    const read = this.code.readNames().filter((name) => !typed.has(name));
+    const full = [...(best?.full ?? []), ...read.map((name): Given => [name, this.values.untyped(name)])];
     const variants = best?.variants ?? [];
     const scenes = [scene("default", full)];
     if (best && best.required.length < full.length) scenes.push(scene("required props only", best.required));
@@ -133,7 +136,7 @@ class SceneWriter {
       if (isFromPackage(property)) continue;
       variants.push(...this.variantsOf(name, type, isSet ? value : undefined));
     }
-    return { isTyped: properties.length > 0, required, full, variants };
+    return { required, full, variants };
   }
 
   /** An optional prop that is no mere switch and that the component has no value of its own for. */
