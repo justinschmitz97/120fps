@@ -682,6 +682,17 @@ export default function Timers() {
   return <p><button onClick={later(400)}>Soon</button><button onClick={later(600)}>Late</button>{log}</p>;
 }
 `,
+      // A component may ask for the date of every row, and only its own work is to be counted.
+      "Dates.tsx": `let asked = 0;
+const { now } = performance;
+performance.now = () => (asked++, now.call(performance));
+export default function Dates() {
+  const before = asked;
+  const today = Date.now();
+  if (asked > before) throw new Error("the date takes a look at the other clock");
+  return <p>{today}</p>;
+}
+`,
       "Studio.tsx": `import { useEffect, useRef } from "react";
 export default function Studio() {
   const video = useRef<HTMLVideoElement>(null);
@@ -728,8 +739,16 @@ export default function Themed() {
 }
 `,
     });
-    const { reports, output } = await measure(root, "Studio.tsx", "Styled.tsx", "Themed.tsx", "Timers.tsx");
+    const { reports, output } = await measure(
+      root,
+      "Dates.tsx",
+      "Studio.tsx",
+      "Styled.tsx",
+      "Themed.tsx",
+      "Timers.tsx",
+    );
     expect(byName(reports).map(shown), output).toEqual([
+      ["Dates.tsx pass"],
       [
         "Studio.tsx pass",
         "It draws with WebGL or WebGPU. Only main-thread time is counted, not what the graphics card does.",
@@ -739,7 +758,7 @@ export default function Themed() {
       ["Themed.tsx pass"],
       ["Timers.tsx fail"],
     ]);
-    const [, styled, themed, timers] = byName(reports);
+    const [, , styled, themed, timers] = byName(reports);
     expect([...styled!.findings, ...themed!.findings]).toEqual([]);
     const [soon, late] = ["Soon", "Late"].map((name) => timers!.metrics.find((one) => one.name === `click "${name}"`));
     expect(soon?.total, reasons(timers!)).toBeGreaterThan(100);
