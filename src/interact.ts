@@ -93,7 +93,7 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const isForeign = (kind === "hover" || one.isGesture) && !locateCode(stage, one.code);
     // Libraries listen for gestures on every button they draw.
     if (isForeign && one.isGesture) continue;
-    const why = one.reason ?? (isForeign ? "only a library listens to it" : undefined);
+    const why = one.reason ?? (isForeign ? "no code of yours listens to it" : undefined);
     if (!why) {
       const isInRow = one.place.includes("*") || kind === "hover";
       controls.set(one.id, { ...spot, kind, key, look: one.look, code: one.code, isInRow });

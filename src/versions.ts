@@ -165,7 +165,7 @@ export class Versions {
     else if (!at)
       notes.push(`${metric} throws inside a library, maybe since the app around it is missing, ${useless}: ${message}`);
     else {
-      const fix = "Fix the exception; the numbers for this step are not usable.";
+      const fix = "Fix the exception, then measure again.";
       const title = `${metric} throws: ${message || "an error without a message"}`;
       findings.push({ id: "error", metric, ms: 0, title, fix, at });
     }

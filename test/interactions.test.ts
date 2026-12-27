@@ -7,7 +7,7 @@ import type { Report } from "../src/types.js";
 const REACT = path.join(FIXTURES, "react");
 const NO_CHANGE = "nothing in the document changed, so there is nothing to time";
 const again = (count: number) => `the same in another row (${count} alike)`;
-const BEYOND = "beyond the first 8";
+const BEYOND = "only the first 8 are tried";
 const clicks = (...names: string[]) => names.map((name) => `click "${name}"`);
 
 /** By file: what was timed after mount and update, and what was not tried with the reason. */
@@ -591,7 +591,7 @@ export const Tip = () => createElement("i", { onMouseEnter: () => console.log("n
     expect(stepsOf(reports)).toEqual({
       "List.tsx": [
         [...clicks("Bob", "D"), 'click "Bob" (2)', ...clicks("E", "F", "G", "H"), 'hover "Ada"'],
-        ['hover "Tip": only a library listens to it', `click "Ada": ${again(2)}`, `hover "Bob": ${again(2)}`],
+        ['hover "Tip": no code of yours listens to it', `click "Ada": ${again(2)}`, `hover "Bob": ${again(2)}`],
       ],
     });
     const { metrics } = reports[0]!;
