@@ -50,18 +50,13 @@ export const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effe
 
 /** The components that a script exports, by name; columns, data and config are none. */
 function exportedComponents(text: string): string[] {
-  const declared = captured(
-    text,
+  const names = [
     /^export (?:default )?(?:function|class|const(?= \w+(?:: [^=]+)? = (?![[{"'`\d]))) ([A-Z]\w*)/gm,
-  );
-  const wrapped = captured(text, /^export default (?:[\w.]+\()*([A-Z]\w*)\)*;?$/gm);
-  const listed = captured(text, /^export \{([^}]*)\}(?! from)/gm).flatMap((names) =>
-    captured(names, /\b([A-Z]\w*)\s*(?=,|$)/g),
-  );
-  const unnamed = captured(text, /^(export default) (?:function\s*\(|\(|\w+ =>)/gm);
-  return [...new Set([...declared, ...wrapped, ...listed, ...unnamed])].filter(
-    (name) => !/^[A-Z][A-Z\d_]+$/.test(name),
-  );
+    /^export default (?:[\w.]+\()*([A-Z]\w*)\)*;?$/gm,
+    /(?<=^export \{[^}]*)\b([A-Z]\w*)(?=\s*[,}])/gm,
+    /^(export default) (?:function\s*\(|\(|\w+ =>)/gm,
+  ].flatMap((pattern) => captured(text, pattern));
+  return [...new Set(names)].filter((name) => !/^[A-Z][A-Z\d_]+$/.test(name));
 }
 
 /** What starts the app exports nothing, and an async server component cannot be measured. */

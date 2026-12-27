@@ -55,8 +55,6 @@
   file that mounts the app and that no component imports
 - global stylesheet loaded by one of these, `app.vue`, config or `index.html`:
   pages below it, shortest address first, then components the entry renders
-  - after them, up to 3 components with all classes and tags of a selector
-    whose rule changed, in more than white space
   - sheet itself: `skip`, says that only those stand for all pages
 - repository read once per run; not at all when a target is named
 - changed `.tsx`, `.jsx`, `.vue` left out as build output, not ignored: `skip`

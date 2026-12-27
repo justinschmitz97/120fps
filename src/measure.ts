@@ -28,7 +28,7 @@ import {
   type Project,
   type Report,
 } from "./types.js";
-import { writingIt } from "./unwritten.js";
+import { GENERATE_PRISMA } from "./unwritten.js";
 import { conclude, toMetric } from "./verdict.js";
 import { RENDERS, Versions, type Measured } from "./versions.js";
 
@@ -72,7 +72,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     if (error instanceof NothingToMeasure) report.verdict = "skip";
     else report.notes = [...new Set([...report.notes, ...buildNotes])];
     report.error = error instanceof HangError ? { kind: "hang", message: error.message } : describeError(error);
-    report.error.fix = writingIt(report.notes, report.error.message) ?? report.error.fix;
+    if (/Prisma/.test(report.error.message) && report.notes.some((note) => note.endsWith(GENERATE_PRISMA)))
+      report.error.fix = GENERATE_PRISMA;
   } finally {
     process.chdir(cwd);
     restoreEnv(env);

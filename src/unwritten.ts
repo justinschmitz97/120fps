@@ -2,31 +2,25 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { modulesAt } from "./component-files.js";
-import { contentOf, foldersUpTo, isFile, onlyFor, pathIn, posix, RUNTIME, source } from "./files.js";
+import { contentOf, foldersUpTo, onlyFor, pathIn, posix, RUNTIME, source } from "./files.js";
 import { installing } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import type { Project } from "./types.js";
 
+export const GENERATE_PRISMA = "Run: npx prisma generate";
 const UNWRITTEN = "\0unwritten:";
 const withoutEnding = (file: string) => file.replace(/\.[mc]?[jt]sx?$/, "");
 
-/** The paths without patterns in the .gitignore files that count for a folder. */
+/** The paths without patterns in the .gitignore files that count for a folder. Where one is there, what it lacks is a typo. */
 function ignoredIn(folder: string, { workspace }: Project): string[] {
   return foldersUpTo(workspace, folder).flatMap((from) =>
     (contentOf(path.join(from, ".gitignore")) ?? "")
       .split(/\r?\n/)
       .map((line) => withoutEnding(line.trim().replace(/^(\*\*)?\/|\/$/g, "")))
       .filter((line) => line && !/[*!#?[]/.test(line))
-      .map((line) => posix(path.join(from, line))),
+      .map((line) => posix(path.join(from, line)))
+      .filter((ignored) => !modulesAt(ignored).some((file) => existsSync(file))),
   );
-}
-
-/** How to write what an error is about, if that had a stand-in. */
-export function writingIt(notes: string[], error: string): string | undefined {
-  const written = notes.map((note) => /^Not generated yet, .*?: (.*?)\. ((?:Run|Build|It)\b.*)/.exec(note) ?? []);
-  return written.find(([, names]) =>
-    names?.split(", ").some((name) => error.includes(name.replace("'s client", ""))),
-  )?.[2];
 }
 
 /** Code that a tool generates, and that Git ignores, is missing in a fresh checkout: a stand-in lets the rest be measured. */
@@ -57,14 +51,8 @@ export function unwrittenPlugin(project: Project, notes: string[]): Plugin {
         const ignored = ignoredFrom(path.dirname(importer)).filter((one) => id.includes(path.posix.basename(one)));
         // Asked for every import, so the rest has to be rare.
         if (!isPrisma && !ignored.length) return null;
-        // Next to what has been generated, a missing file is a typo.
         const isIgnored = (file: string) =>
-          ignored.some(
-            (one) =>
-              `${withoutEnding(posix(file))}/`.startsWith(`${one}/`) &&
-              !existsSync(one) &&
-              !modulesAt(one).some(isFile),
-          );
+          ignored.some((one) => `${withoutEnding(posix(file))}/`.startsWith(`${one}/`));
         const isRelative = id.startsWith(".");
         // Vite has put paths in place of its aliases by now, some from its root on.
         const mapped = path.isAbsolute(id)
@@ -74,7 +62,7 @@ export function unwrittenPlugin(project: Project, notes: string[]): Plugin {
         const missing = targets.find(isIgnored);
         if (!missing && !isPrisma) return null;
         if (await this.resolve(id, importer, { skipSelf: true }).catch(() => null)) return null;
-        if (isPrisma) return standIn(id, "Prisma's client", "Run: npx prisma generate");
+        if (isPrisma) return standIn(id, "Prisma's client", GENERATE_PRISMA);
         const { fix = "Run the script of your project that writes them." } = isRelative
           ? installing(id, project, path.dirname(importer))
           : {};
