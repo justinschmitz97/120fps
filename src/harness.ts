@@ -2,7 +2,9 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { contentOf, firstExisting, isFile, modulesAt, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
+import { exposing } from "./made-up-data.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
+import { jsonError } from "./program.js";
 import { mappedPaths } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
 import { NothingToMeasure, UserError, type BundleInput, type Import, type Overlay, type Project } from "./types.js";
@@ -64,10 +66,16 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
           queue.push({ id: next, ...(packageOf(id) ? origin : { importer: id, through: packageOf(next) ?? next }) });
       }
     },
-    transform: (code) =>
-      !showsPages && ROUTE_TABLE.test(code)
-        ? { code: code.replace(ROUTE_PAGE, "async () => ({ render: () => null })"), map: null }
-        : null,
+    transform(code, id) {
+      const broken =
+        /\.json$/.test(id) && !/^\s*(export|import|const|var|let|module)\b/.test(code) && jsonError(id, code);
+      if (broken) throw broken;
+      const exports = exposing(posix(id), input.data);
+      const isRouteTable = !showsPages && ROUTE_TABLE.test(code);
+      if (!exports && !isRouteTable) return null;
+      const shown = isRouteTable ? code.replace(ROUTE_PAGE, "async () => ({ render: () => null })") : code;
+      return { code: `${shown}\n${exports}`, map: null };
+    },
   };
 }
 
@@ -102,13 +110,15 @@ async function resolveForEntry(context: Rollup.PluginContext, id: string, { file
 async function resolveSource(find: Find, id: string, importer: string, { project, overlay }: BundleInput) {
   const origin = overlay?.origin(importer) ?? importer;
   if (origin !== importer && id.startsWith(".")) id = posix(path.resolve(path.dirname(origin), id));
-  // Some frameworks bring this alias along and only write it into a tsconfig they generate.
-  const folders = /^[@~]\//.test(id) ? ["src", "app", "."] : [];
   const isBare = /^[@\w]/.test(id);
+  const isAliased = /^[@~]\//.test(id);
+  // Frameworks may write this alias only into a tsconfig they generate, and webpack may look for packages in `app`.
+  const folders = isAliased || /^\w[\w-]*\//.test(id) ? ["src", "app", "."] : [];
   // The shims have something to say about server-only.
   const isOthers = importer.includes("node_modules") || /^(virtual:|server-only$)/.test(id) || !(isBare || overlay);
-  if (!folders.length && isOthers) return null;
-  for (const target of [id, ...folders.map((name) => path.join(project.root, name, id.slice(2)))]) {
+  if (!isAliased && isOthers) return null;
+  const inside = isAliased ? id.slice(2) : id;
+  for (const target of [id, ...folders.map((name) => path.join(project.root, name, inside))]) {
     const found = await find(target);
     if (found) return found;
   }

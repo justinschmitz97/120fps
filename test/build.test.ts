@@ -399,6 +399,12 @@ export default { plugins: [{ name: "routes", resolveId(id) {
     );
     const { reports, output } = await measure(root, "Card.jsx");
     expect(reports, output).toMatchObject([{ verdict: "pass" }]);
+    write(root, {
+      "node_modules/react-dom/index.js": `let calls = 0; module.exports = { ...require(${real("react-dom")}), unmountComponentAtNode() {}, render() { if (calls++ >= 3) throw new Error("no rows"); } };`,
+    });
+    // What a component throws comes out of render() there. The page without it was drawn and cleared before.
+    const broken = await measure(root, "Card.jsx");
+    expect(broken.reports, broken.output).toMatchObject([{ verdict: "error", error: { message: '"no rows"' } }]);
   });
 
   const COMPILER = {
@@ -448,6 +454,19 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         },
         "pass",
       ],
+      vueOptions: [
+        {
+          ...VUE,
+          "src/Card.js": `import { h, onMounted } from "vue";
+export default {
+  props: { title: { type: String, required: true } },
+  setup: (props) => onMounted(() => { if (!props.title) throw new Error("no title"); }),
+  render() { return h("p", this.title); },
+};
+`,
+        },
+        "pass",
+      ],
       noVueJsx: [
         {
           "package.json": manifest({ vue: "*" }, { packageManager: "yarn@4.9.1" }),
@@ -457,6 +476,59 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         expect.stringMatching(
           /^@vitejs\/plugin-vue-jsx is not installed; Vue needs it to compile Card\.jsx\. → Run: yarn add @vitejs\/plugin-vue-jsx/,
         ),
+      ],
+      hotReload: [{ ...react(), "src/Card.jsx": `if (module.hot) module.hot.accept();\n${PLAIN}` }, "pass"],
+      // React would take the page's own body for this one, and never stop.
+      layout: [
+        {
+          ...react(),
+          "src/Card.jsx": `export default () => <html lang="en"><body><input defaultValue="x" /></body></html>;\n`,
+        },
+        "pass",
+      ],
+      inlineScript: [
+        {
+          ...react(),
+          "src/Card.jsx": `import { useEffect } from "react";
+export default function Card() {
+  useEffect(() => window.setTheme("dark"), []);
+  return <><script dangerouslySetInnerHTML={{ __html: "window.setTheme = () => {};" }} /><p>Card</p></>;
+}
+`,
+        },
+        "pass",
+      ],
+      wxt: [
+        {
+          "package.json": manifest({ react: "*" }, { devDependencies: { wxt: "*" } }),
+          ...installed("wxt", "export const storage = { key: 'local' };", {
+            type: "module",
+            exports: { "./utils/storage": "./index.js" },
+          }),
+          "src/utils/label.ts": "export const label = (key: string) => key.length;\n",
+          "src/Card.tsx": `export default function Card() {
+  const [width] = useState(label(storage.key));
+  return <p>{width}</p>;
+}
+`,
+        },
+        "pass",
+      ],
+      plasmo: [
+        {
+          "package.json": manifest({ react: "*", plasmo: "*" }),
+          "assets/icon.txt": "icon",
+          "src/card.css": "p { color: red }\n",
+          "src/Card.tsx": card(
+            "[icon, text, css.trim().slice(0, 1)]",
+            ["aWNvbg==", "icon", "p"],
+            `// @ts-nocheck
+import icon from "data-base64:~assets/icon.txt";
+import text from "data-text:../assets/icon.txt";
+import css from "data-text:./card.css";`,
+          ),
+        },
+        "pass",
       ],
       jsxInJs: [
         {
@@ -652,11 +724,34 @@ export default { plugins: [{ name: "routes", resolveId(id) {
           expect.stringContaining("→ Restore packages/moved, its folder."),
         ],
         folderImport: [
-          { ...MISSING, "app/utils/a.js": "", "Card.jsx": missing("utils/a") },
+          {
+            ...MISSING,
+            "app/utils/a.js": `export const name = "a";\n`,
+            "Card.jsx": card("name", "a", `import { name } from "utils/a";`),
+          },
+          "pass",
+        ],
+        brokenJson: [
+          { ...MISSING, "data.json": `{\n  "a": 1,\n  "b" 2\n}\n`, "Card.jsx": missing("./data.json") },
           "error",
-          expect.stringContaining(
-            `→ Map your folder in tsconfig.json, under compilerOptions.paths: "utils/*": ["./app/utils/*"]`,
+          expect.stringMatching(/^Syntax error: .* at brokenJson\/data\.json:3 /),
+        ],
+        brokenManifest: [
+          { "package.json": `{\n  "dependencies": { "react": "*" }\n  "a": 1\n}\n`, "Card.jsx": PLAIN },
+          "error",
+          expect.stringMatching(/^Syntax error: .* at brokenManifest\/package\.json:3 /),
+        ],
+        otherFile: [
+          { ...MISSING, "utilities.js": "", "Card.jsx": missing("./utils") },
+          "error",
+          expect.stringMatching(
+            / at otherFile\/Card\.jsx:1 → The project folder has no such file, but utilities\.js\. /,
           ),
+        ],
+        folderFile: [
+          { ...MISSING, "app/utils/a.js": "", "Card.jsx": missing("utils/b") },
+          "error",
+          expect.stringContaining("→ app/utils has no such file. Correct the import"),
         ],
       },
       root,

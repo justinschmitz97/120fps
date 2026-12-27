@@ -29,6 +29,8 @@ export type Action = keyof Pick<Adapter, "render" | "update" | "unmount">;
 async function step(action: Action, scene = 0, size?: Size): Promise<void> {
   fps.left = undefined;
   const act = () => {
+    // Before React 18, what a component throws comes out of this call.
+    fps.isLate &&= action === "unmount";
     fps.adapter[action](scene, size);
     fps.isLate = action === "unmount";
   };

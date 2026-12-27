@@ -16,7 +16,11 @@ export function missingParent(message: string): { name?: string; asking?: string
   const [, part, parent] = message.match(needsParent) ?? [];
   // "Cannot destructure property 'data' of 'useSession(...)' as it is undefined"
   const [, hook, subject] = message.match(/\b(use([A-Z]\w*?)(?:Context)?)(?:\$\d+)?\(\.\.\.\)' as it is/) ?? [];
-  const name = message.match(/\b[A-Z]\w+Provider\b/)?.[0] ?? parent ?? (subject && `${subject}Provider`);
+  // "ProductProvider must be used inside <CartProvider>"
+  const [provider] = [parent, ...(message.match(/\b[A-Z]\w+Provider\b/g) ?? [])].filter(
+    (one) => one && isProvider(one),
+  );
+  const name = provider ?? parent ?? (subject && `${subject}Provider`);
   return { name, asking: part ?? hook };
 }
 

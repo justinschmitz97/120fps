@@ -4,12 +4,21 @@ import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { argument, COMMAND } from "./command.js";
 import { adviseAlternative } from "./entry.js";
-import { contentOf, pathIn, sourceFiles } from "./files.js";
+import { captured, contentOf, pathIn, sourceFiles } from "./files.js";
+import { packageDirectory, packageNameOf } from "./packages.js";
 import { elsewhere, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
-import { explainError } from "./provider-advice.js";
+import { explainError, importError } from "./provider-advice.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
-import { NothingToMeasure, UserError, type BundleInput, type Location, type Project, type Report } from "./types.js";
+import {
+  ENDLESS_LOOP,
+  NothingToMeasure,
+  UserError,
+  type BundleInput,
+  type Location,
+  type Project,
+  type Report,
+} from "./types.js";
 
 export type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 
@@ -46,6 +55,8 @@ export function forServer({ input, stage, error }: Attempt, hasLoaded: boolean):
   const umi = "@umijs/max" in input.project.dependencies ? ", and only the build of Umi replaces @umijs/max" : "";
   if (serverFile && reason.test(error.message))
     return onlyOnServer(input, `${path.basename(serverFile)} needs Node.js (${error.message})${umi}`);
+  if (/__(dir|file)name is not defined|\b(cookies|headers|draftMode)\(\.\.\.\)/.test(error.message))
+    return onlyOnServer(input, `It runs on the server (${error.message})`);
   if (/async Client Component/.test(error.message))
     return onlyOnServer(input, "It waits for an async component or a promise like that of cookies()");
 }
@@ -54,6 +65,8 @@ export function explainFailure(attempt: Attempt, emptyInApp?: NothingToMeasure):
   const { input, error, at } = attempt;
   if (!error) return explainEmpty(attempt);
   if (emptyInApp) return emptyInApp;
+  const missing = importError(error.message, input, at);
+  if (missing) return missing;
   const isOfSetup = at && input.setup && path.resolve(at.file) === path.resolve(input.setup);
   const fix = isOfSetup
     ? `${path.basename(at.file)} itself throws this: fix line ${at.line} there.`
@@ -61,12 +74,18 @@ export function explainFailure(attempt: Attempt, emptyInApp?: NothingToMeasure):
   return new UserError(error.message, { kind: "render", at, fix });
 }
 
-const madeUpNames = ({ made }: Attempt) => made.props.slice(0, 6).map(([name]) => name);
-const valuesOf = (attempt: Attempt) => {
+const madeUpNames = ({ made }: Pick<Attempt, "made">) => made.props.slice(0, 6).map(([name]) => name);
+const valuesOf = (attempt: Pick<Attempt, "made">) => {
   const names = madeUpNames(attempt).join(", ");
   return names && `made-up values for ${names}`;
 };
-const initOf = ({ report }: Attempt) => `${COMMAND} ${report.file} --init`;
+const initOf = ({ report }: Pick<Attempt, "report">) => `${COMMAND} ${report.file} --init`;
+
+/** For a scene that never ends. */
+export function hangAdvice(attempt: Pick<Attempt, "input" | "made" | "report">): string {
+  const values = !attempt.input.sidecar && valuesOf(attempt);
+  return values ? `${ENDLESS_LOOP} Or give it real props instead of ${values}: ${initOf(attempt)}` : ENDLESS_LOOP;
+}
 
 /** Hooks that bring something from outside: a context, a store, data. */
 const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/g;
@@ -104,16 +123,30 @@ function adviseProps(attempt: Attempt, message: string): string {
   if (/^It .* by itself, so/.test(message))
     return `Without the state that line checks, like a signed-in user, it does the same for everybody. ${setUp}`;
   if (input.sidecar) return `Check the props in ${path.basename(input.sidecar)}.`;
+  // With none of the props near the failing line, other values for them would change nothing.
+  const names = ["props", ...made.props.map(([name]) => name)].join("|");
+  const near = at && contentOf(at.file)?.split("\n", at.line).slice(-5).join("\n");
+  const isPropNear = near === undefined || new RegExp(`\\b(${names})\\b`).test(near);
+  const given = !isPropNear && /undefined|null|is not /.test(message) && ownImportIn(near, at?.file ?? "");
+  if (given) return `No prop is used there. Check whether ${given} holds what line ${at?.line} expects.`;
   if (!made.props.length) {
     const hooks = outerHooks(attempt);
     return `It takes no props, so this comes from its own code or ${hooks ? `from what ${hooks} gives it. ${setUp}` : "a package it imports."}`;
   }
-  // With none of the props near the failing line, other values for them would change nothing.
-  const names = ["props", ...made.props.map(([name]) => name)].join("|");
-  const near = at && contentOf(at.file)?.split("\n", at.line).slice(-5).join("\n");
-  if (near !== undefined && !new RegExp(`\\b(${names})\\b`).test(near))
-    return `No prop is used there, so the value comes from a module, a context or a store. ${setUp}`;
+  if (!isPropNear) return `No prop is used there, so the value comes from a module, a context or a store. ${setUp}`;
   return `Give it real props instead of ${valuesOf(attempt)}: ${initOf(attempt)}`;
+}
+
+/** The data of the project's own that these lines take from another module, like `routes of "routes.js"`. */
+function ownImportIn(lines: string, file: string): string | undefined {
+  const imports = nodesIn(parseText(file, readFileSync(file, "utf8")), ts.isImportDeclaration);
+  for (const { importClause, moduleSpecifier } of imports) {
+    const { text } = moduleSpecifier as ts.StringLiteral;
+    const [name] = captured(importClause?.getText() ?? "", /\b([a-z]\w*)\b/g).filter((one) =>
+      new RegExp(`\\b${one}\\??[.[]`).test(lines),
+    );
+    if (name && !packageDirectory(packageNameOf(text), path.dirname(file))) return `${name} of "${text}"`;
+  }
 }
 
 const LEADS_AWAY = /^(<Navigate\b|([\w$]+\??\.)*\$?(redirect|navigate(To)?|router\??\.(push|replace))\()/;

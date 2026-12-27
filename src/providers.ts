@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { captured, filesIn, nearest, posix, sourceFiles } from "./files.js";
+import { captured, filesIn, nearest, pathIn, posix, sourceFiles } from "./files.js";
+import { loaderData } from "./made-up-data.js";
 import { packageDirectory } from "./packages.js";
 import { routeOf } from "./shims.js";
 import type { BundleInput, Project, Provider } from "./types.js";
@@ -11,15 +12,21 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
   ...["react-router-dom", "react-router"].map((name) => ({
     when: /may be used only in the context of a <Router>|within a data router|Cannot destructure property 'basename'|\buse(Route)?LoaderData\b/,
     imports: `import { createMemoryRouter as __router, RouterProvider as __Router } from "${name}";`,
-    // Every click that leads anywhere loads again.
-    wrap: `(node) => { const data = any("loader"); return React.createElement(__Router, { router: __router([{ id: "root", path: "*", loader: () => data, element: node }], { hydrationData: { loaderData: { root: data } } }) }); }`,
+    // Every click that leads anywhere loads again. Only the page's own loader is known by its types.
+    wrap: `(node) => { const [root, page] = [any("root"), LOADED]; const routes = [{ id: "root", loader: () => root, children: [{ id: "page", path: "*", loader: () => page, element: node }] }]; return React.createElement(__Router, { router: __router(routes, { hydrationData: { loaderData: { root, page } } }) }); }`,
   })),
   {
     // Hooks of TanStack Router want a route that matched.
     when: /Invariant failed|Could not find an active match/,
     imports: `import { createMemoryHistory as __pageHistory, createRootRoute as __pageRoot, createRoute as __pageRoute, createRouter as __pageRouter, RouterProvider as __PageRouter } from "@tanstack/react-router";`,
-    wrap: `(node) => { const root = __pageRoot(); const page = __pageRoute({ getParentRoute: () => root, path: PATH, loader: () => any("loader"), component: () => node }); return React.createElement(__PageRouter, { router: __pageRouter({ routeTree: root.addChildren([page]), history: __pageHistory({ initialEntries: [PATH.replace(/\\$\\w*/g, "1")] }) }) }); }`,
+    wrap: `(node) => { const root = __pageRoot(); const page = __pageRoute({ getParentRoute: () => root, path: PATH, loader: () => LOADED, component: () => node }); return React.createElement(__PageRouter, { router: __pageRouter({ routeTree: root.addChildren([page]), history: __pageHistory({ initialEntries: [PATH.replace(/\\$\\w*/g, "1")] }) }) }); }`,
     without: "your loader's data",
+  },
+  {
+    // Its tabs and stacks look for the file of the layout they are in.
+    when: /No filename found/,
+    imports: `import { ExpoRoot as __Expo } from "expo-router";`,
+    wrap: `(node) => { const context = (file) => ({ default: () => (file === "./_layout.tsx" ? node : null) }); return React.createElement(__Expo, { context: Object.assign(context, { keys: () => ROUTES }), location: "/" }); }`,
   },
   {
     when: /No QueryClient set/,
@@ -78,7 +85,12 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
   },
 ];
 
-const silent = (imports: string, wrap: string): Provider => ({ from: "", imports, wrap });
+const expoRoutes = (root: string) =>
+  filesIn(root, "{,src/}app/**/*.{tsx,jsx,js}")
+    .map((file) => `./${pathIn(root, file).replace(/^(src\/)?app\//, "")}`)
+    .filter((file) => !/_layout\.|\+(html|api)\b/.test(file));
+
+export const silent = (imports: string, wrap: string): Provider => ({ from: "", imports, wrap });
 
 const TANSTACK_ROUTER = silent(
   `import { createRootRoute as __root, createRouter as __createRouter, createMemoryHistory as __history, RouterContextProvider as __RouterContext } from "@tanstack/react-router"; const __tanstack = Object.assign(__createRouter({ routeTree: __root(), history: __history() }), { navigate: async () => {} });`,
@@ -112,9 +124,10 @@ const QUASAR = silent(
   `(app) => app.use(__Quasar, { components: __parts, directives: __parts, plugins: __parts })`,
 );
 
+/** With what the layout has around a page, so that a part of it renders alone. */
 const DOCUSAURUS = silent(
-  `import { MemoryRouter as __MemoryRouter } from "@generated/router";`,
-  `(node) => React.createElement(__MemoryRouter, null, node)`,
+  `import { MemoryRouter as __MemoryRouter } from "@generated/router"; import { HelmetProvider as __Helmet } from "@generated/helmet"; import { RouteContextProvider as __Route } from "@docusaurus/core/lib/client/routeContext"; import __Theme from "@theme/ThemeProvider"; import __Layout from "@theme/Layout/Provider"; const __route = { plugin: { name: "native", id: "default" } };`,
+  `(node) => [__Layout, [__Route, { value: __route }], __Theme, __MemoryRouter, __Helmet].reduce((child, part) => React.createElement(...[part].flat(), ...(Array.isArray(part) ? [] : [null]), child), node)`,
 );
 
 const TEXT_FILES = "{,src/,app/,public/,i18n/,src/i18n/}{locales,messages,lang,translations}/en{,-US}{.json,/*.json}";
@@ -153,20 +166,21 @@ export const shellId = (file: string) =>
   posix(file.endsWith(".vue") ? path.join(path.dirname(file), "120fps-shell.vue") : `${file}?120fps-shell`);
 
 /** With the app's own ones, the entry's outermost, and those Vue does without when missing, so that no error asks for them. */
-export function allProviders({ file, project, setup, shell, providers }: BundleInput): Provider[] {
+export function allProviders({ file, project, setup, shell, providers, data = [] }: BundleInput): Provider[] {
   const shells = [...(shell?.keys() ?? [])].map((file, index) =>
     file.endsWith(".vue")
       ? silent(`import shell${index} from ${JSON.stringify(shellId(file))};`, `(app, around) => around(shell${index})`)
       : silent(`import { __wrap as shell${index} } from ${JSON.stringify(shellId(file))};`, `shell${index}`),
   );
-  if (project.framework !== "vue") return [...providers, ...shells];
+  if (project.framework !== "vue") return [...providers, ...shells, ...data];
   // Last, so that the setup file wins over the app.
   if (setup) shells.push(silent("", "(app) => setup.install?.(app)"));
   const { dependencies, root } = project;
-  if ("nuxt" in dependencies) return [...shells, ...providers, NUXT];
+  if ("nuxt" in dependencies) return [...shells, ...providers, ...data, NUXT];
   return [
     ...shells,
     ...providers,
+    ...data,
     ...(nearest(root, ["node_modules/vue-router"], project) ? [vueRouter(project, file)] : []),
     ...("@quasar/app-vite" in dependencies ? [QUASAR] : []),
   ];
@@ -183,8 +197,14 @@ export function addKnownProvider(message: string, { project, file, providers }: 
     const texts = known.wrap.includes("TEXTS") ? defaultTexts(project.root) : undefined;
     // TanStack Router: the route that the component names, else the front page.
     const [, route = "/"] = readFileSync(file, "utf8").match(/(?:getRouteApi\(|\bfrom:\s*)["'](\/[^"']*)/) ?? [];
+    const values: Record<string, () => string> = {
+      TEXTS: () => JSON.stringify(texts ?? {}),
+      PATH: () => JSON.stringify(route),
+      ROUTES: () => JSON.stringify(["./_layout.tsx", ...expoRoutes(project.root)]),
+      LOADED: () => loaderData(file, project) ?? 'any("loader")',
+    };
     // In one go, since a text of the app may hold such a word, too.
-    const wrap = known.wrap.replace(/TEXTS|PATH/g, (word) => JSON.stringify(word === "PATH" ? route : (texts ?? {})));
+    const wrap = known.wrap.replace(/TEXTS|PATH|ROUTES|LOADED/g, (word) => values[word]?.() ?? word);
     const without = /LoaderData/.test(message) ? "your loader's data" : texts ? undefined : known.without;
     return [{ ...known, from, wrap, without }, ...others];
   }

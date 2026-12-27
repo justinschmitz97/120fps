@@ -98,6 +98,7 @@
   `.css` also from `.scss`
   - folder without `index` is no source
 - `@/` + `~/` without config: `src/`, `app/`, root
+- `folder/file` that nothing resolves: looked up there too
 - missing package that `node_modules` code requires: throws when required
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
@@ -111,6 +112,7 @@
   - never `add` for a package or folder of the repository: names it, says to
     list, restore or map it
   - tsconfig `paths` to a missing file: names the target
+  - missing file in a folder of the project: names folder and closest file
 
 ## stand-ins
 
@@ -127,7 +129,14 @@
   open unless stubbed
 - `astro:actions`, `astro:transitions/client`: do nothing, with note
 - Docusaurus: `@site/*`, `@theme/*` (`src/theme`, then theme-classic),
-  `@docusaurus/*`, own config; no page context, so whole pages fail
+  `@docusaurus/*`, own config, `static/`
+  - navbar without links to docs, with note
+- `<html>` + `<body>` in JSX: a `<div>`; what they carry goes on the page's own
+- inline `<script>` that React writes: runs once, as if server had sent it
+- `module.hot`: undefined
+- WXT: `storage`, `useAppConfig`, names of React | Vue, exports of
+  `components`, `composables`, `hooks`, `utils` need no import
+- Plasmo: `data-base64:`, `data-text:`, also with `~` for the root
 - `window.docusaurus`, `chrome` + `browser` (extension packages), names of
   `exposeInMainWorld` (Electron), Tauri's internals: one object that
   answers nothing, with note
@@ -220,7 +229,7 @@
   - library named in error:
     - React Router (made-up loader data), TanStack Query, next-auth (made-up
       user), React Hook Form, react-admin (no records), LiveKit (not
-      connected), nuqs
+      connected), nuqs, Expo Router (names of files in `app/`)
     - TanStack Router hook without a match: route the component names, loader
       data made up
     - next-intl, react-intl, vue-i18n (also `$t` missing): texts of
@@ -236,7 +245,7 @@
   - Vue: component named by "must be used within X", open: project's
     `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
 - React, always, without note:
-  - TanStack Router, Docusaurus' router
+  - TanStack Router; Docusaurus' router, route, theme and layout providers
   - next-i18next with the English texts, if `i18next` + `react-i18next`
     resolve from root
 - Vue, always, without note:
@@ -251,9 +260,28 @@
 - mounted once and kept; provider cost not measured
 - note names additions and what they lack
 
+## made-up data
+
+- when: nothing shows, only a loading state, login or empty message does, or a
+  Pinia store holds an empty list
+  - not with setup file or sidecar; kept only if more elements show
+- each with a note
+  - TanStack Query: every query has data from the start
+  - GET by `fetch` | `XMLHttpRequest`, path without file extension: JSON
+    - others stay unanswered
+  - React contexts the component reads, ≤ 3 hooks deep: fields of the type that
+    nothing sets; also contexts their module keeps to itself
+  - Redux: what `useSelector` reads and state does not hold; not `*error*`
+  - Pinia: empty lists
+- step that throws with it: note, number not usable, no finding
+- data of a route's `loader` | `clientLoader`: by its return type, in
+  `useLoaderData` and prop `loaderData`
+
 ## errors
 
 - `file:line` in project and next step, where known
+- broken JSON, also `package.json`: line of the mistake
+- `undefined` that is an import the module does not export: names both
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
   - `useLoaderData`: setup with a router whose loader returns real data
@@ -265,7 +293,8 @@
     - only if called while mounting, not by a handler
 - component Nuxt does not know: `npx nuxi prepare`
 - `X is not defined`: set `globalThis.X` in the setup file
-- invalid element type: names the import that does not exist
-- no prop near the failing line: advises the setup file, not props
+- `cookies()`, `headers()`, `__dirname`: `skip`, runs on the server
+- no prop near the failing line: names the project's data used there, else
+  advises the setup file, not props
 - missing package, missing React or Vue 3, missing `extends` of tsconfig:
   named as such

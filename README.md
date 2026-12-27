@@ -71,7 +71,8 @@ jobs:
 Any other CI works the same with git, Node ≥ 22.12 and the full history
 (GitLab: `GIT_DEPTH: 0`): install, then `npx 120fps --vs origin/<target>`.
 
-pnpm: run `pnpm add -D 120fps` once and change:
+pnpm: run `pnpm add -D 120fps` once (`-Dw` in the root of a workspace) and
+change:
 
 ```yaml
       - uses: pnpm/action-setup@v6 # before setup-node; needs packageManager

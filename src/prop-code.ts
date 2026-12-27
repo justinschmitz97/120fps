@@ -36,10 +36,10 @@ export class PropCode {
     return !isList || /^(\(\) => )?\(?\[\s*[^\]\s]/.test(fallback);
   }
 
-  /** `error ? <Alert /> : <Table />`, `if (notice) return <p>…`: with it the component shows something else. */
+  /** `error ? <Alert /> : <Table />`, `if (notice) return <p>…`, `children ?? <Months />`: with it the component shows something else. */
   hidesTheRest(name: string): boolean {
     const local = `(?<![\\w.])(?:props\\.)?${this.localName(name)}`;
-    return new RegExp(`\\bif \\(${local}\\)\\s*\\{?\\s*return\\b|${local} \\?\\s*\\(?\\s*<`).test(this.body);
+    return new RegExp(`\\bif \\(${local}\\)\\s*\\{?\\s*return\\b|${local} \\?\\??\\s*\\(?\\s*<`).test(this.body);
   }
 
   /** The names a component without prop types reads: `props.title` and `const { title } = props`. */
@@ -73,7 +73,7 @@ export class PropCode {
 }
 
 /** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */
-function comparedLiterals(body: string): string {
+export function comparedLiterals(body: string): string {
   // `roles.includes("admin")` looks for it too; only a plural, since `url.includes("youtube")` is no whole value.
   const looksFor = /(?<!typeof )(?<![\w.])(?:\w+\??\.)*(\w+)(?:\s*===?\s*|(?<=s)\??\.includes\()["']([^"'\n]*)["']/g;
   const found = [...body.matchAll(looksFor)].map(([, name = "", value = ""]) => ({ name, value }));

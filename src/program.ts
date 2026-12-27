@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts = require("typescript");
+import { posix } from "./files.js";
 import { parseTsconfig } from "./project.js";
 import { UserError, type Overlay, type Project } from "./types.js";
 import { virtualScript } from "./vue-sfc.js";
@@ -17,6 +18,20 @@ export function syntaxError(file: string, { messageText, start, file: source }: 
   });
 }
 
+/** Names the line, which neither Node.js nor the bundler always does. */
+export function jsonError(file: string, text: string): UserError | undefined {
+  try {
+    JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (cause) {
+    const { message } = cause as Error;
+    const { error } = ts.readConfigFile(posix(file), () => text);
+    if (error?.file) return syntaxError(file, error);
+    // TypeScript allows comments and a last comma.
+    const [, line = 1] = message.match(/\(line (\d+)/) ?? [];
+    return new UserError(`Syntax error: ${message}`, { kind: "build", at: { file, line: Number(line) } });
+  }
+}
+
 /** Reads only what can decide the props of `entry`, which stands for the script of `vueFile` if there is one. */
 export function createProgram(entry: string, project: Project, overlay?: Overlay, vueFile?: string): ts.Program {
   const options = compilerOptions(vueFile ?? entry, project);
@@ -25,7 +40,7 @@ export function createProgram(entry: string, project: Project, overlay?: Overlay
   const cache = ts.createModuleResolutionCache(project.root, host.getCanonicalFileName, options);
   const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
   // Made up front, since TypeScript keeps quiet about a file it cannot read.
-  const script = vueFile && virtualScript(read(vueFile) ?? "", project.root);
+  const script = vueFile && virtualScript(vueFile, read(vueFile) ?? "", project.root);
   host.readFile = (name) => (script && name === entry ? script : read(name));
   host.fileExists = (name) => name === entry || fileExists(name);
   host.jsDocParsingMode = ts.JSDocParsingMode.ParseNone;

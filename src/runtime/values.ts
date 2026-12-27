@@ -2,7 +2,7 @@
 const LIST =
   /(items|options|data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
 const TEXT =
-  /^(name|title|label|text|value|content|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
+  /^(name|title|label|text|value|content|body|bio|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
 const NUMBER =
   /(count|total|price|amount|balance|quantity|qty|index|size|progress|percent|score|rating|average|(percent|us|cover|(?<![a-z]))age|width|height|length|page|pages|step|max|min|duration|delay)$/i;
 const DATE_WORD =
@@ -18,7 +18,7 @@ export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQAB
 const FLAG =
   /^(is|has|can|should|show|hide)[A-Z]|^(disabled|loading|active|checked|selected|open|error|completed|done)$/;
 /** Calls the harness, React and Vue make to find out what an object is. */
-const PROBED =
+export const PROBED =
   /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
 
 export function looksLikeDate(name: string): boolean {

@@ -5,18 +5,34 @@ import { pathIn, posix } from "./files.js";
 import { contextAt, hookAt, missingParent, parentInReach } from "./missing-provider.js";
 import { compilerOptions } from "./program.js";
 import { setupPlace } from "./project.js";
-import type { BundleInput, Location, Project } from "./types.js";
+import { UserError, type BundleInput, type Location, type Project } from "./types.js";
 
 /** A default import of a named export, or the other way round, is undefined once it runs. */
-function brokenImport(file: string, project: Project): string | undefined {
-  const program = ts.createProgram([file], compilerOptions(file, project));
+function brokenImport(file: string, project: Project, failing = ""): UserError | undefined {
+  const program = ts.createProgram([file], { ...compilerOptions(file, project), checkJs: true });
+  const tree = program.getSourceFile(file);
+  const nameAt = ({ start = 0, length = 0 }: ts.Diagnostic) => tree?.text.slice(start, start + length) ?? "";
   const found = program
-    .getSemanticDiagnostics(program.getSourceFile(file))
-    .find(({ code }) => [1192, 2305, 2613, 2614, 2724].includes(code));
-  if (!found?.file) return;
-  const { line } = found.file.getLineAndCharacterOfPosition(found.start ?? 0);
-  const said = ts.flattenDiagnosticMessageText(found.messageText, " ");
-  return `Line ${line + 1} imports something that is not there. ${said.replaceAll(`${posix(path.dirname(file))}/`, "./")}`;
+    .getSemanticDiagnostics(tree)
+    .filter(({ code }) => [1192, 2305, 2613, 2614, 2724].includes(code))
+    .find((one) => !failing || new RegExp(`(?<![\\w.])${nameAt(one)}\\b`).test(failing));
+  if (!found) return;
+  const said = ts.flattenDiagnosticMessageText(found.messageText, " ").replace(/[^.?]$/, "$&.");
+  return new UserError(`${said.replaceAll(`${posix(path.dirname(file))}/`, "./")}`, {
+    kind: "build",
+    at: { file, line: ts.getLineAndCharacterOfPosition(tree as ts.SourceFile, found.start ?? 0).line + 1 },
+    fix: "Correct the import, or export it there.",
+  });
+}
+
+/** What the page only knows as undefined, named where it is imported. */
+export function importError(message: string, { file, project }: BundleInput, at?: Location): UserError | undefined {
+  if (/Element type is invalid/.test(message)) return brokenImport(file, project);
+  if (!at || !/undefined|is not (a function|a constructor|iterable|defined)/.test(message)) return;
+  const [, name = ""] = message.match(/(\w+)(?:\.\w+)* is not /) ?? [];
+  const line = readFileSync(at.file, "utf8").split("\n")[at.line - 1] ?? "";
+  // The page may have the line of the import where the name is used.
+  return brokenImport(at.file, project, `${name} ${/^import\b/.test(line) ? "" : line}`);
 }
 
 const MISSING_PROVIDER =
@@ -32,7 +48,7 @@ export function explainError(message: string, input: BundleInput, at?: Location)
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
     return `It reads the data of its route's loader. ${where} with a router around the children whose loader returns real data.`;
   if (/Element type is invalid/.test(message))
-    return brokenImport(input.file, project) ?? "One of the components it renders is undefined. Check its imports.";
+    return "One of the components it renders is undefined. Check its imports.";
   const [, undefinedName] = message.match(/^"?(\w+) is not defined"?$/) ?? [];
   if (undefinedName) {
     const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
