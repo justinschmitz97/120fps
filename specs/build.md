@@ -235,6 +235,8 @@
 ## providers
 
 - `120fps.setup.tsx`, nearest to component, up to workspace root
+  - loaded before the component's module, so it can set what that reads while
+    it loads
   - messages name `120fps.setup.ts` in Vue projects
 - providers around root in app's entry file, with values
   - `NextIntlClientProvider` without `locale`: left out, made-up one if needed
