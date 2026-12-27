@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
 import { field } from "./angular-props.js";
-import { captured, contentOf, nearest, posix, sourceFiles } from "./files.js";
+import { captured, contentOf, isFile, nearest, posix, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project } from "./types.js";
@@ -13,6 +13,7 @@ export interface AngularApp {
   /** Where the paths in it start. */
   base: string;
   folder: string;
+  sourceRoot: string;
   /** Of its production build. */
   options: Record<string, any>;
 }
@@ -26,16 +27,33 @@ export function angularApp(folder: string, workspace: string): AngularApp | unde
   const projects: [folder: string, project: any][] = config
     ? Object.values<any>(readJson(config).projects ?? {}).map((one) => [path.join(base, one.root ?? ""), one])
     : sourceFiles("**/project.json", workspace).map((file) => [path.dirname(file), readJson(file)]);
-  const apps = projects.flatMap(([root, { projectType, architect, targets }]) => {
-    const { options, configurations } = (architect ?? targets)?.build ?? {};
-    const isApp = projectType === "application" && options?.tsConfig;
-    return isApp ? [{ base, folder: root, options: { ...options, ...configurations?.production } }] : [];
-  });
+  const apps = projects.flatMap(
+    ([root, { projectType, architect, targets, sourceRoot = path.join(path.relative(base, root), "src") }]) => {
+      const { options, configurations } = (architect ?? targets)?.build ?? {};
+      const isApp = projectType === "application" && options?.tsConfig;
+      return isApp ? [{ base, folder: root, sourceRoot, options: { ...options, ...configurations?.production } }] : [];
+    },
+  );
   const folders = projects.map(([root]) => root).sort((a, b) => b.length - a.length);
   const appIn = (root?: string) => apps.find((app) => app.folder === root);
   const own = folders.find((root) => isInside(root, folder));
   const isShared = own && !appIn(own) && apps.length > 1;
   return appIn(isShared ? userOf(own, folders, base, (root) => !!appIn(root)) : own) ?? apps[0];
+}
+
+/** The file behind an address, as `assets` lists it. */
+export function assetsOf({ base, sourceRoot, options }: AngularApp): (address: string) => string | undefined {
+  const listed: (string | { input: string; output?: string })[] = options.assets ?? [];
+  const places = listed.map((one) =>
+    typeof one === "string"
+      ? { from: one, to: path.relative(sourceRoot, one) }
+      : { from: one.input, to: one.output ?? "" },
+  );
+  return (address) =>
+    places
+      .map(({ from, to }) => ({ from, rest: path.relative(path.join("/", to), path.normalize(address)) }))
+      .flatMap(({ from, rest }) => (rest.startsWith("..") ? [] : path.join(base, from, rest)))
+      .find(isFile);
 }
 
 /** From library to library, by the names that the workspace gives them, until an app imports one. */

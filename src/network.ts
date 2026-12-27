@@ -67,7 +67,7 @@ export class Network {
       return route.fulfill({ contentType: "text/html", body: this.bundle.html, headers });
     }
     const name = unescape(pathname);
-    const file = path.join(this.bundle.publicDir, name);
+    const file = this.bundle.fileAt(name);
     const asset = isOwn && (this.bundle.assets.get(name) ?? (isFile(file) && readFileSync(file)));
     if (asset) {
       const contentType = CONTENT_TYPES[path.extname(pathname)] ?? "application/octet-stream";

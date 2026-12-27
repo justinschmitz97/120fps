@@ -191,8 +191,11 @@ export const orders: Routes = [{ path: "orders/:id", component: Card }];
     const { build } = config.projects.shop.architect;
     build.options.browser = "src/main.browser.ts";
     build.defaultConfiguration = "";
+    build.options.assets = ["src/assets", { glob: "**/*", input: "pictures", output: "/img/" }];
     const root = project({
       "angular.json": JSON.stringify(config),
+      "src/assets/langs/en.json": `{ "title": "Corner shop" }`,
+      "pictures/shop.svg": `<svg xmlns="http://www.w3.org/2000/svg" />`,
       "src/main.ts": "",
       "src/main.browser.ts": `import type { ApplicationConfig } from "@angular/core";
 import { bootstrapApplication } from "@angular/platform-browser";
@@ -200,12 +203,20 @@ import { App } from "./app/app";
 bootstrapApplication(App, { providers: [{ provide: "shop", useValue: "corner" }] } as ApplicationConfig);
 `,
     });
-    await passAll(root, {
+    const reports = await passAll(root, {
       "src/app/Card.ts": sees(`[this.shop, environment.name]`, ["corner", "production"], {
         imports: `import { environment } from "../environment";`,
         members: `shop = inject("shop" as never);`,
       }),
+      "src/app/Title.ts": card({
+        template: `@if (texts(); as all) {<h1>{{ all.title }}</h1><img src="img/shop.svg" alt="" />}`,
+        members: `texts = signal<{ title: string } | undefined>(undefined);
+  constructor() {
+    void fetch("assets/langs/en.json").then(async (answer) => this.texts.set(await answer.json()));
+  }`,
+      }),
     });
+    expect(reports["src/app/Title.ts"]!.notes).toEqual(["Wrapped in providers from src/main.browser.ts."]);
   });
 
   it("leaves a component of another framework in the same workspace alone", { timeout: 300_000 }, async () => {

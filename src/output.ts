@@ -13,7 +13,7 @@ export function assemble(
   { file, project, overlay }: BundleInput,
   reachable: Reachable,
   notes: string[],
-  publicDir: string,
+  fileAt: Bundle["fileAt"],
 ): Bundle {
   const { assets, chunks } = filesOf(output, { file, project });
   const sheets = [...assets.keys()].flatMap((name) =>
@@ -22,7 +22,7 @@ export function assemble(
   const isOwn = (id: string) => path.isAbsolute(id) && !packageOf(id);
   return {
     assets,
-    publicDir,
+    fileAt,
     packages: weigh(output, reachable),
     notes,
     serverFile: [...reachable].find(([id]) => id.includes("__vite-browser-external"))?.[1].importer,

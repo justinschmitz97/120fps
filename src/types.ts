@@ -185,7 +185,8 @@ export interface Provider {
 export interface Bundle {
   assets: Map<string, string | Uint8Array>;
   html: string;
-  publicDir: string;
+  /** Where the file behind an address would be. */
+  fileAt(address: string): string;
   /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
   packages: Map<string, { bytes: number; through: string }>;
   /** The project's files among it, the measured one first. */

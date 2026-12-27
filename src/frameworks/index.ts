@@ -53,6 +53,8 @@ export interface Framework extends Facts {
   shell?(file: AppFile, project: Project): string | undefined;
   /** The folder of the app that shows this file, where that is not the one with the package.json. */
   appRoot?(file: string, workspace: string): string | undefined;
+  /** What finds the file behind an address, where settings name more than one public folder. */
+  served?(project: Project): ((address: string) => string | undefined) | undefined;
   /** The file that starts the app, where a setting names it. */
   entry?(project: Project): string | undefined;
   /** Global styles that no import names. */

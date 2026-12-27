@@ -3,6 +3,7 @@ import {
   angularApp,
   angularShell,
   appOf,
+  assetsOf,
   entryOf,
   filesNamed,
   missingIn,
@@ -57,6 +58,10 @@ export const angular: Framework = {
     return [...routes, ...providers, ...shells, ...data, ...declaring(input, component)];
   },
   entry: entryOf,
+  served(project) {
+    const app = appOf(project);
+    return app && assetsOf(app);
+  },
   shell: angularShell,
   styles(project) {
     if (project.framework.id !== "angular") return [];

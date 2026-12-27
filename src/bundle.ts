@@ -110,7 +110,10 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     if (read.length)
       notes.push(`.env.development has another value for ${read.join(", ")}: measured as in production.`);
     const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");
-    return assemble(output, input, reachable, notes, path.resolve(project.appRoot, publicDir));
+    const served = project.framework.served?.(project);
+    const fileAt = (address: string) =>
+      served?.(address) ?? path.join(path.resolve(project.appRoot, publicDir), address);
+    return assemble(output, input, reachable, notes, fileAt);
   } catch (error) {
     if (!frame?.without) throw error;
     const built = await build({ ...input, frame: null }, notes);
