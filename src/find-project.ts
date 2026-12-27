@@ -68,7 +68,8 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   if (names.includes(jsx)) return whose(jsx);
   const amongImports = (found: string[]) => among(found.filter((name) => !SAYS_NOTHING.test(name) && !isAside(name)));
   const imported = amongImports(imports);
-  if (!imported.length && isScript && marked) return marked;
+  // It may show a part made with another.
+  if (isScript && marked && (!imported.length || imported.includes(marked))) return marked;
   // A type alone may come from the framework of another tool, so all that is installed is asked as well.
   const possible = new Set([...amongImports(types), ...among(Object.keys(dependencies))]);
   const [first, ...others] = imported.length ? imported : possible;

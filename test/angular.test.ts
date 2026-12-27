@@ -250,6 +250,7 @@ bootstrapApplication(App, { providers: [{ provide: "shop", useValue: "corner" }]
       "tsconfig.json": "{}",
       "src/styles.scss": "",
       "libs/docs.ts": `export const example = "@Component({ selector: 'x-card' })";\n`,
+      "libs/hint.ts": `import { signal } from "@angular/core";\n/**\n * @Component({ selector: "x-hint" })\n */\nexport const hint = signal("");\n`,
       "libs/Card.tsx": `export default function Card() {
   if ("Zone" in globalThis) throw new Error("patched");
   return <p>Card</p>;

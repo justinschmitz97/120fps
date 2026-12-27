@@ -34,7 +34,7 @@ export const SVELTE = {
 } satisfies Facts;
 
 export const ANGULAR = {
-  marks: /@angular\/core[^]*@Component\(/,
+  marks: /@angular\/core[^]*^[ \t]*@Component\(/m,
   core: /^(@angular\/(animations|common|compiler|core|forms|platform-browser(-dynamic)?|router)|zone\.js)$/,
 } satisfies Facts;
 

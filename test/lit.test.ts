@@ -196,11 +196,16 @@ const code = \`
 @customElement("x-mine")
 class Mine extends LitElement { render() { return null; } }\`;
 export default function Sample() { return <pre>{useState(code)[0]}</pre>; }`,
+      // Shows a part made with React inside.
+      "both.ts": `import { createElement } from "react";
+import { LitElement, html } from "lit";
+export class Both extends LitElement { part = createElement("i"); render() { return html\`<p>Both</p>\`; } }`,
       "styled.tsx": `import { css } from "lit";
 export const styles = css\`p { color: red }\`;
 export default function Styled() { return <p>Styled</p>; }`,
     });
     expect(await saidOf(root, ".")).toEqual({
+      "both.ts": ["Both"],
       "named.ts": ["Named"],
       "tagged.ts": ["Tagged"],
       "sample.js": ["sample"],
