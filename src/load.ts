@@ -9,9 +9,11 @@ import { madeUpEnv } from "./env.js";
 import { contentOf, posix, sourceFiles } from "./files.js";
 import { FAR_TOO_SLOW, MAX_NODES } from "./limits.js";
 import { locateStack } from "./locate.js";
+import { isProvider, ownProvider } from "./missing-provider.js";
 import { setupName } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
-import { addKnownProvider, explainError, isProvider, ownProvider } from "./providers.js";
+import { explainError } from "./provider-advice.js";
+import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
 import {

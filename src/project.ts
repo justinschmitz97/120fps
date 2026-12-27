@@ -26,14 +26,14 @@ export function findProject(file: string): Project {
   const packages = directories
     .slice(0, repository < 0 ? undefined : repository + 1)
     .filter((directory) => existsSync(path.join(directory, "package.json")));
-  if (!packages[0]) throw new UserError(`No package.json above ${file}. Run this on a component inside a project.`);
-  const manifest = readPackage(packages[0]);
-  const workspace = packages.at(-1)!;
+  const [nearestPackage, workspace = nearestPackage] = [packages[0], packages.at(-1)];
+  if (!nearestPackage || !workspace)
+    throw new UserError(`No package.json above ${file}. Run this on a component inside a project.`);
+  const manifest = readPackage(nearestPackage);
   const dependencies = { ...manifest.peerDependencies, ...manifest.devDependencies, ...manifest.dependencies };
   // An Nx app has a config, but shares the package.json at the top.
-  const root = path.dirname(
-    nearest(path.dirname(file), ["package.json", ...VITE_CONFIGS, ...NEXT_CONFIGS], { workspace })!,
-  );
+  const marks = ["package.json", ...VITE_CONFIGS, ...NEXT_CONFIGS];
+  const root = path.dirname(nearest(path.dirname(file), marks, { workspace }) ?? path.join(workspace, "package.json"));
   const library = libraryOf(file, dependencies);
   if (!/^(React|Preact|Vue)$/.test(library))
     throw new NothingToMeasure(
@@ -55,13 +55,13 @@ export function findProject(file: string): Project {
 
 function libraryOf(file: string, dependencies: Project["dependencies"]): string {
   const [, own] = file.match(/\.(vue|svelte|astro)$/) ?? [];
-  if (own) return own[0]!.toUpperCase() + own.slice(1);
+  if (own) return own.replace(/^./, (letter) => letter.toUpperCase());
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
   const [, imported] =
     source.match(/(?:\bfrom\s+["']|@jsxImportSource\s+)(react|vue|preact|solid-js|lit)(?![\w-])/) ?? [];
   // Through an alias, React's imports lead to Preact.
   if (imported === "react" && "preact" in dependencies && !("react" in dependencies)) return "Preact";
-  return LIBRARIES[imported ?? Object.keys(LIBRARIES).find((name) => name in dependencies) ?? "react"]!;
+  return LIBRARIES[imported ?? Object.keys(LIBRARIES).find((name) => name in dependencies) ?? ""] ?? "React";
 }
 
 /** The one to write in such a project; a plain `install` of Vue needs no JSX. */
@@ -73,17 +73,19 @@ export function findSetup(file: string, project: Project): string | undefined {
   return nearest(path.dirname(file), names, project);
 }
 
+export const nuxtConfig = (root: string) => firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
+
+/** Without listing the files it includes, which takes half a second for a whole project. */
+export const parseTsconfig = (file: string, config = ts.readConfigFile(file, ts.sys.readFile).config ?? {}) =>
+  ts.parseJsonConfigFileContent(config, { ...ts.sys, readDirectory: () => [] }, path.dirname(file));
+
 /** Where `paths` and `baseUrl` of the nearest tsconfig or jsconfig may point for this specifier. */
 export function mappedPaths(specifier: string, importer: string): string[] {
   const file = ["tsconfig.json", "jsconfig.json", "tsconfig.base.json"]
     .map((name) => ts.findConfigFile(path.dirname(importer), ts.sys.fileExists, name))
     .find(Boolean);
   if (!file) return [];
-  const { options } = ts.parseJsonConfigFileContent(
-    ts.readConfigFile(file, ts.sys.readFile).config ?? {},
-    { ...ts.sys, readDirectory: () => [] },
-    path.dirname(file),
-  );
+  const { options } = parseTsconfig(file);
   const base = options.baseUrl ?? String(options.pathsBasePath);
   const targets = Object.entries(options.paths ?? {}).flatMap(([pattern, paths]) => {
     const [prefix = "", suffix] = pattern.split("*");
@@ -96,7 +98,7 @@ export function mappedPaths(specifier: string, importer: string): string[] {
 }
 
 /** `Table.tsx` → `Table`; its other exports go by their own name, so `Table.tsx#Row` has `Row.stories.tsx`. */
-export function scenesName(file: string, exportName?: string): string {
+export function sidecarStem(file: string, exportName?: string): string {
   const { name } = path.parse(file);
   const plain = (text: string) => text.replace(/[\W_]/g, "").toLowerCase();
   return exportName && exportName !== "default" && plain(exportName) !== plain(name) ? exportName : name;
@@ -104,6 +106,6 @@ export function scenesName(file: string, exportName?: string): string {
 
 /** `Button.120fps.tsx` or `Button.stories.tsx` beside `Button.tsx`. */
 export function findSidecar(file: string, kind: "120fps" | "stories", exportName?: string): string | undefined {
-  const names = MODULE.map((ext) => `${scenesName(file, exportName)}.${kind}.${ext}`);
+  const names = MODULE.map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
   return firstExisting(path.dirname(file), names);
 }

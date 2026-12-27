@@ -1,9 +1,10 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { changesSince, mainBranch } from "./changes.js";
+import { changesSince } from "./changes.js";
 import { argument, COMMAND } from "./command.js";
 import { isBeside, isComponent } from "./component-files.js";
 import { filesIn, isFile, posix } from "./files.js";
+import { mainBranch } from "./git.js";
 import { UserError, type Overlay } from "./types.js";
 import { closest } from "./typos.js";
 

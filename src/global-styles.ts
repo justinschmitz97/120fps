@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ANY_SCRIPT, findEntry, findPreview, firstMatch, fromHtml, localImports } from "./entry.js";
-import { captured, firstExisting, foldersUpTo, posix } from "./files.js";
+import { captured, contentOf, foldersUpTo, posix } from "./files.js";
+import { nuxtConfig } from "./project.js";
 import type { Import, Project } from "./types.js";
 
 const SHEETS = [
@@ -22,8 +23,8 @@ export function findGlobalImports(project: Project, file: string): Import[] {
   const files = new Set(
     [shell.flatMap((one) => [one, ...localImports(one, project)]), findPreview(project) ?? []].flat(),
   );
-  const nuxt = firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
-  const [, css = ""] = (nuxt && readFileSync(nuxt, "utf8").match(/\bcss:\s*\[([^\]]*)\]/)) || [];
+  const nuxt = nuxtConfig(root) ?? "";
+  const [, css = ""] = contentOf(nuxt)?.match(/\bcss:\s*\[([^\]]*)\]/) ?? [];
   const loaded = [...files].flatMap(globalImports);
   // The layout and Storybook often load the same one, which resolves only from the layout.
   const isFirst = ({ specifier }: Import, index: number) =>
@@ -31,7 +32,7 @@ export function findGlobalImports(project: Project, file: string): Import[] {
   const asImport = (file: string) => ({ specifier: posix(file), importer: file });
   const found = [
     ...fromHtml(project, /<link[^>]+href=["']([^"']+\.(?:css|scss|sass|less))["']/g, ["", "public"]).map(asImport),
-    ...captured(css, /["']([^"'\s,]+)["']/g).map((specifier) => ({ specifier, importer: nuxt! })),
+    ...captured(css, /["']([^"'\s,]+)["']/g).map((specifier) => ({ specifier, importer: nuxt })),
     ...loaded.filter(isFirst),
   ];
   const sheet = firstMatch(appRoot, SHEETS) ?? firstMatch(root, SHEETS);
@@ -40,15 +41,13 @@ export function findGlobalImports(project: Project, file: string): Import[] {
 
 function globalImports(importer: string): Import[] {
   const source = readFileSync(importer, "utf8");
-  const specifiers = [...source.matchAll(/^\s*import\s+([\w$]+\s+from\s+)?["']([^"'?]+)(?:\?url)?["']/gm)].flatMap(
-    ([, binding, specifier]) => {
-      const isStyle =
-        /\.(css|scss|sass|less|styl)$|^@fontsource|\/css$/.test(specifier!) && !specifier!.includes(".module.");
-      // A component called locale-switcher is not a translation.
-      const isTranslation = binding ? /(^|\/)(i18n\/.*|(i18n|locales?|intl)(\.\w+)?)$/ : /\/(i18n|locales?|intl)/;
-      return isStyle || isTranslation.test(specifier!) ? [specifier!] : [];
-    },
-  );
+  const imports = source.matchAll(/^\s*import\s+([\w$]+\s+from\s+)?["']([^"'?]+)(?:\?url)?["']/gm);
+  const specifiers = [...imports].flatMap(([, binding, specifier = ""]) => {
+    const isStyle = /^(?!.*\.module\.)(.*\.(css|scss|sass|less|styl)$|@fontsource|.*\/css$)/.test(specifier);
+    // A component called locale-switcher is not a translation.
+    const isTranslation = binding ? /(^|\/)(i18n\/.*|(i18n|locales?|intl)(\.\w+)?)$/ : /\/(i18n|locales?|intl)/;
+    return isStyle || isTranslation.test(specifier) ? [specifier] : [];
+  });
   const blocks = importer.endsWith(".vue") ? captured(source, /<style([^>]*)>/g) : [];
   const styles = blocks.flatMap((attributes, index) => {
     if (/\b(scoped|module)\b/.test(attributes)) return [];

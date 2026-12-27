@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { linesOf } from "./changes.js";
 import { captured, isFile } from "./files.js";
+import { linesOf } from "./git.js";
 import { readPackage } from "./packages.js";
 
 export const STYLES = /\.(css|s[ac]ss|less)$/;

@@ -1,23 +1,13 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
 import { posix } from "./files.js";
+import { attempt, baseOf, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./project.js";
 import { UserError, type Overlay } from "./types.js";
-
-function git(...args: string[]): string {
-  return execFileSync("git", ["-c", "core.quotepath=off", ...args], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-    maxBuffer: 1 << 28,
-  });
-}
-
-export const linesOf = (top: string, ...args: string[]) => git("-C", top, ...args).match(/.+/g) ?? [];
 
 interface Changes {
   overlay: Overlay;
@@ -29,20 +19,6 @@ interface Changes {
   /** Changed files that both sides would take as they are now: packages, variables, config. */
   uncomparable: string[];
 }
-
-function attempt(...args: string[]): string | undefined {
-  try {
-    return git(...args).trim();
-  } catch {
-    // A ref or a repository that git does not know: the callers say which.
-    return;
-  }
-}
-
-/** A pull request checkout only has the remote branches. */
-const baseOf = (ref: string) => attempt("merge-base", ref, "HEAD") ?? attempt("merge-base", `origin/${ref}`, "HEAD");
-
-export const mainBranch = () => ["main", "master"].find(baseOf);
 
 /** Everything that differs from the point where this branch left `ref`, uncommitted and new files included. */
 export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {

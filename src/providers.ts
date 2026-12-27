@@ -1,14 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { targetOf } from "./component.js";
 import { captured, filesIn, nearest, posix, sourceFiles } from "./files.js";
-import { packageDirectory, packageEntry } from "./packages.js";
-import { compilerOptions } from "./program.js";
-import { setupName } from "./project.js";
-import { librariesOf, synthesizeProps } from "./props.js";
+import { packageDirectory } from "./packages.js";
 import { routeOf } from "./shims.js";
-import type { BundleInput, Location, Project, Provider } from "./types.js";
+import type { BundleInput, Project, Provider } from "./types.js";
 
 /** Providers that need nothing from the app, so they can be added without asking. */
 const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
@@ -83,14 +79,17 @@ const KNOWN: (Omit<Provider, "from"> & { when: RegExp })[] = [
 ];
 
 const silent = (imports: string, wrap: string): Provider => ({ from: "", imports, wrap });
+
 const TANSTACK_ROUTER = silent(
   `import { createRootRoute as __root, createRouter as __createRouter, createMemoryHistory as __history, RouterContextProvider as __RouterContext } from "@tanstack/react-router"; const __tanstack = Object.assign(__createRouter({ routeTree: __root(), history: __history() }), { navigate: async () => {} });`,
   `(node) => React.createElement(__RouterContext, { router: __tanstack }, node)`,
 );
+
 const NUXT = silent(
   `import * as __nuxt from "#app"; await __nuxt.addColors?.();`,
   `(app) => Object.assign(app.config.globalProperties, { $route: __nuxt.useRoute(), $router: __nuxt.useRouter(), $config: __nuxt.useRuntimeConfig(), $localePath: __nuxt.useLocalePath?.(), $colorMode: __nuxt.useState("color-mode").value })`,
 );
+
 /** A guard or an unknown route name must not fail a click that works in the app, so nobody goes anywhere. */
 const vueRouter = ({ root }: Project, file: string) => {
   // Without the parameters that the app's routes have, reading one of them fails.
@@ -106,6 +105,7 @@ const { resolve } = router; const stay = async () => {}; Object.assign(router, {
 const { currentRoute } = router; router.isReady().then(() => (currentRoute.value = { ...currentRoute.value, params: { ...${JSON.stringify(params)}, ...currentRoute.value.params } }), () => {}); }`,
   );
 };
+
 /** Quasar's CLI writes the entry file that does this, and a build step that finds the components. */
 const QUASAR = silent(
   `import * as __quasar from "quasar"; import "quasar/dist/quasar.css"; const { Quasar: __Quasar, ...__parts } = __quasar;`,
@@ -187,181 +187,4 @@ export function addKnownProvider(message: string, { project, file, providers }: 
     const without = /LoaderData/.test(message) ? "your loader's data" : texts ? undefined : known.without;
     return [{ ...known, from, wrap, without }, ...others];
   }
-}
-
-/** The provider or parent component that an error asks for, and the hook or part that needs it. */
-export function missingParent(message: string): { name?: string; asking?: string } {
-  // "useCart must be used inside CartProvider", "`MenuItem` must be used within `Menu`"
-  const needsParent =
-    /(\w+)\W+(?:component )?(?:must|should|can only) be \w+ (?:with)?in(?:side)? (?:an? |the )?\W*([A-Z]\w+)(?!\w|\.\w)/;
-  const [, part, parent] = message.match(needsParent) ?? [];
-  // "Cannot destructure property 'data' of 'useSession(...)' as it is undefined"
-  const [, hook, subject] = message.match(/\b(use([A-Z]\w*?)(?:Context)?)(?:\$\d+)?\(\.\.\.\)' as it is/) ?? [];
-  const name = message.match(/\b[A-Z]\w+Provider\b/)?.[0] ?? parent ?? (subject && `${subject}Provider`);
-  return { name, asking: part ?? hook };
-}
-
-/** The app has that parent at hand, and its props can be made up like any others. */
-export function ownProvider(message: string, input: BundleInput, at?: Location): Provider | undefined {
-  const { file, project, providers } = input;
-  if (project.framework === "vue") return vueParent(message, input);
-  // The hook that finds its context empty usually shares a module with the component that fills it.
-  const from = at && contextAt(message, at, project) ? at : undefined;
-  const { name = from && "Provider", asking = from && hookAt(from) } = missingParent(message);
-  if (!name) return;
-  const own =
-    (asking && parentInReach(name, asking, from?.file ?? file, project)) ||
-    (name !== "Provider" && exportedParent(name, project));
-  if (!own || providers.some((present) => present.from === own.name)) return;
-  const [exported, part] = own.name.split(".");
-  const props = (part ? [] : synthesizeProps(own.file, own.name, project).props)
-    .filter(([key, value]) => key !== "children" && !librariesOf(value).length)
-    .map(([key, value]) => `${JSON.stringify(key)}: ${value}`);
-  // A closed menu or dialog would leave its parts out.
-  if (!isProvider(own.name)) props.unshift('"open": true');
-  return {
-    from: own.name,
-    imports: `import { ${exported} as __${exported} } from ${JSON.stringify(own.from)};`,
-    wrap: `(node) => React.createElement(__${own.name}, { ${props.join(", ")} }, node)`,
-  };
-}
-
-export const isProvider = (name: string) => /Provider$/.test(name);
-
-/** The parent in the module that the part comes from; a project's DropdownMenuItem says MenuItem and belongs to its DropdownMenu. */
-function parentInReach(parent: string, part: string, file: string, project: Project) {
-  const program = ts.createProgram([file], compilerOptions(file, project));
-  const checker = program.getTypeChecker();
-  const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
-  for (const source of sources.reverse())
-    for (const node of [source, ...source.statements.filter(ts.isImportDeclaration).map((it) => it.moduleSpecifier)]) {
-      const module = checker.getSymbolAtLocation(node);
-      // React also has a type `Provider`.
-      const isValue = (symbol: ts.Symbol) => targetOf(symbol, checker).flags & ts.SymbolFlags.Value;
-      const names = module ? checker.getExportsOfModule(module).flatMap((it) => (isValue(it) ? it.name : [])) : [];
-      // react-redux has `Provider` beside `useSelector`, a menu has `DropdownMenu` beside `DropdownMenuItem`.
-      const beside = (name: string) => (/^use/.test(part) ? "" : name.slice(0, -parent.length)) + part;
-      const name = names.find((name) => name.endsWith(parent) && names.includes(beside(name)));
-      const [{ fileName } = source] = module?.declarations?.map((declaration) => declaration.getSourceFile()) ?? [];
-      const from = fileName.includes("/node_modules/") ? (node as ts.StringLiteral).text : fileName;
-      if (name) return { name, file: fileName, from };
-    }
-}
-
-function exportedParent(name: string, project: Project) {
-  // `Aside.Provider = function …` is how Shopify's Hydrogen has it.
-  const part = name.replace("Provider", ".Provider");
-  const written = `(export\\s+(?:function|const|class)\\s+${name}\\b|export\\s*\\{[^}]*\\b${name}\\b)`;
-  for (const file of sourceFiles("**/*.{tsx,jsx,js}", project.root)) {
-    const found = readFileSync(file, "utf8").match(new RegExp(`${written}|^${part}\\s*=`, "m"));
-    if (found) return { name: found[1] ? name : part, file, from: posix(file) };
-  }
-}
-
-/** "Component must be used within `TabsRoot`": a component of the project, else one of the library that says so. */
-function vueParent(message: string, { file, project, providers }: BundleInput): Provider | undefined {
-  const [, name] = message.match(/within (?:an? |one of the following components: )?`?([A-Z]\w+)/) ?? [];
-  if (!name || providers.some((present) => present.from === name)) return;
-  // shadcn-vue: a part asks for `Sidebar`, and SidebarProvider.vue is what provides it.
-  const [own] = [`${name}Provider`, name].flatMap((parent) => sourceFiles(`**/${parent}.vue`, project.root));
-  const [library] = ["reka-ui", "radix-vue"].flatMap((id) => packageDirectory(id, path.dirname(file)) ?? []);
-  const from = own ?? (library && packageEntry(library));
-  if (!from) return;
-  return {
-    from: name,
-    imports: `import { ${own ? "default" : name} as __${name} } from ${JSON.stringify(posix(from))};`,
-    // Open, or a dialog's content would have nothing to show.
-    wrap: `(app, surround) => surround(__${name}, { defaultOpen: true })`,
-  };
-}
-
-/** The hook that runs at this place, or the one it belongs to. */
-function hookAt({ file, line }: Location): string | undefined {
-  const above = readFileSync(file, "utf8").split("\n", line).join("\n");
-  return above.match(/\buse(?!Context\b)[A-Z]\w*(?=[(<]| = (async )?\()/g)?.at(-1);
-}
-
-const CONTEXT_READ =
-  /(?:\b(\w+)(?::[^=]+)?\s*=\s*)?(?<![\w$.])(?:React\.)?(?:useContext|use|inject)(?:<[^()]*>)?\(\s*([\w$]+|"[^"]+"|'[^']+')/;
-
-/** The context or injection key without a value that this error comes from; `field` is what the code reads from it. */
-function contextAt(message: string, { file, line }: Location, project: Project) {
-  const source = readFileSync(file, "utf8");
-  const lines = source.split("\n");
-  const failing = lines[line - 1] ?? "";
-  const [, field, subject = ""] =
-    message.match(/(?:reading|destructure property) '(\w+)'(?: of '([^']+?)(?:\$\d+)?')?/) ?? [];
-  const isMissing = (variable: string) => {
-    // The message has the minified name, the line the written one.
-    if (/is not a function/.test(message)) return new RegExp(`(?<![\\w.])${variable}(\\.\\w+)?\\(`).test(failing);
-    if (field) return subject === variable || failing.includes(`${variable}.${field}`);
-    return /\bthrow\b/.test(failing) && new RegExp(`\\b${variable}\\b`).test(`${lines[line - 2]} ${failing}`);
-  };
-  const reads = lines.map((text) => text.match(CONTEXT_READ));
-  const [, , key] =
-    (/\b(useContext|use|inject)\(/.test(subject)
-      ? reads.slice(line - 1).find(Boolean)
-      : reads.slice(0, line).findLast((read) => read?.[1] && isMissing(read[1]))) ?? [];
-  if (!key || /^["']/.test(key)) return key ? { key, field } : undefined;
-  const [, from] = source.match(new RegExp(`import\\b[^;"']*\\b${key}\\b[^;"']*from\\s*["']([^"']+)`)) ?? [];
-  const module = from && ts.resolveModuleName(from, file, compilerOptions(file, project), ts.sys).resolvedModule;
-  return { key, field, file: module ? module.resolvedFileName : file };
-}
-
-/** A default import of a named export, or the other way round, is undefined once it runs. */
-function brokenImport(file: string, project: Project): string | undefined {
-  const program = ts.createProgram([file], compilerOptions(file, project));
-  const found = program
-    .getSemanticDiagnostics(program.getSourceFile(file))
-    .find(({ code }) => [1192, 2305, 2613, 2614, 2724].includes(code));
-  if (!found) return;
-  const { line } = found.file!.getLineAndCharacterOfPosition(found.start!);
-  const said = ts.flattenDiagnosticMessageText(found.messageText, " ");
-  return `Line ${line + 1} imports something that is not there. ${said.replaceAll(`${posix(path.dirname(file))}/`, "./")}`;
-}
-
-const MISSING_PROVIDER =
-  /must be used (with)?in|Provider|context|No QueryClient|No intl|reading 'theme'|injection|use[A-Z]\w*\(\.\.\.\)' as it is (null|undefined)|\$\w+ is not a function/i;
-
-/** What to do about an error that keeps the component from rendering. */
-export function explainError(message: string, input: BundleInput, at?: Location): string | undefined {
-  const { project, setup } = input;
-  if (/Too many re-renders/.test(message))
-    return "It sets state while rendering, which starts the next render. Set it in an event handler, or compute the value.";
-  const isVue = project.framework === "vue";
-  const where = setup ? `In ${path.basename(setup)}` : `Create ${setupName(project)} next to your package.json`;
-  if (/data is undefined"?$/.test(message))
-    return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
-  if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
-    return `It reads the data of its route's loader. ${where} with a router around the children whose loader returns real data.`;
-  if (/Element type is invalid/.test(message))
-    return brokenImport(input.file, project) ?? "One of the components it renders is undefined. Check its imports.";
-  const [, undefinedName] = message.match(/^"?(\w+) is not defined"?$/) ?? [];
-  if (undefinedName) {
-    const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
-    return `Nothing here defines ${undefinedName}, which your app's build or a plugin does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;
-  }
-  const context = at && contextAt(message, at, project);
-  if (!context && !MISSING_PROVIDER.test(message)) return;
-  const snippet = (needs: string, name: string, from: string, code: string) =>
-    `${needs} ${where} and replace FILL_IN:${from && `\n    import { ${name} } from ${JSON.stringify(from)};`}
-    export ${isVue ? "const install = (app) =>" : "default ({ children }) =>"} ${code};`;
-  if (context) {
-    const { key, field, file } = context;
-    const value = field ? `{ ${field}: FILL_IN }` : "FILL_IN";
-    const place = file && posix(path.relative(project.root, file));
-    const jsx = `<${key}.Provider value={${value}}>{children}</${key}.Provider>`;
-    const from = place ? `./${place.replace(/\.[jt]sx?$/, "")}` : "";
-    const isExported = !file || new RegExp(`export\\b[^;=]*\\b${key}\\b`).test(readFileSync(file, "utf8"));
-    const needs = `Nothing here provides ${key}${place ? ` of ${place}` : ""}.${isExported ? "" : " Export it there."}`;
-    return snippet(needs, key, from, isVue ? `app.provide(${key}, ${value})` : jsx);
-  }
-  if (isVue)
-    return `It needs a plugin or a value from your app. ${where} that adds it: export const install = (app) => { … }`;
-  const hook = at && hookAt(at);
-  const library = hook ? parentInReach("Provider", hook, at.file, project) : undefined;
-  const name = library?.name ?? missingParent(message).name;
-  return name
-    ? snippet(`It needs ${name}.`, name, library?.from ?? "FILL_IN", `<${name} {...FILL_IN}>{children}</${name}>`)
-    : `It needs a provider that your app has around it. ${where} whose default export puts it around its children.`;
 }

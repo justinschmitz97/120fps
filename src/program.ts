@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts = require("typescript");
+import { parseTsconfig } from "./project.js";
 import { UserError, type Overlay, type Project } from "./types.js";
 import { virtualScript } from "./vue-sfc.js";
 
@@ -75,8 +76,7 @@ export function compilerOptions(file: string, project: Project): ts.CompilerOpti
   const parse = (name: string) => {
     const { config = {}, error } = ts.readConfigFile(name, ts.sys.readFile);
     if (error?.file) throw syntaxError(name, error);
-    // Listing a whole project takes half a second.
-    return ts.parseJsonConfigFileContent(config, { ...ts.sys, readDirectory: () => [] }, path.dirname(name));
+    return parseTsconfig(name, config);
   };
   const config =
     ts.findConfigFile(path.dirname(file), ts.sys.fileExists) ??

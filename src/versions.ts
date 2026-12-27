@@ -3,7 +3,7 @@ import { isSamePlace, looksChanged } from "./compare.js";
 import type { Work } from "./diagnose.js";
 import { DEFAULT_BUDGETS, FAR_TOO_SLOW, relevantMs, RETRIED } from "./limits.js";
 import { locateStack } from "./locate.js";
-import { missingParent } from "./providers.js";
+import { missingParent } from "./missing-provider.js";
 import { spreadOf, summarize } from "./samples.js";
 import { ENDLESS_LOOP, type Budgets, type MetricKind, type Overlay, type Report } from "./types.js";
 import { toMetric, type Sampled } from "./verdict.js";

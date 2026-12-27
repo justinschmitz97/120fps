@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { findProject, scenesName } from "./project.js";
+import { findProject, sidecarStem } from "./project.js";
 import { ICON } from "./prop-code.js";
 import { synthesizeProps } from "./props.js";
 import { UserError } from "./types.js";
@@ -12,7 +12,7 @@ const MAX_VALUE_LENGTH = 1500;
 /** Writes the made-up props next to the component as code to edit, and returns the file. */
 export function writeSidecar(file: string, exportName?: string): string {
   const { dir, ext } = path.parse(file);
-  const name = scenesName(file, exportName);
+  const name = sidecarStem(file, exportName);
   const project = findProject(file);
   const isVue = project.framework === "vue";
   const sidecar = path.join(dir, `${name}.120fps${ext === ".vue" ? ".ts" : ext}`);

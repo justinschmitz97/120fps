@@ -7,12 +7,12 @@ import { contentOf, pathOf, posix } from "./files.js";
 import { findGlobalImports } from "./global-styles.js";
 import { keepFiles } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
-import { nuxtPlugin } from "./nuxt.js";
+import { nuxtPlugins } from "./nuxt.js";
 import { assemble } from "./output.js";
 import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import { setupName } from "./project.js";
-import { shimPlugin, webpackStyleImports } from "./shims.js";
+import { shimPlugins, webpackStyleImports } from "./shims.js";
 import { NothingToMeasure, UserError, type Bundle, type BundleInput, type Import, type Project, type Vite } from "./types.js";
 import { bundlerConfig, reactCompiler, userConfig, vuePlugins, type OwnConfig } from "./user-config.js";
 
@@ -56,14 +56,14 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     }),
     plugins: [
       harnessPlugin({ ...input, frame }, styles, reachable, notes),
-      shimPlugin(project, notes, input.file),
+      ...shimPlugins(project, notes, input.file),
       await reactCompiler(project, notes, compiling),
       ownPlugins,
       tailwindPlugin(project, notes),
       await vuePlugins(input, ownPlugins),
       jsonAsCode,
       { name: "120fps:unread-files", enforce: "post" as const, transform: refuseUnread },
-      "nuxt" in project.dependencies && nuxtPlugin(project),
+      "nuxt" in project.dependencies && nuxtPlugins(project),
     ],
   };
   const noted = notes.length;
