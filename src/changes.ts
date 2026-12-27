@@ -3,7 +3,7 @@ import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
-import { posix } from "./files.js";
+import { packageOf, posix } from "./files.js";
 import { attempt, baseOf, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./project.js";
@@ -21,8 +21,8 @@ interface Changes {
 }
 
 export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {
-  const top = attempt("rev-parse", "--show-toplevel");
-  if (!top || !attempt("rev-parse", "HEAD"))
+  const [top] = attempt("rev-parse", "--show-toplevel", "HEAD")?.split("\n") ?? [];
+  if (!top)
     throw new UserError("To compare, 120fps needs git and a repository with a commit.", {
       fix: `See what is missing with: git log -1\nTo measure without comparing: ${COMMAND} ${example() ?? "<file>"}`,
     });
@@ -63,8 +63,18 @@ function oldNamesSince(top: string, base: string): Map<string, string | null> {
 }
 
 function overlayOf(top: string, base: string, oldNames: Map<string, string | null>): Overlay {
-  // Git knows the real path, and the project may be open through a link.
-  const nameOf = (file: string) => posix(path.relative(top, existsSync(file) ? realpathSync.native(file) : file));
+  const hasPackages = [...oldNames.keys()].some((name) => name.includes("node_modules/"));
+  const names = new Map<string, string>();
+  // Asked for with every import of a build, and on Windows slow to find out.
+  const nameOf = (file: string) => {
+    if (!hasPackages && packageOf(file)) return "";
+    const known = names.get(file);
+    if (known !== undefined) return known;
+    // Git knows the real path, and the project may be open through a link.
+    const name = posix(path.relative(top, existsSync(file) ? realpathSync.native(file) : file));
+    names.set(file, name);
+    return name;
+  };
   const contents = new Map<string, string>();
   return {
     changed: [...oldNames.keys()].map((name) => path.join(top, name)),
