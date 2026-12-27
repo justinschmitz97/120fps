@@ -363,8 +363,11 @@ export default () => []; export const upload = () => [];`,
           ...installed("electron-kit", "export const defineConfig = (given) => given;"),
           "vite.config.js": `import devtools, { upload } from "vite-plugin-vue-devtools";
 import { defineConfig } from "electron-kit";
-export default defineConfig({ plugins: [devtools(), upload()], define: { SEEN: '"config"' } });`,
-          "src/Card.jsx": card("SEEN", "config"),
+// The second one takes out what is only there while somebody develops.
+const own = [["config", "SEEN = 1;"], ["remove-devtools-on-build", ""]].map(([name, by]) => ({
+  name: "@tanstack/devtools:" + name, transform: (code) => code.replace("DEVTOOLS();", by) }));
+export default defineConfig({ plugins: [devtools(), upload(), own], define: { SEEN: '"config"' } });`,
+          "src/Card.jsx": `DEVTOOLS(); ${card("SEEN", "config")}`,
         },
         "pass",
       ],

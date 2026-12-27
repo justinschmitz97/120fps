@@ -13,9 +13,9 @@ import { keep } from "./stale.js";
 import { nodesIn, parseText } from "./syntax.js";
 import type { Project, Vite } from "./types.js";
 
-/** Plugins that take over the whole build, write into the project or only matter for deployment. */
+/** Plugins that take over the whole build, write into the project or only matter for deployment, but not one that removes what users never load. */
 const FOREIGN_PLUGINS =
-  /react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject|dynamic-base/i;
+  /^(?!.*:remove-devtools).*(react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject|dynamic-base)/i;
 
 export type OwnConfig = Omit<UserConfig, "plugins"> & {
   plugins?: Plugin[];
