@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { isMarkup, modulesAt } from "./component-files.js";
-import { contentOf, firstExisting, isFile, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
+import { contentOf, firstExisting, isFile, onlyFor, OWN, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
 import { exposing } from "./made-up-data.js";
 import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./program.js";
@@ -46,7 +46,7 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
         return (await find(id, kind)) ?? `${MISSING}${id}`;
       return resolveSource(find, id, path.normalize(importer), input);
     },
-    load(id) {
+    load: onlyFor({ id: [OWN, /^\0/] }, (id: string) => {
       if (id === ENTRY) return entrySource(input, styles.length);
       if (id === EMPTY) return "";
       // Usually an optional package, required inside a try.
@@ -55,7 +55,7 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
       if (shell) return { code: shell, ...(/\.js\?/.test(id) && { moduleType: "jsx" }) };
       const isSource = isMarkup(id) || /\.([mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id);
       return (isSource ? overlay?.get(path.normalize(id)) : null) ?? withSourceMap(id, project);
-    },
+    }),
     generateBundle() {
       const queue = [...this.getModuleIds()]
         .filter((id) => posix(id) === posix(file))
@@ -67,7 +67,7 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
           queue.push({ id: next, ...(packageOf(id) ? origin : { importer: id, through: packageOf(next) ?? next }) });
       }
     },
-    transform(code, id) {
+    transform: onlyFor({ id: input.data?.length ? /./ : [OWN, /\.json$/] }, (code: string, id: string) => {
       const broken =
         /\.json$/.test(id) && !/^\s*(export|import|const|var|let|module)\b/.test(code) && jsonError(id, code);
       if (broken) throw broken;
@@ -76,7 +76,7 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
       if (!exports && !isRouteTable) return null;
       const shown = isRouteTable ? code.replace(ROUTE_PAGE, "async () => ({ render: () => null })") : code;
       return { code: `${shown}\n${exports}`, map: null };
-    },
+    }),
   };
 }
 

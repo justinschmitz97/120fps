@@ -212,6 +212,43 @@ export const getRouteApi = (path) => ({ useMatch: () => { const match = useConte
       hidden: [{ "package.json": manifest({ react: "*", "next-i18next": "*" }), "Card.jsx": PLAIN }, "pass"],
     }));
 
+  const TANSTACK = {
+    ...react(),
+    ...installed(
+      "@tanstack/react-router",
+      `export const createMemoryHistory = () => []; export const createRouter = (options) => options; export const RouterContextProvider = ({ children }) => children;
+export const createRootRoute = () => ({ addChildren(pages) { return { ...this, pages }; } });
+export const createFileRoute = () => () => ({ update(more) { return Object.assign(this, more); } });`,
+    ),
+    "src/main.tsx": `import { createRoot } from "react-dom/client";
+import { createRouter } from "@tanstack/react-router";
+import { AppProvider } from "./app";
+import { routeTree } from "./routeTree.gen";
+const router = createRouter({ routeTree });
+createRoot(document.getElementById("root")!).render(<AppProvider router={router}><p>Page</p></AppProvider>);
+`,
+    "src/app.tsx": `export const AppProvider = ({ router, children }) => <div id={router.routeTree ? "app" : "none"}>{children}</div>;\n`,
+    "src/routeTree.gen.ts": `import { Route as rootRoute } from './routes/__root';
+import { Route as page } from './routes/page';
+export const routeTree = rootRoute.addChildren([page.update({ id: "/page" })]);
+`,
+    "src/routes/__root.tsx": `import { createRootRoute } from "@tanstack/react-router";\nglobalThis.loaded = ["root"];\nexport const Route = createRootRoute();\n`,
+    "src/routes/page.tsx": `import { createFileRoute } from "@tanstack/react-router";\nglobalThis.loaded?.push("page");\nexport const Route = createFileRoute("/page")();\n`,
+  };
+  it("has none of the pages that the app's router leads to, unless it asks a route for its address", () =>
+    expectAll({
+      alone: [
+        { ...TANSTACK, "src/Card.tsx": card(`[loaded, !!document.querySelector("#app .card")]`, [["root"], true]) },
+        "pass",
+        from("src/main.tsx"),
+      ],
+      asking: [
+        { ...TANSTACK, "src/Card.tsx": card("Route.id", "/page", `import { Route } from "./routes/page";`) },
+        "pass",
+        from("src/main.tsx"),
+      ],
+    }));
+
   const THEME = `export const ThemeContext = createContext(null);\n`;
   const setup = (...parts: string[]) =>
     expect.stringMatching(new RegExp(`→ [^]*${parts.map((part) => part.replace(/[^\w\s]/g, "\\$&")).join("[^]*")}`));

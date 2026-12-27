@@ -12,4 +12,6 @@ if (major < 22 || (major === 22 && minor < 12)) {
 module.enableCompileCache(path.join(tmpdir(), "120fps-compile-cache"));
 // On a busy machine, one bundler thread per core keeps the cores spinning: up to 30 s of CPU time for nothing.
 process.env.RAYON_NUM_THREADS ??= "4";
+// Each of these holds on to memory of its own: with one per core, twenty components in a run took 1.8 GB in place of 1.2.
+process.env.ROLLDOWN_WORKER_THREADS ??= "4";
 await import("./cli.js");

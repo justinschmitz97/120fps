@@ -88,6 +88,8 @@
   - map is no valid JSON: ignored
 - Tailwind 4: compiled by 120fps, also in place of `@tailwindcss/vite`
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
+  - Sass + Less file: compiled once per run, again when it or a file it uses
+    changed; not for CSS modules, Tailwind directives, links to files
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
 - Prisma client not generated: message says to run `npx prisma generate`
 
@@ -279,6 +281,9 @@
   - Quasar CLI: Quasar with all its components, `quasar.css`
 - lazily loaded pages of route tables: left out
   - component shows `RouterView`: kept
+- TanStack Router: providers of the app that need its router get it without pages,
+  only with `__root`
+  - component, or what it imports, names a route: with all pages
 - left out: providers with values from function parameters or `await`
 - mounted once and kept; provider cost not measured
 - note names additions and what they lack

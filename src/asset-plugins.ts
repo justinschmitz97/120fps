@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import ts = require("typescript");
 import type { Plugin } from "vite";
-import { captured, pathIn } from "./files.js";
+import { captured, onlyFor, pathIn } from "./files.js";
 import { packageDirectory } from "./packages.js";
 import type { Project } from "./types.js";
 
@@ -60,7 +60,7 @@ export function fontPlugin(notes: string[]): Plugin {
   return {
     name: "120fps:fonts",
     enforce: "pre",
-    transform(code, id) {
+    transform: onlyFor({ code: "next/font/" }, (code: string, id: string) => {
       if (id.startsWith("\0")) return null;
       let fonts = code.replace(/import\s*\{([^}]+)\}\s*from\s*["']next\/font\/google["'];?/g, (_, names: string) =>
         names.replace(/(\w+)(?:\s+as\s+(\w+))?\s*,?/g, (_, font: string, local = font) => {
@@ -72,7 +72,7 @@ export function fontPlugin(notes: string[]): Plugin {
       if (fonts !== code) fonts = `import __googleFont from "next/font/local";${fonts}`;
       if (code.includes("next/font/local")) fonts = fonts.replace(localFile, '$1new URL("./$2", import.meta.url).href');
       return fonts === code ? null : { code: fonts, map: null };
-    },
+    }),
     generateBundle() {
       if (googleFonts.size)
         notes.push(
@@ -87,12 +87,12 @@ export function serverActionPlugin(notes: string[]): Plugin {
   return {
     name: "120fps:server-actions",
     enforce: "pre",
-    transform(code, id) {
+    transform: onlyFor({ code: "use server" }, (code: string, id: string) => {
       const isOwn = !id.startsWith("\0") && !id.includes("node_modules");
       if (!isOwn || !/^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*\n|\s)*["']use server["']/.test(code)) return null;
       actions.add(id);
       return { code: serverActionStubs(code), map: null };
-    },
+    }),
     generateBundle(_, output) {
       const used = Object.values(output).flatMap((item) =>
         item.type === "chunk" ? [...actions].sort().flatMap((id) => item.modules[id]?.renderedExports ?? []) : [],

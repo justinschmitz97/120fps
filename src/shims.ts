@@ -6,7 +6,7 @@ import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin } from "./asset-
 import { isMarkup } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { extensionPlugins } from "./extensions.js";
-import { captured, filesIn, pathIn, pathOf, RUNTIME, source } from "./files.js";
+import { captured, filesIn, onlyFor, OWN, pathIn, pathOf, RUNTIME, source } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { LEGACY, SESSIONS, STAND_INS } from "./stand-ins.js";
@@ -74,6 +74,7 @@ function withoutPageTags(code: string, id: string): string {
   return result;
 }
 
+const STOOD_IN = new RegExp(`^(${[...Object.keys({ ...STAND_INS, ...LEGACY }), "server-only"].join("|")})$`);
 const INLINE_SCRIPTS = `import ${source(path.join(RUNTIME, "inline-scripts.js"))};`;
 
 function standInPlugin(project: Project, notes: string[], file: string): Plugin {
@@ -84,7 +85,7 @@ function standInPlugin(project: Project, notes: string[], file: string): Plugin 
   return {
     name: "120fps:shims",
     enforce: "pre",
-    resolveId(id, importer = "") {
+    resolveId: onlyFor({ id: STOOD_IN }, (id: string, importer = "") => {
       // A stand-in passes on what it does not replace, from the package itself.
       const isOwn = importer === `\0${id}`;
       const isUsed = /^(client-only$|dotenv\/config$|astro:)/.test(id) || packageNameOf(id) in dependencies;
@@ -95,16 +96,16 @@ function standInPlugin(project: Project, notes: string[], file: string): Plugin 
       throw new NothingToMeasure(
         `${pathIn(root, importer)} is server-only code, so this component cannot run in a browser. ${adviseAlternative(file, project)}`,
       );
-    },
-    load(id) {
+    }),
+    load: onlyFor({ id: /^\0/ }, (id: string) => {
       const name = id.startsWith("\0") ? id.slice(1) : "";
       const code = modules[name];
       if (code === undefined) return null;
       if (name.startsWith("astro:")) notes.push(`What the component calls of ${name} does nothing here.`);
       if (name in SESSIONS) notes.push(`The signed-in user and other data of ${name} are made up.`);
       return `${constants}\n${code}`;
-    },
-    transform(code, id) {
+    }),
+    transform: onlyFor({ id: [OWN, /\/pinia\/dist\//] }, (code: string, id: string) => {
       // A store that a module takes when it loads needs one before the app gets its own.
       if (/\/pinia\/dist\/pinia\.m?js$/.test(id)) return { code: `${code}\nsetActivePinia(createPinia());`, map: null };
       if (id.startsWith("\0") || id.includes("node_modules")) return null;
@@ -115,7 +116,7 @@ function standInPlugin(project: Project, notes: string[], file: string): Plugin 
       const inline = /<script\b[^>]*\bdangerouslySetInnerHTML/.test(code) ? INLINE_SCRIPTS : "";
       const isPage = /\.[jt]sx?$/.test(id) && /<(html|body)[\s>]/.test(code);
       return inline || isPage ? { code: inline + (isPage ? withoutPageTags(code, id) : code), map: null } : null;
-    },
+    }),
   };
 }
 
@@ -160,7 +161,7 @@ const GLOBALS = "virtual:120fps-globals";
 const SILENT_GLOBAL = `const silent = new Proxy(() => {}, { apply: () => silent, get: (_, key) => (key === Symbol.toPrimitive ? () => "" : silent) });`;
 
 /** Globals that a browser extension, Electron's preload script or Tauri sets, as far as this project has them. */
-function hostPlugin({ dependencies, root }: Project, notes: string[]): Plugin {
+function hostPlugin({ dependencies, root }: Project, notes: string[]): Plugin | undefined {
   const packages = Object.keys(dependencies).join(" ");
   const preloads = "electron" in dependencies ? filesIn(root, "{src,app,electron}/**/*preload*{,/*}.{ts,js}") : [];
   const exposed = preloads.map((file) => readFileSync(file, "utf8")).join("\n");
@@ -171,6 +172,7 @@ function hostPlugin({ dependencies, root }: Project, notes: string[]): Plugin {
     ...(packages.includes("@tauri-apps/plugin-os") ? ["__TAURI_OS_PLUGIN_INTERNALS__"] : []),
     ...captured(exposed, /exposeInMainWorld\(\s*["'](\w+)/g),
   ];
+  if (!globals.length) return;
   return {
     name: "120fps:globals",
     enforce: "pre",

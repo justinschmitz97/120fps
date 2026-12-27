@@ -9,6 +9,7 @@ import { posix } from "./files.js";
 import { Interactions } from "./interactions.js";
 import { MAX_NODES, ROUGH } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
+import { collectGarbage } from "./memory.js";
 import { checkInstalled } from "./packages.js";
 import { findProject, findSetup, findSidecar } from "./project.js";
 import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
@@ -45,6 +46,7 @@ export async function measure(target: string, options: MeasureOptions): Promise<
   return report.error?.message === CRASHED ? attempt(target, options) : report;
 }
 
+let hasMeasured = false;
 /** The component at which the run came to a standstill; whatever comes after it would wait as well. */
 let stoppedAt = "";
 
@@ -53,6 +55,8 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
   const cwd = process.cwd();
   const report = emptyReport(posix(path.relative(cwd, file)));
   const buildNotes: string[] = [];
+  if (hasMeasured) collectGarbage();
+  hasMeasured = true;
   try {
     if (!existsSync(file)) throw new UserError(`${target} does not exist.`);
     if (stoppedAt) throw new NothingToMeasure(`Not measured, since the run stopped at ${stoppedAt}.`);

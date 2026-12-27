@@ -4,11 +4,14 @@ import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import { isMarkup } from "./component-files.js";
 import { describeScene, needsData } from "./describe-scene.js";
+import { localImports } from "./entry.js";
 import { madeUpEnv } from "./env.js";
 import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
+import { captured, contentOf, source } from "./files.js";
 import { locateStack } from "./locate.js";
 import { madeUpData } from "./made-up-data.js";
 import { isProvider } from "./missing-provider.js";
+import { mappedPaths } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
@@ -20,6 +23,24 @@ export interface Mounted {
   nodes: number;
   input: BundleInput;
   lacks?: string;
+}
+
+const ROUTE_TREE = /\{\s*routeTree\s*\}(\s*from\s*)["'](.*routeTree\.gen)(?:\.ts)?["']/;
+
+/** Providers of an app with TanStack Router may need its router, and with it come all pages, which nobody sees here: mostly the largest part of the build. */
+function withoutPages(code: string, shell: string, { file, project }: BundleInput): string {
+  const [imported, from, id = ""] = ROUTE_TREE.exec(code) ?? [];
+  if (!imported) return code;
+  const [tree] = [path.resolve(path.dirname(shell), id), ...mappedPaths(id, shell)].flatMap((name) =>
+    existsSync(`${name}.ts`) ? `${name}.ts` : [],
+  );
+  const [root] = captured(contentOf(tree ?? "") ?? "", /from ["'](.*__root)["']/g);
+  // Only the whole tree tells a route its address, which the component may ask for.
+  const used = new Set([file]);
+  for (const one of used) for (const next of localImports(one, project)) used.add(next);
+  const asks = [...used].some((one) => /\b(create\w*Route|routeTree)\b/.test(contentOf(one) ?? ""));
+  if (!tree || !root || asks) return code;
+  return code.replace(imported, `{ Route as routeTree }${from}${source(path.resolve(path.dirname(tree), root))}`);
 }
 
 /** How many times the elements of the first scene another one needs, so that the first looks like a small variant. */
@@ -156,7 +177,8 @@ export class Loader {
     const { shell: found = new Map<string, string>(), themes } = findAppShell(input.project);
     this.themes = themes;
     // What the measured component puts around its own content must not come twice.
-    const shell = new Map([...found].filter(([file]) => path.resolve(file) !== path.resolve(input.file)));
+    const others = [...found].filter(([file]) => path.resolve(file) !== path.resolve(input.file));
+    const shell = new Map(others.map(([file, code]) => [file, withoutPages(code, file, input)]));
     const plugins = new Map([...shell].filter(([file]) => !isMarkup(file)));
     // A wrapper around the root may need more of the app than the plugins do.
     for (const attempt of plugins.size === shell.size ? [shell] : [shell, plugins])
