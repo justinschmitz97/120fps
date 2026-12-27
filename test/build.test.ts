@@ -928,6 +928,32 @@ import css from "data-text:./card.css";`,
         expect.stringContaining('→ "node.macro" is a Babel macro'),
         "Built without babel.plugins of package.json.",
       ],
+      ranMacro: [
+        {
+          ...react(),
+          ...installed("babel-plugin-macros", ""),
+          ...installed(
+            "@babel/core",
+            `export const transformAsync = async (code, { plugins }) => plugins[0].endsWith("babel-plugin-macros") && { code: code.replace(/import up.*/, "").replace('up("a")', '"A"') };`,
+          ),
+          "up.macro.js": "throw new Error('only for Babel');",
+          "src/Card.jsx": card('up("a")', "A", `import up from "../up.macro";`),
+        },
+        "pass",
+      ],
+      unreadMacro: [
+        {
+          ...react(),
+          ...installed("babel-plugin-macros", ""),
+          ...installed(
+            "@babel/core",
+            `export const transformAsync = async () => { throw Object.assign(new Error("decorators"), { code: "BABEL_PARSE_ERROR" }); };`,
+          ),
+          "up.macro.js": "export default (text) => text.toUpperCase();",
+          "src/Card.jsx": card('up("a")', "A", `import up from "../up.macro";`),
+        },
+        "pass",
+      ],
       ownReactDom: [
         {
           "package.json": "{}",

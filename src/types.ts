@@ -210,6 +210,8 @@ export interface Bundle {
   missed: string[];
   /** The project's files among it, the measured one first. */
   files: string[];
+  /** The project's stylesheets on the page, also partials and those that the app loads for all of it. */
+  sheets: string[];
   notes: string[];
   /** The project file that pulls in Node's own modules. */
   serverFile?: string;

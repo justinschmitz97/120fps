@@ -46,7 +46,12 @@
   - unless path says so, such as `Skeleton.tsx`: only a loading state, login or
     message that data is missing or failed to load
     - loading state in a file with state and several branches: always
-  - unless path says so: `Loading…` line, spinner or skeleton beside the rest
+    - never: file without condition and hook that imports nothing but styles
+      and packages, none of them linked from the same repository
+    - "log in to comment", "fetching orders…": only as all there is, beside a
+      button to sign in
+  - unless path or file says so: `Loading…` line, spinner or skeleton beside the
+    rest
   - no list has a row, and one is filled by a store, a hook or a request
     - not by own state without a request; not errors, toasts, selections, fields
   - frame around app root: nothing of the component

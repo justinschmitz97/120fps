@@ -1,6 +1,18 @@
-import { CERTAIN, FAR_FEWER, JUMP, MIN_CHANGE, MIN_ROUNDS, SAME_COST, SUSPICIOUS, WITHOUT_SLOWEST } from "./limits.js";
-import { median } from "./samples.js";
-import type { Finding, Metric, Overlay, Report, Sample } from "./types.js";
+import { pathIn } from "./files.js";
+import { STYLES } from "./import-graph.js";
+import {
+  CERTAIN,
+  FAR_FEWER,
+  IN_SCRIPT,
+  JUMP,
+  MIN_CHANGE,
+  MIN_ROUNDS,
+  SAME_COST,
+  SUSPICIOUS,
+  WITHOUT_SLOWEST,
+} from "./limits.js";
+import { median, summarize } from "./samples.js";
+import type { Bundle, Finding, Metric, Overlay, Report, Sample } from "./types.js";
 
 /** A change counts when it is large enough to matter and the samples of the two sides hardly mix. */
 export function compareSamples(
@@ -26,6 +38,25 @@ export function noteFewer({ notes }: Report, step: string, now: number, then: nu
     return;
   const [some, all] = [now, then].map((count) => count.toLocaleString("en-US"));
   notes.push(`After ${step}, ${some} DOM nodes in place of ${all}.${ending}`);
+}
+
+type Sides = Record<"after" | "before", Sample[]>;
+
+/** Lists what changed when style and layout got slower, and leaves open which of it is the cause. */
+export function noteStyles(notes: string[], measured: Sides[], { files, sheets }: Bundle, changes: Overlay): void {
+  const isByStyle = ({ after, before }: Sides) => {
+    const [now, then] = [summarize(after), summarize(before)];
+    const isSlower = compareSamples(after, before).change === "slower";
+    return isSlower && now.script - then.script < (now.total - then.total) * IN_SCRIPT;
+  };
+  const isChanged = (file: string) => changes.get(file) !== undefined;
+  const styles = sheets.filter(isChanged);
+  if (!styles.length || !measured.some(isByStyle)) return;
+  const own = files.filter((file) => isChanged(file) && !STYLES.test(file));
+  const all = [...new Set([...own, ...styles])].map((file) => pathIn(process.cwd(), file));
+  const names = all.slice(0, 3).join(", ") + (all.length > 3 ? ` and ${all.length - 3} more` : "");
+  const hint = own.length ? "" : " The time went into style and layout, so look there first.";
+  notes.push(`Changed since then and loaded here: ${names}.${hint}`);
 }
 
 /** Worth a closer look, which is cheaper than many rounds for everything. */

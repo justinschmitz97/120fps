@@ -101,6 +101,9 @@
   - Sass + Less file: compiled once per run, again when it or a file it uses
     changed; not for CSS modules, Tailwind directives, links to files, edits
     while it is compiled
+- file that imports `*.macro` | `*/macro`: `babel-plugin-macros` of the project
+  runs first, without its other Babel plugins, if `@babel/core` is there
+  - syntax that only these know, such as decorators: left to the build
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
 - code that is not generated yet: Prisma's client, and missing scripts under a
   path of a `.gitignore`, without its patterns: stand-in

@@ -24,6 +24,19 @@ export function stillShows(): string | undefined {
   return line ? `"${line}"` : has(WAITS) ? "a spinner or skeleton" : undefined;
 }
 
+const ASKS_TO_SIGN_IN =
+  /^(please )?(sign|log) ?in (first|to (access|manage|leave|post|comment|reply)\b[a-z' ]{0,40})[.!]?$|^you (must|need to|have to) be (signed|logged) in\b[a-z' ]{0,40}[.!]?$/i;
+/** Whether one sentence is all there is, at most with a button or link to sign in. */
+function isOnlyText(sentence: RegExp, text: string): boolean {
+  const signIn = /\s*\b(sign|log) ?in$/i;
+  const others = elementsIn(
+    document.body,
+    "img, svg, canvas, video, audio, iframe, input, select, textarea, button, a",
+  );
+  const isSignIn = (one: Element) => /^(sign|log) ?in$/i.test(one.textContent.trim());
+  return others.every(isSignIn) && sentence.test(others.length ? text.replace(signIn, "") : text);
+}
+
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
 export function lacks(): string | undefined {
   const text = textOf(document.body).trim();
@@ -31,6 +44,7 @@ export function lacks(): string | undefined {
   const isPulsing =
     has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
     has('[class*="animate-pulse"]', 60);
+  if (isOnlyText(/^fetching\b[\w ]{0,30}(…|\.{3})$/i, text)) return "a loading state";
   if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
     return "a loading state";
   // A frame around the root is the app's.
@@ -38,7 +52,8 @@ export function lacks(): string | undefined {
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
-  if (isLogin || isGate.test(text)) return "what it shows without a signed-in user";
+  if (isLogin || isGate.test(text) || isOnlyText(ASKS_TO_SIGN_IN, text))
+    return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
   // Made-up data that does not fit ends in the component's own message, whatever it says.
   const hasFailed = fps.madeUp && (/^(error|failed)\b/im.test(text) || has('[role="alert"]'));

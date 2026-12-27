@@ -7,7 +7,7 @@ import { isMarkup } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { extensionPlugins } from "./extensions.js";
 import { captured, filesIn, onlyFor, OWN, pathIn, pathOf, routeOf, RUNTIME, source } from "./files.js";
-import { packageDirectory, packageNameOf } from "./packages.js";
+import { importPackage, packageDirectory, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { LEGACY, SESSIONS, STAND_INS } from "./stand-ins.js";
 import { nodesIn, parseText } from "./syntax.js";
@@ -18,6 +18,7 @@ export const shimPlugins = (project: Project, notes: string[], file: string): Pl
   "@docusaurus/core" in project.dependencies && docusaurusPlugin(project),
   standInPlugin(project, notes, file),
   !project.viteConfig && "react-native-web" in project.dependencies && expoPlugin,
+  macroPlugin(project),
   svgPlugin(project),
   imagePlugin(project, notes),
   fontPlugin(notes),
@@ -26,6 +27,29 @@ export const shimPlugins = (project: Project, notes: string[], file: string): Pl
   hostPlugin(project, notes),
   extensionPlugins(project),
 ];
+
+const MACRO = /from\s+["'][^"'\n]+[./]macro["']/;
+/** Runs the one plugin of Babel without which nothing of a file that imports a macro works. */
+function macroPlugin({ root }: Project): Plugin | undefined {
+  const macros = packageDirectory("babel-plugin-macros", root);
+  if (!macros || !packageDirectory("@babel/core", root)) return;
+  return {
+    name: "120fps:macros",
+    enforce: "pre",
+    transform: onlyFor({ id: OWN }, async (code: string, id: string) => {
+      if (!MACRO.test(code) || !/\.[cm]?[jt]sx?$/.test(id)) return null;
+      const { transformAsync } = await importPackage("@babel/core", root);
+      const syntax = [...(/\.[cm]?ts$/.test(id) ? [] : ["jsx"]), ...(/\.[cm]?tsx?$/.test(id) ? ["typescript"] : [])];
+      const setting = { babelrc: false, configFile: false, sourceMaps: true, parserOpts: { plugins: syntax } };
+      const options = { ...setting, filename: id, plugins: [macros] };
+      return transformAsync(code, options).catch((error: { code?: string }) => {
+        // Syntax like that of decorators needs other plugins of the project, whose build knows them.
+        if (error.code !== "BABEL_PARSE_ERROR") throw error;
+        return null;
+      });
+    }),
+  };
+}
 
 /** In stylesheets webpack accepts `~package/file` and the paths of the tsconfig; Vite only asks aliases there. */
 export const webpackStyleImports: Alias = {

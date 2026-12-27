@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PLAIN, react, VUE } from "./apps.js";
 import {
+  at,
   byName,
   causes,
   CLI,
@@ -25,6 +26,11 @@ import {
   onEveryMachine,
 } from "./files.js";
 import type { Report } from "../src/types.js";
+
+const plain = ".row { margin: 0 }\n";
+const text = 'content: "x x"; display: inline-grid';
+/** Costs only style and layout. */
+const grid = `${plain}.row { display: grid; grid-template-columns: repeat(40, minmax(min-content, 1fr)) }\n.row > *::before { ${text} }\n.row > *::after { ${text} }\n`;
 
 /** What is said about both versions of these files, by the name of the component. */
 async function compare(before: Files, after: Files, ...args: string[]) {
@@ -73,6 +79,79 @@ describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
     expect(of("Props.tsx").metrics.map(({ change }) => change)).toEqual(["same", "same"]);
     expect(onEveryMachine(of("Props.tsx").notes)).toEqual(["Not given, since the old version has no such prop: tags."]);
     expect(code, output).toBe(1);
+  });
+
+  it("lists what changed when only style and layout take longer, and blames none of it", async () => {
+    const wall = (sheet: string, title = "Rows") =>
+      `import "./${sheet}.css";\nexport default () => <div title="${title}">{Array.from({ length: 300 }, (_, row) => <div className="row" key={row}><b>{row}</b><i>a</i><i>b</i></div>)}</div>;\n`;
+    const app = {
+      "index.html": `<script type="module" src="./main.tsx"></script>`,
+      "main.tsx": `import "./app.css";\n`,
+      "app.css": plain,
+    };
+    const { output, of } = await compare(
+      {
+        ...app,
+        "Wall.tsx": wall("wall"),
+        "wall.css": `@import "./rows.css";\n`,
+        "rows.css": plain,
+        "Both.tsx": wall("both"),
+        "both.css": `@import "./rows.css";\n${plain}`,
+        "Same.tsx": wall("same").replaceAll("row", "cell"),
+        "same.css": plain,
+      },
+      {
+        "app.css": `/* new */\n${plain}`,
+        "rows.css": grid,
+        "Both.tsx": wall("both", "All rows"),
+        "both.css": `@import "./rows.css";\n${plain}.none { margin: 0 }\n`,
+        "same.css": grid,
+      },
+    );
+    const noteOf = (file: string) => of(file).notes.filter((note) => note.startsWith("Changed since then"));
+    const [[wallNote = ""], bothNotes] = [noteOf("Wall.tsx"), noteOf("Both.tsx")];
+    expect(wallNote, output).toMatch(
+      /^[^:]*: (rows\.css, app\.css|app\.css, rows\.css)\. The time .* look there first\.$/,
+    );
+    expect(bothNotes, output).toEqual([expect.stringMatching(/: Both\.tsx, \w+\.css, \w+\.css and 1 more\.$/)]);
+    expect(noteOf("Same.tsx"), output).toEqual([]);
+    expect(
+      of("Wall.tsx").findings.flatMap(({ edited = [] }) => edited),
+      output,
+    ).toEqual([]);
+  });
+
+  it("lists the sheets that are on the page, through Tailwind too, each once and none that was dropped", async () => {
+    const rows =
+      "<div>{Array.from({ length: 300 }, (_, row) => <div className='row' key={row}><b>{row}</b><i>a</i><i>b</i></div>)}</div>";
+    const styledRows = (style: string) =>
+      `<template><div><div v-for="row in 300" class="row" :key="row"><b>{{ row }}</b><i>a</i><i>b</i></div></div></template>\n<style>\n${style}</style>\n`;
+    const index = `@import "tailwindcss";\n@import "./theme.css";\n`;
+    const root = tempDir({
+      ...at("tw", {
+        ...react(),
+        ...TAILWINDS[4],
+        "main.css": index,
+        "theme.css": plain,
+        "Rows.tsx": `import { title } from "./parts";\nexport default () => <main title={title}>${rows}</main>;\n`,
+        "parts.tsx": `import styles from "./big.module.css";\nexport const Big = () => <i className={styles.big} />;\nexport const title = "Rows";\n`,
+        "big.module.css": ".big { margin: 0 }\n",
+      }),
+      ...at("vue", { ...VUE, "Rows.vue": styledRows(plain) }),
+    });
+    commitAll(root);
+    write(root, {
+      "tw/main.css": `/* new */\n${index}`,
+      "tw/theme.css": grid,
+      "tw/big.module.css": ".big { margin: 1px }\n",
+      "vue/Rows.vue": styledRows(grid),
+    });
+    const { reports, output } = await measure(root, "tw/Rows.tsx", "vue/Rows.vue", "--vs", "HEAD");
+    const noted = reports.flatMap(({ notes }) => notes.filter((note) => note.startsWith("Changed since then")));
+    expect(noted.sort(), output).toEqual([
+      "Changed since then and loaded here: Rows.vue.",
+      "Changed since then and loaded here: main.css, theme.css. The time went into style and layout, so look there first.",
+    ]);
   });
 
   it("knows a control again that was reworded, and holds one in the place of another only against the budget", async () => {

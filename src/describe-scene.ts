@@ -6,17 +6,37 @@ import type { Stage } from "./browser.js";
 import { isMarkup, OUTER_HOOK } from "./component-files.js";
 import { findPreview } from "./entry.js";
 import { hasSlots, isAsyncOnly, isServerOnly, SERVER_ONLY } from "./failure.js";
-import { captured, pathIn } from "./files.js";
+import { captured, packageOf, pathIn } from "./files.js";
+import { STYLES } from "./import-graph.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
+import { packageDirectory, packageNameOf } from "./packages.js";
 import { setupName, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
 import { nodesIn, parseText } from "./syntax.js";
 import type { Scenes, Tried } from "./try-scenes.js";
-import { UserError, type BundleInput, type Report } from "./types.js";
+import { UserError, type BundleInput, type Project, type Report } from "./types.js";
 
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT =
   /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
+
+/** Whether it never shows anything else: no condition, no hook, and nothing but packages and styles that it uses. */
+function isAllOfIt(code: string, { dependencies, root }: Project): boolean {
+  const imports = [...code.matchAll(/\bimport\s(?:([^;"']*?)\sfrom)?\s*["']([^"']+)["']/g)];
+  const isKnown = (from = "") => {
+    const name = packageNameOf(from);
+    // One of the same repository, which is only linked, may hold what comes later.
+    return STYLES.test(from) || (name in dependencies && !!packageOf(packageDirectory(name, root) ?? ""));
+  };
+  const known = new Set(imports.flatMap(([, names]) => names?.match(/\w+/g) ?? []));
+  const parts = captured(code, /(?<!\w)<([A-Z]\w*|component\b|\w+-[\w-]+)/g);
+  return (
+    imports.every(([, , from]) => isKnown(from)) &&
+    parts.every((name) => known.has(name)) &&
+    !/\bif\b|&&|\|\||(?<!\?)\?(?![?:])|\buse[A-Z]\w*\(|\bawait\b|\bimport\(|\brequire\(/.test(code)
+  );
+}
+
 /** Not of a loading state when the code goes on to show something else. */
 function isMeant({ file, project }: BundleInput, lacks = ""): boolean {
   const code = readFileSync(file, "utf8");
@@ -110,7 +130,8 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   const { lacks, waitsFor, awaits, hasOthers, still } = scene;
   const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
   if (parts && !hasOthers) throw isAsyncOnly(input, parts);
-  const isMissing = lacks && !isMeant(input, lacks);
+  const isWhole = isAllOfIt(readFileSync(input.file, "utf8"), input.project);
+  const isMissing = lacks && !isMeant(input, lacks) && !isWhole;
   const without = [...new Set(awaits)].map((name) => (name ? `<${name}>` : "a component")).join(", ");
   // What is made up in the browser would not reach it either.
   if (parts) return [`Of ${parts}, only the fallback was measured: an async component runs on the server alone.`];
@@ -120,7 +141,11 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
     without &&
       `Measured without ${without}: what awaits in its setup shows only inside a <Suspense>, once that is done.`,
     waitsFor.length && "Of what a <Suspense> holds, only the fallback was measured.",
-    !lacks && still && !isMeant(input) && `It still shows ${still}, so what comes after that was not measured.`,
+    !lacks &&
+      still &&
+      !isWhole &&
+      !isMeant(input) &&
+      `It still shows ${still}, so what comes after that was not measured.`,
     !lacks && hasNoRows(scene, input, !!requests) && "A list in it has no rows here, so none was measured.",
   ].filter((one) => !!one);
   if (!missing) return [];

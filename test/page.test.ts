@@ -60,10 +60,18 @@ const from = (file: string) => `Wrapped in providers from ${file}.`;
 
 describe.concurrent("a page", { timeout: 600_000 }, () => {
   it("says what is on the page in place of the component its users see", async () => {
+    const until = (data: string, shown: string) =>
+      `import { useState } from "react";\nexport default () => (useState(false)[0] ? <p>${data}</p> : ${shown});\n`;
     const root = tempDir({
       ...react(),
       "actions.ts": `"use server";\nexport async function save() {\n  return { id: 1 };\n}\n`,
-      "Account.tsx": "export default () => <p>Please sign in to see your account.</p>;\n",
+      "Account.tsx": until("Orders", "<p>Please log in to access your account.</p>"),
+      // Nothing in it or around it comes later.
+      "Bone.tsx": `export default () => <div className="animate-pulse" style={{ height: 20 }} />;\n`,
+      "Dogs.tsx": until("Orders", "<p>Fetching sticks for dogs</p>"),
+      "Fetch.tsx": until("Orders", "<p>Fetching your orders…</p>"),
+      "Offer.tsx": until("Orders", "<p>Log in to comment <b>12 comments</b></p>"),
+      "Photo.tsx": until("Orders", `<p>Log in to comment <img alt="" width="9" height="9" /></p>`),
       "Bare.tsx": "export default () => <div><div /></div>;\n",
       "Black.tsx": `export default () => <div style={{ background: "#000", height: 9 }} />;\n`,
       // Nobody waits for more of it, so its request is never seen.
@@ -81,7 +89,10 @@ export default function Clients() {
       "clients.ts": "const clients: string[] = [];\nexport const useClients = () => clients;\n",
       "Close.tsx": effect("window.close();"),
       // The path says what a component is there for, and "designs" is no sign-in.
-      "designs/Team.tsx": `export default () => <form><h1>Log in</h1><input type="password" aria-label="Password" /></form>;\n`,
+      "designs/Team.tsx": until(
+        "Orders",
+        '<form><h1>Log in</h1><input type="password" aria-label="Password" /></form>',
+      ),
       "Feed.tsx": `import { Suspense } from "react";
 async function Posts() {
   await new Promise(() => {});
@@ -146,8 +157,7 @@ export const MarqueeItem = () => <b>Item</b>;
 export const MarqueeContent = () => <p>Content</p>;
 `,
       "Spinner.tsx": `export default () => <div aria-busy="true"><b>…</b></div>;\n`,
-      "News.tsx":
-        "export default () => <section><h2>What is new in the shop this week</h2><p>Loading more…</p></section>;\n",
+      "News.tsx": until("Orders", "<section><h2>What is new in the shop this week</h2><p>Loading more…</p></section>"),
       "Order.tsx": `import { useState } from "react";
 import { save } from "./actions";
 export default function Order() {
@@ -189,8 +199,8 @@ export default function Tasks() {
   return <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
 }
 `,
-      "Line.tsx": `export default () => <div className="animate-pulse" style={{ height: 20 }} />;\n`,
-      "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
+      "Line.tsx": until("Orders", '<div className="animate-pulse" style={{ height: 20 }} />'),
+      "Users.tsx": until("Orders", "<p>Could not load the users.</p>"),
       // What public/ holds is served.
       "Price.tsx": effect(`fetch("/price.json");`),
       "public/price.json": "1",
@@ -207,12 +217,15 @@ export default function Tasks() {
       ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
+      ["Bone.tsx pass 1"],
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Choice.tsx skip 0", "Choice alone is an empty frame for its parts ChoiceItem."],
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Dogs.tsx pass 1"],
       ["Feed.tsx pass 3", "Of <Posts>, only the fallback was measured: an async component runs on the server alone."],
+      ["Fetch.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Framed.tsx skip 0", "It renders nothing on its own"],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
@@ -223,11 +236,13 @@ export default function Tasks() {
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
       ["News.tsx pass 3", `It still shows "Loading more…", so what comes after that was not measured. ${stub}`],
+      ["Offer.tsx pass 2"],
       [
         "Order.tsx pass 1",
         'Order.tsx:5 throws, maybe since server actions return nothing here, so the number of click "7" is not usable: "Cannot read properties of undefined (reading \'id\')"',
       ],
       ["Panel.tsx pass 1"],
+      ["Photo.tsx pass 2"],
       ["Price.tsx pass 1"],
       ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
       ["Rows.tsx pass 4"],
@@ -249,6 +264,25 @@ export default function Tasks() {
     expect(byFile.find(({ file }) => file === "Go.tsx")?.error?.fix, output).toMatch(
       /^Without the state that line checks, like a signed-in user, .* in 120fps\.setup\.tsx/,
     );
+  });
+
+  it("takes no component of the project for one of a package, however it is imported", async () => {
+    const root = tempDir({
+      ...react({ "@acme/ui": "*" }),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@parts/*": ["./parts/*"] } } }),
+      "parts/Rows.tsx": `import { useState } from "react";
+export const Rows = () => (useState(false)[0] ? <ul /> : <p>Loading…</p>);
+`,
+      "Alias.tsx": `import { Rows } from "@parts/Rows";\nexport default () => <Rows />;\n`,
+      "Base.tsx": `import { Rows } from "parts/Rows";\nexport default () => <Rows />;\n`,
+      "parts/package.json": `{ "name": "@acme/ui", "version": "1.0.0" }`,
+      "Linked.tsx": `import { Rows } from "@acme/ui/Rows.tsx";\nexport default () => <Rows />;\n`,
+      "node_modules/@acme/other/package.json": "{}",
+    });
+    // As npm links the packages of the same repository.
+    symlinkSync(path.join(root, "parts"), path.join(root, "node_modules/@acme/ui"), "junction");
+    const { reports, output } = await measure(root, "Alias.tsx", "Base.tsx", "Linked.tsx");
+    for (const { notes } of reports) expect(notes.join("\n"), output).toContain("Only a loading state was measured.");
   });
 
   it("keeps the files of the project, whatever its plugins do to them", async () => {

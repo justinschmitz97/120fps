@@ -4,7 +4,7 @@ import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
 import { argument, COMMAND } from "./command.js";
-import { noteFewer } from "./compare.js";
+import { noteFewer, noteStyles } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
@@ -184,6 +184,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
   });
   if (isUnchanged) for (const finding of report.findings) finding.status = "remaining";
+  if (options.before) noteStyles(report.notes, measured, versions.current.bundle, options.before);
   addNotes(versions, measured);
   conclude(report, versions.current.bundle.files, versions.isCompared ? options.before : undefined);
 }

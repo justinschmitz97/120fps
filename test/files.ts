@@ -57,7 +57,12 @@ exports.Scanner = class {
   scan() { return this.scanFiles(this.files.map((file) => ({ content: readFileSync(file, "utf8") }))); }
   scanFiles(files) { return files.flatMap(({ content }) => exports.namesIn(content)); }
 };
-exports.compile = async () => ({ root: null, sources: [], build: exports.sheet });`;
+exports.compile = async (css, { base, onDependency }) => {
+  const imported = [...css.matchAll(/@import "(\\..*?)"/g)].map(([, name]) => path.join(base, name));
+  imported.forEach(onDependency);
+  const found = imported.map((file) => require("node:fs").readFileSync(file, "utf8"));
+  return { root: null, sources: [], build: (names) => [...found, exports.sheet(names)].join("\\n") };
+};`;
 const PLUGIN = `const { namesIn, sheet } = require("./index.js"); const { readFileSync } = require("node:fs");
 module.exports = (given) => ({ postcssPlugin: "tailwindcss", AtRule: { tailwind(rule) {
   const { content } = given?.content ? given : require(process.cwd() + "/tailwind.config.js");

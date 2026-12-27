@@ -40,6 +40,8 @@ export const JUMP = { times: 1.5, trimmedFrom: 5 };
 export const SAME_COST = { times: 1.5, superlinear: 2, ms: 2 };
 /** Times each limit of a finding where a version is only asked what comes close to it. */
 export const ASKED_CLOSER = 0.6;
+/** A metric that got slower with less than this share of it in JavaScript did so in style, layout and painting. */
+export const IN_SCRIPT = 0.2;
 /** Times the old number of nodes from which on the change made the page large. */
 export const MORE_NODES = 1.1;
 /** So few of the old nodes are left that somebody may miss them. */

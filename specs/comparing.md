@@ -102,6 +102,10 @@
 - each: `new`, `worse`, `remaining` or `fixed`; listed in this order
   - `worse`: like `new`, with a cost, in a file that did not change
     - `edited`: largest change in ≤ 3 changed files it builds from
+- metric slower, < 20 % of that in JavaScript, stylesheet on the page changed:
+  - note lists changed scripts it builds from, then sheets, also partials and
+    global ones; 3 names, others as a number; no cause, no line
+  - only sheets changed: says to look there first
 - causes explained for a metric: slower, faster or over budget
   - faster interaction: only if mount and update didn't get faster
   - metric unchanged: `remaining`, old side not explained

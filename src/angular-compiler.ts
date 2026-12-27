@@ -255,7 +255,10 @@ export async function angularPlugins(input: BundleInput, _own: unknown, notes: s
       { id: [/^(?!.*node_modules).*\.ts$/, /node_modules.*\.m?js$/] },
       async (code: string, id: string) => {
         if (!packageOf(id)) {
-          if (COMPILED.test(code)) return emit(path.normalize(id));
+          if (COMPILED.test(code)) {
+            const result = await emit(path.normalize(id));
+            return result && { ...result, meta: { parts: result.needs.map(([file]) => file) } };
+          }
           const text = read(id) ?? code;
           return text === code ? null : { code: text, map: null };
         }
