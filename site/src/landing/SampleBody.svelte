@@ -134,7 +134,7 @@
 
   @media (width >= 64rem) {
     .content {
-      grid-template: "cause versions" auto "fix versions" 1fr / minmax(0, 1fr) minmax(0, 1fr);
+      grid-template: "versions cause" auto "versions fix" 1fr / minmax(0, 1fr) minmax(0, 1fr);
       gap: 2rem 4rem;
       align-items: start;
     }
