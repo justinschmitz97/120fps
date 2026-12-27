@@ -334,7 +334,8 @@ function Box({ i }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
     const color = \`hsl(\${i} 50% 40%)\`;
-    ref.current.textContent = \`.box-\${i} { color: \${color}; }\`;
+    // Once would be hardly more than a tenth of the time, from which on it is named.
+    for (let shade = 0; shade < 40; shade++) ref.current.textContent = \`.box-\${i} { color: \${color}; }\`;
   });
   return <div className={\`box-\${i}\`}><style ref={ref} />{i}</div>;
 }
