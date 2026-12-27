@@ -52,7 +52,7 @@
   - together with another option: refused
   - `.vue` component: `<name>.120fps.ts`
   - prop typed too vaguely | value > 1,500 chars: named in comment
-- `--budget mount=50,update=16,interaction=100`: ms, any subset
+- `--budget mount=50,update=8,interaction=100`: ms, any subset
   - counts with `--vs` too; defaults do there only for new components, new
     controls or without a working old version
   - holds for every component of the run

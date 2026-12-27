@@ -1,7 +1,7 @@
 // Every number that decides a verdict or a finding. README.md and specs/ name the same ones.
 
-/** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 60 fps, and what users still feel as instant. */
-export const DEFAULT_BUDGETS = { mount: 50, update: 16, interaction: 100 };
+/** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 120 fps, and what users still feel as instant. */
+export const DEFAULT_BUDGETS = { mount: 50, update: 8, interaction: 100 };
 /** Times the budget from which on it fails: two runs on a quiet machine can differ by a tenth, and nobody should have to look into that. */
 export const OVER_BUDGET = 1.1;
 /** Times the budget up to which one run may fail and the next one pass. */
