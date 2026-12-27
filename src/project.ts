@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts = require("typescript");
 import { moduleEndings } from "./component-files.js";
-import { firstExisting, nearest } from "./files.js";
+import { firstExisting, nearest, SCRIPT } from "./files.js";
 import { keep } from "./stale.js";
 import type { Project } from "./types.js";
 
@@ -14,7 +14,9 @@ export const elsewhere = (project: Project) => `Set that up in ${setupPlace(proj
 
 /** The provider wrapper for this component: the nearest `120fps.setup.*` up to the workspace root. */
 export function findSetup(file: string, project: Project): string | undefined {
-  const names = moduleEndings().map((ext) => `120fps.setup.${ext}`);
+  // Stories that are markup themselves export nothing.
+  const endings = kind === "stories" ? SCRIPT : moduleEndings();
+  const names = endings.map((ext) => `120fps.setup.${ext}`);
   return nearest(path.dirname(file), names, project);
 }
 
