@@ -321,7 +321,7 @@ console.log(JSON.stringify(said)); await (await device).browser.close(); process
   it("builds the old version again only when something that went into it has changed", async () => {
     const card = (text: string) =>
       `import "./card.css";\nexport default function Card({ size }: { size: number }) {\n  return <p title={String(size)}>${text}</p>;\n}\n`;
-    const temp = tempDir({}, OUTSIDE);
+    const temp = tempDir({ "shared.json": "{}" }, OUTSIDE);
     const root = commitAll(
       tempDir({
         ...react(),
@@ -330,8 +330,12 @@ console.log(JSON.stringify(said)); await (await device).browser.close(); process
         "package-lock.json": "{}",
         "made.css": "p { margin: 1px }",
         "card.css": `@import "./made.css";`,
-        "vite.config.js": `import { appendFileSync } from "node:fs"; const builds = ${JSON.stringify(path.join(temp, "builds"))};
-export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds, "+"); } }] };`,
+        "vite.config.js": `import { appendFileSync, readFileSync } from "node:fs"; const builds = ${JSON.stringify(path.join(temp, "builds"))};
+const buildStart = () => {
+  appendFileSync(builds, "+");
+  globalThis.shared ??= readFileSync(${JSON.stringify(path.join(temp, "shared.json"))});
+};
+export default { plugins: [{ name: "count", buildStart }] };`,
         "Card.tsx": card("Card").replace("import", `import "tool";\nimport`),
         "Other.tsx": PLAIN,
       }),
@@ -353,6 +357,10 @@ export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds
       ["a sheet that Git ignores", () => ({ "made.css": "p { margin: 2px }" })],
       ["what Nuxt generates", () => ({ ".nuxt/components.d.ts": "export {};" })],
       ["what only the config reads", () => ({ "flags.json": "{}" })],
+      [
+        "a file elsewhere that a plugin has read for the new version and kept",
+        () => ({ [path.relative(root, path.join(temp, "shared.json"))]: "{ }" }),
+      ],
       ["what a package of the workspace builds", () => ({ "packages/ui/dist/index.js": "export {};" })],
       ["a package", () => ({ "node_modules/tool/index.js": "export const tool = 2;" })],
       ["the lockfile", () => ({ "package-lock.json": "{ }" })],

@@ -14,7 +14,8 @@
   - component, scenes, props' libraries, providers
   - what the package manager noted in `node_modules`
   - a file that went into it: as the old side sees it; packages by size and time
-  - a file read from disk meanwhile, or changed since the base without being part
+  - a file that the run read from disk, or changed since the base without being
+    part
   - name, size or time of a file that Git ignores, like `.nuxt`; not looked at:
     `node_modules`, `.next`, `.turbo`, `.output`, `coverage`
   - over 2,000 ignored files and folders: not kept

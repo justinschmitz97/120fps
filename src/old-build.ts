@@ -1,5 +1,6 @@
 import fs, { readdirSync, readFileSync, statSync, type Stats } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Rollup } from "vite";
@@ -8,6 +9,7 @@ import { git } from "./git.js";
 import type { Reachable } from "./harness.js";
 import { hashOf, Kept } from "./kept.js";
 import { VERSION } from "./report.js";
+import { KEPT } from "./scratch.js";
 import type { BundleInput, Overlay } from "./types.js";
 import type { OwnConfig } from "./user-config.js";
 
@@ -20,7 +22,7 @@ interface Built {
   notes: string[];
   /** Modules, with their content as the old version has it. */
   modules: Map<string, string>;
-  /** What plugins read from the disk, and changed files that they may have looked for. */
+  /** What was read from the disk, and changed files that a plugin may have looked for. */
   others: Map<string, string>;
 }
 
@@ -47,12 +49,11 @@ export async function buildOld(
     return kept.output;
   }
   const noted = notes.length;
-  read.clear();
   const output = await build();
   const ids = output.flatMap((item) => (item.type === "chunk" ? item.moduleIds : []));
   const files = [...ids, ...reachable.keys()].map((id) => path.normalize(pathOf(id))).filter(path.isAbsolute);
   const modules = new Map(files.map((file) => [file, moduleState(file, overlay)]));
-  const seen = [...overlay.changed, ...read].filter((file) => !modules.has(file));
+  const seen = [...overlay.changed, ...read].filter((file) => !modules.has(file) && !isOfRun(file));
   const others = new Map(seen.map((file) => [file, stateOf(file)]));
   if (key) builds.set(key, { output: plain(output), reachable, notes: notes.slice(noted), modules, others });
   return output;
@@ -136,7 +137,10 @@ const plain = (output: Output) =>
     return { type, fileName, code, map: JSON.parse(JSON.stringify(map)), imports, moduleIds, modules };
   }) as unknown as Output;
 
+/** Since the process started: the config and plugins may keep a file, and read it only once for all builds. */
 const read = new Set<string>();
+/** Another one in every run. */
+const isOfRun = (file: string) => [tmpdir(), KEPT].some((folder) => file.startsWith(folder + path.sep));
 const recorded = (owner: object, name: string) => {
   const original: (...args: unknown[]) => unknown = Reflect.get(owner, name);
   const recording = function (this: unknown, file: unknown, ...rest: unknown[]) {
