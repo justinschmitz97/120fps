@@ -84,10 +84,16 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
   it("makes up props from runes, from `export let`, and from what the markup does", { timeout: 300_000 }, async () => {
     await passAll(
       project({
+        "board.svelte.ts": `export type Mode = "grid" | "list";\nexport const board = $state({ rows: 4 });\n`,
         "Shown.svelte": "<script>\n  let { children } = $props();\n</script>\n\n{@render children()}\n",
         "Types.svelte": `<script module lang="ts">\n  export interface Shared { label: string }\n</script>\n\n<script lang="ts">\n  let { label }: Shared = $props();\n</script>\n\n<p>{label}</p>\n`,
       }),
       {
+        "board.svelte": sees(
+          `import { board, type Mode } from "./board.svelte.js";\n  let { mode }: { mode: Mode } = $props();`,
+          "[board.rows, mode]",
+          [4, "grid"],
+        ),
         "Runes.svelte": sees(
           `import type { Snippet } from "svelte";
   interface Props { title: string; rows: { id: number; name: string }[]; note?: string; onclose: () => void; children: Snippet }
@@ -187,6 +193,21 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
         ),
       },
     );
+  });
+
+  it("leaves out an element that the component finds itself", { timeout: 300_000 }, async () => {
+    const root = project({
+      "Field.svelte": `<script>
+  /** @type {null | HTMLInputElement} */
+  export let field = null;
+  export let label;
+</script>
+
+<label>{label} <input bind:this={field} /></label>
+`,
+    });
+    const { reports, output } = await measure(root, "Field.svelte");
+    expect(reports[0]!.given, output).toEqual({ label: "label 1" });
   });
 
   it("mounts, changes the data, clicks, types and finds what stays behind", { timeout: 300_000 }, async () => {
@@ -362,6 +383,11 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
           "[page.url.pathname, page.params.team, $store.route.id, browser, typeof goto, PUBLIC_NAME, typeof PUBLIC_SHOP_NAME.slice(1), typeof work, data.people.length, /@/.test(data.people[0].email), form]",
           ["/teams/1", "1", "/teams/[team]", true, "function", "Shop", "string", "function", 20, true, undefined],
           `<form method="post" use:enhance><button>Save</button></form>\n<form {@attach enhance()}><button>Send</button></form>`,
+        ),
+        "src/routes/profile/@[user]/+page.svelte": sees(
+          `import { page } from "$app/state";`,
+          "[page.url.pathname, page.params.user]",
+          ["/profile/@1", "1"],
         ),
         "src/routes/+error.svelte": sees(`import { page } from "$app/state";`, "[page.status, page.error?.message]", [
           404,
@@ -553,6 +579,32 @@ export const createQuery = () => {
     },
   );
 
+  it("reports what a <svelte:boundary> catches, and fills the contexts in it", { timeout: 300_000 }, async () => {
+    const around = (part: string) => `<script lang="ts">
+  import Part from "./${part}.svelte";
+  let { title }: { title: string } = $props();
+</script>
+
+<svelte:boundary><Part {title} />{#snippet failed()}<p>Something broke</p>{/snippet}</svelte:boundary>
+`;
+    const root = project({
+      "Bad.svelte": `<script lang="ts">\n  let { title }: { title: string } = $props();\n  throw new Error("no " + title.length);\n</script>\n`,
+      "Grid.svelte": `<script lang="ts">
+  import { getContext } from "svelte";
+  const grid = getContext<{ rows: string[] }>("grid-data");
+</script>
+
+<ul>{#each grid.rows as row}<li>{row}</li>{/each}</ul>
+`,
+      "Caught.svelte": around("Bad"),
+      "Filled.svelte": around("Grid"),
+    });
+    const { reports, output } = await measure(root, "Caught.svelte", "Filled.svelte");
+    const [caught, filled] = byName(reports);
+    expect(caught, output).toMatchObject({ verdict: "error", error: { at: { file: "Bad.svelte", line: 3 } } });
+    expect(filled!.domNodes, output).toBeGreaterThan(20);
+  });
+
   it("refuses what it cannot measure and says what to do", { timeout: 300_000 }, async () => {
     const view = { "View.svelte": "<p>View</p>\n" };
     const saidOf = async (root: string) => (await measure(root, "View.svelte")).reports.map(({ error }) => error);
@@ -567,6 +619,11 @@ export const createQuery = () => {
     });
     const missing = tempDir({ "package.json": manifest({ svelte: "*" }), ...view });
     expect(await saidOf(old)).toMatchObject([{ message: "This project has Svelte 4.2.8. 120fps needs Svelte 5." }]);
+    const mail = project({ "Mail.tsx": "export default ({ name }: { name: string }) => <p>{name}</p>;\n" });
+    const { reports, output } = await measure(mail, "Mail.tsx");
+    expect(reports.map(shown), output).toEqual([
+      ["Mail.tsx skip", expect.stringMatching(/^Mail\.tsx is no Svelte component/)],
+    ]);
     expect(await saidOf(missing)).toMatchObject([
       { message: expect.stringMatching(/svelte is not installed/), fix: expect.stringMatching(/install/) },
     ]);

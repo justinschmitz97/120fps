@@ -12,13 +12,11 @@ export type Asking = State & {
 const nameOf = (key: unknown) => String((key as symbol)?.description ?? (typeof key === "string" ? key : "context"));
 const made = (key: unknown) => {
   const name = nameOf(key).replace(/.*\W(?=\w)/, "");
-  return anyData(name.replace(/^./, (letter) => letter.toLowerCase()));
+  return anyData(name.charAt(0).toLowerCase() + name.slice(1), 0, false);
 };
-/** A component that fails late would take too long. */
-const MAX_RUNS = 24;
 const messageOf = (error: unknown) => String((error as Error)?.message);
 
-/** Runs it again with made-up values for what is missing, first one at a time, and keeps those only when it works in the end. */
+/** Runs it again with made-up values for what is missing, one more each time, and keeps them only when it works in the end. */
 export function withContexts(contexts: Contexts, run: () => void): void {
   const fps: Asking = window.__fps;
   const missing = (fps.missing ??= new Set());
@@ -26,34 +24,26 @@ export function withContexts(contexts: Contexts, run: () => void): void {
     return run();
   } catch (first) {
     if (!fps.fills) throw first;
-    let runs = 0;
-    /** Undefined when it works with them. */
-    const errorWith = (keys: unknown[]) => {
-      runs++;
-      for (const key of keys) contexts.set(key, made(key));
+    const added: unknown[] = [];
+    let error = messageOf(first);
+    // It grows meanwhile: with one of them the component may come as far as asking for the next.
+    for (const key of missing) {
+      if (contexts.has(key)) continue;
+      const { size } = missing;
+      contexts.set(key, made(key));
       try {
         run();
-        const names = keys.map(nameOf).join(", ");
+        const names = [...added, key].map(nameOf).join(", ");
         fps.notes.push(`What the context has for ${names} is made up, since nothing sets it here.`);
         return;
-      } catch (error) {
-        for (const key of keys) contexts.delete(key);
-        return messageOf(error);
+      } catch (next) {
+        // Without any effect it is one that the component can do without.
+        if (messageOf(next) === error && missing.size === size) contexts.delete(key);
+        else added.push(key);
+        error = messageOf(next);
       }
-    };
-    /** Whether it works with one more, or with one more after each that brings another error or another question. */
-    const worksAfter = (keys: unknown[], error: string): boolean => {
-      const further: [unknown[], string][] = [];
-      // The one asked for last is most likely the one.
-      for (const key of [...missing].filter((key) => !contexts.has(key) && !keys.includes(key)).reverse()) {
-        if (runs >= MAX_RUNS) return false;
-        const { size } = missing;
-        const next = errorWith([...keys, key]);
-        if (next === undefined) return true;
-        if (next !== error || missing.size > size) further.push([[...keys, key], next]);
-      }
-      return further.some(([keys, error]) => worksAfter(keys, error));
-    };
-    if (!worksAfter([], messageOf(first))) throw first;
+    }
+    for (const key of added) contexts.delete(key);
+    throw first;
   }
 }

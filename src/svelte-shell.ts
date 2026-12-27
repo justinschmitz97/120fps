@@ -4,13 +4,15 @@ import ts = require("typescript");
 import { declarationsFor, SYNTAX_ONLY } from "./app-shell.js";
 import { captured, contentOf, pathIn, RUNTIME, source as quoted, sourceFiles } from "./files.js";
 import { valueOf } from "./made-up-data.js";
-import { codeProgram } from "./program.js";
+import { checkedProgram, compilerOptions } from "./program.js";
 import { ownParts, SCRIPT } from "./svelte-props.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project, Provider } from "./types.js";
 
 const VALUE = String.raw`"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\}`;
-const TAG = new RegExp(String.raw`<(/?)([A-Z][\w.]*)((?:[^>"'{]|${VALUE})*?)(/?)>|\{@render\s+children\b|<slot\b`, "g");
+/** Where the content goes. */
+const PLACE = /\{@render\s+children\b|<slot\b/;
+const TAG = new RegExp(String.raw`<(/?)([A-Z][\w.]*)((?:[^>"'{]|${VALUE})*?)(/?)>|${PLACE.source}`, "g");
 const ATTRIBUTE = new RegExp(String.raw`\s(?:([\w-]+)=(${VALUE})|\{(\w+)\}|[\w-]+(?=\s|$))`, "g");
 const STYLE = /<style\b[^>]*>[^]*?<\/style>/g;
 /** By their names, functions of a library that give something to all components inside. */
@@ -92,10 +94,11 @@ const codeIn = (value: string) => (value.startsWith("{") ? value.slice(1, -1).re
 /** What the `load` of the layout returns, by the types that SvelteKit writes for it, or else by the names that are read. */
 function loadedBy(file: string, project: Project): string {
   // With a file of its own, since types that a `load` infers need all that its body imports.
-  const { program, tree } = codeProgram(
+  const { program, tree } = checkedProgram(
     `${file}.data.ts`,
-    `export declare const data: import("./$types").LayoutData;`,
+    compilerOptions(file, project),
     project,
+    `export declare const data: import("./$types").LayoutData;`,
   );
   const checker = program.getTypeChecker();
   const [data] = tree ? nodesIn(tree, ts.isVariableDeclaration) : [];
@@ -128,9 +131,7 @@ export function parentOf({ file, project, providers }: BundleInput, at = { file,
   const calls = new RegExp(`(?<!function )\\b(${setters.join("|")})\\(`);
   const found = sourceFiles("**/*.svelte", project.root).find((one) => {
     const text = readFileSync(one, "utf8");
-    return (
-      one !== file && !/\+(page|layout)/.test(one) && calls.test(text) && /\{@render\s+children\b|<slot\b/.test(text)
-    );
+    return one !== file && !/\+(page|layout)/.test(one) && calls.test(text) && PLACE.test(text);
   });
   const from = found && pathIn(project.root, found);
   if (!from || providers.some((one) => one.from === from)) return;
@@ -147,7 +148,7 @@ function parse(code: string) {
 /** Those that are open where the page goes; without such a place, the first ones that are inside each other. */
 function providersIn(markup: string): { name: string; attributes: string }[] {
   const open: { name: string; attributes: string }[] = [];
-  const hasPlace = /\{@render\s+children\b|<slot\b/.test(markup);
+  const hasPlace = PLACE.test(markup);
   for (const [, closing, name = "", attributes = "", empty] of markup.matchAll(TAG)) {
     const isProvider = name.endsWith("Provider");
     if (!name || (closing && isProvider && !hasPlace)) break;

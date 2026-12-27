@@ -93,7 +93,9 @@ function legacy(tree: ts.SourceFile, markup: string, route?: string) {
     const name = one.name.getText();
     return { name, local: name, value: defaultOf(one.initializer), type: one.type?.getText() ?? jsDocType(one) };
   });
-  const props = all.filter(({ name }) => !route || name !== "form");
+  // An element is what the component finds itself, or does without.
+  const isElement = ({ value, type = "" }: Prop) => value === "null" && /\b(HTML|SVG)\w*Element\b/.test(type);
+  const props = all.filter((one) => !isElement(one) && (!route || one.name !== "form"));
   // Slots that show nothing unless they are filled; what the others show by default is known to work.
   const slots = [...markup.matchAll(/<slot\b([^>]*?)(?:\/>|>\s*<\/slot>)/g)].map(
     ([, attributes = ""]) => attributes.match(/\bname=["']?([\w-]+)/)?.[1] ?? "children",

@@ -66,9 +66,6 @@ export const svelte: Framework = {
     file.endsWith(".svelte") ? { code: virtualScript(source, file), exportName: "default" } : undefined,
   h: `import { createRawSnippet } from "svelte";\n\nconst h = (tag, props, text) => createRawSnippet(() => ({ render: () => \`<\${tag}>\${text}</\${tag}>\` }));`,
   known: KNOWN,
-  arrange({ shells, providers, data }) {
-    return [...shells, ...providers, ...data];
-  },
   // Not at once: an error may ask for a provider that is known, and a context may be missing on purpose.
   parentOf: (_, input, at) =>
     parentOf(input, at) ?? (input.providers.some(({ wrap }) => wrap === FILLS) ? undefined : silent("", FILLS)),
@@ -218,11 +215,13 @@ const frame = (): Plugin => ({
   // What it adds to an element is a function of its own around the one in the markup, which findings are about.
   // A made-up value is a list as well as a text, and `{#each}` would take it for the text; deep `$state` would hide what it answers.
   transform: onlyFor(
-    { id: /svelte\/src\/internal\/client\/(dom\/elements\/events|dom\/blocks\/each|context|proxy)\.js/ },
+    { id: /svelte\/src\/internal\/client\/(dom\/elements\/events|dom\/blocks\/(each|boundary)|context|proxy)\.js/ },
     (code: string) => ({
       code: code
         .replace("function target_handler(", "target_handler.value = handler; $&")
         .replace("array_from(collection)", '("at120fps" in Object(collection) ? collection.map((one) => one) : $&)')
+        // What it catches is an error all the same, as if it were not there.
+        .replace(/\berror\(error\) \{|\bboundary\.fn = .*=> \{/, "$& throw error;")
         .replace("STATE_SYMBOL in value", '"at120fps" in value || $&')
         .replace(/context_map\.(get|has)\(key\)/g, "(context_map.has(key) || window.__fps.missing?.add(key), $&)"),
       map: null,

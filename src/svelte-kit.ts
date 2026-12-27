@@ -56,14 +56,14 @@ export function kitPlugin({ file, project }: BundleInput, notes: string[]): Plug
   const { root } = project;
   checkSynced(root, notes);
   const [, folder = ""] = pathIn(root, file).match(/^src\/routes\/(.*?)[^/]*$/) ?? [];
-  const names = globSync("src/routes/**/[[]*", { cwd: root }).flatMap((route) =>
+  const names = globSync("src/routes/**/*[[]*", { cwd: root }).flatMap((route) =>
     captured(path.basename(route), /\[(?:\.{3})?([\w-]+)/g),
   );
   const params = Object.fromEntries(names.map((name) => [name, /^(lang|locale)$/.test(name) ? "en" : "1"]));
   const route = `/${folder.replace(/\/$/, "")}`;
   const address = route
     .replace(/\/\([^)]+\)/g, "")
-    .replace(/\[+(?:\.{3})?([\w-]+)[^/]*/g, (_, name: string) => params[name] ?? "1");
+    .replace(/\[+(?:\.{3})?([\w-]+)[^\]]*\]+/g, (_, name: string) => params[name] ?? "1");
   const [status, error] = path.basename(file) === "+error.svelte" ? [404, { message: "Not Found" }] : [200, null];
   const page = `import { anyData } from ${source(path.join(RUNTIME, "values.js"))};
 const NOTE = ${JSON.stringify(`What page.data holds is made up, since no load runs here.`)};

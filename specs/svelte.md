@@ -4,6 +4,7 @@
 `runtime/svelte.ts`, `runtime/svelte-context.ts`
 
 - version: Svelte ≥ 5; older: `error` with installed version
+- `.tsx`, `.jsx` where the project only has Svelte: `skip`
 - compiler: project's `@sveltejs/vite-plugin-svelte`; none installed:
   `svelte/compiler` of the project, without preprocessors
 - runes and older syntax (`export let`, `$:`, slots) alike
@@ -19,7 +20,7 @@
 - `export let`: type, else default; `<slot>`, `<slot name>` filled with text;
   slot with content of its own: left as is
 - snippet: `<span>` with text
-- `HTML…Element | null` for `bind:this`: left out
+- `export let` with `HTML…Element` in its type and default `null`: left out
 - page and layout of SvelteKit: `data` by type `PageData` | `LayoutData` of
   `./$types`; `form` left out
 
@@ -32,6 +33,7 @@
   - not data: functions, snippets, booleans, class instances
   - no prop with data: no update metric
 - `flushSync()` after each step, so effects count
+- error that a `<svelte:boundary>` catches: `error`, as without the boundary
 - `value` + `onValueChange`: written back into signal
 - controls: handlers of delegated events; listener of Svelte at root counts for
   no control
