@@ -8,6 +8,7 @@ import { firstExisting, nearest, packageOf, pathIn, pathOf, posix } from "./file
 import { withoutExit } from "./guard.js";
 import { packageNameOf, readPackage } from "./packages.js";
 import { NEXT_CONFIGS } from "./project.js";
+import { keep, whileLoading } from "./stale.js";
 import type { Project } from "./types.js";
 
 export const toAliases = (given: object, root: string): Alias[] =>
@@ -105,7 +106,7 @@ export default () => typeof config === "function" ? config("phase-production-bui
 const configs: Record<string, ReturnType<typeof readConfig>> = {};
 /** The project's next.config, read once for all builds of this run. */
 export const nextConfig = (vite: typeof import("vite"), project: Project) =>
-  (configs[project.root] ??= readConfig(vite, project));
+  (configs[project.root] ??= whileLoading(() => readConfig(vite, project)));
 
 /** As far as a Vite build can follow it; nothing without one. */
 async function readConfig(vite: typeof import("vite"), { root, workspace }: Project) {
@@ -119,6 +120,7 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
   try {
     const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
     const loaded = await withoutExit(() => withLimit(loading, "it", 10_000));
+    for (const name of loaded?.dependencies ?? []) keep(path.resolve(name));
     return settingsOf((loaded?.config ?? {}) as NextConfig, root, path.basename(file));
   } finally {
     process.env = env;

@@ -6,17 +6,49 @@ const BIN = fileURLToPath(new URL("bin.js", import.meta.url));
 export const startProcess = (name: string, options: ForkOptions = {}) =>
   fork(BIN, [name], { stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true, ...options } as ForkOptions);
 
+/** Whoever started this process may have gone before it was ready to hear about it. */
+export function whenAlone(leave: () => void): void {
+  if (process.connected) process.on("disconnect", leave);
+  else leave();
+}
+
+const MAX_QUIET_SECONDS = 120;
+const BLOCKED = {
+  text: `Stopped: the project's code blocked the measuring process for ${MAX_QUIET_SECONDS} s.\n→ A plugin or a config here never finishes: see whether your own build does.`,
+  isError: true,
+  isLast: true,
+};
+
 /**
  * Stands between the server and the worker. Windows ends a process together with its parent, before it can remove its
  * files, unless it is detached; and a detached one opens a window for every program it starts.
  */
 export function keepWorker(): void {
   const worker = startProcess("mcp-worker");
-  worker.on("message", (answer: object) => process.connected && process.send?.(answer));
+  const answer = (message: object) => process.connected && process.send?.(message);
+  // Its browser listens to the gentler signals, and none of its own code runs while it is blocked.
+  const end = () => worker.kill("SIGKILL");
+  let isBusy = false;
+  let quietSeconds = 0;
+  worker.on("message", (message: object) => {
+    quietSeconds = 0;
+    if ("isAlive" in message) return;
+    isBusy = false;
+    answer(message);
+  });
   worker.on("exit", () => process.exit());
-  process.on("message", (job: object) => worker.send(job));
-  process.on("disconnect", () => {
+  process.on("message", (job: object) => {
+    isBusy = true;
+    quietSeconds = 0;
+    worker.send(job);
+  });
+  setInterval(() => {
+    if (!isBusy || ++quietSeconds < MAX_QUIET_SECONDS) return;
+    answer(BLOCKED);
+    end();
+  }, 1000);
+  whenAlone(() => {
     if (worker.connected) worker.disconnect();
-    setTimeout(() => worker.kill(), 10_000);
+    setTimeout(end, 10_000);
   });
 }

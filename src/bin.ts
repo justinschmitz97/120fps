@@ -14,7 +14,7 @@ module.enableCompileCache(path.join(tmpdir(), "120fps-compile-cache"));
 process.env.RAYON_NUM_THREADS ??= "4";
 // Each of these holds on to memory of its own: with one per core, twenty components in a run took 1.8 GB in place of 1.2.
 process.env.ROLLDOWN_WORKER_THREADS ??= "4";
-const [, , command] = process.argv;
-if (command === "mcp") await import("./mcp.js");
+const [, , command, ...rest] = process.argv;
+if (command === "mcp" && !rest.length) await import("./mcp.js");
 else if (command === "mcp-keeper") (await import("./keeper.js")).keepWorker();
 else await import(command === "mcp-worker" ? "./worker.js" : "./cli.js");

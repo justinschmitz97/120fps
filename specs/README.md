@@ -6,7 +6,7 @@ covering it; delete removed behavior from spec.
 | spec | covers |
 |---|---|
 | [cli](cli.md) | `cli.ts`, `run.ts`, `options.ts`, `typos.ts`, `targets.ts`, `command.ts`, `scratch.ts`, `terminal.ts`, `report.ts`, `types.ts`, `bin.ts` |
-| [mcp](mcp.md) | `mcp.ts`, `keeper.ts`, `worker.ts` |
+| [mcp](mcp.md) | `mcp.ts`, `keeper.ts`, `worker.ts`, `stale.ts` |
 | [build](build.md) | `frameworks/`, `project.ts`, `find-project.ts`, `entry.ts`, `env.ts`, `files.ts`, `packages.ts`, `user-config.ts`, `next-config.ts`, `postcss.ts`, `sheets.ts`, `bundle.ts`, `build-error.ts`, `harness.ts`, `output.ts`, `chunk.ts`, `document.ts`, `app-shell.ts`, `global-styles.ts`, `guard.ts`, `stand-ins.ts`, `shims.ts`, `asset-plugins.ts`, `nuxt.ts`, `nuxt-stand-ins.ts`, `providers.ts`, `missing-provider.ts`, `provider-advice.ts`, `made-up-data.ts`, `extensions.ts`, `runtime/made-up-data.ts`, `runtime/inline-scripts.ts` |
 | [props](props.md) | `props.ts`, `component.ts`, `program.ts`, `named-values.ts`, `prop-code.ts`, `value-writer.ts`, `sidecar.ts`, `vue-sfc.ts`, `runtime/scenes.ts`, `runtime/values.ts` |
 | [measuring](measuring.md) | `measure.ts`, `load.ts`, `try-scenes.ts`, `failure.ts`, `describe-scene.ts`, `browser.ts`, `launch.ts`, `network.ts`, `progress.ts`, `memory.ts`, `versions.ts`, `samples.ts`, `interact.ts`, `interactions.ts`, `runtime/` |

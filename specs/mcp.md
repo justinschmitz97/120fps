@@ -25,8 +25,8 @@
 - answer: text for agents (see cli), without its last line
 - `isError`: wrong arguments, nothing but `error`
   - `fail`, `skip`: normal answers
-- no start of a component after 30 s; answer lists those left, to call again;
-  > 10 left: command line that measures all
+- no start of a component after 30 s; answer lists those left and `vs`, to call
+  again; > 10 left: command line that measures all
 
 ## processes
 
@@ -35,13 +35,25 @@
   - what the project prints: thrown away
   - one call after another
 - keeper: detached process between both, so that worker can still remove files
-  when client and server are killed; ends worker that does not end by itself
-  within 10 s
-- worker replaced before next measurement when, beside a `package.json` at or
-  above a component, a config, lockfile, `package.json`, `.env` or `.…rc` file
-  changed
-- worker ends: 5 min without a call, call cancelled, > 2 GB after a call, run at a
-  standstill (see measuring), server gone; browser and temp files go with it
+  when client and server are killed
+  - ends worker that does not end by itself within 10 s, or gives no sign for
+    120 s in a call; that call answers that the project's code blocks it
+- worker replaced before next measurement when something it goes on using has
+  changed, appeared or is gone, by size and time:
+  - what Node.js loaded for the project: configs, plugins, packages
+  - what `next.config` consists of; what a config reads or looks for while it
+    loads
+  - type declarations of packages
+  - from component up to workspace: configs, lockfiles, `package.json`, `.env`,
+    `.…rc` by name; names in `node_modules` and notes of package managers there
+- worker replaced after a call, so that browser is there for the next one:
+  - any `error`: Node.js keeps an import that failed
+  - files removed that the project's code had created
+  - > 2 GB
+  - run at a standstill (see measuring)
+- Node.js < 22.15 tells nothing about what it loads: new worker after every call
+- worker ends: 5 min without a call, call cancelled, server gone; browser and
+  temp files go with it
   - what the browser still holds: removed by the next run
 - Sass + Less: kept between calls (see build), except where PostCSS searched the
   project's files for classes

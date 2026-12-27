@@ -1,15 +1,17 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { Device } from "./browser.js";
 import { argument, COMMAND, relative } from "./command.js";
-import { ancestors } from "./files.js";
+import { foldersUpTo } from "./files.js";
 import { removeCreated } from "./guard.js";
+import { whenAlone } from "./keeper.js";
 import { isStopped } from "./measure.js";
+import { findProject } from "./project.js";
 import { describeError, formatReport, formatSummary } from "./report.js";
 import { closeBrowser, measureAll } from "./run.js";
 import { remove, useScratch } from "./scratch.js";
 import { forgetSearched } from "./sheets.js";
 import { ShortText } from "./short-report.js";
+import { forgetTemporary, isStale, recordLoaded } from "./stale.js";
 import { selectTargets, whatElse, type Target } from "./targets.js";
 
 export interface Job {
@@ -31,29 +33,25 @@ const START_MS = 30_000;
 const LATE = "Not started, since the time was up.";
 const MAX_BYTES = 2e9;
 
-/** What Node or 120fps reads once and then keeps. */
-const CONFIG = /config|lock|^package\.json$|^\..*rc\b|^\.env/i;
-const seen = new Map<string, string>();
+const hasRecord = recordLoaded();
 
-function isStale(targets: Target[]): boolean {
-  const folders = new Set(targets.flatMap(({ file }) => ancestors(path.dirname(file))));
-  const changed = [...folders].filter((folder) => {
-    if (!existsSync(path.join(folder, "package.json"))) return false;
-    const names = readdirSync(folder).filter((name) => CONFIG.test(name));
-    const state = names
-      .map((name) => `${name} ${statSync(path.join(folder, name), { throwIfNoEntry: false })?.mtimeMs}`)
-      .join("\n");
-    const known = seen.get(folder);
-    seen.set(folder, state);
-    return known !== undefined && known !== state;
+function foldersOf(targets: Target[]): string[] {
+  const directories = [...new Set(targets.map(({ file }) => path.dirname(file)))];
+  const folders = directories.flatMap((directory) => {
+    try {
+      return foldersUpTo(findProject(path.join(directory, "any.tsx")).workspace, directory);
+    } catch {
+      // It says so when it is measured.
+      return [];
+    }
   });
-  return changed.length > 0;
+  return [...new Set(folders)];
 }
 
 /** The names of many cost more than they are worth, since the agent would have to send them back. */
 const howToGoOn = (late: string[], files: string[], vs?: string) =>
   late.length <= 10
-    ? `Call again with files: ${JSON.stringify(late)}`
+    ? `Call again with files: ${JSON.stringify(late)}${vs ? ` and vs: "${vs}"` : ""}`
     : `For so many, run: ${[COMMAND, ...files.map((file) => argument(file)), ...(vs ? ["--vs", vs] : [])].join(" ")}`;
 
 const scratch = useScratch();
@@ -67,7 +65,7 @@ async function work({ files, vs, isFull }: Job): Promise<Answer> {
   forgetSearched();
   const selection = selectTargets(files, vs);
   const { targets, skipped, base } = selection;
-  if (isStale(targets)) return { isLast: true };
+  if (isStale(foldersOf(targets))) return { isLast: true };
   if (!targets.length && !skipped.length) return { text: `No component changed since ${base}.\n${whatElse(vs)}` };
   for (const target of targets) {
     const [limit = Infinity, why = ""] = target.latest ?? [];
@@ -86,25 +84,35 @@ async function work({ files, vs, isFull }: Job): Promise<Answer> {
   const late = targets
     .filter((_, index) => isLate(index))
     .map(({ file, exportName }) => [relative(file), ...(exportName ? [exportName] : [])].join("#"));
-  if (late.length) texts.push(`${late.length} not started within ${START_MS / 1000} s. ${howToGoOn(late, files, vs)}`);
+  if (late.length)
+    texts.push(
+      `${late.length} not started within ${START_MS / 1000} s. ${howToGoOn(late, files, vs ?? (files.length ? undefined : "HEAD"))}`,
+    );
   return {
     text: texts.filter(Boolean).join("\n"),
     isError: reports.every(({ verdict }) => verdict === "error"),
+    // Node.js keeps an import that failed, even when the file or package is there later.
+    isLast: reports.some(({ verdict }) => verdict === "error"),
   };
 }
 
 // While a config of the project loads, `process.exit` is another one.
 const { exit } = process;
-process.on("disconnect", () => void closeBrowser(device).finally(() => exit()));
+whenAlone(() => void closeBrowser(device).finally(() => exit()));
 process.on("message", (job: Job) => {
+  // Without them the keeper ends this process.
+  const signs = setInterval(() => process.connected && process.send?.({ isAlive: true }), 1000);
   void work(job)
     .catch((error: unknown): Answer => {
       const { message, fix } = describeError(error);
       return { text: `${message}${fix ? `\n→ ${fix}` : ""}`, isError: true };
     })
     .then((answer) => {
-      removeCreated();
-      const isFit = hasBrowser && !isStopped() && process.memoryUsage.rss() < MAX_BYTES;
-      if (process.connected) process.send?.({ isLast: !isFit, ...answer });
+      clearInterval(signs);
+      // Whatever created them may take them for done.
+      const hasCreated = removeCreated();
+      const isFit = hasRecord && hasBrowser && !hasCreated && !isStopped() && process.memoryUsage.rss() < MAX_BYTES;
+      if (process.connected) process.send?.({ ...answer, isLast: !isFit || answer.isLast });
+      forgetTemporary();
     });
 });

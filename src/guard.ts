@@ -3,6 +3,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { whileLoading } from "./stale.js";
 
 const roots: string[] = [];
 const created: string[] = [];
@@ -36,14 +37,14 @@ export function keepFiles(root: string): void {
   if (kept) return;
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${import.meta.url}`;
   // Before the temp folder with the list goes.
-  process.prependListener("exit", removeCreated);
+  process.prependListener("exit", () => void removeCreated());
 }
 
-/** Forgets them too: a file of that name which comes later is not ours. */
-export function removeCreated(): void {
+/** Forgets them too: a file of that name which comes later is not ours. Tells whether there were any. */
+export function removeCreated(): boolean {
   if (existsSync(list())) created.push(...fs.readFileSync(list(), "utf8").trim().split("\n"));
   for (const file of [...created, list()]) fs.rmSync(file, { recursive: true, force: true });
-  created.length = 0;
+  return created.splice(0).length > 0;
 }
 
 function mayChange(target: unknown, isCreating: boolean): boolean {
@@ -96,6 +97,6 @@ export function withoutExit<Result>(work: () => Promise<Result>): Promise<Result
     const ended = new Promise<never>((_, reject) => {
       process.exit = (code) => reject(new Error(`It calls process.exit(${code ?? ""}).`)) as never;
     });
-    return Promise.race([work(), ended]).finally(() => (process.exit = exit));
+    return Promise.race([whileLoading(work), ended]).finally(() => (process.exit = exit));
   });
 }

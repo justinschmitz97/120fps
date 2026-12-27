@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import * as module from "node:module";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout } from "node:timers/promises";
@@ -12,6 +13,24 @@ const CARD = "export default function Card() {\n  return <p>Card</p>;\n}\n";
 const busyFor = (ms: string) =>
   `export default function Card() {\n  const until = performance.now() + Number(${ms});\n  while (performance.now() < until);\n  return <p>Card</p>;\n}\n`;
 
+const nextWith = (work: number) => `export default { env: { WORK: "${work}" } };`;
+const postcssWith = (value: string) =>
+  `export default { plugins: [{ postcssPlugin: "from", Once(root) { root.first.append({ prop: "--from", value: "${value}" }); } }] };`;
+const typed = (prop: string) => ({
+  ...installed("typed", "", { version: "1.0.0", types: "index.d.ts" }),
+  "node_modules/typed/index.d.ts": `export interface Props { ${prop} }`,
+});
+const cardWith = (prop: string) => `import type { Props } from "typed";
+export default function Card(props: Props) {
+  if (!("${prop}" in props)) throw new Error("${prop}");
+  return <p>Card</p>;
+}
+`;
+const hurry = (times: number) =>
+  preload(
+    `const every = setInterval; globalThis.setInterval = (run, ms, ...rest) => every(run, ms / ${times}, ...rest);`,
+  );
+
 interface Reply {
   id: number;
   result?: Record<string, any>;
@@ -20,6 +39,9 @@ interface Reply {
 
 /** Of a run that was killed. */
 const LEFTOVER = "120f999999999-dead/file";
+
+/** Node.js before 22.15 does not tell what it loads, so there each call gets a worker of its own. */
+const STAYS = "registerHooks" in module;
 
 const isAlive = (pid: number) => {
   try {
@@ -36,8 +58,9 @@ function serve(cwd: string, { onTestFinished }: Pick<TestContext, "onTestFinishe
   const server = spawn(process.execPath, [CLI, "mcp"], { cwd, env });
   onTestFinished(() => {
     server.kill();
-    // Windows removes no folder that a process still runs in.
-    return vi.waitFor(() => rmSync(cwd, { recursive: true, force: true }), 5000);
+    // Windows removes no folder that a process still runs in, and no file that a browser still writes to.
+    const remove = () => [cwd, temp].forEach((folder) => rmSync(folder, { recursive: true, force: true }));
+    return vi.waitFor(remove, 40_000);
   });
   const waiting = new Map<number, (reply: Reply) => void>();
   createInterface({ input: server.stdout }).on("line", (line) => {
@@ -46,7 +69,7 @@ function serve(cwd: string, { onTestFinished }: Pick<TestContext, "onTestFinishe
   });
   let id = 0;
   const send = (message: object) => server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-  const ask = (method: string, params: object = {}) =>
+  const ask = (method: string, params: object | null = {}) =>
     new Promise<Reply>((resolve) => {
       waiting.set(++id, resolve);
       send({ id, method, params });
@@ -66,14 +89,21 @@ function serve(cwd: string, { onTestFinished }: Pick<TestContext, "onTestFinishe
 
 describe.concurrent("the MCP server", () => {
   it("speaks the current version and those before it", async ({ expect, ...test }) => {
-    const { ask, send } = serve(tempDir(react()), test);
+    const { server, ask, send } = serve(tempDir(react()), test);
     const old = await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
     send({ method: "notifications/initialized" });
     expect(old.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "120fps" } });
     expect((await ask("initialize", { protocolVersion: "1999-01-01" })).result?.protocolVersion).toBe("2025-11-25");
-    expect((await ask("ping")).result).toEqual({});
+    for (const line of ["null", "garbage", "[]"]) server.stdin.write(`${line}\n`);
+    send({ method: "notifications/cancelled", params: null });
+    expect((await ask("ping", null)).result).toEqual({});
     const { tools } = (await ask("tools/list")).result!;
     expect(tools.map(({ name }: { name: string }) => name)).toEqual(["check"]);
+    const [many] = await Promise.all([
+      ask("ping"),
+      server.stdin.write('[{ "jsonrpc": "2.0", "id": 2, "method": "ping" }]\n'),
+    ]);
+    expect(many.result).toEqual({});
 
     const found = await ask("server/discover", { _meta: LATEST });
     expect(found.result).toMatchObject({ supportedVersions: ["2026-07-28"], resultType: "complete" });
@@ -133,13 +163,17 @@ describe.concurrent("the MCP server", () => {
     write(root, { "src/Card.jsx": CARD, "src/routes.gen.ts": "", "src/types.gen.ts": "" });
     expect((await check(job)).text).toMatch(/^PASS src\/Card\.jsx {2}/);
     expect(readdirSync(path.join(root, "src"))).toEqual(["Card.jsx", "routes.gen.ts", "types.gen.ts"]);
-    expect(workers()).toEqual([worker]);
+    // One that removed files is replaced: whatever created them may take them for done.
+    await expect.poll(workers, { timeout: 10_000 }).not.toContain(worker);
+    const [next] = workers();
+    expect((await check(job)).text).toMatch(/^PASS src\/Card\.jsx {2}/);
+    if (STAYS) expect(workers()).toEqual([next]);
 
     void ask("tools/call", { name: "check", arguments: job });
     await setTimeout(500);
     cancelLast();
     expect((await check({ files: ["src/None.jsx"] })).text).toMatch(/^src\/None\.jsx does not exist/);
-    await expect.poll(workers, { timeout: 10_000 }).not.toContain(worker);
+    await expect.poll(workers, { timeout: 10_000 }).not.toContain(next);
 
     const files = () => readdirSync(path.join(root, "src"));
     for (const name of ["routes", "types"]) rmSync(path.join(root, `src/${name}.gen.ts`));
@@ -148,6 +182,106 @@ describe.concurrent("the MCP server", () => {
     server.kill("SIGKILL");
     await expect.poll(workers, { timeout: 10_000 }).toEqual([]);
     expect(files()).toEqual(["Card.jsx"]);
+  });
+
+  it("leaves no process behind when its client goes while a worker starts", async ({ expect, ...test }) => {
+    const root = tempDir({ ...react(), "Card.jsx": "export default () => { throw new Error(); };" });
+    const { server, check, workers } = serve(root, test);
+    // After an error the next worker is on its way.
+    expect((await check({ files: ["Card.jsx"] })).isError).toBe(true);
+    server.kill("SIGKILL");
+    // By then one that did not notice has long been there.
+    await setTimeout(4000);
+    expect(workers()).toEqual([]);
+  });
+
+  it.for<[string, Record<string, string>, Record<string, string>, after?: RegExp]>([
+    [
+      "in an app without a package.json of its own",
+      { "app/next.config.mjs": nextWith(0), "app/Card.jsx": busyFor("process.env.WORK") },
+      { "app/next.config.mjs": nextWith(90) },
+      /^FAIL .* over budget/,
+    ],
+    [
+      "that the config imports",
+      {
+        "app/next.config.mjs": `import { work } from "./env.mjs";\nexport default { env: { WORK: work } };`,
+        "app/env.mjs": `export const work = "0";`,
+        "app/Card.jsx": busyFor("process.env.WORK"),
+      },
+      { "app/env.mjs": `export const work = "90";` },
+      /^FAIL .* over budget/,
+    ],
+    [
+      "that the config reads",
+      {
+        "app/next.config.mjs": `import { readFileSync } from "node:fs";
+export default () => ({ env: { WORK: readFileSync("work.txt", "utf8") } });`,
+        "app/work.txt": "0",
+        "app/Card.jsx": busyFor("process.env.WORK"),
+      },
+      { "app/work.txt": "90" },
+      /^FAIL .* over budget/,
+    ],
+    [
+      "of another package that the config takes over",
+      {
+        "app/next.config.mjs": nextWith(0),
+        "app/postcss.config.mjs": `export { default } from "../ui/postcss.config.mjs";`,
+        "ui/postcss.config.mjs": postcssWith("one"),
+        "app/card.css": ".card { color: red }",
+        "app/Card.jsx": card(styled("--from"), "one", `import "./card.css";`),
+      },
+      {
+        "ui/postcss.config.mjs": postcssWith("two"),
+        "app/Card.jsx": card(styled("--from"), "two", `import "./card.css";`),
+      },
+    ],
+    [
+      "in a package whose version stays the same",
+      { ...typed("size: number"), "app/Card.tsx": cardWith("size") },
+      { ...typed("label: string"), "app/Card.tsx": cardWith("label") },
+    ],
+    [
+      "that the config writes, and that is gone after the call",
+      {
+        "app/next.config.mjs": `import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+if (!existsSync("generated")) {
+  mkdirSync("generated");
+  writeFileSync("generated/text.js", "export default 'text';");
+}
+export default {};`,
+        "app/Card.jsx": `import text from "./generated/text.js";\nexport default () => <p>{text}</p>;`,
+      },
+      {},
+    ],
+  ])("reads again what has changed: a file %s", async ([, files, edit, after = /^PASS /], { expect, ...test }) => {
+    const root = tempDir({ ...react(), ...files });
+    const { check } = serve(root, test);
+    const job = { files: ["app"] };
+    expect((await check(job)).text).toMatch(/^PASS /);
+    write(root, edit);
+    expect((await check(job)).text).toMatch(after);
+  });
+
+  it("ends a worker that the project's code blocks, and names all that is needed to go on after a late answer", async ({
+    expect,
+    ...test
+  }) => {
+    const config = (code: string) => ({
+      "vite.config.mjs": `export default { plugins: [{ name: "own", transform(_code, id) { ${code} } }] };`,
+    });
+    const root = commitAll(tempDir({ ...react(), ...config("while (true);"), "A.jsx": PLAIN, "B.jsx": PLAIN }));
+    const { check, workers } = serve(root, test, hurry(20));
+    const blocked = await check({ files: ["A.jsx"] });
+    expect(blocked).toMatchObject({ text: expect.stringContaining("blocked the measuring process"), isError: true });
+    // As if the first one took more than half a minute.
+    const wait = "const { now } = performance; performance.now = () => now.call(performance) + 31_000;";
+    write(root, { ...config(`if (/A\\.jsx/.test(id)) { ${wait} }`), "A.jsx": CARD, "B.jsx": CARD });
+    const late = (await check({})).text;
+    expect(late).toMatch(/^1 component compared .* 1 pass/);
+    expect(late).toContain('1 not started within 30 s. Call again with files: ["B.jsx"] and vs: "HEAD"');
+    await expect.poll(workers, { timeout: 10_000 }).toHaveLength(1);
   });
 
   it("keeps no config and no stylesheet from before an edit", async ({ expect, ...test }) => {
@@ -182,56 +316,56 @@ export default () => <p className="gap-4" ref={look}>Card</p>;
     expect((await check({ files: ["Card.jsx"] })).text).toMatch(/^PASS Card\.jsx {2}/);
   });
 
-  it("compiles a Sass file again only when a file it uses was edited, or one to search for classes is new", async ({
-    expect,
-    ...test
-  }) => {
-    const cardThatExpects = (...expected: string[]) => {
-      const seen = ["--vars", "--times", "--searched"].map((name) => styled(name));
-      return card(`[${seen}]`, expected, `import "./theme.scss";`);
-    };
-    const setup = (files: Record<string, string>) => {
-      const root = tempDir({
-        ...react(),
-        ...installed(
-          "sass",
-          `import { readFileSync } from "node:fs"; import { pathToFileURL } from "node:url"; let times = 0;
+  it.runIf(STAYS)(
+    "compiles a Sass file again only when a file it uses was edited, or one to search for classes is new",
+    async ({ expect, ...test }) => {
+      const cardThatExpects = (...expected: string[]) => {
+        const seen = ["--vars", "--times", "--searched"].map((name) => styled(name));
+        return card(`[${seen}]`, expected, `import "./theme.scss";`);
+      };
+      const setup = (files: Record<string, string>) => {
+        const root = tempDir({
+          ...react(),
+          ...installed(
+            "sass",
+            `import { readFileSync } from "node:fs"; import { pathToFileURL } from "node:url"; let times = 0;
 const compileStringAsync = async () => ({ css: ".card { --vars: " + readFileSync("_vars.scss") + "; --times: " + ++times + " }", loadedUrls: [pathToFileURL("_vars.scss")] });
 export const initAsyncCompiler = async () => ({ compileStringAsync, dispose() {} });`,
-        ),
-        "theme.scss": `@use "./vars";\n`,
-        "_vars.scss": "a",
-        ...files,
-      });
-      const { check, workers } = serve(root, test);
-      const expectToPass = async (file: string, code: string) => {
-        write(root, { [file]: code });
-        expect((await check({ files: [file] })).text).toMatch(/^PASS /);
+          ),
+          "theme.scss": `@use "./vars";\n`,
+          "_vars.scss": "a",
+          ...files,
+        });
+        const { check, workers } = serve(root, test);
+        const expectToPass = async (file: string, code: string) => {
+          write(root, { [file]: code });
+          expect((await check({ files: [file] })).text).toMatch(/^PASS /);
+        };
+        return { root, expectToPass, workers };
       };
-      return { root, expectToPass, workers };
-    };
-    const plain = setup({});
-    await plain.expectToPass("Card.jsx", cardThatExpects("a", "1", ""));
-    const [worker] = plain.workers();
-    await plain.expectToPass("Card.jsx", `${cardThatExpects("a", "1", "")}// edited`);
-    write(plain.root, { "_vars.scss": "b" });
-    await plain.expectToPass("Card.jsx", cardThatExpects("b", "2", ""));
-    // As if it were edited while it is compiled.
-    const later = Date.now() / 1000 + 60;
-    utimesSync(path.join(plain.root, "_vars.scss"), later, later);
-    for (const times of ["3", "4"]) await plain.expectToPass("Card.jsx", cardThatExpects("b", times, ""));
-    expect(plain.workers()).toEqual([worker]);
+      const plain = setup({});
+      await plain.expectToPass("Card.jsx", cardThatExpects("a", "1", ""));
+      const [worker] = plain.workers();
+      await plain.expectToPass("Card.jsx", `${cardThatExpects("a", "1", "")}// edited`);
+      write(plain.root, { "_vars.scss": "b" });
+      await plain.expectToPass("Card.jsx", cardThatExpects("b", "2", ""));
+      // As if it were edited while it is compiled.
+      const later = Date.now() / 1000 + 60;
+      utimesSync(path.join(plain.root, "_vars.scss"), later, later);
+      for (const times of ["3", "4"]) await plain.expectToPass("Card.jsx", cardThatExpects("b", times, ""));
+      expect(plain.workers()).toEqual([worker]);
 
-    const searching = `import { globSync } from "node:fs";
+      const searching = `import { globSync } from "node:fs";
 const Once = (root, { result }) => {
   root.first.append({ prop: "--searched", value: globSync("*.jsx").join("") });
   result.messages.push({ type: "dir-dependency", plugin: "search", dir: process.cwd(), glob: "*.jsx" });
 };
 export default { plugins: [{ postcssPlugin: "search", Once }] };`;
-    const searched = setup({ "postcss.config.mjs": searching });
-    await searched.expectToPass("Card.jsx", cardThatExpects("a", "1", "Card.jsx"));
-    await searched.expectToPass("New.jsx", cardThatExpects("a", "2", "Card.jsxNew.jsx"));
-  });
+      const searched = setup({ "postcss.config.mjs": searching });
+      await searched.expectToPass("Card.jsx", cardThatExpects("a", "1", "Card.jsx"));
+      await searched.expectToPass("New.jsx", cardThatExpects("a", "2", "Card.jsxNew.jsx"));
+    },
+  );
 
   it("measures on after a call that came to a standstill", async ({ expect, ...test }) => {
     const root = tempDir({
@@ -241,9 +375,7 @@ export default { plugins: [{ postcssPlugin: "search", Once }] };`;
       "Stuck.jsx": PLAIN,
       "Later.jsx": PLAIN,
     });
-    const inAHurry =
-      "const every = setInterval; globalThis.setInterval = (run, ms, ...rest) => every(run, ms / 10, ...rest);";
-    const { check } = serve(root, test, preload(inAHurry));
+    const { check } = serve(root, test, hurry(10));
     const stuck = await check({ files: ["Stuck.jsx"] });
     expect(stuck).toMatchObject({ text: expect.stringContaining("nothing happened for 120 s"), isError: true });
     expect((await check({ files: ["Later.jsx"] })).text).toMatch(/^PASS Later\.jsx {2}/);
@@ -267,19 +399,19 @@ defineProps<Props>();
         ...VUE,
         "types.ts": "export interface Props { size?: number }\n",
         "Child.vue": child("rgb(1, 2, 3)"),
-        "Card.vue": cardThatExpects("rgb(1, 2, 3)", "undefined"),
+        "BlockCard.vue": cardThatExpects("rgb(1, 2, 3)", "undefined"),
       }),
     );
     const { check, workers } = serve(root, test);
-    const job = { files: ["Card.vue"], vs: "HEAD" };
-    expect((await check(job)).text).toMatch(/^PASS Card\.vue {2}/);
+    const job = { files: ["BlockCard.vue"], vs: "HEAD" };
+    expect((await check(job)).text).toMatch(/^PASS BlockCard\.vue {2}/);
     const [worker] = workers();
     write(root, {
       "types.ts": "export interface Props { label?: string }\n",
       "Child.vue": child("rgb(4, 5, 6)"),
-      "Card.vue": cardThatExpects("rgb(4, 5, 6)", "string"),
+      "BlockCard.vue": cardThatExpects("rgb(4, 5, 6)", "string"),
     });
-    expect((await check(job)).text).toMatch(/^PASS Card\.vue {2}/);
-    expect(workers()).toEqual([worker]);
+    expect((await check(job)).text).toMatch(/^PASS BlockCard\.vue {2}/);
+    if (STAYS) expect(workers()).toEqual([worker]);
   });
 });

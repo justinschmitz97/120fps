@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { COMMAND } from "./command.js";
 import { startProcess } from "./keeper.js";
 import { VERSION } from "./report.js";
 import type { Answer, Job } from "./worker.js";
@@ -40,7 +41,7 @@ type Params = Record<string, unknown> & { _meta?: Record<string, unknown> };
 interface Message {
   id?: Id;
   method?: string;
-  params?: Params;
+  params?: Params | null;
 }
 
 class Refused extends Error {
@@ -66,7 +67,7 @@ function start(): ChildProcess {
   const end = () => {
     if (child !== worker) return;
     worker = undefined;
-    settle(failed("120fps ended while measuring, perhaps for lack of memory. Try again with fewer files."));
+    settle(failed(`120fps ended while measuring: a plugin failed, or memory ran out. To see why: ${COMMAND} <file>`));
   };
   child.on("message", (answer: Answer) => child === worker && settle(answer));
   child.on("exit", end).on("error", end);
@@ -88,6 +89,8 @@ async function measure(job: Job): Promise<Answer> {
   });
   if (answer.isLast) stop();
   if (answer.text === undefined) return measure(job);
+  // Its browser is there by the time the agent has made an edit.
+  worker ??= start();
   idle = setTimeout(stop, IDLE_MS).unref();
   return answer;
 }
@@ -117,7 +120,7 @@ function cancel(id: Id): void {
 function jobOf({ files = [], vs, full }: Params): Job | string {
   const names = [files].flat();
   if (!names.every((name) => typeof name === "string")) return "files has to be a list of paths.";
-  const isOutside = (name: string) => /^\.\.|^\w:|^\\\\/.test(path.relative("", name));
+  const isOutside = (name: string) => /^\.\.([\\/]|$)|^\w:|^\\\\/.test(path.relative("", name));
   const outside = names.find(isOutside);
   if (outside) return `${outside} is outside of ${process.cwd()}, the only folder this server measures in.`;
   // To git it would be an option.
@@ -146,7 +149,8 @@ async function resultOf(id: Id, method: string, params: Params, isLatest: boolea
   throw new Refused(-32601, "Method not found");
 }
 
-async function answer({ id, method, params = {} }: Message): Promise<void> {
+async function answer({ id, method, params: given }: Message): Promise<void> {
+  const params = given ?? {};
   if (method === "notifications/cancelled") return cancel(params.requestId as Id);
   if (id === undefined || !method) return;
   const version = params._meta?.[`${META}protocolVersion`];
@@ -171,7 +175,8 @@ async function answer({ id, method, params = {} }: Message): Promise<void> {
 createInterface({ input: process.stdin })
   .on("line", (line) => {
     try {
-      void answer(JSON.parse(line) as Message);
+      // The version of March 2025 may send several at once.
+      for (const message of [JSON.parse(line)].flat()) if (message) void answer(message as Message);
     } catch {
       // Not a message, and without an id there is nobody to tell.
     }
