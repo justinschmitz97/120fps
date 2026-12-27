@@ -468,6 +468,28 @@ export default function Example() {
     expect(claimed.sort(), output).toEqual(["OfPackage.tsx most", "OfProject.tsx a part"]);
   });
 
+  it("names the selector that takes the browser long to match, as it stands in the stylesheet", async () => {
+    const root = tempDir({
+      ...react(),
+      "List.module.css":
+        ".name { color: red }\n.row:has(~ .row  .hot):not(:has(~ .row .cold)) > .name { color: teal }\n",
+      "List.tsx": `import styles from "./List.module.css";
+export default () => <div>{Array.from({ length: 1500 }, (_, i) => <div className={styles.row} key={i}><b className={styles.name}>{i}</b></div>)}</div>;
+`,
+    });
+    const { reports, output } = await measure(root, "List.tsx");
+    const [selector, nodes] = reports[0]!.findings.toSorted((a, b) => a.title.length - b.title.length).reverse();
+    expect(selector, output).toMatchObject({
+      id: HOT,
+      metric: "mount",
+      title: ".row:has(~ .row .hot):not(:has(~ .row .cold)) > .name is slow to match",
+      at: { file: "List.module.css", line: 2 },
+    });
+    // Its time is not also that of the nodes.
+    expect(nodes!.id, output).toBe("large-dom");
+    expect(nodes!.ms + selector!.ms).toBeLessThan(reports[0]!.metrics[0]!.total);
+  });
+
   it("names the causes of what is just within its budget, since the next run may be over it", async () => {
     const parts = ["First", "Second", "Third", "Fourth"];
     const slow = parts.map(

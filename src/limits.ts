@@ -64,6 +64,8 @@ export const MOST = 0.5;
 /** Of a metric that no cause explains. */
 export const UNEXPLAINED = 0.5;
 export const LARGE_DOM = 1500;
+/** Share of a metric that one CSS selector has to take. */
+export const SLOW_SELECTOR = 0.15;
 export const LONG_LIST = 100;
 export const THRASHING = { layouts: 10, share: 0.15 };
 /** Of a metric in a function that adds style rules. */

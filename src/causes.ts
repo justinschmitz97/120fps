@@ -6,6 +6,7 @@ import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
 import { ASKED_CLOSER, CLOSE_CALL, DIAGNOSED_INTERACTIONS, limitOf, MORE_NODES, relevantMs } from "./limits.js";
 import { fastestOf, summarize } from "./samples.js";
+import { findSlowSelector } from "./selectors.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
@@ -96,17 +97,24 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   const isSteady = change === "same";
   const isMoved = old && before.length > 0 && !isSteady;
   const early = isMoved && HAS_ROOM ? askCloser(old, before) : undefined;
+  const nothing: Awaited<ReturnType<typeof diagnose>> = { causes: [] };
   // A metric this fast has no cause that would be listed.
   const diagnosed =
     total > subject.relevantMs
       ? diagnose(versions.current, { ...subject, cost: summarize(after), fastest: fastestOf(after) })
-      : { causes: [], rest: undefined };
+      : nothing;
   const [found, ahead] = await Promise.all([diagnosed, early]);
   if (found.rest) versions.report.notes.push(found.rest);
+  // Not next to the other page, whose rules Chrome would count as well.
+  const selectors = fails ? await findSlowSelector(versions.current, measured, summarize(after)) : [];
+  // That much the nodes would not cost without it.
+  for (const cause of found.causes) if (cause.id === "large-dom") cause.ms -= selectors[0]?.ms ?? 0;
+  found.causes.push(...selectors);
   if (!old) return found.causes;
   // Explaining the old version takes time, and behind a number that did not move only counted renders can be new.
   const isCompared = isMoved || (before.length > 0 && found.causes.some(isCounted));
   const known = ahead ?? (isCompared ? await askCloser(old, before) : []);
+  if (selectors.length && isCompared) known.push(...(await findSlowSelector(old, measured, summarize(before))));
   const causes = isSteady
     ? withStatus(found.causes, known, versions.origin)
     : await compare(versions, found.causes, known, () => askCloser(versions.current, after));
