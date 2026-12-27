@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import type { Device } from "./browser.js";
 import { argument, COMMAND, relative } from "./command.js";
@@ -17,7 +17,8 @@ async function main(): Promise<number> {
   const { help, version, json, vs, init, budgets, positionals } = parseCommand();
   if (help) return print(HELP.replaceAll("npx 120fps", COMMAND));
   if (version) return print(format.VERSION);
-  // Loads the compiler, which the texts above should not wait for.
+  // Its start takes as long as loading the compiler, which the texts above should not wait for.
+  if (!init && positionals.some((name) => existsSync(name.replace(/#[\w$]+$/, "")))) await startBrowser(true);
   const { measureOne, selectTargets, whatElse } = await import("./targets.js");
   const selection = selectTargets(positionals, vs);
   const { targets, skipped, base } = selection;
@@ -29,7 +30,7 @@ async function main(): Promise<number> {
   if (init) return writeSidecars(targets);
 
   silenceOthers();
-  await startBrowser(targets.length > 0);
+  if (!device) await startBrowser(targets.length > 0);
   const short = isForAgent && new ShortText(targets.length === 1);
   const reports = await measureAll(selection, budgets, (report) => {
     if (json) return;
@@ -72,7 +73,6 @@ async function writeSidecars(targets: Target[]): Promise<number> {
   return code;
 }
 
-/** While the compiler and the bundler still load. */
 async function startBrowser(isNeeded: boolean): Promise<void> {
   const browser = await import("./browser.js");
   const scratch = useScratch();
