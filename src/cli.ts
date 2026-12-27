@@ -1,15 +1,14 @@
 import { appendFileSync, existsSync } from "node:fs";
-import { setTimeout } from "node:timers/promises";
 import type { Device } from "./browser.js";
 import { argument, COMMAND, relative } from "./command.js";
-import { secretsAbove } from "./env.js";
 import { HELP, parseCommand } from "./options.js";
 import * as format from "./report.js";
+import { closeBrowser, measureAll } from "./run.js";
 import { remove, useScratch } from "./scratch.js";
 import { ShortText } from "./short-report.js";
-import type { Selection, Target } from "./targets.js";
+import type { Target } from "./targets.js";
 import { hasColor, isForAgent, print, show, silenceOthers, status, toStderr, toStdout } from "./terminal.js";
-import { UserError, type Budgets, type Report } from "./types.js";
+import { UserError, type Report } from "./types.js";
 
 let device: Promise<Device> | undefined;
 
@@ -32,7 +31,7 @@ async function main(): Promise<number> {
   silenceOthers();
   if (!device) await startBrowser(targets.length > 0);
   const short = isForAgent && new ShortText(targets.length === 1);
-  const reports = await measureAll(selection, budgets, (report) => {
+  const reports = await measureAll(selection, budgets, device!, (report) => {
     if (json) return;
     const text = short ? short.add(report) : `${format.formatReport(report, hasColor())}\n`;
     if (text) show(text);
@@ -84,60 +83,6 @@ async function startBrowser(isNeeded: boolean): Promise<void> {
     .catch(() => {});
 }
 
-async function measureAll(
-  { targets, skipped, overlay, leftOut }: Selection,
-  budgets: Partial<Budgets>,
-  onReport: (report: Report) => void,
-): Promise<Report[]> {
-  const skip = (file: string, message: string): Report => ({
-    ...format.emptyReport(relative(file)),
-    verdict: "skip",
-    error: { message },
-  });
-  const reports: Report[] = [];
-  for (const [index, target] of targets.entries()) {
-    const { file, exportName, latest } = target;
-    if (latest && performance.now() > latest[0]) {
-      reports.push(skip(file, latest[1]));
-      continue;
-    }
-    const label = `${targets.length > 1 ? `${index + 1} of ${targets.length} ` : ""}${relative(file)}`;
-    status(`${label}…`, true);
-    const { measure } = await import("./measure.js");
-    const progress = (step: string) => status(`${label}: ${step}…`);
-    const options = { device: device!, budgets, exportName, before: overlay, progress };
-    const report = format.tidy(await measure(file, options), secretsAbove(file));
-    status("");
-    if (!index && leftOut) report.notes.push(`Not measured: ${leftOut} tests, stories and 120fps files.`);
-    await addHints(report, target, targets.length === 1 && !overlay);
-    reports.push(report);
-    onReport(report);
-  }
-  return [...reports, ...skipped.map((one) => skip(...one))];
-}
-
-async function addHints(report: Report, target: Target, isAlone: boolean): Promise<void> {
-  const { file, exportName, isNamed, isUser, latest } = target;
-  const { metrics, findings, notes, next, verdict, error } = report;
-  const command = `${COMMAND} ${argument(file, exportName)}`;
-  if (isUser) notes.unshift("Measured because it uses code that changed.");
-  const isStillOver = metrics.some(({ total, budget, change }) => change && total > budget);
-  if (isStillOver && !metrics.some(({ change }) => change === "slower")) {
-    const isExplained = findings.some(({ status }) => status !== "fixed");
-    notes.push(`Not slower, but still over budget.${isExplained ? "" : ` To see why: ${command}`}`);
-  }
-  if (!latest && isAlone && metrics.length) {
-    if (verdict === "pass" && report.props.startsWith("made up"))
-      next.push(`The props were made up. To measure with real ones: ${command} --init`);
-    next.push(`After a change: ${command} --vs HEAD`);
-  }
-  // A file that uses one that only runs on a server does so too.
-  if (verdict !== "skip" || !isNamed || !error || error.fix || error.message.includes("client component")) return;
-  const { componentUsing } = await import("./targets.js");
-  const user = componentUsing(file);
-  if (user) error.fix = `Measure a component that uses it: ${COMMAND} ${argument(user)}`;
-}
-
 const explain = ({ message, fix }: { message: string; fix?: string }) => `${message}${fix ? `\n→ ${fix}` : ""}\n`;
 
 process.removeAllListeners("warning");
@@ -156,10 +101,8 @@ main()
     return 2;
   })
   .then(async (code) => {
-    // Everything is printed by now. A browser that has just been started has to be there to leave no files behind.
-    const started = await Promise.race([device, setTimeout(3000)]).catch(() => {});
-    // Now and then it takes half a minute to end; then the exit handler of its driver does it.
-    await Promise.race([started?.browser.close(), setTimeout(3000)]);
+    // Everything is printed by now.
+    await closeBrowser(device);
     // A pipe may still be busy with a long report.
     toStdout("", () => exit(code));
   });
