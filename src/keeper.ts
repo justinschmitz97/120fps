@@ -1,5 +1,7 @@
 import { fork, type ForkOptions } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { removeCreated } from "./guard.js";
+import { remove, scratchOf } from "./scratch.js";
 
 const BIN = fileURLToPath(new URL("bin.js", import.meta.url));
 
@@ -30,13 +32,22 @@ export function keepWorker(): void {
   const end = () => worker.kill("SIGKILL");
   let isBusy = false;
   let quietSeconds = 0;
+  let isBlocked = false;
   worker.on("message", (message: object) => {
     quietSeconds = 0;
     if ("isAlive" in message) return;
     isBusy = false;
     answer(message);
   });
-  worker.on("exit", () => process.exit());
+  worker.on("exit", () => {
+    for (const folder of scratchOf(worker.pid)) {
+      removeCreated(folder);
+      remove(folder);
+    }
+    // Not before they are gone: another process measures next.
+    if (isBlocked && process.connected) process.send?.(BLOCKED, () => process.exit());
+    else process.exit();
+  });
   process.on("message", (job: object) => {
     isBusy = true;
     quietSeconds = 0;
@@ -44,7 +55,7 @@ export function keepWorker(): void {
   });
   setInterval(() => {
     if (!isBusy || ++quietSeconds < MAX_QUIET_SECONDS) return;
-    answer(BLOCKED);
+    isBlocked = true;
     end();
   }, 1000);
   whenAlone(() => {

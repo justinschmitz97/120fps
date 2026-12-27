@@ -61,6 +61,8 @@ const failed = (text: string): Answer => ({ text, isError: true });
 let worker: ChildProcess | undefined;
 let settle: (answer: Answer) => void = () => {};
 let idle: NodeJS.Timeout | undefined;
+/** Until then a cancelled one may remove files that its build has created. */
+let ended: Promise<unknown> = Promise.resolve();
 
 function start(): ChildProcess {
   const child = startProcess("mcp-keeper", { detached: true });
@@ -82,6 +84,7 @@ function stop(): void {
 
 async function measure(job: Job): Promise<Answer> {
   clearTimeout(idle);
+  await ended;
   const answer = await new Promise<Answer>((resolve) => {
     settle = resolve;
     worker ??= start();
@@ -113,6 +116,8 @@ function inTurn(id: Id, job: Job): Promise<Answer> {
 function cancel(id: Id): void {
   cancelled.add(id);
   if (id !== running) return;
+  const child = worker;
+  if (child) ended = new Promise((resolve) => child.on("exit", resolve));
   stop();
   settle(failed("Cancelled."));
 }

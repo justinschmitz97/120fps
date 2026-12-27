@@ -10,7 +10,8 @@ const created: string[] = [];
 const isInside = (file: string, directory: string) => !/^\.\.|^\w:|^\\\\/.test(path.relative(directory, file));
 // Asked for each time, since the run moves the temp folder after this file is loaded.
 const free = () => [tmpdir(), process.env.GITHUB_STEP_SUMMARY ?? tmpdir()];
-const list = () => path.join(tmpdir(), "created");
+/** In the temp folder, for whoever removes them when this process cannot. */
+const LIST = "created";
 /** Set in Node programs that the build starts: whatever they create may still be needed, so the build removes it. */
 const { KEPT_BY_120FPS: kept } = process.env;
 
@@ -40,11 +41,14 @@ export function keepFiles(root: string): void {
   process.prependListener("exit", () => void removeCreated());
 }
 
-/** Forgets them too: a file of that name which comes later is not ours. Tells whether there were any. */
-export function removeCreated(): boolean {
-  if (existsSync(list())) created.push(...fs.readFileSync(list(), "utf8").trim().split("\n"));
-  for (const file of [...created, list()]) fs.rmSync(file, { recursive: true, force: true });
-  return created.splice(0).length > 0;
+/** Forgets them too: a file of that name which comes later is not ours. Tells whether there were any in a run with this temp folder. */
+export function removeCreated(temp = tmpdir()): boolean {
+  const file = path.join(temp, LIST);
+  if (!existsSync(file)) return false;
+  created.push(...fs.readFileSync(file, "utf8").trim().split("\n"));
+  for (const name of [...created, file]) fs.rmSync(name, { recursive: true, force: true });
+  created.length = 0;
+  return true;
 }
 
 function mayChange(target: unknown, isCreating: boolean): boolean {
@@ -57,7 +61,7 @@ function mayChange(target: unknown, isCreating: boolean): boolean {
   let top = file;
   while (!existsSync(path.dirname(top))) top = path.dirname(top);
   created.push(top);
-  if (kept) fs.appendFileSync(list(), `${top}\n`);
+  fs.appendFileSync(path.join(tmpdir(), LIST), `${top}\n`);
   return true;
 }
 

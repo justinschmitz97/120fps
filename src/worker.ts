@@ -11,7 +11,7 @@ import { closeBrowser, measureAll } from "./run.js";
 import { remove, useScratch } from "./scratch.js";
 import { forgetSearched } from "./sheets.js";
 import { ShortText } from "./short-report.js";
-import { forgetTemporary, isStale, recordLoaded } from "./stale.js";
+import { forgetTemporary, isStale, recordLoaded, whileMeasuring } from "./stale.js";
 import { selectTargets, whatElse, type Target } from "./targets.js";
 
 export interface Job {
@@ -102,7 +102,7 @@ whenAlone(() => void closeBrowser(device).finally(() => exit()));
 process.on("message", (job: Job) => {
   // Without them the keeper ends this process.
   const signs = setInterval(() => process.connected && process.send?.({ isAlive: true }), 1000);
-  void work(job)
+  void whileMeasuring(() => work(job))
     .catch((error: unknown): Answer => {
       const { message, fix } = describeError(error);
       return { text: `${message}${fix ? `\n→ ${fix}` : ""}`, isError: true };

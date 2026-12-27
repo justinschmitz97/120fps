@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { setTimeout } from "node:timers/promises";
 import { describe, it, vi, type TestContext } from "vitest";
 import { card, PLAIN, react, styled, VUE, vueCard } from "./apps.js";
-import { CLI, commitAll, installed, preload, tempDir, write } from "./files.js";
+import { CLI, commitAll, installed, preload, TAILWINDS, tempDir, write } from "./files.js";
 
 const LATEST = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const CARD = "export default function Card() {\n  return <p>Card</p>;\n}\n";
@@ -20,12 +20,35 @@ const typed = (prop: string) => ({
   ...installed("typed", "", { version: "1.0.0", types: "index.d.ts" }),
   "node_modules/typed/index.d.ts": `export interface Props { ${prop} }`,
 });
-const cardWith = (prop: string) => `import type { Props } from "typed";
+const cardWith = (prop: string, from = "typed") => `import type { Props } from "${from}";
 export default function Card(props: Props) {
   if (!("${prop}" in props)) throw new Error("${prop}");
   return <p>Card</p>;
 }
 `;
+/** Puts a number into the component that says how long it takes. */
+const vitePlugin = (work: string) => `{ name: "own", async transform(code, id) {
+  if (id.endsWith("Card.jsx")) return code.replace("WORK", ${work});
+} }`;
+/** Loads its config while it builds, by a loader that Node.js knows nothing of, as version 3 does. */
+const TAILWIND_3 = {
+  "node_modules/tailwindcss/package.json": `{ "version": "3.4.0", "main": "lib/index.js" }`,
+  "node_modules/tailwindcss/lib/index.js": `const load = require("jiti");
+let config;
+module.exports = ({ file }) => ({ postcssPlugin: "tailwindcss", Once(root) {
+  config ??= load(file);
+  root.first.append({ prop: "--from", value: config.from });
+} });`,
+  "node_modules/jiti/package.json": "{}",
+  "node_modules/jiti/index.js": `const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+const load = (file) => {
+  const exports = {};
+  new Function("exports", "require", readFileSync(file, "utf8"))(exports, (name) => load(resolve(file, "..", name)));
+  return exports;
+};
+module.exports = load;`,
+};
 const hurry = (times: number) =>
   preload(
     `const every = setInterval; globalThis.setInterval = (run, ms, ...rest) => every(run, ms / ${times}, ...rest);`,
@@ -238,6 +261,58 @@ export default () => ({ env: { WORK: readFileSync("work.txt", "utf8") } });`,
       },
     ],
     [
+      "that Tailwind 3 loads while it builds",
+      {
+        ...TAILWIND_3,
+        "app/postcss.config.cjs": `module.exports = { plugins: [require("tailwindcss")({ file: __dirname + "/tailwind.config.ts" })] };`,
+        "app/tailwind.config.ts": `exports.from = require("../ui/preset.ts").from;`,
+        "ui/preset.ts": `exports.from = "one";`,
+        "app/card.css": ".card { color: red }",
+        "app/Card.jsx": card(styled("--from"), "one", `import "./card.css";`),
+      },
+      {
+        "ui/preset.ts": `exports.from = "two";`,
+        "app/Card.jsx": card(styled("--from"), "two", `import "./card.css";`),
+      },
+    ],
+    [
+      "that a module reads which a plugin imports while it builds",
+      {
+        "app/vite.config.mjs": `export default { plugins: [${vitePlugin(`(await import(new URL("work.mjs", import.meta.url).href)).work`)}] };`,
+        "app/work.mjs": `import { readFileSync } from "node:fs";
+export const work = readFileSync(new URL("work.txt", import.meta.url), "utf8");`,
+        "app/work.txt": "0",
+        "app/Card.jsx": busyFor("WORK"),
+      },
+      { "app/work.txt": "90" },
+      /^FAIL .* over budget/,
+    ],
+    [
+      "that the package of a plugin keeps",
+      {
+        "node_modules/own/package.json": `{ "type": "module", "main": "index.js" }`,
+        "node_modules/own/index.js": `import { readFile } from "node:fs/promises";
+let work;
+export default (file) => (${vitePlugin(`(work ??= await readFile(file, "utf8"))`)});`,
+        "app/vite.config.mjs": `import own from "own";\nexport default { plugins: [own(new URL("work.txt", import.meta.url))] };`,
+        "app/work.txt": "0",
+        "app/Card.jsx": busyFor("WORK"),
+      },
+      { "app/work.txt": "90" },
+      /^FAIL .* over budget/,
+    ],
+    [
+      "that is new far below a folder which the config lists",
+      {
+        "app/next.config.mjs": `import { readdirSync } from "node:fs";
+export default () => ({ env: { WORK: String(90 * (readdirSync("posts", { recursive: true }).length - 2)) } });`,
+        "app/posts/2026/one.md": "",
+        "app/Card.jsx": busyFor("process.env.WORK"),
+      },
+      { "app/posts/2026/two.md": "" },
+      /^FAIL .* over budget/,
+    ],
+    [
       "in a package whose version stays the same",
       { ...typed("size: number"), "app/Card.tsx": cardWith("size") },
       { ...typed("label: string"), "app/Card.tsx": cardWith("label") },
@@ -264,17 +339,64 @@ export default {};`,
     expect((await check(job)).text).toMatch(after);
   });
 
+  it.runIf(STAYS)("goes on with its process while only sources change", async ({ expect, ...test }) => {
+    const root = tempDir({
+      ...react(),
+      ...TAILWINDS[3],
+      "types.ts": "export interface Props { size: number }",
+      "Label.jsx": PLAIN,
+      "Card.tsx": `import "./main.css";\nimport "./Label.jsx";\n${cardWith("size", "./types")}`,
+    });
+    const { check, workers } = serve(root, test);
+    const job = { files: ["Card.tsx"] };
+    expect((await check(job)).text).toMatch(/^PASS /);
+    const before = workers();
+    write(root, {
+      "types.ts": "export interface Props { label: string }",
+      "Label.jsx": CARD,
+      "main.css": "@tailwind utilities; p { color: red }",
+      "Card.tsx": `import "./main.css";\nimport "./Label.jsx";\n${cardWith("label", "./types")}`,
+    });
+    expect((await check(job)).text).toMatch(/^PASS /);
+    expect(workers()).toEqual(before);
+  });
+
+  it("measures right after a cancelled call whose build is still busy", async ({ expect, ...test }) => {
+    const code = `if (existsSync("text.gen.js")) return;
+      writeFileSync("text.gen.js", "export default 'text';");
+      for (const end = Date.now() + 2500; Date.now() < end; );`;
+    const root = tempDir({
+      ...react(),
+      "vite.config.mjs": `import { existsSync, writeFileSync } from "node:fs";\nexport default { plugins: [{ name: "own", buildStart() { ${code} } }] };`,
+      "Card.jsx": `import text from "./text.gen.js";\nexport default () => <p>{text}</p>;`,
+    });
+    const { ask, check, cancelLast } = serve(root, test);
+    const job = { files: ["Card.jsx"] };
+    void ask("tools/call", { name: "check", arguments: job });
+    await expect.poll(() => readdirSync(root), { timeout: 30_000 }).toContain("text.gen.js");
+    cancelLast();
+    expect((await check(job)).text).toMatch(/^PASS /);
+  });
+
   it("ends a worker that the project's code blocks, and names all that is needed to go on after a late answer", async ({
     expect,
     ...test
   }) => {
     const config = (code: string) => ({
-      "vite.config.mjs": `export default { plugins: [{ name: "own", transform(_code, id) { ${code} } }] };`,
+      "vite.config.mjs": `import { writeFileSync } from "node:fs";\nexport default { plugins: [{ name: "own", transform(_code, id) { ${code} } }] };`,
     });
-    const root = commitAll(tempDir({ ...react(), ...config("while (true);"), "A.jsx": PLAIN, "B.jsx": PLAIN }));
+    const root = commitAll(
+      tempDir({
+        ...react(),
+        ...config('writeFileSync("own.gen.js", ""); while (true);'),
+        "A.jsx": PLAIN,
+        "B.jsx": PLAIN,
+      }),
+    );
     const { check, workers } = serve(root, test, hurry(20));
     const blocked = await check({ files: ["A.jsx"] });
     expect(blocked).toMatchObject({ text: expect.stringContaining("blocked the measuring process"), isError: true });
+    expect(readdirSync(root)).not.toContain("own.gen.js");
     // As if the first one took more than half a minute.
     const wait = "const { now } = performance; performance.now = () => now.call(performance) + 31_000;";
     write(root, { ...config(`if (/A\\.jsx/.test(id)) { ${wait} }`), "A.jsx": CARD, "B.jsx": CARD });

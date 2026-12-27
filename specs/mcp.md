@@ -38,11 +38,16 @@
   when client and server are killed
   - ends worker that does not end by itself within 10 s, or gives no sign for
     120 s in a call; that call answers that the project's code blocks it
+  - then removes temp folder and files that plugins created in project
 - worker replaced before next measurement when something it goes on using has
   changed, appeared or is gone, by size and time:
   - what Node.js loaded for the project: configs, plugins, packages
   - what `next.config` consists of; what a config reads or looks for while it
     loads
+  - whatever else was read or looked for in the worker, since a plugin may keep
+    it; except by code that reads anew for each build: 120fps, Vite, Vue's
+    plugin, Sass, Tailwind (not its config), told by the file that calls
+    `node:fs`
   - type declarations of packages
   - from component up to workspace: configs, lockfiles, `package.json`, `.env`,
     `.…rc` by name; names in `node_modules` and notes of package managers there
@@ -52,8 +57,11 @@
   - > 2 GB
   - run at a standstill (see measuring)
 - Node.js < 22.15 tells nothing about what it loads: new worker after every call
+- not seen, so may be old: what native code or a process of its own reads and
+  keeps for a plugin
 - worker ends: 5 min without a call, call cancelled, server gone; browser and
   temp files go with it
+  - after a cancelled call the next one waits for that
   - what the browser still holds: removed by the next run
 - Sass + Less: kept between calls (see build), except where PostCSS searched the
   project's files for classes
