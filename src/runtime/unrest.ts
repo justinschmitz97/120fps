@@ -48,8 +48,8 @@ function traceFrames() {
   return frames;
 }
 
-/** Waits for some frames, which a starved machine draws late, and counts the tasks that changed the page meanwhile. */
-export async function watchChanges(duration: number, loopShare: number) {
+/** Waits for some frames, which a starved machine draws late, and counts the tasks that changed the page meanwhile. `isBrief`: only for a moment when nothing is left that could start anything. */
+export async function watchChanges(duration: number, loopShare: number, isBrief: boolean) {
   const seen = { changes: 0, isDrawnAnew: false };
   const frames = traceFrames();
   const observer = new MutationObserver((records) => {
@@ -64,10 +64,9 @@ export async function watchChanges(duration: number, loopShare: number) {
   };
   const drawn = drawFrames();
   await pause(duration / 5);
-  // With nothing due, the rest of the time would bring nothing.
-  if (isWaiting() || seen.changes || frames.asked > frames.drawn) await pause((duration * 4) / 5);
+  if (!isBrief || isWaiting() || seen.changes || frames.asked > frames.drawn) await pause((duration * 4) / 5);
   await Promise.race([drawn, pause(duration * 10)]);
-  const seconds = Math.max(duration, performance.now() - from) / 1000;
+  const seconds = (performance.now() - from) / 1000;
   observer.disconnect();
   window.requestAnimationFrame = frames.start;
   // A loop that changes every frame it gets: a starved machine draws few, any other one 60 per second.

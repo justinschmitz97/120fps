@@ -32,7 +32,7 @@ describe.concurrent("the advice for what is slow", { timeout: 600_000 }, () => {
       ],
       Growing: [
         slow(
-          "  const seen = [];\n  for (let i = 0; i < 6000; i++) {\n    if (!seen.includes(ids[i % 3000])) seen.push(ids[i % 3000]);\n  }\n  return seen;",
+          "  const seen = [];\n  for (let i = 0; i < 30_000; i++) {\n    if (!seen.includes(ids[i % 3000])) seen.push(ids[i % 3000]);\n  }\n  return seen;",
         ),
         [[HOT, "seen.includes", /→ Keep a Map or Set next to seen, filled along with it/]],
       ],

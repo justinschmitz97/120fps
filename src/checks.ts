@@ -59,13 +59,13 @@ async function findBadKeys(stage: Stage): Promise<Finding[]> {
 }
 
 /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */
-async function watchIdle(stage: Stage, strictness: number, windows = 1) {
+async function watchIdle(stage: Stage, strictness: number, windows = 1, isBrief = false) {
   const costs: number[] = [];
   let perSecond = 0;
   let isDrawnAnew = false;
   for (let window = 0; window < windows; window++) {
     let seen = { seconds: 1, perSecond: 0, isDrawnAnew: false };
-    const { total } = await stage.cost(async () => (seen = await waitIdly(stage)));
+    const { total } = await stage.cost(async () => (seen = await waitIdly(stage, isBrief)));
     costs.push(total / seen.seconds);
     perSecond += seen.perSecond / windows;
     isDrawnAnew ||= seen.isDrawnAnew;
@@ -76,10 +76,11 @@ async function watchIdle(stage: Stage, strictness: number, windows = 1) {
 }
 type Idle = Awaited<ReturnType<typeof watchIdle>>;
 
-const waitIdly = (stage: Stage) =>
-  stage.run(({ ms, loopShare }) => window.__fps.watchChanges(ms, loopShare), {
+const waitIdly = (stage: Stage, isBrief = false) =>
+  stage.run(({ ms, loopShare, isBrief }) => window.__fps.watchChanges(ms, loopShare, isBrief), {
     ms: IDLE_WINDOW_MS,
     loopShare: LOOP_SHARE,
+    isBrief,
   });
 
 async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]> {
@@ -88,7 +89,8 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   // Otherwise the garbage of all earlier steps gets collected now.
   await stage.cdp.send("HeapProfiler.collectGarbage");
   // Images and fonts may still arrive in the first moments.
-  const isBusy = (await watchIdle(stage, strictness)).isBusy && (await watchIdle(stage, strictness)).isBusy;
+  // So may a stray task in a brief look, which is why only a whole one counts.
+  const isBusy = (await watchIdle(stage, strictness, 1, true)).isBusy && (await watchIdle(stage, strictness)).isBusy;
   await stage.animate(false);
   await stage.step("unmount");
   if (!isBusy) return [];
@@ -108,7 +110,7 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
 }
 
 async function causeOfUnrest(calm: Stage, idle: Idle, strictness: number) {
-  const { functions } = await profile(calm, waitIdly);
+  const { functions } = await profile(calm, (calm) => waitIdly(calm));
   const runs = Object.entries(await calm.run(() => window.__fps.timers.runs)).sort(([, a], [, b]) => b - a);
   const starts = Map.groupBy(runs, ([stack]) => JSON.stringify(locateStack(calm, stack)));
   // The page gets quiet once the culprit no longer runs, even when all of its cost is in React.

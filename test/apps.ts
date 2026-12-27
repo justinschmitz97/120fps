@@ -65,7 +65,7 @@ export async function expectAll(apps: Record<string, App>, root = tempDir({})): 
 /** What is expected of a finding: its id, a text at its place ("" for none, "file | text" in another file), and what it says. */
 type Cause = [id: string, text: string, says?: RegExp];
 /** The source, the causes it has, and those it must not get. */
-type Case = [source: string, causes: Cause[], wrong?: (string | Cause)[]];
+export type Case = [source: string, causes: Cause[], wrong?: (string | Cause)[]];
 
 /** One run over all of them, by default with budgets so small that every cause counts. */
 export async function expectCauses(
