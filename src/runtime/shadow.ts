@@ -60,7 +60,7 @@ function shownIn(node: Node): string {
   if (node instanceof Text) return node.data.replace(/\s+/g, " ");
   if (!(node instanceof Element)) return "";
   const { display, visibility } = getComputedStyle(node);
-  if (display === "none" || node.matches("script,style,template")) return "";
+  if (display === "none" || node.matches("script,style,template,noscript,title")) return "";
   if (node.localName === "br") return "\n";
   const isBlock = !/^(inline|contents)/.test(display);
   const text = node instanceof HTMLElement && !isPierced(node) ? node.innerText : shownInParts(node);
