@@ -21,8 +21,8 @@ export interface Mounted {
 
 export class Loader {
   private triedShell = false;
-  /** With the input of the last attempt. */
-  private old?: Promise<Stage>;
+  /** The old version, with the input of the last attempt. */
+  private old?: { input: BundleInput; opening: Promise<Stage> };
   private themes: Themes = new Map();
   /** With the app's providers it renders nothing, for example because nobody is logged in. */
   private emptyInApp?: NothingToMeasure;
@@ -73,11 +73,11 @@ export class Loader {
   /** The old version is built meanwhile. Nothing is timed before both are there. */
   private async openBoth(input: BundleInput): Promise<Stage> {
     const opening = this.open(input);
-    const last = this.old;
+    const closing = this.old?.opening.then((stage) => stage.close());
     // Another build follows on development mode anyway.
     const overlay = input.development ? undefined : this.oldFiles(input);
-    this.old = overlay && this.open({ ...input, overlay });
-    await Promise.allSettled([opening, this.old, last?.then((stage) => stage.close())]);
+    this.old = overlay && { input, opening: this.open({ ...input, overlay }) };
+    await Promise.allSettled([opening, this.old?.opening, closing]);
     return opening;
   }
 
@@ -149,7 +149,9 @@ export class Loader {
     const overlay = this.oldFiles(input);
     if (!overlay) return void this.report.notes.push("New component: nothing to compare with.");
     try {
-      let old = await this.mountOld({ ...input, overlay }, this.made, this.old);
+      // The last attempt may have failed, and the one before it counts.
+      const opening = this.old?.input === input ? this.old.opening : undefined;
+      let old = await this.mountOld({ ...input, overlay }, this.made, opening);
       const isPoor = old.problem || old.nodes < nodes / 2;
       const own = isPoor && synthesizeProps(input.file, input.exportName, input.project, { overlay });
       if (own && own.source !== this.made.source) {
