@@ -45,6 +45,7 @@ export function findProject(file: string): Project {
   const [, major] = /^\D*(\d+)\./.exec(version) ?? [];
   if (oldest && Number(major) < oldest)
     throw new UserError(`This project has ${name} ${version}. 120fps needs ${name} ${oldest}.`);
+  framework.checkVersion?.(root, dependencies);
   return { root, appRoot: root, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
 }
 

@@ -95,8 +95,12 @@ function describeComponent(stage: Stage, { name, code }: { name: string; code: s
   const [, variable = ""] = (at && functionAt(stage, at).match(/^.*(?:const|let|var)\s+(\w+)/)) ?? [];
   // React calls the render() of a class, somewhere below its first line.
   const [before = ""] = code.startsWith("class") ? code.split(/^\s*render\(/m) : [];
-  const place = placeOf(asset, line + before.split("\n").length - 1);
-  return { name: name.replace(/\$\d+$/, "") || variable, at, place, scriptShare: shares.get(place) };
+  const placeAt = (above: string) => placeOf(asset, line + above.split("\n").length - 1);
+  const place = placeAt(before);
+  const { updates } = stage.bundle.framework;
+  const others = updates && before ? [...code.matchAll(updates)].map(({ index }) => placeAt(code.slice(0, index))) : [];
+  const scriptShare = [place, ...others].reduce((sum, one) => sum + (shares.get(one) ?? 0), 0);
+  return { name: name.replace(/\$\d+$/, "") || variable, at, place, scriptShare };
 }
 
 function findSameProps(own: Component | undefined, ms: number, cost: Sample): Candidate[] {

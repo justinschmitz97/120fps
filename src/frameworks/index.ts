@@ -2,6 +2,7 @@ import type { Plugin, UserConfig } from "vite";
 import type { AppFile } from "../app-shell.js";
 import type { Stage } from "../browser.js";
 import type { HotFunction, Named } from "../profile.js";
+import type { Component } from "../renders.js";
 import type { Bundle, BundleInput, Import, Location, Project, Provider } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import type { Facts } from "./facts.js";
@@ -54,10 +55,21 @@ export interface Framework extends Facts {
   findRow?(bundle: Bundle, tag: string): { at: Location } | undefined;
   /** What a function is, by the name of the call or option that holds it: effect, computed, setup, watcher, callback. */
   kinds?: [holder: RegExp, kind: string][];
+  /** The methods of a component's class that an update calls beside `render()`. */
+  updates?: RegExp;
+  /** Throws for a version that had another name, which `oldest` cannot tell. */
+  checkVersion?(root: string, dependencies: Project["dependencies"]): void;
   /** For a function in a profile that only the compiler's output has. */
   describe?(name: string, at: Location, bundle: Bundle): Named | undefined;
   /** For a slow function whose code shows no reason; `line`: where most of its time goes. */
   advise?(stage: Stage, hot: HotFunction, metric: string, line: string): string | undefined;
+  /** For a component that got new values which look like the old ones, where props are not written as in JSX: who passes them, where, and what to do. */
+  adviseWaste?(
+    stage: Stage,
+    tag: string,
+    keys: string[],
+    parents: Component[],
+  ): { by: string; at?: Location; fix: string } | undefined;
   /** Parts of messages. */
   words: {
     /** What a setup file exports to give a value to a context or an injection key. */
