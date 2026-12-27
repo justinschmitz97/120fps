@@ -12,7 +12,7 @@ function debounce(run: (value: string) => void, wait: number) {
     clearTimeout(timer);
     const start = Date.now();
     // Without a clock that jumps ahead along with the timers, the time would not be up.
-    const check = () => Date.now() - start > wait - 10 && run(value);
+    const check = () => Date.now() - start >= wait && run(value);
     timer = setTimeout(check, wait);
   };
 }

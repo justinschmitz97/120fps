@@ -36,8 +36,9 @@ export const isWaiting = () =>
   document.getAnimations().some(({ playState }) => playState === "running") ||
   !!document.querySelector(PLAYING);
 performance.now = () => now() + skipped;
-// Of one clock with it, or rounding would leave a debounce a millisecond to wait for.
-Date.now = () => Math.round(performance.timeOrigin + performance.now());
+const { now: dateOf } = Date;
+// Not made from the one above, which takes several times as long: a component that asks for every row would pay for it.
+Date.now = () => dateOf() + skipped;
 
 window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
   const run = () => {
@@ -68,7 +69,8 @@ async function runTimers(): Promise<void> {
   for (const [id, { at, run }] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
     if (!timers.has(id)) continue;
     stopTimer(id);
-    skipped += Math.max(0, at - performance.now());
+    // One more, or rounding would leave a debounce that looks at the other clock a millisecond to wait for.
+    skipped += Math.ceil(Math.max(0, at - performance.now())) + 1;
     await postTask(run).catch(report);
   }
   // One that starts itself again and again is an animation or a poll.
