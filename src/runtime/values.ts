@@ -39,7 +39,7 @@ export type Compared = Record<string, string[]> & { [DATA]?: Set<string> };
 const DAY_MS = 864e5;
 /** What the end or the beginning of a name says about its value. */
 const BY_NAME: [names: { test(name: string): boolean }, value: (index: number, name: string) => unknown][] = [
-  [/^[A-Z]\w*$|[iI]con$|[cC]omponent$/, () => () => null],
+  [/^[A-Z](?![A-Z\d]*_[A-Z\d_]*$)\w*$|[iI]con$|[cC]omponent$/, () => () => null],
   [FLAG, () => false],
   [
     { test: looksLikeDate },

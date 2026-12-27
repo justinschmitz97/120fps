@@ -14,22 +14,23 @@ covering it; delete removed behavior from spec.
 | [lit](lit.md)             | `frameworks/lit.ts`, `runtime/lit.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | [comparing](comparing.md) | `compare.ts`, `old-files.ts`, `renamed.ts`, `changes.ts`, `component-files.ts`, `import-graph.ts`, `git.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | [solid](solid.md)         | `frameworks/solid.ts`, `runtime/solid.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| [svelte](svelte.md)       | `frameworks/svelte.ts`, `svelte-props.ts`, `svelte-kit.ts`, `svelte-shell.ts`, `runtime/svelte.ts`, `runtime/svelte-context.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## limits
 
 - needs: Node ≥ 22.12, installed dependencies, `package.json`
   - `--vs` | no target: git repository with commit
-- supported: React ≥ 16, Preact, Vue 3, Lit ≥ 2, Solid 1 + 2
-  - refused: Vue 2, `lit-element` without `lit`
+- supported: React ≥ 16, Preact, Vue 3, Lit ≥ 2, Solid 1 + 2, Svelte 5
+  - refused: Vue 2, Svelte ≤ 4, `lit-element` without `lit`
   - Yarn Plug'n'Play: only as dev dependency, started by Yarn; tried with
     React, Vue, Vite and Tailwind 4, not with Next.js, Nuxt
-  - skipped: Svelte, Astro, Angular components
+  - skipped: Astro, Angular components
   - Vue: no finding for effects that set state
   - Preact: no findings about renders
   - Lit: no finding for missing keys, effects that set state, inside closed shadow
     roots
-  - Solid: update = changed data, since no component runs again; no findings
-    about memos and effects that run for nothing
+  - Solid, Svelte: update = changed data, since no component runs again; no
+    findings about memos, derived values and effects that run for nothing
 - browser only, skipped: async server components, server-only code, Node.js code
 - no network, no login: stub `fetch` | session in setup file
 - Umi: no own support; runtime config, like theme, not applied

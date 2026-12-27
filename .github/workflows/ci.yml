@@ -48,6 +48,7 @@ jobs:
           - lit
           - webpack-react
           - solid
+          - svelte
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -71,7 +72,7 @@ jobs:
           PROJECT: lit
       # The tests of a framework take its packages from its project.
       - run: npm ci --prefix test/frameworks/$PROJECT && pnpm exec vitest run $PROJECT
-        if: matrix.project == 'solid'
+        if: contains(fromJSON('["solid", "svelte"]'), matrix.project)
         env:
           PROJECT: ${{ matrix.project }}
 

@@ -138,7 +138,7 @@ function expand(target: string): Target[] {
   const root = path.resolve(isFolder ? name : ".");
   const files = (isFolder ? sourcesIn(name) : matches(posix(name)))
     .map((file) => path.resolve(root, file))
-    .filter((file) => isComponent(file, root) || isBeside(file) || /\.(svelte|astro)$/.test(file))
+    .filter((file) => isComponent(file, root) || isBeside(file) || file.endsWith(".astro"))
     .sort();
   if (files.some((file) => !isBeside(file))) return files.map((file) => ({ file }));
   if (!isPattern) throw doesNotExist(name, exportName);
@@ -161,7 +161,7 @@ function doesNotExist(name: string, exportName?: string): UserError {
 }
 
 const sourcesIn = (folder: string) =>
-  globSync(`**/*.{${componentEndings()},svelte,astro}`, {
+  globSync(`**/*.{${componentEndings()},astro}`, {
     cwd: folder,
     exclude: (entry) => entry === "node_modules",
   }).filter((name) => isFile(path.join(folder, name)));

@@ -42,7 +42,7 @@ export function synthesizeProps(
 ): Synthesized {
   const text = overlay?.get(path.normalize(file)) ?? ts.sys.readFile(file) ?? "";
   const declared = project.framework.propsOf?.(file, text, project, requested);
-  const entry = posix(declared ? `${file}.${isMarkup(file) || file.endsWith(".ts") ? "ts" : "tsx"}` : file);
+  const entry = posix(declared ? `${file}.${isMarkup(file) ? "props.ts" : file.endsWith(".ts") ? "ts" : "tsx"}` : file);
   const program = createProgram(entry, project, overlay, declared?.code);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(entry);

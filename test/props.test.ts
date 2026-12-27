@@ -93,6 +93,22 @@ describe("--init writes props that make the component show something", () => {
       component("{ mark?: string; name: string }", '{ mark = "(", name }'),
       { name: text },
     ],
+    Element: [
+      "the name of an element to what the code makes one with",
+      `import { createElement } from "react";
+export default function Subject({ tag, badge }: { tag: string; badge: string }) { return createElement(tag, null, badge); }`,
+      { tag: "div", badge: text },
+    ],
+    Badge: [
+      "a text to a tag that only shows",
+      component("{ tag: string; priceTag: string }", "{ tag, priceTag }"),
+      { tag: expect.not.stringMatching(/^div$/), priceTag: expect.not.stringMatching(/^div$/) },
+    ],
+    Anchor: [
+      "something that answers to an element of the page",
+      component("{ container: HTMLDivElement; anchor: HTMLButtonElement | null }"),
+      { container: expect.anything(), anchor: expect.anything() },
+    ],
     Snippets: [
       "an object of the project that only shares the name of Svelte's",
       `interface Snippet { id: string; code: string }\n${component("{ snippet: Snippet }")}`,

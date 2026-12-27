@@ -71,7 +71,7 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
 }
 
 /** One field after the other like props, so that the lists are as long and no field is left out. */
-function valueOf(type: ts.Type, name: string, checker: ts.TypeChecker, file: string): string | undefined {
+export function valueOf(type: ts.Type, name: string, checker: ts.TypeChecker, file: string): string | undefined {
   const writer = new ValueWriter(checker, path.dirname(file), new PropCode(type), undefined, true);
   const isUsable = (value: string | undefined) => value !== undefined && !librariesOf(value).length;
   const isObject = type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection) && !type.getCallSignatures().length;

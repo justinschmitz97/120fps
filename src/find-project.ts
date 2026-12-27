@@ -9,7 +9,6 @@ import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 /** What 120fps knows by name only. */
 const OTHERS: Record<string, string> = {
-  svelte: "Svelte",
   "@angular/core": "Angular",
 };
 
@@ -36,7 +35,9 @@ export function findProject(file: string): Project {
       `${path.basename(file)} is written for ${framework}. 120fps measures ${known} components.`,
     );
   }
-  const { name, oldest } = framework;
+  const { name, oldest, ending } = framework;
+  if (framework.hasOnlyMarkup && /\.[jt]sx$/.test(file))
+    throw new NothingToMeasure(`${path.basename(file)} is no ${name} component, those are in .${ending} files.`);
   const [id] = framework.packages;
   const installed = oldest && packageDirectory(id, root);
   const version = installed ? readPackage(installed).version : (dependencies[id] ?? "");
@@ -52,7 +53,7 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   const ending = path.extname(file).slice(1);
   const byEnding = FRAMEWORKS.find((one) => ending && one.ending === ending);
   if (byEnding) return byEnding;
-  if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
+  if (ending === "astro") return "Astro";
   const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
   const marked = FRAMEWORKS.find(({ marks }) => marks?.test(source));

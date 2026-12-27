@@ -10,6 +10,7 @@ import { lit } from "./lit.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
 import { solid } from "./solid.js";
+import { svelte } from "./svelte.js";
 import { vue } from "./vue.js";
 
 /** All that 120fps knows of one framework; the browser's half is in `runtime/<id>.ts`. */
@@ -46,11 +47,13 @@ export interface Framework extends Facts {
   /** Providers that need nothing from the app, by the error that asks for them; its words TEXTS, PATH, ROUTES and LOADED get their values. */
   known: KnownProvider[];
   /** All that goes around the component, in the order its runtime wants, with what every app has: router, translations. */
-  arrange(given: Record<"shells" | "providers" | "data", Provider[]>, input: BundleInput): Provider[];
+  arrange?(given: Record<"shells" | "providers" | "data", Provider[]>, input: BundleInput): Provider[];
   /** The parent that a part asks for by an error, when the project or a library has it. */
   parentOf?(message: string, input: BundleInput, at?: Location): Provider | undefined;
   /** What this file of the app puts around its pages: a script that exports `__wrap` as a provider, or for a file with markup another one with a slot. */
   shell?(file: AppFile, project: Project): string | undefined;
+  /** Besides the app's entry and what that imports, the files around this one in the app, outermost first. */
+  layoutsOf?(file: string, project: Project): string[];
   /** Global styles that no import names. */
   styles?(project: Project): Import[];
   /** Where the loop is that draws the rows `<tag>`, for a page that only has elements and no components. */
@@ -63,8 +66,8 @@ export interface Framework extends Facts {
   updates?: RegExp;
   /** Throws for a version that had another name, which `oldest` cannot tell. */
   checkVersion?(root: string, dependencies: Project["dependencies"]): void;
-  /** For a function in a profile that only the compiler's output has. */
-  describe?(name: string, at: Location, bundle: Bundle): Named | undefined;
+  /** For a function in a profile that only the compiler's output has, which starts there at `place`: `asset:line`. */
+  describe?(name: string, at: Location, bundle: Bundle, place: string): Named | undefined;
   /** For a slow function whose code shows no reason; `line`: where most of its time goes. */
   advise?(stage: Stage, hot: HotFunction, metric: string, line: string): string | undefined;
   /** For a component that got new values which look like the old ones, where props are not written as in JSX: who passes them, where, and what to do. */
@@ -102,4 +105,4 @@ export interface Framework extends Facts {
 export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
-export const FRAMEWORKS: Framework[] = [react, vue, preact, lit, solid];
+export const FRAMEWORKS: Framework[] = [react, vue, preact, lit, solid, svelte];

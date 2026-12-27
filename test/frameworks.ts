@@ -18,6 +18,7 @@ const PROJECTS: Record<string, [component: string, slowFunction: string]> = {
   "preact-vite": ["src/components/Slow.tsx", "src/lib/total.ts"],
   lit: ["src/components/Slow.ts", "src/lib/total.ts"],
   solid: ["src/components/Slow.tsx", "src/lib/total.ts"],
+  svelte: ["src/lib/Slow.svelte", "src/lib/total.ts"],
   "webpack-react": ["src/components/Slow.tsx", "src/lib/total.ts"],
 };
 

@@ -90,7 +90,8 @@ export class ValueWriter {
       const keys = checker.getPropertiesOfType((type as ts.IndexType).type).map((key) => key.name);
       if (keys.length) return isInList ? `${JSON.stringify(keys)}[i % ${keys.length}]` : JSON.stringify(keys[0]);
     }
-    if (flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Index)) return namedString(name, isInList);
+    if (flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Index))
+      return this.code.isTag(name) ? `"div"` : namedString(name, isInList);
     if (flags & ts.TypeFlags.NumberLike) return namedNumber(name, isInList);
     if (flags & ts.TypeFlags.BigIntLike) return "1n";
   }

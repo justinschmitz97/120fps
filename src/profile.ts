@@ -278,7 +278,7 @@ function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefin
   const callers = stack
     .slice(own, end < 0 ? undefined : end)
     .flatMap(({ name, at, place }) =>
-      at && !at.external ? [once(bundle, place + name, () => describe(bundle, name, at))] : [],
+      at && !at.external ? [once(bundle, place + name, () => describe(bundle, name, at, place))] : [],
     );
   // A callback, like the one for map(), is part of the function around it.
   const culprit = callers.find(({ kind }) => kind !== CALLBACK) ?? callers[0];
@@ -318,9 +318,9 @@ export interface Named {
 }
 
 /** "An effect in useCards.ts" for a function that has no name of its own. */
-function describe(bundle: Stage["bundle"], name: string, at: Location): Named {
+function describe(bundle: Stage["bundle"], name: string, at: Location, place: string): Named {
   const { base } = path.parse(at.file);
-  const compiled = bundle.framework.describe?.(name, at, bundle);
+  const compiled = bundle.framework.describe?.(name, at, bundle, place);
   if (compiled) return compiled;
   const node = functionNode(bundle, at, name);
   const known = node && kindOf(node, bundle);

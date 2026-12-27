@@ -52,7 +52,7 @@ export function allProviders(input: BundleInput): Provider[] {
   );
   // An old version may not have the module of a context yet.
   const known = data.filter(({ exposes }) => !exposes || overlay?.get(path.normalize(exposes.file)) !== null);
-  return project.framework.arrange({ shells, providers, data: known }, input);
+  return project.framework.arrange?.({ shells, providers, data: known }, input) ?? [...shells, ...providers, ...known];
 }
 
 export function addKnownProvider(message: string, { project, file, providers }: BundleInput): Provider[] | undefined {

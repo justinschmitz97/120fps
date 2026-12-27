@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts = require("typescript");
 import { moduleEndings } from "./component-files.js";
-import { firstExisting, nearest } from "./files.js";
+import { firstExisting, nearest, SCRIPT } from "./files.js";
 import { keep } from "./stale.js";
 import type { Project } from "./types.js";
 
@@ -64,6 +64,8 @@ export function sidecarStem(file: string, exportName?: string): string {
 }
 
 export function findSidecar(file: string, kind: "120fps" | "stories", exportName?: string): string | undefined {
-  const names = moduleEndings().map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
+  // Stories that are markup themselves export nothing.
+  const endings = kind === "stories" ? SCRIPT : moduleEndings();
+  const names = endings.map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
   return firstExisting(path.dirname(file), names);
 }

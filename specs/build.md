@@ -15,7 +15,7 @@
     else first of the list below, whatever the order of the imports
   - dependencies: `react`, then `vue` | `nuxt`, then `preact`, `solid-js`, others
   - none: React
-- Svelte, Astro, Angular, Lit: `skip`, names library
+- Astro, Angular: `skip`, names library
 - Vue 2: refused before build, names version
 - Yarn PnP: packages found through `pnpapi`; `.pnp.cjs`, but not started by
   Yarn: refused before build, names command
@@ -210,7 +210,6 @@
 - build reaches `import "server-only"` → `skip`
 - page fails to load, and a project file pulls in Node's modules: `skip`,
   names file; the same for a call into them while rendering
-
 
 ## global styles
 

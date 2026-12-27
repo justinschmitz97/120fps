@@ -114,7 +114,10 @@ export function contextAt(message: string, { file, line }: Location, project: Pr
     // The message has the minified name, the line the written one.
     if (/is not a function/.test(message)) return new RegExp(`(?<![\\w.])${variable}(\\.\\w+)?\\(`).test(failing);
     if (field) return subject === variable || failing.includes(`${variable}.${field}`);
-    return /\bthrow\b/.test(failing) && new RegExp(`\\b${variable}\\b`).test(`${lines[line - 2]} ${failing}`);
+    return (
+      /\bthrow\b/.test(failing) &&
+      new RegExp(`\\b${variable}\\b`).test(/\bif\s*\(/.test(failing) ? failing : `${lines[line - 2]} ${failing}`)
+    );
   };
   const [, consumed] = [...source.matchAll(CONSUMED)].find(([, , name = ""]) => isMissing(name)) ?? [];
   if (consumed) return { ...declaredIn(consumed, file, project), field };

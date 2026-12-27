@@ -81,6 +81,6 @@ export function localImports(entry: string, project: Project): string[] {
 
 export function localImport(specifier: string, importer: string, { appRoot }: Project): string | undefined {
   const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
-  const names = modulesAt(specifier.replace(/^[@~]\//, "")).filter((name) => /\.\w+$/.test(name));
+  const names = modulesAt(specifier.replace(/^[@~]\/|^[$#](?=lib\/)/, "")).filter((name) => /\.\w+$/.test(name));
   return [path.dirname(importer), ...roots].map((base) => firstExisting(base, names, isFile)).find(Boolean);
 }

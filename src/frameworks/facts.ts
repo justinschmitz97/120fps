@@ -2,6 +2,8 @@
 export interface Facts {
   /** Of files with script and markup. */
   ending?: string;
+  /** Whether no script holds a component. */
+  hasOnlyMarkup?: boolean;
   /** Says that a script holds a component. */
   marks?: RegExp;
   /** Files that only an app built with it starts from. */
@@ -24,4 +26,11 @@ export const LIT = {
 
 export const SOLID = { core: /^(solid-js|@solidjs\/(web|signals))$/ } satisfies Facts;
 
-export const FACTS: Facts[] = [REACT, VUE, LIT, SOLID];
+export const SVELTE = {
+  ending: "svelte",
+  hasOnlyMarkup: true,
+  entries: ["src/routes/+layout.svelte"],
+  core: /^svelte$/,
+} satisfies Facts;
+
+export const FACTS: Facts[] = [REACT, VUE, LIT, SOLID, SVELTE];
