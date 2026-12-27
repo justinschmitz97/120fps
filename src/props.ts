@@ -1,8 +1,8 @@
 import path from "node:path";
 import ts = require("typescript");
-import { pickComponent } from "./component.js";
+import { pickComponent, simplified } from "./component.js";
 import { isMarkup, markupEndings } from "./component-files.js";
-import { posix } from "./files.js";
+import { filesIn, posix } from "./files.js";
 import { PROPS } from "./frameworks/facts.js";
 import { loaderData } from "./made-up-data.js";
 import { createProgram } from "./program.js";
@@ -61,7 +61,7 @@ export function synthesizeProps(
   const writer = new SceneWriter(checker, propCode, values, known);
   return {
     exportName: declared?.exportName ?? name,
-    parts,
+    parts: isMarkup(file) ? partsBeside(file) : parts,
     ...writer.scenes(propsType(type, checker), isForAnyTag(type)),
   };
 }
@@ -72,6 +72,14 @@ function isForAnyTag(component: ts.Type): boolean {
   const byDefault = tag?.getDefault();
   const isVoid = byDefault?.isStringLiteral() && /^(input|img|hr|br)$/.test(byDefault.value);
   return tag?.getConstraint()?.aliasSymbol?.name === "ValidComponent" && !isVoid;
+}
+
+/** Where a file holds only one component, a set of parts has a folder: `tabs/TabsList.vue` next to `TabsTrigger.vue`. */
+function partsBeside(file: string): string[] {
+  const { dir, name, ext } = path.parse(file);
+  const names = filesIn(dir, `*${ext}`).map((one) => path.basename(one).replace(/\..*$/, ""));
+  const parts = [...new Set(names)].filter((one) => simplified(one).startsWith(simplified(path.basename(dir))));
+  return parts.includes(name) ? parts.filter((one) => one !== name) : [];
 }
 
 function propsType(component: ts.Type, checker: ts.TypeChecker): ts.Type | undefined {
@@ -127,7 +135,7 @@ class SceneWriter {
   private propSet(type: ts.Type) {
     const properties = this.checker.getPropertiesOfType(type);
     // `<input>` and `<img>` refuse children, although their types allow them.
-    const isVoid = properties.some(({ name }) => /^(maxLength|srcSet)$/.test(name));
+    const isVoid = properties.some(({ name }) => /^(maxLength|srcSet)$/i.test(name));
     const required: Given[] = [];
     const full: Given[] = [];
     const variants: Variant[] = [];

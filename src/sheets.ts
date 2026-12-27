@@ -10,6 +10,12 @@ interface Sheet {
 const timeOf = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 const sheets = new Map<string, Sheet>();
 
+/** For a process that stays open: a sheet with the classes that Tailwind found in the project lacks those of a file that is new. */
+export function forgetSearched(): void {
+  for (const [key, { files }] of sheets)
+    if ([...files.keys()].some((file) => !/\.(css|s[ac]ss|less)$/.test(file))) sheets.delete(key);
+}
+
 /** Sass needs seconds for the stylesheets of a design system, which are the same for each component of an app. */
 export const sheetsOnce: Plugin = {
   name: "120fps:sheets",
@@ -24,6 +30,7 @@ export const sheetsOnce: Plugin = {
       const key = JSON.stringify([root, id, code, css.preprocessorOptions]);
       const known = sheets.get(key);
       if (known && [...known.files].every(([file, time]) => timeOf(file) === time)) return known.result;
+      const start = Date.now();
       const files: Sheet["files"] = new Map();
       const context = new Proxy(this, {
         get(target, name) {
@@ -33,8 +40,11 @@ export const sheetsOnce: Plugin = {
         },
       });
       const result = await handler.call(context, code, id, ...rest);
+      // Edited since then, and nobody knows whether before or after it was read.
+      const isEdited = [...files.values()].some((time = 0) => time >= start);
       // The files that it links to belong to this one build.
-      if (typeof result === "object" && !/__VITE_/.test(String(result?.code))) sheets.set(key, { result, files });
+      if (typeof result === "object" && !isEdited && !/__VITE_/.test(String(result?.code)))
+        sheets.set(key, { result, files });
       return result;
     };
   },

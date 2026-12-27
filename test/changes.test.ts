@@ -295,6 +295,10 @@ describe.concurrent("without a file, 120fps lists what a change affects", { time
   });
 
   it("nothing outside of a repository, or for a ref that git does not know", async () => {
+    const empty = await run(tempDir({ "notes.txt": "" }, OUTSIDE), []);
+    expect(empty.stderr, empty.output).toMatch(
+      /nothing to measure here\.\s+→ Run 120fps in the folder of your project/,
+    );
     const root = tempDir({ "View.tsx": view("old") }, OUTSIDE);
     const without = await run(root, []);
     expect(without.stderr, without.output).toMatch(

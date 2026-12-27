@@ -2,7 +2,19 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { isMarkup, modulesAt } from "./component-files.js";
-import { contentOf, firstExisting, isFile, onlyFor, OWN, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
+import {
+  contentOf,
+  firstExisting,
+  isFile,
+  onlyFor,
+  OWN,
+  packageOf,
+  pathIn,
+  pathOf,
+  posix,
+  RUNTIME,
+  source,
+} from "./files.js";
 import { exposing } from "./made-up-data.js";
 import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./syntax.js";
@@ -49,8 +61,12 @@ export function harnessPlugin(
       if (id.startsWith(".prisma/") && !(await find(id)))
         throw new UserError("Prisma's client is not generated. Run npx prisma generate, then measure again.");
       if (!importer) return null;
-      if (id === "react-native")
-        throw new NothingToMeasure(`${path.basename(importer)} uses React Native, which runs in no browser by itself.`);
+      if (id === "react-native") {
+        const inPackage = pathIn(project.workspace, project.root);
+        const fix = `To measure it as it runs on the web, install react-native-web${inPackage && ` in ${inPackage}`}.`;
+        const why = `${path.basename(importer)} uses React Native, which runs in no browser by itself.`;
+        throw new NothingToMeasure(why, { fix });
+      }
       if (importer.includes("node_modules") && kind === "require-call")
         return (await find(id, kind)) ?? `${MISSING}${id}`;
       return resolveSource(find, id, path.normalize(importer), input, modules);

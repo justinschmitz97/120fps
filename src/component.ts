@@ -4,7 +4,7 @@ import { adviseAlternative } from "./entry.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 const isComponentName = (name: string) => /^[A-Z]/.test(name) && !/^[A-Z0-9]+_/.test(name);
-const simplified = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+export const simplified = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** `export const Route = createFileRoute("/")({ component: Home })` of TanStack Router → the object. */
 function routeOptions({ valueDeclaration }: ts.Symbol): ts.ObjectLiteralExpression | undefined {

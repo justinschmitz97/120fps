@@ -9,6 +9,7 @@ import { withoutExit } from "./guard.js";
 import { moduleFolders, nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
 import { importFile, readPackage } from "./packages.js";
+import { keep } from "./stale.js";
 import { nodesIn, parseText } from "./syntax.js";
 import type { Project, Vite } from "./types.js";
 
@@ -29,6 +30,8 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
   const { viteConfig, root: directory } = project;
   const load = () => withoutExit(() => vite.loadConfigFromFile(env, viteConfig, directory, "silent"));
   const loaded = await withoutSlow(load);
+  // It is loaded anew each time, but stylesheets are kept that a function from there may have changed.
+  for (const name of loaded?.dependencies ?? []) keep(path.resolve(name));
   const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
   const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
   for (const plugin of flat) {
@@ -36,6 +39,9 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
     // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
     plugin.closeBundle = undefined;
     forgive(plugin, notes);
+    // Vite marks these objects, and a package of the workspace may bring another Vite that cannot work with the marks.
+    for (const hook of ["resolveId", "load", "transform"] as const)
+      if (typeof plugin[hook] === "object") Object.assign(plugin, { [hook]: { ...plugin[hook] } });
     // Takes seconds to look for all the packages it knows, and only for the development server.
     if (plugin.name === "unplugin-auto-import") plugin.config = undefined;
   }

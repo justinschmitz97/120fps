@@ -50,6 +50,13 @@ Fix findings at the file:line they name, until it exits 0.
 
 Without a terminal and outside CI the text is short; `--json` has all of it.
 
+Or as MCP server, which stays open and so needs about a third less time per
+check. Install 120fps in the project first, then for Claude Code:
+
+```
+claude mcp add 120fps -- node node_modules/120fps/dist/bin.js mcp
+```
+
 ## as CI gate
 
 ```yaml

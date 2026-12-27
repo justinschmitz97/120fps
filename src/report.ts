@@ -190,12 +190,7 @@ function metricLines(report: Report): string[] {
     const texts = remarks(metric).map(([style, text]) => `  ${paint(style, text)}`);
     if (isCompared && !metric.change) texts.push("  new, no old value");
     const alike = shown.filter(({ name }) => short(name) === short(metric.name));
-    const name =
-      metric.kind === "update"
-        ? `update (${report.update ?? "same props"})`
-        : alike.length > 1
-          ? metric.name
-          : short(metric.name);
+    const name = metric.kind === "update" || alike.length > 1 ? calledAs(metric, report) : short(metric.name);
     return `  ${name.padEnd(MAX_NAME)} ${msOf(metric).padStart(9)}${texts.join("")}`;
   });
 }
@@ -329,16 +324,21 @@ function worstFirst(reports: Report[]): Report[] {
   );
 }
 
-export function problems({ error, metrics, verdict }: Report): string[] {
+export function problems(report: Report): string[] {
+  const { error, metrics, verdict } = report;
   if (error) return [error.message];
   return metrics
     .filter(({ fails, total, budget }) => fails || (verdict === "pass" && total > budget))
     .sort((a, b) => excess(b) - excess(a))
-    .map(metricText);
+    .map((metric) => metricText(metric, report));
 }
 
-export const metricText = (metric: Metric) =>
-  [metric.name, msOf(metric), ...remarks(metric).map(([, text]) => text)].join(" ");
+/** As it is called in every output. */
+const calledAs = ({ name, kind }: Metric, { update = "same props" }: Pick<Report, "update"> = {}) =>
+  kind === "update" ? `update (${update})` : name;
+
+export const metricText = (metric: Metric, report?: Pick<Report, "update">) =>
+  [calledAs(metric, report), msOf(metric), ...remarks(metric).map(([, text]) => text)].join(" ");
 
 /** Mount and update always; of the interactions the slowest ones, which is where a user feels it. */
 function shownMetrics({ metrics, verdict }: Report): Metric[] {
@@ -381,7 +381,7 @@ function scalingText({ prop, points, growth }: Scaling): string {
   return `mount by number of \`${prop}\`: ${costs} (${trend})`;
 }
 
-const UNITS: Record<string, string> = { load: "to load the module", idle: "per second without input" };
+const UNITS: Record<string, string> = { load: "of load time, in no step", idle: "per second without input" };
 
 /** Of a control that another one reveals only the last step; the end stays, since it may be a number. */
 function short(name: string): string {

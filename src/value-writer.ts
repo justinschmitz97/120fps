@@ -108,6 +108,8 @@ export class ValueWriter {
     // A node of the page, which nobody can make up.
     if (type.getProperty("nodeName")) return this.untyped(name, within.length);
     const [signature] = type.getCallSignatures();
+    // Svelte's, which only its compiler may call.
+    if (signature && nameOf(type) === "Snippet") return TEXT_ELEMENT;
     if (signature)
       return this.callback(signature.getReturnType(), name, within.length < MAX_DEPTH ? next : () => undefined);
     return this.knownObject(type, within, next) ?? this.objectValue(type, within, next);

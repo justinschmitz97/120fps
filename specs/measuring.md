@@ -133,10 +133,11 @@
 - hidden checkbox or radio: its visible label; transparent combobox: box around it
   that listens
 - click < 10 ms on free space of a wide element, no change: on its first child
+  - never on a button or link in it: `covers it`
 - label without field, with a handler: clicked
 - read-only field: click, no typing; color field: listed, picker is not in page
 - text fields: first letter, or third if that shows more nodes, or as many and
-  costs more; then, with key handler or form's submit handler: Enter, Escape
+  costs more, and field keeps focus until then, in old version too; then, with key handler or form's submit handler: Enter, Escape
   - key handler around it that names Enter: Enter
 - date and time fields: hold valid value, then ArrowUp
 - submit and Enter: fields of form filled first until browser accepts them:
@@ -148,13 +149,13 @@
   one to last
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
-- all but scrolling: no change on page and no code of the project that handles
-  it, on control or around, within budget and 100 ms, not slower than old version:
-  not timed; one round is enough, not with `--vs`
-  - no code: handler with an empty body, handler that asks for other keys and
-    takes < 3 ms, any handler of a field that took no letter, such as a full one
-  - so canvas, request or storage of the project: timed
-  - counts: text or elements drawn, even if back at once; attributes, values
+- all but scrolling: without effect, within budget and 100 ms, not slower than
+  old version: not timed; one round is enough, not with `--vs`
+  - effect: text or elements drawn, even if back at once; attributes, values,
+    storage, cookies, requests
+  - code of the project on control or around it counts as one if it takes ≥ 10 ms
+    of script (≥ 1/4 of a smaller budget), or page has a canvas or moves by itself
+    - not: empty body, field that took no letter, such as a full one
   - does not: what changes without it, ripple, page scroll, focus after a click
 - every control left out: in `untried` with name and reason
   - no listener, disabled, repeated row, covered, beyond limits, no effect,

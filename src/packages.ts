@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { managerIn } from "./command.js";
 import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
+import { whileLoading } from "./stale.js";
 import { jsonError } from "./syntax.js";
 import { UserError, type Project } from "./types.js";
 
@@ -93,7 +94,7 @@ export function packageEntry(directory: string): string {
 }
 
 export async function importFile(file: string): Promise<any> {
-  const module = await import(pathToFileURL(file).href);
+  const module = await whileLoading(() => import(pathToFileURL(file).href));
   return module.default ?? module;
 }
 

@@ -63,6 +63,8 @@
   - `react-native-web` in dependencies: used for `react-native`
     - `.web.*` files first
     - not in dependencies, file imports `react-native`: `skip`
+      and says in which package to install `react-native-web`
+  - a build error without a place: says whose own build to run
   - React Compiler when Babel, bundler or Expo config turns it on
   - loaders of webpack config, package or file, unless Vite does the same,
     `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
@@ -80,6 +82,7 @@
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
   - `generateBundle` that throws, like for an entry it misses: note
+- between components of a run: hooks of plugins and `process.env` as before
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
 - `.jsx` + `.tsx` in Vue projects, never React's runtime
@@ -91,7 +94,8 @@
 - Tailwind 4: compiled by 120fps, also in place of `@tailwindcss/vite`
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
   - Sass + Less file: compiled once per run, again when it or a file it uses
-    changed; not for CSS modules, Tailwind directives, links to files
+    changed; not for CSS modules, Tailwind directives, links to files, edits
+    while it is compiled
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
 - Prisma client not generated: message says to run `npx prisma generate`
 
@@ -328,6 +332,9 @@
   also in the script of a `.vue` file
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
+  - also for `static contextType`, and for a project hook with a provider
+    beside it whose value the failing line reads
+  - renders nothing: names the context the file reads, the guarded one first
   - `useLoaderData`: setup with a router whose loader returns real data
 - error thrown by the setup file: says so
 - error in a file that imports `*.macro` | `*/macro`, project's Babel plugins

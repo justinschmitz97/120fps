@@ -134,7 +134,7 @@ function librariesAt({ file, line }: Location): string[] {
 /** The component that gives a context its value, as a popover does for its parts. */
 function giverOf(message: string, at: Location, project: Project) {
   const context = contextAt(message, at, project);
-  if (!context?.file) return;
+  if (!context || !("file" in context)) return;
   // Of a monorepo, a drawer takes it from the package of the dialog.
   const manifest = ts.findConfigFile(path.dirname(context.file), ts.sys.fileExists, "package.json");
   for (const file of sourceFiles("**/*.{tsx,jsx}", manifest ? path.dirname(manifest) : project.root)) {

@@ -37,7 +37,7 @@ function formsOf(value: string): string[] {
 }
 
 /** Variables whose value is a secret even if it is short or a plain word. */
-const SECRET = /(^|_)((PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN)$)/i;
+const SECRET = /(^|_)((PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN|LOGIN)$)/i;
 
 /** Of these names, even a number or a short word is a secret. */
 const PASSWORD = /(^|_)(PASS\w*|PWD|SECRET)(_|$)/i;
@@ -46,12 +46,17 @@ const PASSWORD = /(^|_)(PASS\w*|PWD|SECRET)(_|$)/i;
 const SETTING =
   /^([\d.]+|true|false|TRUE|FALSE|[a-z]{1,7}|disabled|production|development|(localhost|([a-z\d-]+\.)+[a-z]{2,6})(:\d+)?)$/;
 
+/** A digit, a letter and a sign: no setting looks like that, however short. */
+const MIXED = /^(?=.*\d)(?=.*[a-z])(?=.*[^\w.:/-])/i;
+
 /** Replacing a common word, a number or what the variable is called would garble the report. */
 function isSecret(name: string, value: string): boolean {
   const isNamed = name.toLowerCase().includes(value.toLowerCase());
   if (PASSWORD.test(name)) return !isNamed && !/^(true|false|test|root|admin)$/i.test(value);
+  // Who knows the address of a hook may call it, so its host is a secret, too.
+  if (/HOOK$/i.test(name)) return !isNamed && value.length >= 6;
   if (SETTING.test(value)) return false;
-  return SECRET.test(name) ? !isNamed : value.length >= 6 && !/^[a-z]{1,11}$/i.test(value);
+  return SECRET.test(name) ? !isNamed : value.length >= (MIXED.test(value) ? 4 : 6) && !/^[a-z]{1,11}$/i.test(value);
 }
 
 /** Its forms, and those of the password in it if it is an address with one. */

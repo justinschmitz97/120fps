@@ -1,7 +1,9 @@
 import path from "node:path";
 import ts = require("typescript");
+import { isMarkup } from "./component-files.js";
 import { posix } from "./files.js";
 import { parseTsconfig } from "./project.js";
+import { keep } from "./stale.js";
 import { syntaxError } from "./syntax.js";
 import { type OtherFiles, type Project } from "./types.js";
 
@@ -22,21 +24,28 @@ export function createHost(options: ts.CompilerOptions, project: Project): ts.Co
     const parsed =
       declarations.get(name) ??
       (UNREAD.test(name) ? ts.createSourceFile(name, BROWSER, language) : getSourceFile(name, language, ...rest));
-    if (parsed?.isDeclarationFile) declarations.set(name, parsed);
+    if (parsed?.isDeclarationFile && name.includes("/node_modules/")) {
+      keep(name);
+      declarations.set(name, parsed);
+    }
     return parsed;
   };
   return host;
 }
 
-/** TypeScript reads no markup: of such a file it checks the script, on the same lines. */
+/** The script of a file with markup, on the same lines. */
+const scriptIn = (source: string) =>
+  source.replace(/<\/?script\b[^>]*>|(?<=^|<\/script>)(?!<script\b)[^]+?(?=<script\b|$)/g, (other) =>
+    other.replace(/[^\n]/g, " "),
+  );
+
+/** TypeScript reads no markup: of such a file it checks the script. */
 export function checkedProgram(file: string, options: ts.CompilerOptions, project: Project) {
   const isScript = /\.[mc]?[jt]sx?$/.test(file);
   const entry = posix(isScript ? file : `${file}.ts`);
   const host = createHost(options, project);
   const { readFile, fileExists } = host;
-  const markup = /<\/?script\b[^>]*>|(?<=^|<\/script>)(?!<script\b)[^]+?(?=<script\b|$)/g;
-  const script = () => readFile(file)?.replace(markup, (other) => other.replace(/[^\n]/g, " "));
-  host.readFile = (name) => (!isScript && name === entry ? script() : readFile(name));
+  host.readFile = (name) => (!isScript && name === entry ? scriptIn(readFile(file) ?? "") : readFile(name));
   host.fileExists = (name) => name === entry || fileExists(name);
   const program = ts.createProgram([entry], options, host);
   return { program, tree: program.getSourceFile(entry) };
@@ -48,8 +57,14 @@ export function createProgram(entry: string, project: Project, overlay?: OtherFi
   const host = createHost(options, project);
   const { readFile, fileExists } = host;
   const read = (name: string) => overlay?.get(path.normalize(name)) ?? readFile(name);
-  host.readFile = (name) => (code && name === entry ? code : read(name));
-  host.fileExists = (name) => name === entry || fileExists(name);
+  // For `import { type Props } from "./Card.vue"` TypeScript asks whether there is a `Card.vue.ts`.
+  const markupOf = (name: string) => (/\.ts$/.test(name) && isMarkup(name.slice(0, -3)) ? name.slice(0, -3) : "");
+  const isInMarkup = (name: string) => !!markupOf(name) && !fileExists(name) && fileExists(markupOf(name));
+  host.readFile = (name) => {
+    if (code && name === entry) return code;
+    return isInMarkup(name) ? scriptIn(read(markupOf(name)) ?? "") : read(name);
+  };
+  host.fileExists = (name) => name === entry || fileExists(name) || isInMarkup(name);
   host.resolveModuleNameLiterals = (literals, importer, redirected, options, source) => {
     const from = overlay?.origin(path.normalize(importer)) ?? importer;
     const names = source.isDeclarationFile ? undefined : namesOutsideBodies(source);

@@ -17,6 +17,7 @@ import { noteProgress } from "./progress.js";
 import { setupName } from "./project.js";
 import { sheetsOnce } from "./sheets.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
+import { whileBuilding } from "./stale.js";
 import {
   NothingToMeasure,
   UserError,
@@ -83,7 +84,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       ownPlugins,
       tailwind,
       compilers,
-      jsonAsCode,
+      jsonAsCode(),
       !overlay && sheetsOnce,
       {
         name: "120fps:unread-files",
@@ -119,7 +120,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
 }
 
 async function runBuild(vite: Vite, config: InlineConfig, plugins: Plugin[] = [], project: Project, notes: string[]) {
-  const run = async () => ([await vite.build(config)].flat() as [Rollup.RollupOutput])[0].output;
+  const run = async () => ([await whileBuilding(() => vite.build(config))].flat() as [Rollup.RollupOutput])[0].output;
   return run().catch((error) => {
     const { plugin, hook } = error.errors?.[0] ?? error;
     const index = plugins.findIndex(({ name }) => name === plugin);
@@ -215,13 +216,13 @@ function noteMissingStyles({ project, file, setup }: BundleInput, styles: Import
 }
 
 /** A plugin that turns JSON into code leaves the name, and Vite would read the code as JSON again. */
-const jsonAsCode: Plugin = {
+const jsonAsCode = (): Plugin => ({
   name: "120fps:json-as-code",
   enforce: "pre",
   transform: onlyFor({ id: /\.json(\?|$)/ }, (code: string) =>
     /^\s*(export|import|const|var|let)\b/m.test(code) ? { code, map: null, moduleType: "js" as const } : null,
   ),
-};
+});
 
 const UNREAD = /\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)(\?|$)/;
 
