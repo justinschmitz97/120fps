@@ -44,3 +44,6 @@ export function isComponent(file: string, root: string): boolean {
   const marks = [...(file.endsWith(".js") ? [/<\/[\w.]*>|\/>/] : []), ...marksOfScripts()];
   return marks.length > 0 && /\.[jt]s$/.test(file) && marks.some((mark) => mark.test(readFileSync(file, "utf8")));
 }
+
+/** Hooks that bring something from outside: a context, a store, data. */
+export const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/;

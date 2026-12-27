@@ -3,7 +3,7 @@ import path from "node:path";
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import { isMarkup } from "./component-files.js";
-import { describeScene, needsData } from "./describe-scene.js";
+import { describeScene, isFrame, needsData } from "./describe-scene.js";
 import { localImports } from "./entry.js";
 import { madeUpEnv } from "./env.js";
 import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
@@ -14,6 +14,7 @@ import { isProvider } from "./missing-provider.js";
 import { mappedPaths } from "./project.js";
 import { synthesizeProps, type Synthesized } from "./props.js";
 import { librariesOf } from "./value-writer.js";
+import { putTogether } from "./put-together.js";
 import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
 import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
@@ -83,6 +84,10 @@ export class Loader {
           await stage.close();
           return better;
         }
+        if (isFrame(chosen, { input, made })) {
+          await stage.close();
+          return this.loadTogether(explainFailure({ input, stage, made, report }), input);
+        }
         stage.scene = chosen.index;
         await describeScene(stage, scenes, chosen, {
           ...{ input, made, report },
@@ -104,7 +109,20 @@ export class Loader {
     if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
     const withData = scenes && (await this.loadWithData(input, stage));
     if (withData) return withData;
-    throw explainFailure(attempt, this.emptyInApp);
+    return this.loadTogether(explainFailure(attempt, this.emptyInApp), input);
+  }
+
+  /** A set of parts shows nothing by itself, but may do so the way the project uses it. */
+  private async loadTogether(failure: UserError, input: BundleInput): Promise<Mounted> {
+    const isSet = failure instanceof NothingToMeasure && this.made.parts?.length;
+    const together = isSet && !input.sidecar && !input.stories ? putTogether(input) : undefined;
+    if (!together) throw failure;
+    try {
+      return await this.load({ ...input, sidecar: together.id, together });
+    } catch (error) {
+      if (!(error instanceof UserError)) throw error;
+      throw failure;
+    }
   }
 
   /** The old version is built meanwhile. Nothing is timed before both are there. */

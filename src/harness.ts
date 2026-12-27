@@ -44,6 +44,7 @@ export function harnessPlugin(
   const { file, project, overlay, frame } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, code]) => [shellId(from), code]));
   if (frame) shells.set(frame.id, frame.source);
+  if (input.together) shells.set(input.together.id, input.together.code);
   const showsPages = /router-?view/i.test(overlay?.get(file) ?? readFileSync(file, "utf8"));
   return {
     name: "120fps",

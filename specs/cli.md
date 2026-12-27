@@ -21,6 +21,10 @@
 - folder or glob without component: error names a component that exists
 - named file without component: names a component that imports it
   - also for a skip without a next step
+    - that uses it, first one that shows something by itself; for code of a
+      server: the nearest of these
+    - shows something by itself: own markup, one export, no `children`, hook of
+      its own, `await` or server module
   - never one without an export (app entry) or with an async one
 - same target twice: measured once; `#Export` of folder or glob: refused
 - targets run one after another in one browser
@@ -74,7 +78,7 @@
     line of the project, style rules added each time, > 50,000 DOM nodes
   - with old version: metric slower, over explicit `--budget`, or `new` finding
     outside the metrics' causes, see comparing
-- `skip`: no component, set of parts, async server component, server-only code,
+- `skip`: no component, set of parts nobody uses, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
   or broken without the change too; further cases: see comparing
   - async server component: names a component file it renders

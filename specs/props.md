@@ -22,7 +22,12 @@ First match wins:
   optional boolean `true`
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
 - `Card` shows no text and nothing painted, file has ≥ 2 more exports
-  `Card…`: `skip`, names parts + file to write
+  `Card…`: put together as in the file of the project that uses most of them
+  - parts, plain elements, texts, literal props; `value` gets one value,
+    `open` and its kind are on
+  - other components: their content; below `asChild` a button
+  - `props` names that file
+  - no such file, or it throws: `skip`, names parts + file to write
   - `.vue`: parts are the files of the folder that start with its name, like
     `tabs/TabsList.vue`
 - same when a lone made-up `ReactNode` text is all it shows and parts are named

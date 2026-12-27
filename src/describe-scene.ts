@@ -3,9 +3,9 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Themes } from "./app-shell.js";
 import type { Stage } from "./browser.js";
-import { isMarkup } from "./component-files.js";
+import { isMarkup, OUTER_HOOK } from "./component-files.js";
 import { findPreview } from "./entry.js";
-import { explainFailure, hasSlots, isAsyncOnly, isServerOnly, OUTER_HOOK, SERVER_ONLY } from "./failure.js";
+import { hasSlots, isAsyncOnly, isServerOnly, SERVER_ONLY } from "./failure.js";
 import { captured, pathIn } from "./files.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { setupName, setupPlace } from "./project.js";
@@ -56,14 +56,16 @@ interface Shown {
 
 export async function describeScene(stage: Stage, { names, given }: Scenes, scene: Tried, shown: Shown): Promise<void> {
   const { input, made, report } = shown;
-  if (isFrame(scene, shown)) throw explainFailure({ input, stage, made, report });
   report.domNodes = scene.nodes;
   const unregistered = describeUnregistered(scene, input);
   report.scene = names[scene.index] ?? "";
   report.given = await stage.run((index) => window.__fps.adapter.given(index), scene.index);
   const source = /\.[mc]?jsx?$/.test(input.file) ? "how its code uses them" : "its types";
   const madeUp = made.props.length ? `made up from ${source}` : "none";
-  report.props = given ? path.basename(input.sidecar ?? input.stories ?? "") : madeUp;
+  const written = input.together
+    ? `made up, put together as in ${input.together.from}`
+    : path.basename(input.sidecar ?? input.stories ?? "");
+  report.props = given ? written : madeUp;
   const fromPage = await stage.run(() => window.__fps.notes);
   report.notes.push(
     ...unregistered,
@@ -78,7 +80,10 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
 }
 
 /** `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts. */
-function isFrame({ isBare, cost }: Tried, { input, made: { parts = [], props } }: Shown): boolean {
+export function isFrame(
+  { isBare, cost }: Tried,
+  { input, made: { parts = [], props } }: Pick<Shown, "input" | "made">,
+): boolean {
   const isFilled = isMarkup(input.file)
     ? /<slot\b/.test(readFileSync(input.file, "utf8"))
     : props.some(([name, value]) => name === "children" && value === '"Text"');

@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { changesSince } from "./changes.js";
 import { argument, COMMAND } from "./command.js";
-import { componentEndings, isBeside, isComponent, markupEndings } from "./component-files.js";
+import { componentEndings, isBeside, isComponent, markupEndings, OUTER_HOOK } from "./component-files.js";
 import { captured, filesIn, isFile, posix } from "./files.js";
 import { mainBranch } from "./git.js";
 import { UserError, type Overlay } from "./types.js";
@@ -89,7 +89,9 @@ export function whatElse(ref?: string): string {
 
 function exampleFile(): string | undefined {
   const files = sourcesIn(".").filter((file) => isComponent(file, ""));
-  const file = files.find((file) => /components[\\/]/.test(file)) ?? files[0];
+  const inside = files.filter((file) => /components[\\/]/.test(file));
+  const isSure = (file: string) => isSelfContained(file, readFileSync(file, "utf8"));
+  const file = inside.find(isSure) ?? files.find(isSure) ?? inside[0] ?? files[0];
   return file && argument(file);
 }
 
@@ -99,17 +101,42 @@ const isMeasurable = (file: string, text: string) =>
   (!/\.[jt]sx?$/.test(file) ||
     (/^export\b/m.test(text) && !/^export (default )?async\b(?! function [a-z])/m.test(text)));
 
-/** For a file without a component: one that imports it. */
+const SERVER_CODE =
+  /^\s*import\b[^;]*?["'](server-only|node:.*|fs|path|next\/headers|.*\b(prisma|server|auth|db)\b.*)["']/m;
+const PART = /<slot\b|\{\s*(props\.)?children\s*\}/;
+/** Whether it surely shows something by itself. Read from its text, since trying takes as long as measuring. */
+function isSelfContained(file: string, text: string): boolean {
+  const exported = captured(text, /^export (?:default )?(?:const|function|class) ([A-Z]\w*)/gm);
+  const isOnServer = SERVER_CODE.test(text) || (/\bawait\b/.test(text) && !/["']use client["']/.test(text));
+  const isPart = exported.length > 1 || /^export \{[^}]*,/m.test(text) || PART.test(text);
+  const needsApp = isOnServer || OUTER_HOOK.test(text);
+  return (
+    isMeasurable(file, text) && !needsApp && !isPart && /<(a|button|h\d|img|input|label|p|span|svg|table)\b/.test(text)
+  );
+}
+
+const readAll = () => sourcesIn(".").map((file): [string, string] => [file, readFileSync(file, "utf8")]);
+
+/** For a file without a component: one that imports it, best one that needs nothing else. */
 export function componentUsing(helper: string): string | undefined {
   const { base, name } = path.parse(helper);
   const endings = [name, base].map((end) => `/${end}`);
-  return sourcesIn(".").find((file) => {
-    const text = readFileSync(file, "utf8");
+  const users = readAll().filter(([file, text]) => {
     // A link to a route of the same name is no use of it, and it is no user of itself.
     const imported = captured(text, /(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g);
     const isUser = imported.some((one) => endings.some((end) => one.endsWith(end)));
     return isUser && path.resolve(file) !== path.resolve(helper) && isMeasurable(file, text);
   });
+  return (users.find((user) => isSelfContained(...user)) ?? users[0])?.[0];
+}
+
+/** For one that cannot be measured: the nearest that surely can. */
+export function componentNear(file: string): string | undefined {
+  const stepsTo = (other: string) => path.relative(path.dirname(file), other).split(path.sep).length;
+  const others = readAll().filter(
+    (other) => isSelfContained(...other) && path.resolve(other[0]) !== path.resolve(file),
+  );
+  return others.sort(([a], [b]) => stepsTo(path.resolve(a)) - stepsTo(path.resolve(b)))[0]?.[0];
 }
 
 function expand(target: string): Target[] {

@@ -196,6 +196,52 @@ onMounted(() => {
     expect(reports.map(shown), output).toEqual([["Slots.vue pass"]]);
   });
 
+  it("is how the project puts a set of parts together, unless that needs more than its tags", async () => {
+    const root = tempDir({
+      ...react(),
+      "ui/menu.tsx": `import { cloneElement, createContext, useContext, type ReactNode } from "react";
+const Open = createContext(false);
+export const Menu = ({ open = false, children }: { open?: boolean; children: ReactNode }) => <Open.Provider value={open}>{children}</Open.Provider>;
+export const MenuTrigger = ({ asChild, children }) => cloneElement(children, { title: "Open" });
+export const MenuContent = ({ children }) => useContext(Open) && <div>{children}</div>;
+export function MenuItem({ value, children }) {
+  if (value !== "value") throw new Error("Which item?");
+  return <p>{children}</p>;
+}
+`,
+      "ui/chart.tsx": `import type { ReactNode } from "react";
+export const Chart = ({ children }: { children: ReactNode }) => <>{children}</>;
+export const ChartTitle = ({ of }) => <h2>{of.title}</h2>;
+export const ChartContent = ({ children }) => <div>{children}</div>;
+`,
+      "Small.tsx": `import { Menu, MenuContent } from "./ui/menu";\nexport default () => <Menu><MenuContent /></Menu>;\n`,
+      "Page.tsx": `import { Chart, ChartTitle } from "./ui/chart";
+import { Menu, MenuContent, MenuItem as Item, MenuTrigger } from "./ui/menu";
+import { Icon } from "./icon";
+export default ({ isOpen, items, chart }) => (
+  <>
+    <Menu open={isOpen}>
+      <MenuTrigger asChild><Icon name="menu" /></MenuTrigger>
+      <MenuContent>
+        <h2>All of them</h2>
+        {items.length ? items.map((item) => <Item key={item.id} value={item.id}>{item.name.join(", ")}</Item>) : <hr />}
+      </MenuContent>
+    </Menu>
+    <Chart><ChartTitle of={chart} /></Chart>
+  </>
+);
+`,
+    });
+    const { reports, output } = await measure(root, "ui");
+    expect(
+      byName(reports).map(({ props, domNodes, error }) => [props, domNodes, error?.message]),
+      output,
+    ).toEqual([
+      ["", 0, "Chart alone is an empty frame for its parts ChartTitle, ChartContent."],
+      ["made up, put together as in Page.tsx", 4, undefined],
+    ]);
+  });
+
   it("is what stands beside it: sidecars and stories with their parameters and loaders", async () => {
     const root = tempDir(react());
     cpSync(path.join(FIXTURES, "cli/app"), root, { recursive: true });
