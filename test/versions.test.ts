@@ -22,6 +22,7 @@ import {
   write,
   type Files,
   shown,
+  onEveryMachine,
 } from "./files.js";
 import type { Report } from "../src/types.js";
 
@@ -70,7 +71,7 @@ describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
     // Both versions get the props of the old one, apart from what the new one cannot do without.
     expect(Object.keys(of("Props.tsx").given!), output).toEqual(["heading"]);
     expect(of("Props.tsx").metrics.map(({ change }) => change)).toEqual(["same", "same"]);
-    expect(of("Props.tsx").notes).toEqual(["Not given, since the old version has no such prop: tags."]);
+    expect(onEveryMachine(of("Props.tsx").notes)).toEqual(["Not given, since the old version has no such prop: tags."]);
     expect(code, output).toBe(1);
   });
 
@@ -336,11 +337,14 @@ for (const text of ${JSON.stringify(["", card("second")])}) {
   if (text) writeFileSync("Card.tsx", text);
   const { overlay } = selectTargets(["Card.tsx"], "HEAD");
   const { verdict, error, notes } = await measure("Card.tsx", { device, budgets: {}, before: overlay });
-  said.push([verdict, error?.message, ...notes]);
+  said.push([verdict, error?.message, notes]);
 }
 console.log(JSON.stringify(said)); await (await device).browser.close(); process.exit();`;
     const said = execFileSync(process.execPath, ["--input-type=module", "-e", code], { cwd: root, encoding: "utf8" });
-    expect(JSON.parse(said)).toEqual(Array(2).fill(["pass", null]));
+    const measured = JSON.parse(said) as [string, string | null, string[]][];
+    expect(measured.map(([verdict, error, notes]) => [verdict, error, onEveryMachine(notes)])).toEqual(
+      Array(2).fill(["pass", null, []]),
+    );
   });
 
   it("builds the old version again only when something that went into it has changed", async () => {

@@ -15,6 +15,7 @@ import {
   shown,
   tempDir,
   write,
+  onEveryMachine,
 } from "./files.js";
 
 const REACT = path.join(FIXTURES, "react");
@@ -163,7 +164,7 @@ export default function Tasks() {
     const remarks = byFile.map(({ file, verdict, domNodes, error, notes }) => [
       `${file} ${verdict} ${domNodes}`,
       ...(error ? [`${error.message.split(". ")[0]} ${error.at?.line ?? ""}`.trim()] : []),
-      ...notes.filter((note) => !/varies by|Server actions are stubbed/.test(note)),
+      ...onEveryMachine(notes).filter((note) => !note.includes("Server actions are stubbed")),
     ]);
     const stub = "To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.";
     expect(remarks, output).toEqual([

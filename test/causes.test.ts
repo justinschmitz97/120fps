@@ -134,8 +134,8 @@ export default function Example() {
   });
 
   it("sees work that no timer starts, however long its pauses are", () => {
-    const working = (start: string) => `import { useEffect, useRef } from "react";
-export default function Example() {
+    const working = (start: string, before = "") => `import { useEffect, useRef } from "react";
+${before}export default function Example() {
   const sum = useRef(0);
   useEffect(() => {
     let isOver = false;
@@ -155,11 +155,12 @@ export default function Example() {
   return <p>Work</p>;
 }
 `;
-    const idle = (start: string, says = /./): Case => [working(start), [["idle-work", "", says]]];
+    const idle = (start: string, says = /./, before = ""): Case => [working(start, before), [["idle-work", "", says]]];
+    // The page only loads once it posts: on a busy machine, it may start after the look at what nobody touches.
+    const WORKER = `const running = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(1), 90)"])));
+await new Promise((first) => (running.onmessage = first));\n`;
     return expectCauses(react(), {
-      Worker: idle(
-        'worker = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(1), 90)"])));\n    worker.onmessage = work;',
-      ),
+      Worker: idle("running.onmessage = () => isOver || work();", /./, WORKER),
       Task: idle("next = () => void scheduler.postTask(work, { delay: 70 });\n    next();"),
       // Without a pause it is busy all the time, minus what a loaded machine takes away.
       Spare: idle("next = () => void requestIdleCallback(work);\n    next();", /busy for ([7-9]\d\d|1000) ms/),

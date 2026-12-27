@@ -18,7 +18,8 @@ export type Files = Record<string, string>;
 
 export function write(root: string, files: Files): string {
   for (const [name, content] of Object.entries(files)) {
-    const file = path.join(root, name);
+    // Not `join`: from another drive, a relative path is an absolute one.
+    const file = path.resolve(root, name);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, content);
   }
@@ -150,10 +151,14 @@ export const reasons = ({ error, findings, notes, untried }: Report) =>
 /** What a reader needs from each finding: what kind, and where. */
 export const causes = ({ findings }: Report) => findings.map(({ id, at }) => `${id} ${at && `${at.file}:${at.line}`}`);
 
+/** Without what a slower or busier machine adds to any report. */
+export const onEveryMachine = (notes: string[]) =>
+  notes.filter((note) => !/varies by .* from round to round|^Close to budget, /.test(note));
+
 /** What a reader sees of a component besides its numbers. */
 export const shown = ({ file, verdict, error, notes }: Report) =>
   [
     `${file} ${verdict}`,
     error && `${error.message}${error.at ? ` at ${error.at.file}:${error.at.line}` : ""} → ${error.fix}`,
-    ...notes.filter((note) => !/varies by/.test(note)),
+    ...onEveryMachine(notes),
   ].filter(Boolean);
