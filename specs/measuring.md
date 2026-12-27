@@ -104,6 +104,9 @@
 ## interactions
 
 - choice depends on page only: same page → same controls, every run
+- open shadow roots: what is inside counts, gets named, watched, clicked like
+  rest of page; closed root: unseen
+- web component filled by its own button: button clicked, once
 - order: clicks that open a popup, submit, typing, other clicks,
   `<select>`, arrow keys, drag, Enter and Escape, scrolling, late ones, hovers
   - late: every button after the 5th, not submit, not the last one
