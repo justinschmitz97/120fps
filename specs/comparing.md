@@ -73,7 +73,9 @@
   - with ≥ 5 rounds: slowest and fastest of each side left out
 - likely slower or faster: measured again on two new pages, second result counts
 - controls matched by name, else name without digits, else place, role and code
-  of handler; without counterpart: `new, no old value`, budget counts
+  of handler, else place and action, with note; without counterpart:
+  `new, no old value`, budget counts
+  - by place and action: only if the first round leaves equally many DOM nodes
 
 ## findings
 
