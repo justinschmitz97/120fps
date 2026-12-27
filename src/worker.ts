@@ -1,0 +1,105 @@
+import { existsSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { Device } from "./browser.js";
+import { argument, COMMAND, relative } from "./command.js";
+import { ancestors } from "./files.js";
+import { removeCreated } from "./guard.js";
+import { describeError, formatReport, formatSummary } from "./report.js";
+import { closeBrowser, measureAll } from "./run.js";
+import { remove, useScratch } from "./scratch.js";
+import { ShortText } from "./short-report.js";
+import { selectTargets, whatElse, type Target } from "./targets.js";
+
+export interface Job {
+  files: string[];
+  vs?: string;
+  isFull: boolean;
+}
+
+/** Without a text the job is still to be done, by another process. */
+export interface Answer {
+  text?: string;
+  isError?: boolean;
+  /** This process is not fit for another job. */
+  isLast?: boolean;
+}
+
+/** Codex gives up after 60 s, and what has started by then still has to end. */
+const START_MS = 30_000;
+const LATE = "Not started, since the time was up.";
+const MAX_BYTES = 2e9;
+
+/** What Node or 120fps reads once and then keeps. */
+const CONFIG = /config|lock|^package\.json$|^\..*rc\b|^\.env/i;
+const seen = new Map<string, string>();
+
+function isStale(targets: Target[]): boolean {
+  const folders = new Set(targets.flatMap(({ file }) => ancestors(path.dirname(file))));
+  const changed = [...folders].filter((folder) => {
+    if (!existsSync(path.join(folder, "package.json"))) return false;
+    const names = readdirSync(folder).filter((name) => CONFIG.test(name));
+    const state = names
+      .map((name) => `${name} ${statSync(path.join(folder, name), { throwIfNoEntry: false })?.mtimeMs}`)
+      .join("\n");
+    const known = seen.get(folder);
+    seen.set(folder, state);
+    return known !== undefined && known !== state;
+  });
+  return changed.length > 0;
+}
+
+/** The names of many cost more than they are worth, since the agent would have to send them back. */
+const howToGoOn = (late: string[], files: string[], vs?: string) =>
+  late.length <= 10
+    ? `Call again with files: ${JSON.stringify(late)}`
+    : `For so many, run: ${[COMMAND, ...files.map((file) => argument(file)), ...(vs ? ["--vs", vs] : [])].join(" ")}`;
+
+const scratch = useScratch();
+const device = Device.start();
+let hasBrowser = true;
+// Added after the browser driver's own exit handler, which ends the browser first.
+void device.then(() => process.on("exit", () => remove(scratch))).catch(() => (hasBrowser = false));
+
+async function work({ files, vs, isFull }: Job): Promise<Answer> {
+  const start = performance.now();
+  const selection = selectTargets(files, vs);
+  const { targets, skipped, base } = selection;
+  if (isStale(targets)) return { isLast: true };
+  if (!targets.length && !skipped.length) return { text: `No component changed since ${base}.\n${whatElse(vs)}` };
+  for (const target of targets) {
+    const [limit = Infinity, why = ""] = target.latest ?? [];
+    target.latest = [start + Math.min(limit, START_MS), limit < START_MS ? why : LATE];
+  }
+
+  const short = new ShortText(targets.length === 1);
+  const texts: (string | undefined)[] = [];
+  const all = await measureAll(selection, {}, device, (report) => {
+    texts.push(isFull ? formatReport(report, false) : short.add(report));
+  });
+  const isLate = (index: number) => all[index]?.error?.message === LATE;
+  const reports = all.filter((_, index) => !isLate(index));
+  if (all.length > 1 || !files.length)
+    texts.push(isFull ? formatSummary(reports, base, false) : short.summary(reports, base));
+  const late = targets
+    .filter((_, index) => isLate(index))
+    .map(({ file, exportName }) => [relative(file), ...(exportName ? [exportName] : [])].join("#"));
+  if (late.length) texts.push(`${late.length} not started within ${START_MS / 1000} s. ${howToGoOn(late, files, vs)}`);
+  return {
+    text: texts.filter(Boolean).join("\n"),
+    isError: reports.every(({ verdict }) => verdict === "error"),
+  };
+}
+
+process.on("disconnect", () => void closeBrowser(device).finally(() => process.exit()));
+process.on("message", (job: Job) => {
+  void work(job)
+    .catch((error: unknown): Answer => {
+      const { message, fix } = describeError(error);
+      return { text: `${message}${fix ? `\n→ ${fix}` : ""}`, isError: true };
+    })
+    .then((answer) => {
+      removeCreated();
+      const isFit = hasBrowser && process.memoryUsage.rss() < MAX_BYTES;
+      if (process.connected) process.send?.({ isLast: !isFit, ...answer });
+    });
+});

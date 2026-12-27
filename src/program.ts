@@ -22,7 +22,7 @@ export function createHost(options: ts.CompilerOptions, project: Project): ts.Co
     const parsed =
       declarations.get(name) ??
       (UNREAD.test(name) ? ts.createSourceFile(name, BROWSER, language) : getSourceFile(name, language, ...rest));
-    if (parsed?.isDeclarationFile) declarations.set(name, parsed);
+    if (parsed?.isDeclarationFile && name.includes("/node_modules/")) declarations.set(name, parsed);
     return parsed;
   };
   return host;

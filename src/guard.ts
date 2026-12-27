@@ -36,10 +36,14 @@ export function keepFiles(root: string): void {
   if (kept) return;
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${import.meta.url}`;
   // Before the temp folder with the list goes.
-  process.prependListener("exit", () => {
-    if (existsSync(list())) created.push(...fs.readFileSync(list(), "utf8").trim().split("\n"));
-    for (const file of created) fs.rmSync(file, { recursive: true, force: true });
-  });
+  process.prependListener("exit", removeCreated);
+}
+
+/** Forgets them too: a file of that name which comes later is not ours. */
+export function removeCreated(): void {
+  if (existsSync(list())) created.push(...fs.readFileSync(list(), "utf8").trim().split("\n"));
+  for (const file of [...created, list()]) fs.rmSync(file, { recursive: true, force: true });
+  created.length = 0;
 }
 
 function mayChange(target: unknown, isCreating: boolean): boolean {

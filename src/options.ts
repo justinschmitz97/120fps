@@ -13,6 +13,7 @@ browser and points at the code.
   npx 120fps Table.tsx --vs HEAD    did my change help?
   npx 120fps --vs main --json       CI: fails on what got slower than on main
   npx 120fps Table.tsx --init       writes Table.120fps.tsx to edit its props
+  npx 120fps mcp                    the same for coding agents, as MCP server
   npx 120fps src --budget mount=99  limits in ms, default mount=${DEFAULT_BUDGETS.mount},
                                     update=${DEFAULT_BUDGETS.update},interaction=${DEFAULT_BUDGETS.interaction}; with --vs
                                     the defaults only count for what is new
