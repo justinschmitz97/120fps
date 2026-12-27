@@ -63,8 +63,8 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   noteMissingStyles(input, styles, notes);
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
-  const { plugins: given, reactCompiler: _, ...ownConfig } = own;
-  const tailwind = tailwindPlugin(input, notes, app);
+  const { plugins: given, reactCompiler: _, modules, ...ownConfig } = own;
+  const tailwind = tailwindPlugin(input, notes);
   // Its own plugin knows nothing of the old version, and searches the project again for each build.
   const ownPlugins = tailwind ? given?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : given;
   const reachable: Reachable = new Map();
@@ -81,7 +81,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       css: { ...own.css, postcss: (await loadPostcss(input)) ?? (await moduleCss?.postcss()) },
     }),
     plugins: [
-      harnessPlugin({ ...input, frame }, styles, reachable, notes),
+      harnessPlugin({ ...input, frame }, styles, reachable, notes, modules),
       ...shimPlugins(project, notes, input.file),
       ownPlugins,
       tailwind,

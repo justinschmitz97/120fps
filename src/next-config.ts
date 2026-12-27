@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,7 +6,7 @@ import type { Alias, SassPreprocessorOptions } from "vite";
 import { withLimit } from "./browser.js";
 import { firstExisting, nearest, packageOf, pathIn, pathOf, posix } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
+import { packageNameOf, readPackage } from "./packages.js";
 import { NEXT_CONFIGS } from "./project.js";
 import type { Project } from "./types.js";
 
@@ -20,16 +20,9 @@ export const toAliases = (given: object, root: string): Alias[] =>
       : [];
   });
 
-/** Folders besides `node_modules` that webpack looks for packages in, as an alias for each thing in them. */
-export const moduleAliases = (folders: string[] = [], root: string): Alias[] =>
-  folders.flatMap((folder, index) => {
-    const directory = path.resolve(root, folder);
-    const isLater = folders.slice(0, index).includes("node_modules");
-    const names = path.basename(folder) === "node_modules" || !existsSync(directory) ? [] : readdirSync(directory);
-    return names
-      .map((name) => ({ find: name.replace(/\.\w+$/, ""), replacement: path.join(directory, name) }))
-      .filter(({ find }) => find && !(isLater && packageDirectory(find, root)));
-  });
+/** Folders besides `node_modules` that webpack looks for packages in. */
+export const moduleFolders = (folders: string[] = [], root: string): string[] =>
+  folders.filter((folder) => path.basename(folder) !== "node_modules").map((folder) => path.resolve(root, folder));
 
 const DONE_BY_VITE =
   /^((builtin:)?((next-.*|babel|ts|swc|esbuild|css|style|sass|less|postcss|file|url|vue|lightningcss|thread|cache|source-map)-loader)|next|mini-css-extract-plugin|@rspack\/core|@svgr\/webpack|@tailwindcss\/(webpack|turbopack))$/;
@@ -156,12 +149,8 @@ function settingsOf(config: NextConfig, root: string, name: string) {
   return {
     notes: leftOut.length ? [`Built without ${leftOut.join(", ")} of ${name}.`] : [],
     config: {
-      resolve: {
-        alias: [
-          ...toAliases({ ...webpack?.resolve?.alias, ...turbopack?.resolveAlias }, root),
-          ...moduleAliases(webpack?.resolve?.modules, root),
-        ],
-      },
+      resolve: { alias: toAliases({ ...webpack?.resolve?.alias, ...turbopack?.resolveAlias }, root) },
+      modules: moduleFolders(webpack?.resolve?.modules, root),
       define: Object.fromEntries(values.map(([name, value]) => [name, JSON.stringify(value)])),
       css: { preprocessorOptions: { scss: sass, sass } },
       reactCompiler: config.reactCompiler ?? experimental?.reactCompiler ?? false,

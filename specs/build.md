@@ -52,8 +52,8 @@
   - config: `webpack.config`, `rspack.config`, `rsbuild.config`, `craco.config`,
     object | function
   - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco
-  - `resolve.modules`: what lies in these folders; behind `node_modules` in the
-    list: only if no package has the name
+  - `resolve.modules`: folders in their order, for what neither tsconfig nor an
+    installed package resolves
   - `DefinePlugin`, `EnvironmentPlugin`, also of Craco's `webpack.plugins`,
     `source.define`: applied; other values than literals, names and objects:
     named in note

@@ -172,6 +172,28 @@ export default (phase, { defaultConfig }) => ({
         "Built without babel.plugins of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
       ],
+      moduleFolders: [
+        {
+          ...react(),
+          "webpack.config.js": `module.exports = { resolve: { modules: ["src/first", "node_modules", __dirname + "/src/second"] } };`,
+          "tsconfig.json": JSON.stringify({
+            compilerOptions: { allowJs: true, paths: { mapped: ["./src/mapped.js"] } },
+          }),
+          "src/mapped.js": `export default "by tsconfig";`,
+          "src/first/mapped.js": "",
+          "src/first/react.svg": "",
+          "src/first/both.js": `export default "by the first";`,
+          "src/second/both.js": "",
+          "src/second/badge.css": "",
+          "src/second/badge.js": `export default "a script";`,
+          "src/Card.jsx": card(
+            "[mapped, both, badge]",
+            ["by tsconfig", "by the first", "a script"],
+            `import mapped from "mapped"; import both from "both"; import badge from "badge"; import "badge.css";`,
+          ),
+        },
+        "pass",
+      ],
       craco: [
         {
           ...react(),
