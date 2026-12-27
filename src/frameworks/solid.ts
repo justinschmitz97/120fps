@@ -61,7 +61,12 @@ const h = elementsWith(solid.createComponent);`,
     [/^(create(Render|Tracked)?Effect|onMount|onSettled)$/, "effect"],
   ],
   words: {
-    provide: (key, value) => `default (props) => <${key}.Provider value={${value}}>{props.children}</${key}.Provider>`,
+    provide(key, value, project) {
+      const tag = isFirst(project) ? `${key}.Provider` : key;
+      return `default (props) => <${tag} value={${value}}>{props.children}</${tag}>`;
+    },
+    around: (name) => `default (props) => <${name} {...FILL_IN}>{props.children}</${name}>`,
+    update: "changed data",
     memo: MEMO,
     cleanup: "In onCleanup,",
     lazy: "lazy(() => import(…)) inside a <Suspense>, which shows a placeholder first",
@@ -69,11 +74,7 @@ const h = elementsWith(solid.createComponent);`,
   },
 };
 
-const versionOf = ({ root, dependencies }: Project) => {
-  const installed = packageDirectory("solid-js", root);
-  const version = String(installed ? readPackage(installed).version : dependencies["solid-js"]);
-  return Number(/\d+/.exec(version)?.[0]);
-};
+const isFirst = ({ root }: Project) => /^1\./.test(readPackage(packageDirectory("solid-js", root) ?? root).version);
 
 /** Solid 2 has the part for the browser in a package of its own. */
 const webOf = (project: Project): Plugin => ({
@@ -82,7 +83,7 @@ const webOf = (project: Project): Plugin => ({
   resolveId: {
     filter: { id: /^120fps:solid-web$/ },
     handler(_, importer) {
-      return this.resolve(versionOf(project) < 2 ? "solid-js/web" : "@solidjs/web", importer);
+      return this.resolve(isFirst(project) ? "solid-js/web" : "@solidjs/web", importer);
     },
   },
 });
@@ -93,7 +94,7 @@ const BRINGING = ["@solidjs/start", "@astrojs/solid-js"];
 async function compiler({ project }: BundleInput, { plugins: own = [] }: OwnConfig): Promise<Plugin[]> {
   if (own.some(({ name }) => name === "solid")) return [];
   const { root } = project;
-  const name = versionOf(project) < 2 ? "vite-plugin-solid" : "@solidjs/vite-plugin";
+  const name = isFirst(project) ? "vite-plugin-solid" : "@solidjs/vite-plugin";
   for (const from of [root, ...BRINGING.flatMap((id) => packageDirectory(id, root) ?? [])]) {
     const plugin = await importPackage(name, from);
     if (plugin) return [plugin()].flat();
