@@ -62,10 +62,13 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
     return FRAMEWORKS.find(({ packages }) => packages.includes(own)) ?? OTHERS[own] ?? own;
   };
   const among = (found: string[]) => [...new Set(names.filter((name) => found.includes(name)).map(whose))];
-  const { jsx, imports } = writtenIn(file, source);
+  const { jsx, imports, types } = writtenIn(file, source);
   if (names.includes(jsx)) return whose(jsx);
-  const imported = among(imports.filter((name) => !SAYS_NOTHING.test(name)));
-  const [first, ...others] = imported.length ? imported : among(Object.keys(dependencies));
+  const amongImports = (found: string[]) => among(found.filter((name) => !SAYS_NOTHING.test(name)));
+  const imported = amongImports(imports);
+  // A type alone may come from the framework of another tool, so all that is installed is asked as well.
+  const possible = new Set([...amongImports(types), ...among(Object.keys(dependencies))]);
+  const [first, ...others] = imported.length ? imported : possible;
   // A component of one may hold a part made with another.
   const written = others.length ? whose(jsxSource(file)) : first;
   return others.find((one) => one === written) ?? first ?? whose("react");
@@ -87,15 +90,24 @@ function jsxSource(file: string): string {
 /** Svelte's components are all in `.svelte`, and any file of a Nuxt app may import from it. */
 const SAYS_NOTHING = /^(svelte|nuxt)$/;
 
-/** The packages it imports, without what strings and comments say, and the one its own comment names for its JSX. */
-function writtenIn(file: string, source: string): { jsx: string; imports: string[] } {
+/** The packages it imports, without what strings and comments say, those only for types, and the one its own comment names for its JSX. */
+function writtenIn(file: string, source: string): { jsx: string; imports: string[]; types: string[] } {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
   const code = tree.statements.find((statement) => !ts.isExpressionStatement(statement));
   const head = source.slice(0, code?.getStart(tree));
-  const specifiers = tree.statements.flatMap((statement) => {
-    const from = ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement);
-    return from && statement.moduleSpecifier ? [(statement.moduleSpecifier as ts.StringLiteral).text] : [];
-  });
+  const [imports, types]: [string[], string[]] = [[], []];
+  for (const statement of tree.statements) {
+    if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+    const from = statement.moduleSpecifier && packageNameOf((statement.moduleSpecifier as ts.StringLiteral).text);
+    if (from) (isOnlyForTypes(statement) ? types : imports).push(from);
+  }
   const [jsx = ""] = captured(head, /@jsxImportSource\s+([@\w/-]+)/g);
-  return { jsx: packageNameOf(jsx), imports: specifiers.map(packageNameOf) };
+  return { jsx: packageNameOf(jsx), imports, types };
+}
+
+function isOnlyForTypes(statement: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  if (ts.isExportDeclaration(statement)) return statement.isTypeOnly;
+  const { isTypeOnly, name, namedBindings } = statement.importClause ?? {};
+  const named = !name && namedBindings && ts.isNamedImports(namedBindings) ? namedBindings.elements : [];
+  return !!isTypeOnly || (named.length > 0 && named.every((one) => one.isTypeOnly));
 }

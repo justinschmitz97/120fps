@@ -9,6 +9,7 @@
   - `@jsxImportSource` in the file
   - import from `react`, `preact`, `vue`, `solid-js`, `lit`, `@angular/core`; not
     in strings and comments
+    - only for types: as if not imported, but before the other dependencies
   - several imported, or none imported and several in dependencies:
     `jsxImportSource` of nearest tsconfig | jsconfig, or of one it references;
     else first of the list below, whatever the order of the imports
