@@ -334,10 +334,10 @@ export function problems(report: Report): string[] {
 }
 
 /** As it is called in every output. */
-const calledAs = ({ name, kind }: Metric, { update = "same props" }: Report) =>
+const calledAs = ({ name, kind }: Metric, { update = "same props" }: Pick<Report, "update"> = {}) =>
   kind === "update" ? `update (${update})` : name;
 
-export const metricText = (metric: Metric, report: Report) =>
+export const metricText = (metric: Metric, report?: Pick<Report, "update">) =>
   [calledAs(metric, report), msOf(metric), ...remarks(metric).map(([, text]) => text)].join(" ");
 
 /** Mount and update always; of the interactions the slowest ones, which is where a user feels it. */
