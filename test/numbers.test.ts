@@ -50,11 +50,11 @@ it("asks for a closer look before it is certain, but not on two samples", () => 
 
 it.each([
   ["two rounds of next to nothing", false, [1, 1], [1, 1]],
-  ["three of them", true, [1, 1.9, 1], [1, 1, 1]],
+  ["three of them", true, [1, 1.4, 1], [1, 1, 1]],
   ["one that is long enough to change", false, [1, 1, 1], [1, 2, 1]],
   ["four rounds that are alike", false, [10, 10, 10, 10], [10, 10, 10, 10]],
-  ["five of them", true, [10.9, 10.9, 10.9, 10.9, 10.9], [10, 10, 10, 10, 10]],
-  ["five that may still turn out to be slower", false, [11.1, 11.1, 11.1, 11.1, 11.1], [10, 10, 10, 10, 10]],
+  ["five of them", true, [10.7, 10.7, 10.7, 10.7, 10.7], [10, 10, 10, 10, 10]],
+  ["five that may still turn out to be slower", false, [10.8, 10.8, 10.8, 10.8, 10.8], [10, 10, 10, 10, 10]],
   ["a slow component within 5 %", true, [208, 208, 208, 208, 208], [200, 200, 200, 200, 200]],
 ])("has seen enough of two versions after %s: %s", (_, isEnough, after, before) => {
   const versions = new Versions({} as never, {} as never, {}, {} as never);
