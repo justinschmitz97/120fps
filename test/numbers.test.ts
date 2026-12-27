@@ -241,8 +241,8 @@ it.each([
 });
 
 it.each([
-  ["5 ms", 48, 10, 5],
-  ["what a fix has to save, where that is less", 8, 2, 2],
+  ["half of what a fix has to save", 48, 10, 5],
+  ["5 % of it, where that is more", 240, 10, 12],
 ])("wants a cause to cost %s in what is just within its budget", (_, total, relevantMs, limit) => {
   expect(listedFrom({ cost: samples(total)[0]!, fails: false, relevantMs, fastest: total })).toBe(limit);
 });

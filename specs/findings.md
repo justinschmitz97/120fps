@@ -7,7 +7,7 @@
     in its fastest round too
   - metric fails, or, without old version, passes with ≥ 80 % of its budget:
     ≥ 1 ms, or ≥ half of it
-    - passes: ≥ 5 ms, update ≥ 2 ms; listed only, `style-injection` as in any metric that passes
+    - passes: ≥ 5 ms, update ≥ 1 ms; listed only, `style-injection` as in any metric that passes
   - never more than the metric; what one function made (`styled()`, factories)
     shares its time
   - framework's share: without the round where it is highest, if several

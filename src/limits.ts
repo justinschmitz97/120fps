@@ -135,6 +135,5 @@ export function limitOf({ cost: { total }, fails, relevantMs, fastest }: Costly)
   return (least * total) / fastest;
 }
 
-/** Just within its budget, a metric names what the next run may name over it, but none of the small change that no one goes after in a metric that passes. */
-export const listedFrom = (costly: Costly) =>
-  limitOf({ ...costly, fails: true, relevantMs: Math.min(CAUSE.passing, costly.relevantMs) });
+/** Just within its budget, a metric names what the next run may name over it, but nothing below half of what a fix has to save. */
+export const listedFrom = (costly: Costly) => limitOf({ ...costly, fails: true, relevantMs: costly.relevantMs / 2 });
