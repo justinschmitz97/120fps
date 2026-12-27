@@ -19,6 +19,7 @@ import { setupName } from "./project.js";
 import { sheetsOnce } from "./sheets.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
 import { whileBuilding } from "./stale.js";
+import { unwrittenPlugin } from "./unwritten.js";
 import {
   NothingToMeasure,
   UserError,
@@ -88,6 +89,7 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
       worker: { ...own.worker, plugins: () => [oldWorkerFiles(overlay), own.worker?.plugins?.()] },
     }),
     plugins: [
+      unwrittenPlugin(project, notes),
       harnessPlugin({ ...input, frame }, styles, reachable, notes, modules),
       ...shimPlugins(project, notes, input.file),
       ownPlugins,

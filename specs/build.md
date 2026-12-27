@@ -50,7 +50,8 @@
 - no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
   - tsconfig `paths` + `baseUrl`
   - config: `webpack.config`, `rspack.config`, `rsbuild.config`, `craco.config`,
-    object | function
+    object | function; else what a script of `package.json` names by `--config`,
+    `build` first
   - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco
   - `resolve.modules`: folders in their order, for what neither tsconfig nor an
     installed package resolves
@@ -95,7 +96,12 @@
     changed; not for CSS modules, Tailwind directives, links to files, edits
     while it is compiled
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
-- Prisma client not generated: message says to run `npx prisma generate`
+- code that is not generated yet: Prisma's client, and missing scripts under a
+  path of a `.gitignore`, without its patterns: stand-in
+  - only if nothing is there under that path; else it is a typo: error
+  - each export answers as text, list, function, component or object of them;
+    names in capitals: themselves, as values of an enum
+  - note names files + command; fix of an error only if that names one of them
 
 ## variables
 
@@ -180,6 +186,7 @@
     - no data: note names the way to give some
   - `@nuxt/fonts`: note, fallback fonts
   - color mode: light
+  - `useNuxtApp().$i18n`: locale `en`, texts as their keys
   - `@nuxtjs/i18n`: `useI18n` of vue-i18n with one locale, paths as they are
   - Nuxt UI: colors of app config; UnoCSS module: its Vite plugin
   - component without a stand-in, like `NuxtLayout`: only its content
@@ -188,6 +195,7 @@
 - Next static image import: `src`, `width`, `height`, `blurDataURL`
 - Astro image import: the same object, without a size
   - size cannot be read, like pointer of Git LFS: without it, note names file
+- Monaco's editor worker: bundled with what it imports
 - `next/font`, also from packages like `geist`: `className`, `variable`, `style`
   - local: project's files loaded
   - Google: family `__Name` then `fallback` | generic family; note names fonts
@@ -196,6 +204,7 @@
 - build reaches `import "server-only"` → `skip`
 - page fails to load, and a project file pulls in Node's modules: `skip`,
   names file; the same for a call into them while rendering
+
 
 ## global styles
 
@@ -309,8 +318,11 @@
     - others stay unanswered, also beyond 500 per second
   - React contexts the component reads, ≤ 3 hooks deep: fields of the type that
     nothing sets; also contexts their module keeps to itself
+    - nothing shows at all: `open`, `is…Open` and their kind are on
   - Redux: what `useSelector` reads and state does not hold; same object until
     state sets it
+  - Nuxt, component that awaits or fetches, nothing shows or it throws:
+    `$fetch`, `useFetch`, `useAsyncData`
 - never set: `next*`, `*cursor`, `hasNext*`, `hasMore*`, `*error(s)`,
   `*failure`, `*failed`; flags: false
 - step that throws on a line with a made-up name: note, number not usable, no

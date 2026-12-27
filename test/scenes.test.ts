@@ -37,6 +37,9 @@ describe.concurrent("what a component is shown with", { timeout: 600_000 }, () =
       Price: `/** @typedef {{ amount: string; currencyCode: "EUR" | "USD" }} Money */
 /** @param {{ price: Money }} props */
 ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR" && String(note) === "note 1"')}`,
+      Cart: `import { Money } from "@shopify/hydrogen";
+${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 === 2', "{cart.cards.map((card) => <Money data={card.balance} />)}")}`,
+      Bill: check("{ payment }", 'payment.amount.toFixed(2) === "1.00" && payment.price * 2 === 2'),
       Link: check("{ href, month }", 'new URL(href).protocol === "https:" && /^\\d{4}-\\d{2}$/.test(month)'),
       Tree: `const count = (nodes) => nodes.reduce((sum, { items }) => sum + count(items), nodes.length);\n${check("{ routes, checkout }", "routes.map((route) => count(route.items)).join() === Array(20).fill(12).join() && checkout.lines !== undefined")}`,
       Tasks:
@@ -51,7 +54,11 @@ ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR"
       Memo: `import { memo } from "react";\nfunction Links({ links, tone = "calm", ...rest }) {\n  if (links.length !== 20 || tone !== "calm" || Object.keys(rest).length) throw new Error(JSON.stringify([links, tone, rest]));\n  return <p>{links.map(String)}</p>;\n}\nexport default memo(Links);\n`,
     };
     const files = Object.fromEntries(Object.entries(cases).map(([name, source]) => [`${name}.jsx`, source]));
-    const { reports, output } = await measure(tempDir({ ...react(), ...files }), ".");
+    const hydrogen = installed(
+      "@shopify/hydrogen",
+      `export const Money = ({ data }) => { if (data.amount !== "3" || data.currencyCode !== "USD") throw new Error("no money"); return data.amount; };`,
+    );
+    const { reports, output } = await measure(tempDir({ ...react(), ...hydrogen, ...files }), ".");
     expect(byName(reports).map(shown), output).toEqual(
       Object.keys(files)
         .sort()
@@ -97,6 +104,11 @@ ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR"
         "{ openPopover: boolean; isModalOpen: boolean }",
         "return openPopover && isModalOpen ? <p>Open</p> : null;",
       ),
+      "Errors.tsx": typed(
+        "{ errors }",
+        "{ errors?: string[] }",
+        "return errors?.length ? <ul>{errors.map((one) => <li key={one}>{one}</li>)}</ul> : null;",
+      ),
       "Mode.tsx": typed(
         "{ mode }",
         '{ mode: "compact" | "full" }',
@@ -120,6 +132,7 @@ export default ({ children, ...props }: ComponentProps<"section">) => (
       output,
     ).toEqual([
       ["Deep.tsx", "default", expect.anything()],
+      ["Errors.tsx", "with an error", { errors: ["Error 0", "… 19 more"] }],
       ["Flag.tsx", "compact=true", { label: "Label", compact: true }],
       ["Kept.tsx", "default", {}],
       ["Mode.tsx", "mode=full", { mode: "full" }],
@@ -194,6 +207,63 @@ onMounted(() => {
     });
     const { reports, output } = await measure(root, "Slots.vue");
     expect(reports.map(shown), output).toEqual([["Slots.vue pass"]]);
+  });
+
+  it("is how the project puts a set of parts together, unless that needs more than its tags", async () => {
+    const root = tempDir({
+      ...react(),
+      "ui/menu.tsx": `import { cloneElement, createContext, useContext, type ReactNode } from "react";
+const Open = createContext(false);
+export const Menu = ({ open = false, children }: { open?: boolean; children: ReactNode }) => <Open.Provider value={open}>{children}</Open.Provider>;
+export const MenuTrigger = ({ asChild, children }) => cloneElement(children, { title: "Open" });
+export const MenuContent = ({ children }) => useContext(Open) && <div>{children}</div>;
+export function MenuItem({ value, children }) {
+  if (value !== "value") throw new Error("Which item?");
+  return <p>{children}</p>;
+}
+`,
+      "ui/chart.tsx": `import type { ReactNode } from "react";
+export const Chart = ({ children }: { children: ReactNode }) => <>{children}</>;
+export const ChartTitle = ({ of }) => <h2>{of.title}</h2>;
+export const ChartContent = ({ children }) => <div>{children}</div>;
+export const ChartNote = () => <i>Note</i>;
+`,
+      ...installed("kit", "", { exports: { "./chart": "./index.js" } }),
+      // Of the same name, but from elsewhere.
+      "Other.tsx": `import { Chart, ChartContent, ChartNote } from "kit/chart";\nexport default () => <Chart><ChartContent>a</ChartContent><ChartNote /></Chart>;\n`,
+      "ui/tip.tsx": `import { useState, type ReactNode } from "react";
+export const Tip = ({ children }: { children: ReactNode }) => <>{children}</>;
+export const TipTrigger = () => <button>Help</button>;
+export const TipContent = ({ children }) => useState(false)[0] && <p>{children}</p>;
+`,
+      "Help.tsx": `import { Tip, TipContent, TipTrigger } from "./ui/tip";\nexport default () => <Tip><TipTrigger /><TipContent>Long</TipContent></Tip>;\n`,
+      "Small.tsx": `import { Menu, MenuContent } from "./ui/menu";\nexport default () => <Menu><MenuContent /></Menu>;\n`,
+      "Page.tsx": `import { Chart, ChartTitle } from "./ui/chart";
+import { Menu, MenuContent, MenuItem as Item, MenuTrigger } from "./ui/menu";
+import { Icon } from "./icon";
+export default ({ isOpen, items, chart }) => (
+  <>
+    <Menu open={isOpen}>
+      <MenuTrigger asChild><Icon name="menu" /></MenuTrigger>
+      <MenuContent>
+        <h2>All of them</h2>
+        {items.length ? items.map((item) => <Item key={item.id} value={item.id}>{item.name.join(", ")}</Item>) : <hr />}
+      </MenuContent>
+    </Menu>
+    <Chart><ChartTitle of={chart} /></Chart>
+  </>
+);
+`,
+    });
+    const { reports, output } = await measure(root, "ui");
+    expect(
+      byName(reports).map(({ props, domNodes, error, notes }) => [props, domNodes, error?.message ?? notes.join()]),
+      output,
+    ).toEqual([
+      ["", 0, "Chart alone is an empty frame for its parts ChartTitle, ChartContent, ChartNote."],
+      ["made up, put together as in Page.tsx", 4, ""],
+      ["made up, put together as in Help.tsx", 1, "Not shown at first, so not part of the mount: TipContent."],
+    ]);
   });
 
   it("is what stands beside it: sidecars and stories with their parameters and loaders", async () => {

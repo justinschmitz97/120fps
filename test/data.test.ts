@@ -89,6 +89,18 @@ export const useQuery = (options) => ({ data: new QueryClient().defaultQueryOpti
       ],
     },
     "for contexts, stores and setup files": {
+      closedContext: [
+        {
+          ...react(),
+          "posts.ts": `${HOOKS}export const PostsContext = createContext<{ isPickerOpen: boolean; isBusy: boolean; posts: { title: string }[] }>({ isPickerOpen: false, isBusy: false, posts: [] });`,
+          "Card.tsx": rows(
+            "const { isPickerOpen, isBusy, posts } = useContext(PostsContext);\n  const rows = isPickerOpen && !isBusy && posts;",
+            `import { PostsContext } from "./posts";`,
+          ),
+        },
+        "pass",
+        madeUp("PostsContext"),
+      ],
       ownContext: [
         {
           ...react(),
@@ -204,6 +216,16 @@ function Posts() {
         },
         "pass",
         "What Route.useParams(), Route.useLoaderData() returns is made up, since the route is not open here.",
+      ],
+      byShell: [
+        {
+          ...react(),
+          ...installed("@tanstack/react-start", "export const createRootRoute = (options) => ({ options });"),
+          "Card.tsx": `import { createRootRoute } from "@tanstack/react-start";
+export const Route = createRootRoute({ shellComponent: Shell });
+function Shell({ children }: { children: string }) { return <html><body><p>{children}</p></body></html>; }\n`,
+        },
+        "pass",
       ],
       byProp: [
         {
