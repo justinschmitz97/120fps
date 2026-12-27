@@ -60,10 +60,19 @@ const from = (file: string) => `Wrapped in providers from ${file}.`;
 
 describe.concurrent("a page", { timeout: 600_000 }, () => {
   it("says what is on the page in place of the component its users see", async () => {
+    const until = (data: string, shown: string) =>
+      `import { useState } from "react";\nexport default () => (useState(false)[0] ? <p>${data}</p> : ${shown});\n`;
+    const animated = (name: string, frames: string, style: string) =>
+      `<i><style>{"@keyframes ${name} { ${frames} }"}</style><b style={{ display: "block", ${style}, animation: "${name} 1s infinite" }} /></i>`;
+    const bar = animated("glow-pulse", "50% { opacity: 0.5 }", `width: 200, height: 20, background: "teal"`);
     const root = tempDir({
       ...react(),
       "actions.ts": `"use server";\nexport async function save() {\n  return { id: 1 };\n}\n`,
-      "Account.tsx": "export default () => <p>Please sign in to see your account.</p>;\n",
+      "Account.tsx": until("Orders", "<p>Please log in to access your account.</p>"),
+      // Neither what glows behind something nor a component that shows nothing else.
+      "Blob.tsx": until("Orders", bar.replace("height: 20", 'height: 20, position: "absolute"')),
+      "Bone.tsx": `export default () => ${bar};\n`,
+      "Bars.tsx": until("Orders", `<section><h2>What was ordered this week in the shop</h2>${bar}</section>`),
       "Bare.tsx": "export default () => <div><div /></div>;\n",
       "Black.tsx": `export default () => <div style={{ background: "#000", height: 9 }} />;\n`,
       // Nobody waits for more of it, so its request is never seen.
@@ -81,7 +90,10 @@ export default function Clients() {
       "clients.ts": "const clients: string[] = [];\nexport const useClients = () => clients;\n",
       "Close.tsx": effect("window.close();"),
       // The path says what a component is there for, and "designs" is no sign-in.
-      "designs/Team.tsx": `export default () => <form><h1>Log in</h1><input type="password" aria-label="Password" /></form>;\n`,
+      "designs/Team.tsx": until(
+        "Orders",
+        '<form><h1>Log in</h1><input type="password" aria-label="Password" /></form>',
+      ),
       "Feed.tsx": `import { Suspense } from "react";
 async function Posts() {
   await new Promise(() => {});
@@ -146,8 +158,7 @@ export const MarqueeItem = () => <b>Item</b>;
 export const MarqueeContent = () => <p>Content</p>;
 `,
       "Spinner.tsx": `export default () => <div aria-busy="true"><b>…</b></div>;\n`,
-      "News.tsx":
-        "export default () => <section><h2>What is new in the shop this week</h2><p>Loading more…</p></section>;\n",
+      "News.tsx": until("Orders", "<section><h2>What is new in the shop this week</h2><p>Loading more…</p></section>"),
       "Order.tsx": `import { useState } from "react";
 import { save } from "./actions";
 export default function Order() {
@@ -189,8 +200,9 @@ export default function Tasks() {
   return <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
 }
 `,
-      "Line.tsx": `export default () => <div className="animate-pulse" style={{ height: 20 }} />;\n`,
-      "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
+      "Line.tsx": until("Orders", '<div className="animate-pulse" style={{ height: 20 }} />'),
+      "Turn.tsx": until("Orders", animated("turn", "to { transform: rotate(360deg) }", "width: 20, height: 20")),
+      "Users.tsx": until("Orders", "<p>Could not load the users.</p>"),
       // What public/ holds is served.
       "Price.tsx": effect(`fetch("/price.json");`),
       "public/price.json": "1",
@@ -206,7 +218,10 @@ export default function Tasks() {
     expect(remarks, output).toEqual([
       ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
+      ["Bars.tsx pass 4", `It still shows a spinner or skeleton, so what comes after that was not measured. ${stub}`],
       ["Black.tsx pass 1"],
+      ["Blob.tsx pass 2"],
+      ["Bone.tsx pass 2"],
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Choice.tsx skip 0", "Choice alone is an empty frame for its parts ChoiceItem."],
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
@@ -244,6 +259,7 @@ export default function Tasks() {
         "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
       ],
       ["Tasks.tsx pass 3"],
+      ["Turn.tsx pass 2", `Only a loading state was measured. ${stub}`],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
     ]);
     expect(byFile.find(({ file }) => file === "Go.tsx")?.error?.fix, output).toMatch(
