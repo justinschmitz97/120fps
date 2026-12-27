@@ -501,24 +501,6 @@ export default function Example() {
     expect(parts.map((name) => `mount ${name} is slow`)).toEqual(expect.arrayContaining(found));
   });
 
-  it("names a long list in what passes once it takes half of the budget", async () => {
-    const cells = "{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((cell) => <td key={cell}>{cell * i}</td>)}";
-    const list = `{Array.from({ length: 145 }, (_, i) => <tr key={i}>${cells}</tr>)}`;
-    const root = tempDir({
-      ...react(),
-      "Long.tsx": `export default () => <table><tbody>${list}</tbody></table>;\n`,
-    });
-    const idsAt = async (budget: number) => {
-      const { reports, output } = await measure(root, "Long.tsx", "--budget", `mount=${budget},update=1000`);
-      const [{ findings, metrics }] = reports as [(typeof reports)[number]];
-      return { ids: findings.map(({ id }) => id), total: metrics[0]!.total, output };
-    };
-    const { ids, total, output } = await idsAt(1000);
-    expect(ids, output).toEqual([]);
-    const near = await idsAt(total * 1.45);
-    expect(near.ids, near.output).toEqual(["large-dom"]);
-  });
-
   it("lets no cause decide the verdict of what is just within its budget", async () => {
     const root = tempDir({
       ...react(),

@@ -6,7 +6,7 @@ import {
   CLOSE_CALL,
   DEFAULT_BUDGETS,
   MIN_ROUNDS,
-  NOTABLE_SHARE,
+  NODES_WEIGHT,
   OVER_BUDGET,
 } from "./limits.js";
 import { hasBudget } from "./report.js";
@@ -37,8 +37,7 @@ const KINDS: Finding["id"][] = [
   ...(["style-injection", "layout-thrash", "remount", "cascade", "wasted-renders"] as const),
   ...(["hot-function", "superlinear", "idle-work", "large-dom", "heavy-import"] as const),
 ];
-/** Nodes are the price of showing that much, so a mistake that costs a notable part of it is the better place to start. */
-const weightOf = ({ id, ms }: Finding) => (id === "large-dom" ? ms * NOTABLE_SHARE : ms);
+const weightOf = ({ id, ms }: Finding) => (id === "large-dom" ? ms * NODES_WEIGHT : ms);
 const byKindAndPlace = (a: Finding, b: Finding) =>
   KINDS.indexOf(a.id) - KINDS.indexOf(b.id) ||
   (a.at?.file ?? "").localeCompare(b.at?.file ?? "") ||

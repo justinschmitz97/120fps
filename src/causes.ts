@@ -56,7 +56,7 @@ function acrossMetrics(findings: Finding[], { origin }: Versions): Finding[] {
     .map((one) => (one.status === "remaining" && one.ms && has("new", one) ? { ...one, status: "new" } : one));
 }
 
-function askedFor({ isCompared }: Versions, metrics: Report["metrics"]) {
+export function askedFor({ isCompared }: Pick<Versions, "isCompared">, metrics: Report["metrics"]) {
   const worst = ({ total, before = 0 }: Metric) => Math.max(total, before);
   const interactions = metrics.filter(({ kind }) => kind === "interaction");
   const slowest = dearestFirst(interactions, worst, () => 0).slice(0, DIAGNOSED_INTERACTIONS);
@@ -89,7 +89,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   if ((await measured.prepare(versions.current)) === false) await versions.replace(versions.current);
   // Next to an old version its number decides, not the budget.
   const isClose = !versions.isCompared && !fails && total > budget / CLOSE_CALL;
-  const subject = { ...measured, fails, isClose, budget, relevantMs: fails ? 1 : relevantMs(budget) };
+  const subject = { ...measured, fails, isClose, relevantMs: fails ? 1 : relevantMs(budget) };
   const askCloser = async (stage: Stage, samples: Sample[]) =>
     (await diagnose(stage, { ...subject, cost: summarize(samples), fastest: fastestOf(samples) }, ASKED_CLOSER)).causes;
   const old = versions.before;
