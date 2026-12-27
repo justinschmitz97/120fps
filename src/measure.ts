@@ -16,7 +16,7 @@ import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 
 import { withNewName } from "./renamed.js";
-import { closeCalls, describeError, emptyReport } from "./report.js";
+import { closeCalls, describeError, emptyReport, msOf } from "./report.js";
 import {
   NothingToMeasure,
   UserError,
@@ -227,7 +227,8 @@ async function sampleRenders(versions: Versions): Promise<Measured[]> {
   return measured;
 }
 
-function addNotes({ current, before, report, budgets }: Versions, measured: Measured[]): void {
+function addNotes({ current, before, gone, report, budgets }: Versions, measured: Measured[]): void {
+  const added = report.metrics.filter((metric) => metric.kind === "interaction" && metric.before === undefined);
   const rough = report.metrics.filter(
     ({ total, spread }, index) =>
       (measured[index]?.after.length ?? 0) > 3 && spread > Math.max(ROUGH.ms, total * ROUGH.share),
@@ -236,6 +237,9 @@ function addNotes({ current, before, report, budgets }: Versions, measured: Meas
     ...report.notes,
     (current.hasFallbackFonts || before?.hasFallbackFonts) &&
       "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
+    gone.length > 0 &&
+      added.length > 0 &&
+      `New, so not compared: ${added.map((metric) => `${metric.name} (${msOf(metric)})`).join(", ")}. Gone: ${gone.join(", ")}.`,
     closeCalls(report.metrics, budgets),
     ...rough.map(
       ({ name, spread }) =>

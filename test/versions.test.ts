@@ -92,6 +92,7 @@ export default function Pager() {
   return <div><button onClick={() => setSize(${size})}>${name}</button><ol>{Array.from({ length: size }, (_, row) => <li key={row}>{row}</li>)}</ol></div>;
 }
 `;
+    const LOOP = "for (const end = performance.now() + 20; performance.now() < end; ); ";
     const form = (name: string, work: string) => `import { useState } from "react";
 export default function Form() {
   const [sum, setSum] = useState(0);
@@ -109,6 +110,8 @@ export default function Form() {
         "List.tsx": list(400, 40, "Recalculate"),
         "Pager.tsx": pager(0, "Hide"),
         "Form.tsx": form("Send", ""),
+        "Swap.tsx": form("Refresh", "").replace("sum + 1);", "sum + 2);"),
+        "More.tsx": form("Save", ""),
         "Cells.tsx": cells("Row", "memo(Cell)"),
         "server/package.json": manifest({ next: "15", react: "19" }),
         "server/node_modules/next/package.json": '{ "name": "next", "version": "15.0.0" }',
@@ -117,7 +120,9 @@ export default function Form() {
       {
         "List.tsx": list(200, 16, "Compute"),
         "Pager.tsx": pager(200, "Show all"),
-        "Form.tsx": form("Submit", "for (const end = performance.now() + 20; performance.now() < end; ); "),
+        "Swap.tsx": form("Export", LOOP),
+        "More.tsx": form("Save all", LOOP).replace("{sum}</p>", "{sum}<i>Hint</i></p>"),
+        "Form.tsx": form("Submit", LOOP),
         "Cells.tsx": cells("memo(Row)", "Cell"),
         "server/app/Menu.tsx": keys(""),
       },
@@ -132,6 +137,14 @@ export default function Form() {
     const { metrics: clicks, notes } = of("Form.tsx");
     expect(clicks.at(-1), output).toMatchObject({ name: 'click "Submit"', change: "slower", fails: true });
     expect(notes, output).toEqual(['click "Submit" is compared with click "Send", which was in its place.']);
+    // Neither its text nor what it does has anything in common with the old one.
+    expect(of("Swap.tsx").verdict, output).toBe("pass");
+    expect(of("Swap.tsx").metrics.at(-1)).toMatchObject({ name: 'click "Export"', before: null });
+    expect(of("Swap.tsx").notes[0]).toMatch(
+      /^New, so not compared: click "Export" \(\d+ ms\)\. Gone: click "Refresh"\.$/,
+    );
+    // Another element more on the page has nothing to do with the click.
+    expect(of("More.tsx").metrics.at(-1), output).toMatchObject({ name: 'click "Save all"', change: "slower" });
     // Another component re-renders now, although the update takes as long as before.
     const { metrics: times, findings } = of("Cells.tsx");
     expect(

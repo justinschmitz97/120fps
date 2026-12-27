@@ -55,7 +55,17 @@ async function findBadKeys(stage: Stage): Promise<Finding[]> {
       .filter(({ isItem, hasKey }) => isItem && !hasKey)
       .map(({ at }) => ({ id: "remount" as const, ms: 0, title, fix: STABLE_KEY, at }));
   });
-  return [...missing, ...findNewKeys(stage, 0)].map((found) => ({ ...found, metric: "update" }));
+  return [...missing, ...(await findRebuilt(stage))].map((found) => ({ ...found, metric: "update" }));
+}
+
+/** Keys that look new each time may be made only once, like in a useMemo. */
+async function findRebuilt(stage: Stage) {
+  const found = findNewKeys(stage, 0);
+  if (!found.length) return [];
+  await stage.run(() => window.__fps.startRecording());
+  await stage.step("update");
+  const { rebuilt } = await stage.run((scene) => window.__fps.stopRecording(scene), stage.scene);
+  return rebuilt ? found : [];
 }
 
 /** The CPU time of cheap re-rendering is above its limit in one run and below it in the next; how often is not. */

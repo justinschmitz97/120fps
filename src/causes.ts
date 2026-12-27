@@ -78,9 +78,9 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   const { after, before } = measured;
   // What was tried last may have left something behind here, too.
   if ((await measured.prepare(versions.current)) === false) await versions.replace(versions.current);
-  // The next run of one that nearly fails may fail, and is to name the same causes.
-  const isClose = fails || total > budget / CLOSE_CALL;
-  const subject = { ...measured, fails: isClose, relevantMs: isClose ? 1 : relevantMs(budget) };
+  // Next to an old version its number decides, not the budget.
+  const isClose = !versions.before && !fails && total > budget / CLOSE_CALL;
+  const subject = { ...measured, fails, isClose, relevantMs: fails ? 1 : relevantMs(budget) };
   const askCloser = async (stage: Stage, samples: Sample[]) =>
     (await diagnose(stage, { ...subject, cost: summarize(samples), fastest: fastestOf(samples) }, ASKED_CLOSER)).causes;
   const old = versions.before;
@@ -93,7 +93,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
       ? diagnose(versions.current, { ...subject, cost: summarize(after), fastest: fastestOf(after) })
       : { causes: [], rest: undefined };
   const [found, ahead] = await Promise.all([diagnosed, early]);
-  if (found.rest && fails) versions.report.notes.push(found.rest);
+  if (found.rest) versions.report.notes.push(found.rest);
   if (!old) return found.causes;
   // Explaining the old version takes time, and behind a number that did not move only counted renders can be new.
   const isCompared = isMoved || (before.length > 0 && found.causes.some(isCounted));

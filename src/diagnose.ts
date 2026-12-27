@@ -1,7 +1,16 @@
 import { adviseOn, STYLE_ADVICE } from "./advice.js";
 import type { Stage } from "./browser.js";
 import { describeLargeDom, findPackages, withLongList } from "./heavy-parts.js";
-import { LARGE_DOM, limitOf, NOTABLE_SHARE, STYLES_SHARE, THRASHING, UNEXPLAINED, type Costly } from "./limits.js";
+import {
+  ALWAYS_FAILS,
+  LARGE_DOM,
+  limitOf,
+  NOTABLE_SHARE,
+  STYLES_SHARE,
+  THRASHING,
+  UNEXPLAINED,
+  type Costly,
+} from "./limits.js";
 import { findCode, functionAt, lineIn } from "./locate.js";
 import { placeOf, profile, type HotFunction, type Profiled } from "./profile.js";
 import { findRenderProblems, findRowProblems, IN_PLACE, READS_LAYOUT, type Component } from "./renders.js";
@@ -14,11 +23,14 @@ export interface Work {
   work(stage: Stage): Promise<unknown>;
 }
 
-type Subject = Work & Costly;
+/** `isClose`: within its budget, but the next run may be over it. */
+type Subject = Work & Costly & { isClose: boolean };
 
 export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
-  const { name, cost: measured, fails, prepare, work } = subject;
+  const { name, cost: measured, fails, isClose, prepare, work } = subject;
   const needed = limitOf(subject) * strictness;
+  // Names what a run over the budget would name, as far as it is seen without looking longer.
+  const listed = isClose ? limitOf({ ...subject, fails: true, relevantMs: 1 }) : needed;
   // Packages are only looked at in a metric that fails, and their share takes several rounds to be the same each time.
   const limit = needed / (measured.total - measured.layout);
   const profiled = await profile(stage, work, prepare, limit, fails ? undefined : 1);
@@ -48,9 +60,10 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     const drawing = { ...cost, total: cost.total + building };
     candidates.push(describeLargeDom(stage, drawing, page, [components[page.type], components[self]]));
   }
-  let causes = candidates.filter(({ ms }) => ms >= needed);
+  // What fails a run by itself has to be as much as in any other metric that passes.
+  let causes = candidates.filter(({ id, ms }) => ms >= (ALWAYS_FAILS.includes(id) ? needed : listed));
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
-  const isUnexplained = (found = causes) => fails && unexplained(found) > cost.total * UNEXPLAINED;
+  const isUnexplained = (found = causes) => (fails || isClose) && unexplained(found) > cost.total * UNEXPLAINED;
   // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
   const isRendered = renders.some(({ type, isMemo }) => type === self && !isMemo);
   if (name === "update" && isRendered && isUnexplained()) {
@@ -69,7 +82,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   return {
     // One function may call another, so what both take can add up to more than there is.
     causes: causes.map((candidate) => ({ ...candidate, ms: Math.min(candidate.ms, cost.total), metric: name })),
-    ...(isUnexplained(causes.filter(({ id }) => id !== "large-dom")) && { rest: split }),
+    ...(fails && isUnexplained(causes.filter(({ id }) => id !== "large-dom")) && { rest: split }),
   };
 }
 

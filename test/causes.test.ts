@@ -443,6 +443,30 @@ export default function Example() {
     expect(close.found, close.output).toEqual(parts.map((name) => `mount ${name} is slow`).sort());
   });
 
+  it("lets no cause decide the verdict of what is just within its budget", async () => {
+    const root = tempDir({
+      ...react(),
+      "Rules.tsx": `import { useLayoutEffect } from "react";
+const sheet = document.head.appendChild(document.createElement("style")).sheet;
+const addRules = () => {
+  for (let i = 0; i < 200; i++) sheet.insertRule(\`.r\${i} { color: rgb(\${i}, 0, 0) }\`);
+};
+export default function Rules() {
+  ${WORK}  useLayoutEffect(addRules, []);
+  return <p>{sum}</p>;
+}
+`,
+    });
+    const measured = async (budget: number) => {
+      const { reports, output } = await measure(root, "Rules.tsx", "--budget", `mount=${budget},update=1000`);
+      return { output, ...reports[0]! };
+    };
+    const { metrics } = await measured(1000);
+    const { verdict, findings, output } = await measured(metrics[0]!.total * 1.1);
+    const ids = findings.map(({ id }) => id);
+    expect([verdict, ids[0], ids.includes("style-injection")], output).toEqual(["pass", "hot-function", false]);
+  });
+
   it("names the long list a library draws, and the prop of the library against it", () =>
     expectCauses(
       {
@@ -853,6 +877,11 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
           `${LIST}export default function List() {\n  return (\n    <ul>\n      {ids.map((id) => <li key={\`\${id}-\${Math.random()}\`}>{id}</li>)}\n    </ul>\n  );\n}\n`,
           [["remount", "<li key", /→ Use a key that belongs to the item/]],
           ["wasted-renders "],
+        ],
+        KeptKeys: [
+          `import { useMemo } from "react";\nlet last = 0;\nconst uniqueId = () => ++last;\nexport default function List() {\n  const rows = useMemo(() => [1, 2, 3].map((n) => <li key={uniqueId()}>{n}</li>), []);\n  return <ul>{rows}</ul>;\n}\n`,
+          [],
+          ["remount "],
         ],
         MissingId: [
           `${LIST}export default function List() {\n  return <ul>{ids.map((id) => <li key={id ?? Math.random()}>{id}</li>)}</ul>;\n}\n`,

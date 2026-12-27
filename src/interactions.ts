@@ -46,12 +46,15 @@ export class Interactions {
   private readonly known = new Set<string>();
   /** On the page as it starts; 0 for a component that never looks the same, which is let be. */
   private nodes = 0;
+  private nodesAtStart = 0;
+  /** Of the old version. */
+  private nodesBefore = 0;
 
   constructor(private readonly versions: Versions) {}
 
   async sample(): Promise<Measured[]> {
     const { versions, known } = this;
-    this.nodes = await this.countAnew();
+    this.nodes = this.nodesAtStart = await this.countAnew();
     const { controls, untried } = await discover(versions.current);
     const firsts = controls.slice(0, MAX_CONTROLS);
     this.leaveOut(controls.slice(MAX_CONTROLS), `beyond the first ${MAX_CONTROLS}`);
@@ -60,7 +63,9 @@ export class Interactions {
     for (const key of controls.flatMap(keysOf)) known.add(key);
     if (versions.before) {
       await remount(versions.before);
-      fileOld(this.old, controls, (await discover(versions.before)).controls);
+      this.nodesBefore = await countNodes(versions.before);
+      const gone = fileOld(this.old, controls, (await discover(versions.before)).controls);
+      versions.gone.push(...gone.map(({ name }) => name));
     }
     const revealed = await this.tryEach(firsts);
     const seconds = this.pick(revealed, MAX_TRIED - firsts.length);
@@ -239,10 +244,13 @@ export class Interactions {
   private async countAfter(stage: Stage, trial: Trial): Promise<void> {
     const nodes = await countNodes(stage);
     const { name } = trial.interaction;
+    const old = this.old.get(name);
+    const isAlike = trial.nodes !== undefined && nodes - this.nodesBefore === trial.nodes - this.nodesAtStart;
     if (stage === this.versions.current) trial.nodes = nodes;
-    else if (isReplaced(this.versions.report, trial.interaction, this.old.get(name), nodes === trial.nodes))
+    else if (old && isReplaced(this.versions.report, trial.interaction, old, isAlike)) {
       this.old.delete(name);
-    else if (trial.nodes !== undefined) noteFewer(this.versions.report, trial.result.name, trial.nodes, nodes);
+      this.versions.gone.push(old.name);
+    } else if (trial.nodes !== undefined) noteFewer(this.versions.report, trial.result.name, trial.nodes, nodes);
   }
 
   /** Work that shows nothing, or leads to another page, still counts when it is much or new. */
@@ -276,7 +284,7 @@ export class Interactions {
     const after = this.controlOn(stage, interaction);
     const { controls, untried } = await discover(stage);
     const found = controls.map((next) => ({ ...next, name: `${interaction.name} → ${next.name}`, after }));
-    if (stage !== this.versions.current) return fileOld(this.old, revealed, found);
+    if (stage !== this.versions.current) return void fileOld(this.old, revealed, found);
     this.untried.push(...untried.filter(({ control }) => !this.atStart.includes(control)));
     revealed.push(...found);
   }

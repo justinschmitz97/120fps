@@ -5,7 +5,9 @@
 - metric cause: ≥ 5 % of metric, and
   - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms,
     in its fastest round too
-  - metric fails, or passes with ≥ 80 % of its budget: ≥ 1 ms, or ≥ half of it
+  - metric fails, or, without old version, passes with ≥ 80 % of its budget:
+    ≥ 1 ms, or ≥ half of it
+    - passes: listed only, `style-injection` as in any metric that passes
   - never more than the metric; what one function made (`styled()`, factories)
     shares its time
   - framework's share: without the round where it is highest, if several
@@ -93,6 +95,8 @@
   - new key each time, like `Math.random()`: share of elements built anew × metric
   - place: element in the loop (React), `:key` in the template (Vue)
   - `id ?? Math.random()` in React: not reported by its text
+  - keys made only once, like in a `useMemo`: an update builds nothing anew, not
+    reported
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
   - several elements could be the item: the one whose attributes it has, else
