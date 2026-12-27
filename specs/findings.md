@@ -5,7 +5,9 @@
 - metric cause: ≥ 5 % of metric, and
   - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms,
     in its fastest round too
-  - metric fails: ≥ 1 ms, or ≥ half of it
+  - metric fails, or passes with ≥ 80 % of its budget: ≥ 1 ms, or ≥ half of it
+  - never more than the metric; what one function made (`styled()`, factories)
+    shares its time
   - framework's share: without the round where it is highest, if several
 - causes searched for: every failing metric, mount, update, 2 slowest
   interactions
@@ -82,6 +84,7 @@
   - component of a package without `memo()`: not reported
   - failing update, nothing else explains it: `memo()` around the component, if
     that saves ≥ 25 %: time of React and of what rendered, not of frames
+    - others in there: only with ≥ 25 % of the update
     - has `memo()` already, or did not render: not reported
 - `remount` of a component defined while rendering: also inside a wasted
   render; cost includes its part of layout and painting

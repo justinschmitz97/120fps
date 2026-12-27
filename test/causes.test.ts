@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { expectCauses, react, type Case } from "./apps.js";
-import { causes, FIXTURES, installed, lineOf, manifest, measure } from "./files.js";
+import { causes, FIXTURES, installed, lineOf, manifest, measure, tempDir } from "./files.js";
 
 const HOT = "hot-function";
 
@@ -291,7 +291,7 @@ export default function Example() {
           `import { Chart } from "chart";
 import { Atlas } from "map";
 function Side() {
-  return <nav>{Array.from({ length: 3 }, (_, i) => <a key={i}><b>{i}</b></a>)}</nav>;
+  return <nav>{Array.from({ length: 300 }, (_, i) => <a key={i}><b>{i}</b></a>)}</nav>;
 }
 export default function Example() {
   return (
@@ -364,6 +364,52 @@ export default function Example() {
       },
       "mount=1,interaction=1",
     ));
+
+  it("claims no more for a cause than the step takes, whatever else the same function made", async () => {
+    const make = `const make = (tag) => function Made({ n }) {\n  ${WORK}  return createElement(tag, null, sum + n);\n};\n`;
+    const names = ["Bold", "Item", "Mark"];
+    const made = names.map((name) => `export const ${name} = make("${name === "Item" ? "i" : "b"}");\n`).join("");
+    const all = names.map((name) => `<${name} n={1} />`).join("");
+    const imported = `import { createElement } from "react";\n${make}${made}`;
+    const root = tempDir({
+      ...react({ kit: "*" }),
+      ...installed("kit", imported),
+      "OfPackage.tsx": `import { ${names} } from "kit";\nexport default () => <div>${all}</div>;\n`,
+      "OfProject.tsx": `${imported}export default () => <div>${all}</div>;\n`,
+    });
+    const { reports, output } = await measure(root, "OfPackage.tsx", "OfProject.tsx", "--budget", "mount=1,update=1");
+    const claimed = reports.map(({ file, metrics, findings }) => {
+      const { total } = metrics.find(({ name }) => name === "update")!;
+      const { ms } = findings.find(({ id }) => id === "wasted-renders")!;
+      return `${file} ${ms > total ? "more than all" : ms > total / 2 ? "most" : "a part"}`;
+    });
+    // One of the three of a project is a cause by itself.
+    expect(claimed.sort(), output).toEqual(["OfPackage.tsx most", "OfProject.tsx a part"]);
+  });
+
+  it("names the causes of what is just within its budget, since the next run may be over it", async () => {
+    const parts = ["First", "Second", "Third", "Fourth"];
+    const slow = parts.map(
+      (name) => `const ${name} = () => {\n  ${WORK.replace("400_000", "100_000")}  return <i>{sum}</i>;\n};\n`,
+    );
+    const root = tempDir({
+      ...react(),
+      "Parts.tsx": `${slow.join("")}export default () => <div>${parts.map((name) => `<${name} />`).join("")}</div>;\n`,
+    });
+    const listed = async (budget: number) => {
+      const { reports, output } = await measure(root, "Parts.tsx", "--budget", `mount=${budget},update=1000`);
+      const { findings, metrics } = reports[0]!;
+      return {
+        output,
+        total: metrics[0]!.total,
+        found: findings.map(({ metric, title }) => `${metric} ${title}`).sort(),
+      };
+    };
+    const { total, found, output } = await listed(1000);
+    expect(found, output).toEqual([]);
+    const close = await listed(total * 1.05);
+    expect(close.found, close.output).toEqual(parts.map((name) => `mount ${name} is slow`).sort());
+  });
 
   it("names the long list a library draws, and the prop of the library against it", () =>
     expectCauses(

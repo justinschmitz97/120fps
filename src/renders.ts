@@ -10,6 +10,8 @@ import type { Candidate, Location, Sample } from "./types.js";
 export interface Component {
   name: string;
   at?: Location;
+  /** Where its code starts in the output, which all that one function of a library makes have in common, and how much that takes. */
+  place: string;
   scriptShare?: number;
 }
 
@@ -34,15 +36,17 @@ export function findRenderProblems(stage: Stage, commits: Commit[], components: 
   const msPerWeight = cost.reactMs / Math.max(1, weigh(commits));
   // Together with the first render of each component, which has no record.
   const timesAll = commits[0]?.rerendered ? 1 : 1 + 1 / Math.max(1, commits.length - 1);
+  const placeOf = ({ type }: { type: number }) => components[type]?.place;
   const context: Context = {
     stage,
     commits,
     cost,
-    component: (type = -1) => ({ ...components[type], name: components[type]?.name || "The component" }),
+    component: (type = -1) => ({ place: "", ...components[type], name: components[type]?.name || "The component" }),
     ownMs: (records) =>
-      [...Map.groupBy(records, ({ type }) => type)].reduce((ms, [type, { length }]) => {
-        const renders = all.filter((render) => render.type === type).length * timesAll;
-        return ms + (cost.script * (components[type]?.scriptShare ?? 0) * length) / Math.max(length, renders);
+      [...Map.groupBy(records, placeOf)].reduce((ms, [place, { length, 0: first }]) => {
+        const renders = all.filter((render) => placeOf(render) === place).length * timesAll;
+        const share = components[first?.type ?? -1]?.scriptShare ?? 0;
+        return ms + (cost.script * share * length) / Math.max(length, renders);
       }, 0),
     reactMs: (records) => weigh(records) * msPerWeight,
   };
