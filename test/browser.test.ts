@@ -16,7 +16,7 @@ const PLAIN = "export default () => <p>Card</p>;\n";
 
 describe.concurrent("the browser", { timeout: 600_000 }, () => {
   it("goes on when a page dies, and blames the component only the second time", async () => {
-    // macOS would compress memory that is the same all over.
+    // Well over the limit, since macOS counts less of it as in use, and nothing it could compress.
     const GREED = `const kept = [];
 const noise = new Uint8Array(655360);
 for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.subarray(at, at + 65536));
@@ -29,7 +29,7 @@ for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.su
       "Clicked.jsx": `export default () => <button onClick={() => { end("Clicked", 1, 99); for (const end = Date.now() + 1000; Date.now() < end; ); }}>Go</button>;\n`,
       "Greedy.jsx":
         crash(`for (const end = Date.now() + 9000; Date.now() < end; )
-    if (kept.length < 2600) kept.push(noise.slice())`) + GREED,
+    if (kept.length < 3800) kept.push(noise.slice())`) + GREED,
       "Garbage.jsx":
         "export default () => <p>{Array.from({ length: 12 }, () => new Array(1e6).fill(0.5)).length}</p>;\n",
     });
