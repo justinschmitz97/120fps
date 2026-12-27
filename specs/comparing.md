@@ -71,6 +71,8 @@
   - after 5: medians < 5 % or < 1 ms apart
 - change counts when ≥ 2.5 ms, ≥ 10 % and outside noise (rank test)
   - ≥ 1.5 ms if one side takes 2.5 times as long as the other
+  - with ≥ 8 rounds also without slowest quarter of each side, test 1.17 times
+    as strict
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
   - with ≥ 5 rounds: slowest and fastest of each side left out
 - likely slower or faster: measured again on two new pages, second result counts

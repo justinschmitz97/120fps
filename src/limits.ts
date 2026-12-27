@@ -29,6 +29,8 @@ export const MIN_CHANGE = { ms: 2.5, share: 0.1, tiny: { ms: 1.5, times: 2.5 } }
 /** Standard deviations between the two sides; the first is p < 0.01, the second worth a closer look. */
 export const CERTAIN = 2.57;
 export const SUSPICIOUS = 1.3;
+/** From so many rounds on the slowest quarter may be left out. That makes both sides look steadier, so it takes more to be certain. */
+export const WITHOUT_SLOWEST = { rounds: 8, times: 1.17 };
 /** Times the other side, for components too slow for many rounds. */
 export const JUMP = 1.5;
 /** What a cause may cost more than before and still be the same. Rendered only three times, the same long list takes one page almost twice as long as the next. */

@@ -20,6 +20,12 @@ it.each([
   ["the same numbers", "same pass", around(20), around(20)],
   ["clearly slower", "slower fail", around(40), around(20)],
   ["clearly faster", "faster pass", around(20), around(40)],
+  [
+    "4 ms more, where Chrome clears its memory in every fourth round",
+    "slower fail",
+    samples(5.5, 5.5, 5.7, 22.8, 3.5, 4.8, 6.6, 14.6, 3.2, 3.4, 10.2, 2.8),
+    samples(2.2, 3.1, 1.8, 14.3, 0.6, 0.7, 0.7, 13.1, 0.5, 0.9, 0.6, 14.5),
+  ],
   ["noise that mixes both sides", "same pass", ...mixed],
   ["one outlier", "same pass", ...stray],
   ["1 ms more in a tiny component", "same pass", around(2.1), around(1.1)],

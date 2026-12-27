@@ -1,4 +1,4 @@
-import { CERTAIN, FAR_FEWER, JUMP, MIN_CHANGE, SAME_COST, SUSPICIOUS } from "./limits.js";
+import { CERTAIN, FAR_FEWER, JUMP, MIN_CHANGE, SAME_COST, SUSPICIOUS, WITHOUT_SLOWEST } from "./limits.js";
 import { median } from "./samples.js";
 import type { Finding, Metric, Overlay, Report, Sample } from "./types.js";
 
@@ -15,7 +15,7 @@ export function compareSamples(
   const [low = 0, high = 0] = [median(now), median(then)].sort((a, b) => a - b);
   const least = high >= low * tiny.times ? tiny.ms : ms;
   const isRelevant = Math.abs(difference) >= Math.max(least, median(then) * MIN_CHANGE.share);
-  const isReal = Math.abs(separation(now, then)) > threshold || jumped(now, then);
+  const isReal = isApart(now, then, threshold) || jumped(now, then);
   return { before: median(then), change: isRelevant && isReal ? (difference > 0 ? "slower" : "faster") : "same" };
 }
 
@@ -31,6 +31,14 @@ export function noteFewer({ notes }: Report, step: string, now: number, then: nu
 /** Worth a closer look, which is cheaper than many rounds for everything. */
 export function looksChanged(after: Sample[], before: Sample[]): boolean {
   return before.length > 2 && compareSamples(after, before, SUSPICIOUS).change !== "same";
+}
+
+/** Chrome clears its memory in about every fourth round, which takes longer than many a change. */
+function isApart(now: number[], then: number[], threshold: number): boolean {
+  if (Math.abs(separation(now, then)) > threshold) return true;
+  if (Math.min(now.length, then.length) < WITHOUT_SLOWEST.rounds) return false;
+  const [a, b] = [now, then].map((all) => all.toSorted((x, y) => x - y).slice(0, -Math.floor(all.length / 4)));
+  return Math.abs(separation(a!, b!)) > threshold * WITHOUT_SLOWEST.times;
 }
 
 /** Mann-Whitney U test: standard deviations between the two sides, 2.57 is p < 0.01. */
