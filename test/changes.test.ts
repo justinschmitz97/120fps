@@ -239,6 +239,23 @@ describe.concurrent("without a file, 120fps lists what a change affects", { time
     expect(await listed(root)).toEqual(expected);
   });
 
+  it("the components that a changed rule of a global sheet is for, before the page", async () => {
+    const rules = ".card li b { color: red }\n.other { color: blue }\n";
+    const root = commitAll(
+      tempDir({
+        "package.json": manifest({ react: "*" }),
+        "src/main.jsx": `import "./index.css";\nimport App from "./App";\ncreateRoot(root).render(<App />);\n`,
+        "src/index.css": `/* old */\n${rules}`,
+        "src/App.jsx": "export default () => <main />;\n",
+        "src/Card.jsx": `export default () => <ul className="wide card"><li><b>a</b></li></ul>;\n`,
+        "src/List.jsx": "export default () => <ul><li><b>a</b></li></ul>;\n",
+        "src/Other.jsx": `export default () => <p className="other">a</p>;\n`,
+      }),
+    );
+    write(root, { "src/index.css": rules.replace("red", "tan") });
+    expect(await listed(root)).toEqual(["src/App.jsx user", "src/Card.jsx user", "src/index.css shared"]);
+  });
+
   it("build output of a branch by its name only, the same from a subfolder and without a local main", async () => {
     const names = ["src/components/build/Status.tsx", "features/build/Feat.tsx", "features/build/Feat.test.tsx"];
     const files = Object.fromEntries(names.map((name) => [name, view("old")]));

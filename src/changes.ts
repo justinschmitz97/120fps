@@ -1,9 +1,9 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
-import { packageOf, posix } from "./files.js";
+import { captured, packageOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
@@ -47,10 +47,11 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     (file) =>
       !/\.(test|spec|stories)\./.test(path.basename(file)) && !components.includes(file) && !FOR_EVERYTHING.test(file),
   );
+  const overlay = overlayOf(top, base, oldNames);
   return {
-    overlay: overlayOf(top, base, oldNames),
+    overlay,
     components,
-    affected: () => usersOf([...others, ...components], top),
+    affected: () => usersOf([...others, ...components], top, overlay),
     leftOut: present.filter(
       (file) => (/\.[jt]sx$/.test(file) || isMarkup(file)) && !isBeside(file) && isInOutput(file, top),
     ),
@@ -121,8 +122,24 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
   return [...found];
 }
 
+/** Whether a component has all classes and tags of a selector whose rule is not the same on both sides. */
+function styledBy(sheets: string[], old: Overlay): (text: string) => boolean {
+  const rulesOf = (css: string) => new Set(css.replace(/\/\*[^]*?\*\//g, "").match(/[^{};]+\{[^{}]*\}/g));
+  const changed = sheets.flatMap((file) => [
+    ...rulesOf(old.get(file) ?? "").symmetricDifference(rulesOf(readFileSync(file, "utf8"))),
+  ]);
+  const selectors = changed.flatMap((rule) => (rule.includes("@") ? [] : rule.replace(/\{[^]*/, "").split(",")));
+  const patterns = selectors.map((selector) => {
+    const plain = selector.replace(/::?[\w-]+(\([^)]*\))?|\[[^\]]*\]|\.dark\b|\b(html|body)\b/g, "");
+    const classes = captured(plain, /\.([\w-]+)/g).map((name) => `["'\`\\s]${name}["'\`\\s]`);
+    const tags = captured(plain, /(?<![\w.#-])([a-z][\w-]*)/gi).map((name) => `<${name}(?![\\w-])`);
+    return [...classes, ...tags].map((pattern) => new RegExp(pattern));
+  });
+  return (text) => patterns.some((all) => all.length && all.every((one) => one.test(text)));
+}
+
 /** Follows imports by name, which is quick and good enough to pick what to measure. */
-function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
+function usersOf(files: string[], top: string, old: Overlay): ReturnType<Changes["affected"]> {
   const { sources, importersOf } = readImports(top);
   const layouts = FRAMEWORKS.flatMap((one) => one.layouts);
   const pagesOf = (file: string) => {
@@ -155,13 +172,17 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
     STYLES.test(file) && !file.includes(".module.")
       ? importersOf(file).flatMap((one) => (isShown(one) ? [one] : [one, ...rootsOf(one)]))
       : importersOf(file);
-  const users = new Set(reach(files, showing).filter(isMeasurable));
+  const reached = new Set(reach(files, showing).filter(isMeasurable));
   const canBeUnused = (file: string) => !isComponent(file, top) && (STYLES.test(file) || /\.[cm]?[jt]s$/.test(file));
-  const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => users.has(one)));
+  const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => reached.has(one)));
   const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
   // Loaded by the entry, a layout or a config, so any component may look and cost different.
   const shared = files.filter(
     (file) => STYLES.test(file) && !unused.includes(file) && showing(file).length > importersOf(file).length,
   );
+  const isStyled = shared.length ? styledBy(shared, old) : () => false;
+  const styled = [...sources].flatMap(([file, text]) => (isMeasurable(file) && isStyled(text) ? [file] : []));
+  // Some of each: a page shows how all of it looks, a component where it costs.
+  const users = new Set([...styled.slice(0, 3), ...reached, ...styled]);
   return { users: [...users].filter((file) => !files.includes(file)), unused, framing, shared };
 }
