@@ -4,7 +4,7 @@ import ts = require("typescript");
 import { ancestors, captured, firstExisting, nearest } from "./files.js";
 import { FRAMEWORKS, type Framework } from "./frameworks/index.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
-import { NEXT_CONFIGS, parseTsconfig } from "./project.js";
+import { HOST, NEXT_CONFIGS, parseTsconfig } from "./project.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 /** What 120fps knows by name only. */
@@ -69,11 +69,11 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
 
 /** Whose JSX the nearest tsconfig says that the file has; Storybook brings React into projects that have none of it. */
 function jsxSource(file: string): string {
-  const config = ts.findConfigFile(path.dirname(file), ts.sys.fileExists);
+  const config = ts.findConfigFile(path.dirname(file), HOST.fileExists);
   if (!config) return "";
   const { options, projectReferences = [] } = parseTsconfig(config);
   // As in Vite's templates, whose tsconfig.json only names two others.
-  const others = projectReferences.map((one) => ts.resolveProjectReferencePath(one)).filter(ts.sys.fileExists);
+  const others = projectReferences.map((one) => ts.resolveProjectReferencePath(one)).filter(HOST.fileExists);
   const sources = [options, ...others.map((one) => parseTsconfig(one).options)].map((one) => one.jsxImportSource);
   return packageNameOf(sources.find(Boolean) ?? "");
 }
