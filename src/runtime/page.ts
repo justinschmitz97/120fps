@@ -1,6 +1,6 @@
 // The last of the scripts: what node and the harness call in the page.
 import { aim, choose, dropPoint, hasChanged, watch } from "./actions.js";
-import { finishAnimations, idle, isSettled, settle } from "./clock.js";
+import { finishAnimations, idle, isSettled, postTask, settle } from "./clock.js";
 import { startRecording, stopRecording } from "./commits.js";
 import { findControls } from "./controls.js";
 import { report } from "./errors.js";
@@ -49,7 +49,7 @@ async function run(action: Action, scene: number, size?: Size): Promise<void> {
     fps.isLate = action === "unmount";
   };
   // Chrome only counts script time that starts from a task, not what runs inside page.evaluate.
-  await scheduler.postTask(act).catch(report);
+  await postTask(act).catch(report);
   // React removes the elements first and cleans up a moment later. A frame in between would draw on nothing.
   if (action === "unmount") await idle().then(dropRepeatedStyles);
 }

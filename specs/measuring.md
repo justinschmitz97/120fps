@@ -19,7 +19,9 @@
 - idle check counts busy time, and page changes: reported if > 30 per second, or
   in 90 % of the frames of a `requestAnimationFrame` loop
   - looks for 250 ms and 3 frames, at most 2.5 s
-  - looks for 50 ms when no timer, animation, video or sound is left to run
+  - first look 50 ms when no timer, animation, video, sound or iframe is left to
+    run and nothing ever used a worker, socket, request, idle callback or
+    `postTask`; busy in it: looks again for 250 ms
 - no network beyond build and `public/`:
   - other images answered with pixel, videos and sounds with silence, fetch and
     WebSocket never answered, rest 404

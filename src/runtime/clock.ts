@@ -1,5 +1,5 @@
 import { report } from "./errors.js";
-import { fps } from "./state.js";
+import { fps, type Any } from "./state.js";
 
 // --- timers: those up to half a second that a step sets, such as a debounced search, are part of its cost ---
 const timers = new Map<number, { at: number; run: () => void }>();
@@ -10,9 +10,28 @@ const now = performance.now.bind(performance);
 /** All that are due, whatever the page is doing. */
 const pending = new Set<unknown>();
 /** What draws or tells the time by itself. */
-const PLAYING = "video, audio, animate, animateMotion, animateTransform, set";
-/** Whether the page has something left to do without being touched. */
+const PLAYING = "video, audio, iframe, animate, animateMotion, animateTransform, set";
+/** What can start work later without any of these. A MessageChannel is none, or every page with React had one: its messages arrive at once. */
+const STARTERS =
+  "Worker SharedWorker BroadcastChannel WebSocket EventSource RTCPeerConnection AudioContext XMLHttpRequest fetch requestIdleCallback";
+export const postTask = scheduler.postTask.bind(scheduler);
+let hasStarter = false;
+for (const [owner, names] of [
+  [window, STARTERS],
+  [scheduler, "postTask"],
+  [HTMLMediaElement.prototype, "play"],
+] as [Any, string][])
+  for (const name of names.split(" ")) {
+    const { [name]: original } = owner;
+    const note =
+      (start: Function) =>
+      (...args: unknown[]) => ((hasStarter = true), start(...args));
+    // Some are missing where a page is not secure.
+    if (original) owner[name] = new Proxy(original, { apply: note(Reflect.apply), construct: note(Reflect.construct) });
+  }
+/** Whether the page may have something left to do without being touched. */
 export const isWaiting = () =>
+  hasStarter ||
   pending.size > 0 ||
   document.getAnimations().some(({ playState }) => playState === "running") ||
   !!document.querySelector(PLAYING);
@@ -50,7 +69,7 @@ async function runTimers(): Promise<void> {
     if (!timers.has(id)) continue;
     stopTimer(id);
     skipped += Math.max(0, at - performance.now());
-    await scheduler.postTask(run).catch(report);
+    await postTask(run).catch(report);
   }
   // One that starts itself again and again is an animation or a poll.
   timers.clear();
@@ -104,7 +123,7 @@ function frame(): Promise<void> {
 }
 
 /** An idle callback would never come while an animation keeps drawing frames. */
-export const idle = () => scheduler.postTask(() => {}, { priority: "background" });
+export const idle = () => postTask(() => {}, { priority: "background" });
 
 async function twoFrames(isStill = false): Promise<void> {
   await frame();

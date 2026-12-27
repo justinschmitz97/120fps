@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { expectCauses, react } from "./apps.js";
+import { expectCauses, react, type Case } from "./apps.js";
 import { causes, FIXTURES, installed, lineOf, manifest, measure } from "./files.js";
 
 const HOT = "hot-function";
@@ -129,6 +129,39 @@ export default function Example() {
         [["idle-work", "setInterval(look"]],
       ],
     }));
+
+  it("sees work that no timer starts, however long its pauses are", () => {
+    const working = (start: string) => `import { useEffect, useRef } from "react";
+export default function Example() {
+  const sum = useRef(0);
+  useEffect(() => {
+    let isOver = false;
+    const work = () => {
+      const start = performance.now();
+      while (performance.now() - start < 30) sum.current += Math.sqrt(start);
+      if (!isOver) next();
+    };
+    let next = () => {};
+    let worker;
+    ${start}
+    return () => {
+      isOver = true;
+      worker?.terminate();
+    };
+  }, []);
+  return <p>Work</p>;
+}
+`;
+    const idle = (start: string, says = /./): Case => [working(start), [["idle-work", "", says]]];
+    return expectCauses(react(), {
+      Worker: idle(
+        'worker = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(1), 90)"])));\n    worker.onmessage = work;',
+      ),
+      Task: idle("next = () => void scheduler.postTask(work, { delay: 70 });\n    next();"),
+      // Without a pause it is busy all the time, minus what a loaded machine takes away.
+      Spare: idle("next = () => void requestIdleCallback(work);\n    next();", /busy for ([7-9]\d\d|1000) ms/),
+    });
+  });
 
   it("names what stays behind or starts itself again", () =>
     expectCauses(PACKAGES, {
