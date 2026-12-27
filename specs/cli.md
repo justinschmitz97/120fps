@@ -19,13 +19,13 @@
 - missing file or folder: error names the closest existing one
   - same path in several folders: names up to 5
 - folder or glob without component: error names a component that exists
-- named file without component: names a component that imports it
-  - also for a skip without a next step
-    - that uses it, first one that shows something by itself; for code of a
-      server: the nearest of these
-    - shows something by itself: own markup, one export, no `children`, hook of
-      its own, `await` or server module
-  - never one without an export (app entry) or with an async one
+- named file without component, or a `skip` without a next step: names a
+  component
+  - that imports it, first one that shows something by itself
+    - never one without an export (app entry) or with an async one
+  - else, and for server code: the nearest that shows something by itself
+  - by itself: own markup, one export; no `children`, `await`, server module or
+    hook that is not React's
 - same target twice: measured once; `#Export` of folder or glob: refused
 - targets run one after another in one browser
 

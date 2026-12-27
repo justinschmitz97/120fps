@@ -95,7 +95,11 @@
     changed; not for CSS modules, Tailwind directives, links to files, edits
     while it is compiled
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
-- Prisma client not generated: message says to run `npx prisma generate`
+- code that is not generated yet: Prisma's client, and missing scripts under a
+  path of a `.gitignore`, without its patterns: stand-in
+  - each export answers as text, list, function, component or object of them;
+    names in capitals: themselves, as values of an enum
+  - note names files + command; build or render error: that command is the fix
 
 ## variables
 

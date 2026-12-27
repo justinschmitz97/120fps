@@ -967,6 +967,24 @@ export default () => <p>{get(code)}</p>;
       ],
     },
     "what is not built, not listed or not there": {
+      ungenerated: [
+        {
+          ...react(),
+          ".gitignore": "*.log\n/src/routes\nsrc/gen/\n",
+          "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+          "src/enums.js": `import { Kind } from "./gen/enums.js"; export const kind = Kind.NOT_NEW;`,
+          "src/Card.jsx": card(
+            "[`${home()}`, posts.map(({ title }) => title).length, typeof Page.edit.form(), kind, new Client.Prisma() instanceof Object]",
+            ["home 1", 20, "object", "NOT_NEW", true],
+            `import Page, { home, rows as posts } from "@/routes/web"; import * as Client from ".prisma/client"; import { kind } from "./enums";`,
+          ),
+        },
+        "pass",
+        expect.stringMatching(/^Not generated yet, so .*: Prisma's client\. Run: npx prisma generate$/),
+        expect.stringMatching(
+          /^Not generated yet, so .*: (src\/(routes\/web|gen\/enums\.js)(, |\. )){2}Run the script/,
+        ),
+      ],
       unbuilt: [
         {
           ...react({ "@acme/ui": "*" }),

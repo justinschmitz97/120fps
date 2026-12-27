@@ -28,6 +28,7 @@ import {
   type Project,
   type Report,
 } from "./types.js";
+import { writingIt } from "./unwritten.js";
 import { conclude, toMetric } from "./verdict.js";
 import { RENDERS, Versions, type Measured } from "./versions.js";
 
@@ -71,6 +72,7 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     if (error instanceof NothingToMeasure) report.verdict = "skip";
     else report.notes = [...new Set([...report.notes, ...buildNotes])];
     report.error = error instanceof HangError ? { kind: "hang", message: error.message } : describeError(error);
+    if (/build|render/.test(report.error.kind ?? "")) report.error.fix = writingIt(report.notes) ?? report.error.fix;
   } finally {
     process.chdir(cwd);
     restoreEnv(env);

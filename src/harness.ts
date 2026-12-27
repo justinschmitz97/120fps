@@ -21,7 +21,7 @@ import { jsonError } from "./syntax.js";
 import { noteProgress } from "./progress.js";
 import { mappedPaths } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
-import { NothingToMeasure, UserError, type BundleInput, type Import, type Overlay, type Project } from "./types.js";
+import { NothingToMeasure, type BundleInput, type Import, type Overlay, type Project } from "./types.js";
 
 /** For each module the project file that leads to it and what that file imports for it. */
 export type Reachable = Map<string, { importer: string; through: string }>;
@@ -59,8 +59,6 @@ export function harnessPlugin(
       const { kind } = options as { kind?: string };
       // Not found here may still be found below; what nothing finds fails the build.
       const find: Find = (target, kind) => this.resolve(target, importer, { kind } as object).catch(() => null);
-      if (id.startsWith(".prisma/") && !(await find(id)))
-        throw new UserError("Prisma's client is not generated. Run npx prisma generate, then measure again.");
       if (!importer) return null;
       if (id === "react-native") {
         const inPackage = pathIn(project.workspace, project.root);
