@@ -1,7 +1,7 @@
 import { finishAnimations } from "./clock.js";
 import { handlersOf } from "./listeners.js";
 import { labelOf, textIn } from "./look.js";
-import { closestTo, elementsIn, hostOf, outsideOf, parentOf, partsOf } from "./shadow.js";
+import { closestTo, elementsIn, hostOf, isWithin, outsideOf, parentOf, partsOf } from "./shadow.js";
 
 const POINTER = /^(click|(pointer|mouse)(down|up)|touchstart)$/;
 const HOVER = /^(mouse|pointer)(enter|over|move)/;
@@ -128,45 +128,44 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
 }
 
 const HIDDEN = "[aria-hidden=true],[inert]";
+const OFF = `${HIDDEN},:disabled,[aria-disabled=true]`;
 
-/** Keeps every click to itself, not only those on a disabled one. */
-const STOPS = /^((?!\bif\b|\?|&&|\|\|)[^])*\bstop(Immediate)?Propagation\(/;
-const isKept = (inner: Element | null, outer: Element): boolean =>
-  !!inner &&
-  inner !== outer &&
-  (handlersOf(inner).some(([name, handler]) => POINTER.test(name) && STOPS.test(String(handler))) ||
-    isKept(outsideOf(inner), outer));
-
-const plain = (text?: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
-
-function sizeOf(element: Element): number {
-  const { width, height } = element.getBoundingClientRect();
-  return width * height;
+/** Wherever `freeSpot` would click the element, it clicks the control: the same click twice. */
+function covers(control: Element, element: Element): boolean {
+  const { left, right, top, bottom } = control.getBoundingClientRect();
+  const { x, y, width, height } = element.getBoundingClientRect();
+  // An inline element is as high as its font, so that a rim of it can show above or below a button.
+  const [rimX, rimY] = [Math.max(width / 10, 4), Math.max(height / 10, 4)];
+  const isAcross = left <= x + rimX && right >= x + width - rimX;
+  return isAcross && top <= y + rimY && bottom >= y + height - rimY;
 }
 
-/** Whether a control says all that the web component around it says; below one that opens, a hint or what it opened may follow. */
-function saysAll(control: Element, element: Element): boolean {
-  const said = plain(textIn(element));
-  // A picture has no words either, so the button of an icon has to take up some of it.
-  if (!said) return sizeOf(control) > sizeOf(element) / 3;
-  const names = [labelOf(control), plain(textIn(control))].filter(Boolean);
-  const opens = control.matches("[role=combobox],[aria-expanded=true],details[open]>summary");
-  return names.some((name) => (opens ? said.startsWith(name) : said === name));
+/** Whether there is nothing to read but the name of the field, its hint, and what it has opened. */
+function isAllAbout(field: Element, element: Element): boolean {
+  const plain = (text = "") => text.replace(/\s+/g, " ").trim();
+  const [said, name] = [plain(textIn(element) ?? ""), labelOf(field)];
+  const hint = (field.getRootNode() as Document).getElementById(field.getAttribute("aria-describedby") ?? "");
+  // A component may show a picture beside the field, which says nothing either.
+  if (!said) return !element.shadowRoot;
+  const isOpen = field.matches("[aria-expanded=true]") && said.startsWith(name);
+  return isOpen || [name, plain(`${name} ${hint?.textContent}`)].includes(said);
 }
 
-/** Whether something inside of a web component gets the same click: the button that says all it says and lets it hear of the click, or the field of a select whose clicks it answers. */
+/** Whether a click on what is inside of a web component is surely the same one. In doubt both get measured, since a click that is left out hides what it costs. */
 function isShell(element: Element): boolean {
-  const isClickable = (one: Element) => isVisible(one) && !closestTo(one, HIDDEN);
   const { shadowRoot } = element;
-  if (!shadowRoot) {
-    const fields = hostOf(element) ? elementsIn(element, "[role=combobox]") : [];
-    return fields.some((field) => isClickable(field) && boxAround(field) === element);
-  }
+  if (!shadowRoot && !hostOf(element)) return false;
+  const inside = (css: string) =>
+    elementsIn(shadowRoot ?? element, css).filter((one) => isVisible(one) && !closestTo(one, OFF));
+  // The box around the field of a select opens it, and the component hears of that.
+  const isBoxed = (box: Element | null) =>
+    shadowRoot ? !!box && box !== element && isWithin(box, element) : box === element;
+  if (inside("[role=combobox]").some((field) => isBoxed(boxAround(field)) && isAllAbout(field, element))) return true;
   const boxes = "input:is([type=checkbox],[type=radio])";
-  const inner = elementsIn(shadowRoot, `button,a[href],summary,[role=combobox],${boxes},label`).filter(
-    (one) => isClickable(one) && (!(one instanceof HTMLLabelElement) || !!one.control?.matches(boxes)),
+  const isTicked = (one: Element) => !(one instanceof HTMLLabelElement) || !!one.control?.matches(boxes);
+  return (
+    !!shadowRoot && inside(`button,a[href],summary,${boxes},label`).some((one) => isTicked(one) && covers(one, element))
   );
-  return inner.some((one) => saysAll(one, element) && !isKept(one, element));
 }
 
 /** A label in a web component that no `for` ties to its field, so that it sets the focus itself. */
