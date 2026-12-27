@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { Plugin } from "vite";
+import type { Plugin, Rollup } from "vite";
 import { firstExisting, nearest, posix } from "./files.js";
 import { importFile, importPackage, packageDirectory, readPackage } from "./packages.js";
 import type { Project } from "./types.js";
@@ -55,6 +55,9 @@ export function nuxtTailwind({ root }: Project, component: string) {
   return { sheet: own ?? path.join(tailwind, "tailwind.css"), postcss };
 }
 
+/** By project, file and source: each takes a search through the whole project, and a run builds many times. */
+const compiled = new Map<string, Promise<string | undefined>>();
+
 /** Tailwind 4, wherever the project sets it up. As a PostCSS plugin it would come after Vite's import step, which drops every `@import` below other rules. */
 export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | undefined {
   const tailwind = packageDirectory("tailwindcss", root);
@@ -65,33 +68,41 @@ export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | und
     async transform(css, id) {
       if (!/\.css$/.test(id) || !/@import\s+["']tailwindcss|@(tailwind|theme|apply|utility|reference)\b/.test(css))
         return null;
-      const host = ["postcss", "vite"].map((name) => packageDirectory(`@tailwindcss/${name}`, root)).find(Boolean);
-      const [node, oxide] = await Promise.all(
-        ["node", "oxide"].map((name) => importPackage(`@tailwindcss/${name}`, host ?? root)),
+      const key = [root, id, css].join("\0");
+      const sheet = compiled.get(key) ?? compileSheet(css, id, root, (...asked) => this.resolve(...asked));
+      compiled.set(key, sheet);
+      const code = await sheet;
+      if (code !== undefined) return { code, map: null };
+      notes.push(
+        "Measured without Tailwind's utilities: none of its build packages, like @tailwindcss/postcss, is installed.",
       );
-      if (!node || !oxide)
-        return void notes.push(
-          "Measured without Tailwind's utilities: none of its build packages, like @tailwindcss/postcss, is installed.",
-        );
-      const compiler = await node.compile(css, {
-        base: path.dirname(id),
-        from: id,
-        shouldRewriteUrls: true,
-        onDependency() {},
-        // It knows no aliases, and what it leaves out it cannot compile either.
-        customCssResolver: async (sheet: string, base: string) => {
-          // Packages that export nothing but a stylesheet make it throw.
-          const found = await this.resolve(sheet, path.join(base, "index.css")).catch(() => null);
-          return found && /\.css$/.test(found.id) ? found.id : undefined;
-        },
-      });
-      const found = compiler.root === "none" ? [] : [compiler.root ?? { base: root, pattern: "**/*" }];
-      // Tailwind 4.0 calls them globs.
-      const sources = [...found, ...(compiler.sources ?? compiler.globs)].map((source) => ({
-        negated: false,
-        ...source,
-      }));
-      return { code: compiler.build(new oxide.Scanner({ sources }).scan()), map: null };
     },
   };
+}
+
+async function compileSheet(css: string, id: string, root: string, resolve: Rollup.PluginContext["resolve"]) {
+  const host = ["postcss", "vite"].map((name) => packageDirectory(`@tailwindcss/${name}`, root)).find(Boolean);
+  const [node, oxide] = await Promise.all(
+    ["node", "oxide"].map((name) => importPackage(`@tailwindcss/${name}`, host ?? root)),
+  );
+  if (!node || !oxide) return;
+  const compiler = await node.compile(css, {
+    base: path.dirname(id),
+    from: id,
+    shouldRewriteUrls: true,
+    onDependency() {},
+    // It knows no aliases, and what it leaves out it cannot compile either.
+    customCssResolver: async (sheet: string, base: string) => {
+      // Packages that export nothing but a stylesheet make it throw.
+      const found = await resolve(sheet, path.join(base, "index.css")).catch(() => null);
+      return found && /\.css$/.test(found.id) ? found.id : undefined;
+    },
+  });
+  const found = compiler.root === "none" ? [] : [compiler.root ?? { base: root, pattern: "**/*" }];
+  // Tailwind 4.0 calls them globs.
+  const sources = [...found, ...(compiler.sources ?? compiler.globs)].map((source) => ({
+    negated: false,
+    ...source,
+  }));
+  return compiler.build(new oxide.Scanner({ sources }).scan()) as string;
 }

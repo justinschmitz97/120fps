@@ -179,6 +179,7 @@ export default (phase, { defaultConfig }) => ({
           "vite.config.js": `export default { plugins: [
   { name: "routes", buildStart() { this.error("needs PHP"); } },
   { name: "sizes", closeBundle() { throw new Error("no dist"); } },
+  { name: "unplugin-auto-import", config() { throw new Error("no server"); } },
 ] };`,
           ...installed("watcher", `try { require("not-installed"); } catch {}`, {}),
           "src/read.js": `import "watcher"; export const read = () => "read";`,
@@ -186,6 +187,28 @@ export default (phase, { defaultConfig }) => ({
         },
         "pass",
         "Built without routes, which failed: needs PHP",
+      ],
+      foreignPlugins: [
+        {
+          "package.json": manifest({ react: "*" }, { type: "module" }),
+          ...installed("vite-plugin-sentry", `throw new Error("loaded for nothing");`),
+          ...installed("electron-kit", "export const defineConfig = (given) => given;"),
+          "vite.config.js": `import sentry, { upload as send } from "vite-plugin-sentry";
+import { defineConfig } from "electron-kit";
+export default defineConfig({ plugins: [sentry(), send()], define: { SEEN: '"config"' } });`,
+          "src/Card.jsx": card("SEEN", "config"),
+        },
+        "pass",
+      ],
+      foreignSettings: [
+        {
+          "package.json": manifest({ react: "*" }, { type: "module" }),
+          ...installed("vite-plugin-pwa", "export const pwa = () => ({ options: { scope: '\"/app\"' } });"),
+          "vite.config.js": `import { pwa } from "vite-plugin-pwa";
+export default { define: { SCOPE: pwa().options.scope } };`,
+          "src/Card.jsx": card("SCOPE", "/app"),
+        },
+        "pass",
       ],
       endingVite: [
         {
@@ -294,7 +317,10 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         {
           ...react(),
           "main.css": `@import "tailwindcss";`,
-          "src/main.jsx": `import "../main.css";`,
+          // Built twice, with the login and without.
+          "src/main.jsx": `import "../main.css"; import { createRoot } from "react-dom/client";
+const LoginProvider = () => { throw new Error("no session"); };
+createRoot(document.body).render(<LoginProvider><i /></LoginProvider>);`,
           "vite.config.js": `export default { plugins: [{ name: "ui", resolveId: (id) =>
   id === "#build/ui.css" ? "/ui.css" : id === "tw-animate-css" ? Promise.reject(new Error("not exported")) : null }] };`,
           ...Object.fromEntries(
@@ -305,14 +331,16 @@ export default { plugins: [{ name: "routes", resolveId(id) {
           ),
           "node_modules/tailwindcss/index.mjs": "",
           "node_modules/@tailwindcss/oxide/index.mjs": "export class Scanner { scan() { return []; } }",
-          "node_modules/@tailwindcss/node/index.mjs": `export const compile = async (css, { base, customCssResolver }) => {
+          "node_modules/@tailwindcss/node/index.mjs": `let times = 0;
+export const compile = async (css, { base, customCssResolver }) => {
   const found = await Promise.all(["#build/ui.css", "tailwindcss", "tw-animate-css"].map((id) => customCssResolver(id, base)));
-  return { root: "none", sources: [], build: () => ".card { --found: " + found.map(String).join(" ").replaceAll("/", "|") + " }" };
+  return { root: "none", sources: [], build: () => ".card { --found: " + ++times + " " + found.map(String).join(" ").replaceAll("/", "|") + " }" };
 };`,
           // The stylesheets of packages are Tailwind's to find.
-          "src/Card.jsx": card(styled("--found"), "|ui.css undefined undefined"),
+          "src/Card.jsx": card(styled("--found"), "1 |ui.css undefined undefined"),
         },
         "pass",
+        'Measured without what the app sets up around its root: "no session"',
       ],
       postcss: [
         {
