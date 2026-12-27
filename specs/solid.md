@@ -39,8 +39,9 @@
 - `useContext` imported under another name: read as `useContext`
 - `virtual:pwa-register/solid`: no service worker, nothing to refresh
 - context without value: component in its module whose name ends in `Provider`,
-  else first one of the project that renders `<Context value>` |
-  `<Context.Provider value>`, with `open: true`
+  else first exported one in the package of the context that renders
+  `<Context value>` | `<Context.Provider value>` | `createComponent(Context, …)`,
+  with its required props + `open: true`
 - none: setup file to write, in the syntax of the version
 
 ## findings
