@@ -113,6 +113,8 @@
     else the state is set
   - effect reads a ref or the page: keep it, `useLayoutEffect` or CSS
   - effect sets a flag to `true`: keep it, `memo()` what renders alike
+- `style-injection`: rule inserted, `<style>` made or its whole text written;
+  place is the one of these lines that takes the most time
 - `layout-thrash`: advice reads what a write changes after that write
 - `heavy-import`: place is the import statement, `* as` before others, never
   a type import; cost is its code running once

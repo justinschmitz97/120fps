@@ -312,6 +312,38 @@ export default function Example() {
             ["wasted-renders", "function Side"],
           ],
         ],
+        Chips: [
+          `import { useInsertionEffect } from "react";
+function Chip({ i }) {
+  useInsertionEffect(() => {
+    const sheet = document.createElement("style");
+    sheet.textContent = \`.chip-\${i} { color: hsl(\${i} 50% 40%); }\`;
+    document.head.appendChild(sheet);
+  });
+  return <span className={\`chip-\${i}\`}>{i}</span>;
+}
+export default function Example() {
+  return <div>{Array.from({ length: 300 }, (_, i) => <Chip key={i} i={i} />)}</div>;
+}
+`,
+          [["style-injection", "document.head"]],
+        ],
+        Themed: [
+          `import { useLayoutEffect, useRef } from "react";
+function Box({ i }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const color = \`hsl(\${i} 50% 40%)\`;
+    ref.current.textContent = \`.box-\${i} { color: \${color}; }\`;
+  });
+  return <div className={\`box-\${i}\`}><style ref={ref} />{i}</div>;
+}
+export default function Example() {
+  return <div>{Array.from({ length: 700 }, (_, i) => <Box key={i} i={i} />)}</div>;
+}
+`,
+          [["style-injection", "ref.current.textContent"]],
+        ],
         InPlace: [
           `import { useState } from "react";
 const rows = Array.from({ length: 700 }, (_, id) => ({ id, isDone: false }));
