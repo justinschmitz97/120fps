@@ -50,7 +50,7 @@ export const vue: Framework = {
   layouts: [[/[\\/]app\.vue$/, /^(routes|pages)[\\/]/]],
   plugins: vuePlugins,
   imports: `import * as vue from "vue";`,
-  given: () => "vue",
+  given: ({ dependencies }) => `vue, isNuxt: ${"nuxt" in dependencies}`,
   propsOf(file, source, { root }, requested) {
     const isOptions = !requested && /\bexport\s+default\s*\{/.test(source);
     if (!file.endsWith(".vue") && !isOptions) return;

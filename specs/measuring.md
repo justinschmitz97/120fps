@@ -38,7 +38,7 @@
   - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
-  - Vue, part awaits in its setup and a request is open: ≤ 0.3 s
+- Vue, `<Suspense>` pending: mount counts once it is done, ≤ 0.3 s
   - spinner without height, single pulsing block ≤ 60 px wide: not one
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing; async component: name, runs on server
@@ -132,7 +132,7 @@
   nothing covers it
 - hidden checkbox or radio: its visible label; transparent combobox: box around it
   that listens
-  - wide element with free space in the middle: on its first child
+- click < 10 ms on free space of a wide element, no change: on its first child
 - label without field, with a handler: clicked
 - read-only field: click, no typing; color field: listed, picker is not in page
 - text fields: first letter, or third if that shows more nodes, or as many and
@@ -151,8 +151,8 @@
 - all but scrolling: no change on page and no code of the project that handles
   it, on control or around, within budget and 100 ms, not slower than old version:
   not timed; one round is enough, not with `--vs`
-  - no code: handler with an empty body, handler that asks for other keys, any
-    handler of a field that took no letter, such as a full one
+  - no code: handler with an empty body, handler that asks for other keys and
+    takes < 3 ms, any handler of a field that took no letter, such as a full one
   - so canvas, request or storage of the project: timed
   - counts: text or elements drawn, even if back at once; attributes, values
   - does not: what changes without it, ripple, page scroll, focus after a click

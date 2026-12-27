@@ -26,6 +26,7 @@ First match wins:
 - same when a lone made-up `ReactNode` text is all it shows and parts are named
   `…Content`, `…Item`, `…Header`, `…Title`, `…Trigger`, `…Fallback`
   - whatever else it is given; a control or an image on the page: measured
+  - mount ≥ 10 ms: measured
 
 ## made up values
 

@@ -6,6 +6,7 @@ import type { Stage } from "./browser.js";
 import { findPreview } from "./entry.js";
 import { explainFailure, isAsyncOnly, isServerOnly, OUTER_HOOK, SERVER_ONLY } from "./failure.js";
 import { captured, pathIn } from "./files.js";
+import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { setupName, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
 import { nodesIn, parseText } from "./syntax.js";
@@ -76,10 +77,11 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
 }
 
 /** `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts. */
-function isFrame({ isBare }: Tried, { input, made: { parts = [], props } }: Shown): boolean {
+function isFrame({ isBare, cost }: Tried, { input, made: { parts = [], props } }: Shown): boolean {
   const hasSlots = parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
   const isText = isBare && props.some(([name, value]) => name === "children" && value === '"Text"');
-  return hasSlots && isText && !input.sidecar && !input.stories;
+  const isCheap = cost < relevantMs(DEFAULT_BUDGETS.mount);
+  return hasSlots && isText && isCheap && !input.sidecar && !input.stories;
 }
 
 /** Whether made-up data may show more of it. */
@@ -107,7 +109,8 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   const { size: requests } = stage.network.requests;
   const [missing] = [
     isMissing && `Only ${lacks} was measured.`,
-    without && `Measured without ${without}: an answer that a setup awaits never comes.`,
+    without &&
+      `Measured without ${without}: what awaits in its setup shows only inside a <Suspense>, once that is done.`,
     waitsFor.length && "Of what a <Suspense> holds, only the fallback was measured.",
     !lacks && still && !isMeant(input) && `It still shows ${still}, so what comes after that was not measured.`,
     !lacks && hasNoRows(scene, input, !!requests) && "A list in it has no rows here, so none was measured.",

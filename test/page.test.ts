@@ -98,6 +98,16 @@ export function Sheet({ children, size }: { children?: ReactNode; size?: "small"
 export const SheetTitle = () => <b>Title</b>;
 export const SheetContent = () => <p>Content</p>;
 `,
+      "Marquee.tsx": `import { useState, type ReactNode } from "react";
+export function Marquee({ children }: { children: ReactNode }) {
+  useState(() => {
+    for (const end = performance.now() + 12; performance.now() < end; );
+  });
+  return <div style={{ background: "tomato" }}>{children}</div>;
+}
+export const MarqueeItem = () => <b>Item</b>;
+export const MarqueeContent = () => <p>Content</p>;
+`,
       "Spinner.tsx": `export default () => <div aria-busy="true"><b>…</b></div>;\n`,
       "News.tsx":
         "export default () => <section><h2>What is new in the shop this week</h2><p>Loading more…</p></section>;\n",
@@ -171,6 +181,7 @@ export default function Tasks() {
       ["Late.tsx pass 3"],
       ["Line.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Loading.tsx pass 1", `Only a loading state was measured. ${stub}`],
+      ["Marquee.tsx pass 1"],
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
       ["News.tsx pass 3", `It still shows "Loading more…", so what comes after that was not measured. ${stub}`],
@@ -436,17 +447,19 @@ onMounted(() => {
     ]);
   });
 
-  it("shows a Vue component without what waits for an answer that never comes, in both versions, and says so", async () => {
+  it.each(["nuxt", "vue"])("hides no component of %s behind a child that awaits", async (app) => {
     const page = (text: string, name: string) =>
       `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
     const child = (awaited: string) =>
       `<script setup>\nawait ${awaited};\n</script>\n<template><b>Child</b></template>\n`;
     const root = tempDir({
-      "package.json": manifest({ vue: "*" }),
+      "package.json": manifest({ [app]: "*" }),
       "Icon.vue": child(`fetch("/icon.json")`),
-      "Rows.vue": child("null"),
+      "Rows.vue": child("scheduler.postTask(() => {}, { delay: 100 })"),
+      "Late.vue": child("new Promise((done) => setTimeout(done, 5000))"),
       "Held.vue": page("Old", "Icon"),
       "Page.vue": page("Old", "Rows"),
+      "Slow.vue": page("Old", "Late"),
       "store.ts": "export const useStore = () => ({ clients: [] as string[] });\n",
       "Table.vue": `<script setup lang="ts">
 import { computed } from "vue";
@@ -458,8 +471,15 @@ const page = computed(() => store.clients.slice(0, 5));
 `,
     });
     commitAll(root);
-    write(root, { "Held.vue": page("New", "Icon"), "Page.vue": page("New", "Rows") });
-    const { reports, output } = await measure(root, "Held.vue", "Page.vue", "Table.vue", "--vs", "HEAD");
+    write(root, {
+      "Held.vue": page("New", "Icon"),
+      "Page.vue": page("New", "Rows"),
+      "Slow.vue": page("New", "Late"),
+    });
+    const remedy = " To measure the rest, stub what it waits for or reads in 120fps.setup.ts.";
+    const without = (name: string) =>
+      `Measured without <${name}>: what awaits in its setup shows only inside a <Suspense>, once that is done.`;
+    const { reports, output } = await measure(root, "Held.vue", "Page.vue", "Slow.vue", "Table.vue", "--vs", "HEAD");
     expect(
       reports.map((report) => [report.domNodes, ...shown(report)]),
       output,
@@ -467,10 +487,11 @@ const page = computed(() => store.clients.slice(0, 5));
       [
         2,
         "Held.vue pass",
-        "Measured without <Icon>: an answer that a setup awaits never comes.",
+        without("Icon"),
         "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /icon.json.",
       ],
-      [3, "Page.vue pass"],
+      app === "nuxt" ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
+      [2, "Slow.vue pass", without("Late") + remedy],
       [
         2,
         "Table.vue pass",

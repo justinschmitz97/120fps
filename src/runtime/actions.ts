@@ -47,10 +47,11 @@ interface Target {
   kind: string;
   key?: string;
   label: string;
+  isInside?: boolean;
 }
 
 /** Brings the control into view with its form filled in, and says where to click; or why it is no use, or nothing when it is gone. */
-export async function aim({ path, kind, key = "", label }: Target) {
+export async function aim({ path, kind, key = "", label, isInside }: Target) {
   fps.left = "";
   await finishAnimations();
   if (!path.length) {
@@ -68,7 +69,7 @@ export async function aim({ path, kind, key = "", label }: Target) {
   const invalid = isChecked && form?.querySelector<HTMLInputElement>(":is(input,select,textarea):invalid");
   if (invalid) return `no made-up value fits "${labelOf(invalid) || invalid.type}", so the form is not sent`;
   element.scrollIntoView({ block: "center", behavior: "instant" });
-  return /^(type|press|choose)$/.test(kind) ? focus(element, kind) : freeSpot(element);
+  return /^(type|press|choose)$/.test(kind) ? focus(element, kind) : freeSpot(element, isInside);
 }
 
 async function fillInAround(control: HTMLInputElement, kind: string, key: string): Promise<void> {
@@ -90,12 +91,14 @@ function focus(element: Element, kind: string) {
   return spotOn(element);
 }
 
-function freeSpot(element: Element) {
-  const topmost = ({ x, y }: ReturnType<typeof spotOn>) => document.elementFromPoint(x, y);
+const topmost = ({ x, y }: ReturnType<typeof spotOn>) => document.elementFromPoint(x, y);
+/** One listener may serve all that a wide row holds, and do nothing for a click beside it. */
+const isWide = (element: Element) =>
+  !!element.childElementCount && !element.matches("a,button,label,[role]") && topmost(spotOn(element)) === element;
+
+function freeSpot(element: Element, isInside = false) {
   const spots = [0.5, 0.1, 0.9].flatMap((x) => [0.5, 0.1, 0.9].map((y) => spotOn(element, x, y)));
-  // Who clicks on a wide row aims at what is in it: one listener may serve all that it holds.
-  if (topmost(spotOn(element)) === element && !element.matches("a,button,label,[role]"))
-    spots.unshift(...[...element.children].map((child) => spotOn(child)));
+  if (isInside) spots.unshift(...[...element.children].map((child) => spotOn(child)));
   const free = spots.filter((spot) => element.contains(topmost(spot)));
   const inside = (spot: (typeof spots)[0]) => topmost(spot)?.closest("a,button,input,select,textarea") ?? element;
   const covering = topmost(spotOn(element))?.localName ?? "something";
@@ -132,7 +135,7 @@ const KEY_NAMES: Record<string, RegExp> = {
   ArrowRight: /Arrow|\b39\b/,
   ArrowUp: /Arrow|\b38\b/,
 };
-let compare = () => ({ hasChanged: false, codes: [] as string[] });
+let compare = () => ({ hasChanged: false, isWide: false, codes: [] as string[], unsure: [] as string[] });
 /** Whether the action that `watch` was called for had an effect, and the code of what handled it, on its control and around it. */
 export const effect = () => compare();
 
@@ -169,10 +172,13 @@ export async function watch({ kind, path, key = "" }: Omit<Target, "label">): Pr
     unlisten.call(window, "input", hear, true);
     const isEffect = ([one, state]: [Element, string]) =>
       before.has(one) && state !== before.get(one) && first.get(one) === before.get(one);
-    // One that asks for other keys has nothing to do with this one.
+    // One that asks for other keys may have nothing to do with this one.
     const isFor = (code: string) =>
-      isHeard && (!isKey || !/\b(key|code|keyCode|which)\b/.test(code) || !!KEY_NAMES[key]?.test(code));
-    return { hasChanged: drawn.size > restless.size || [...look()].some(isEffect), codes: handlers.filter(isFor) };
+      !isKey || !/\b(key|code|keyCode|which)\b/.test(code) || !!KEY_NAMES[key]?.test(code);
+    const heard = isHeard ? handlers : [];
+    const hasChanged = drawn.size > restless.size || [...look()].some(isEffect);
+    const control = kind === "click" && elementAt(path);
+    return { hasChanged, isWide: !!control && isWide(control), codes: heard.filter(isFor), unsure: heard };
   };
 }
 
