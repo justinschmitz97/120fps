@@ -156,7 +156,8 @@ const nextI18next = (root: string) =>
   );
 
 /** The app has that parent at hand, and its props can be made up like any others. */
-function parentOf(message: string, { file, project, providers }: BundleInput, at?: Location): Provider | undefined {
+function parentOf(message: string, input: BundleInput, at?: Location): Provider | undefined {
+  const { file, project } = input;
   // The hook that finds its context empty usually shares a module with the component that fills it.
   const from = at && contextAt(message, at, project) ? at : undefined;
   const { name = from && "Provider", asking = from && hookAt(from) } = missingParent(message);
@@ -164,7 +165,18 @@ function parentOf(message: string, { file, project, providers }: BundleInput, at
   const own =
     (asking && parentInReach(name, asking, from?.file ?? file, project)) ||
     (name !== "Provider" && exportedParent(name, project));
-  if (!own || providers.some((present) => present.from === own.name)) return;
+  return own ? wrapIn(own, input) : undefined;
+}
+
+type Parent = NonNullable<ReturnType<typeof parentInReach>>;
+
+export function wrapIn(own: Parent, { project, providers }: BundleInput): Provider | undefined {
+  const present = providers.find(({ from }) => from === own.name);
+  if (present) {
+    // One that was added after it may need it, too.
+    const isMissing = isProvider(own.name) && present !== providers[0] && !present.again;
+    return isMissing ? { ...present, again: true } : undefined;
+  }
   const [exported, part] = own.name.split(".");
   const props = (part ? [] : synthesizeProps(own.file, own.name, project).props)
     .filter(([key, value]) => key !== "children" && !librariesOf(value).length)
@@ -178,7 +190,7 @@ function parentOf(message: string, { file, project, providers }: BundleInput, at
   };
 }
 
-function exportedParent(name: string, project: Project) {
+function exportedParent(name: string, project: Project): Parent | undefined {
   // `Aside.Provider = function …` is how Shopify's Hydrogen has it.
   const part = name.replace("Provider", ".Provider");
   const written = `(export\\s+(?:function|const|class)\\s+${name}\\b|export\\s*\\{[^}]*\\b${name}\\b)`;

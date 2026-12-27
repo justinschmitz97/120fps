@@ -164,7 +164,8 @@ export class Loader {
       if (Object.keys(madeUp).length) return { madeUp };
       const own = input.project.framework.parentOf?.(message, input, at);
       // The part asks for its parent first and then for what lies between them.
-      if (own) return { providers: isProvider(own.from) ? [own, ...input.providers] : [...input.providers, own] };
+      const others = input.providers.filter(({ from }) => from !== own?.from);
+      if (own) return { providers: isProvider(own.from) ? [own, ...others] : [...others, own] };
     }
     if (!input.stories) return;
     const reason = `${path.basename(input.stories)} did not render (${error?.message ?? "empty"})`;
