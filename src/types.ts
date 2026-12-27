@@ -78,6 +78,8 @@ export interface Report {
   scene: string;
   domNodes: number;
   metrics: Metric[];
+  /** What the update is; absent when the parent rendered again with the same props. */
+  update?: string;
   scaling?: Scaling;
   findings: Finding[];
   /** Controls that were found, but not measured. */

@@ -16,6 +16,7 @@ const PROJECTS: Record<string, [component: string, slowFunction: string]> = {
   "tanstack-start": ["src/components/Slow.tsx", "src/lib/total.ts"],
   "react-router": ["app/components/Slow.tsx", "app/lib/total.ts"],
   "preact-vite": ["src/components/Slow.tsx", "src/lib/total.ts"],
+  lit: ["src/components/Slow.ts", "src/lib/total.ts"],
   "webpack-react": ["src/components/Slow.tsx", "src/lib/total.ts"],
 };
 

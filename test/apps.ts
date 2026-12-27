@@ -123,14 +123,15 @@ export type Case = [source: string, causes: Cause[], wrong?: (string | Cause)[]]
 /** With budgets so small that every cause counts. */
 export const EVERY_CAUSE = "mount=1,update=1,interaction=1";
 
-async function reportsOfCases(shared: Files, cases: Record<string, Case>, budgets: string) {
-  const extension = "vue" in JSON.parse(String(shared["package.json"])).dependencies ? "vue" : "tsx";
+async function reportsOfCases(shared: Files, cases: Record<string, Case>, budgets: string, place = tempDir) {
+  const { dependencies } = JSON.parse(String(shared["package.json"]));
+  const extension = "vue" in dependencies ? "vue" : "lit" in dependencies ? "ts" : "tsx";
   const files = Object.keys(cases).map((name) => `${name}.${extension}`);
   const sources: Files = {
     ...shared,
     ...Object.fromEntries(files.map((file, index) => [file, Object.values(cases)[index]![0]])),
   };
-  const reports = await measureAll(tempDir(sources), files, 4, "--budget", budgets);
+  const reports = await measureAll(place(sources), files, 4, "--budget", budgets);
   return { reports, sources, extension };
 }
 
@@ -158,8 +159,14 @@ function expectFound(
   expect(problems).toEqual([]);
 }
 
-export async function expectCauses(shared: Files, cases: Record<string, Case>, budgets = EVERY_CAUSE): Promise<void> {
-  expectFound(await reportsOfCases(shared, cases, budgets), cases);
+/** `place`: makes the folder, for a framework whose packages are not at hand everywhere. */
+export async function expectCauses(
+  shared: Files,
+  cases: Record<string, Case>,
+  budgets = EVERY_CAUSE,
+  place = tempDir,
+): Promise<void> {
+  expectFound(await reportsOfCases(shared, cases, budgets, place), cases);
 }
 
 export const describeCauses = (

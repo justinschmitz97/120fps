@@ -1,5 +1,5 @@
 import { report } from "./errors.js";
-import { elementsIn } from "./shadow.js";
+import { animations, elementsIn } from "./shadow.js";
 import { fps, type Any } from "./state.js";
 
 // --- timers: those up to half a second that a step sets, such as a debounced search, are part of its cost ---
@@ -34,7 +34,7 @@ for (const [owner, names] of [
 export const isWaiting = () =>
   hasStarter ||
   pending.size > 0 ||
-  document.getAnimations().some(({ playState }) => playState === "running") ||
+  animations().some(({ playState }) => playState === "running") ||
   elementsIn(document, PLAYING).length > 0;
 performance.now = () => now() + skipped;
 const { now: dateOf } = Date;
@@ -153,9 +153,9 @@ export async function finishAnimations(): Promise<void> {
 }
 
 function endAnimations(): boolean {
-  const running = document
-    .getAnimations()
-    .filter(({ playState, effect }) => playState === "running" && effect?.getComputedTiming().endTime !== Infinity);
+  const running = animations().filter(
+    ({ playState, effect }) => playState === "running" && effect?.getComputedTiming().endTime !== Infinity,
+  );
   for (const animation of running) animation.finish();
   return running.length > 0;
 }

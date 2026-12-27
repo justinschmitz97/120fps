@@ -1,26 +1,12 @@
-import { childrenOf, componentOf, flagsOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
+import { childrenOf, componentOf, flagsOf, nameOf, react, type Fiber } from "./fibers.js";
 import { listElement, longestList, type Overview } from "./lists.js";
+import { looksSame, typeId } from "./same.js";
 import { elementsIn, partsOf } from "./shadow.js";
 import { fps, type Commit, type Rebuilt, type RenderRecord } from "./state.js";
 
 let before: Overview;
 let elementBefore: Element | undefined;
 let deleted: { type: Function; key: string | null; props: object }[] = [];
-
-/** Functions with the same source count as the same: what they closed over shows in what they render, see `showsOther`. */
-function looksSame(a: Fiber, b: Fiber, depth = 0): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== typeof b || !a || !b) return false;
-  if (typeof a === "function") return String(a) === String(b);
-  if (typeof a !== "object" || depth > 4 || a.constructor !== b.constructor) return false;
-  if (a instanceof Node) return false;
-  if (a.$$typeof) return a.type === b.type && a.key === b.key && looksSame(a.props, b.props, depth + 1);
-  if (a instanceof Date) return +a === +b;
-  if (a instanceof Map || a instanceof Set) return a.size === b.size && looksSame([...a], [...(b as typeof a)], depth);
-  const keys = Object.keys(a);
-  if (keys.length > 200 || keys.length !== Object.keys(b).length) return false;
-  return keys.every((key) => looksSame(a[key], b[key], depth + 1));
-}
 
 function hookStateChanged(prev: Fiber, next: Fiber): boolean {
   if (next.tag === 1) return prev.memoizedState !== next.memoizedState;

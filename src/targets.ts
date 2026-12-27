@@ -144,7 +144,7 @@ function expand(target: string): Target[] {
   if (!isPattern) throw doesNotExist(name, exportName);
   const example = exampleFile();
   const endings = ["tsx", "jsx", ...markupEndings()].map((ending) => `.${ending}`);
-  throw new UserError(`No component in ${name}. Looked for ${endings.join(", ")}, and .js with JSX.`, {
+  throw new UserError(`No component in ${name}. Looked for ${endings.join(", ")}, and .js and .ts that hold one.`, {
     fix: example ? `Name a component: ${COMMAND} ${example}` : "Run 120fps where your components are.",
   });
 }

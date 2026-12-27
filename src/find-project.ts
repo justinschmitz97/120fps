@@ -12,7 +12,6 @@ const OTHERS: Record<string, string> = {
   "solid-js": "Solid",
   svelte: "Svelte",
   "@angular/core": "Angular",
-  lit: "Lit",
 };
 
 const VITE_CONFIGS = ["js", "mjs", "ts", "cjs", "mts", "cts"].map((ext) => `vite.config.${ext}`);
@@ -45,6 +44,7 @@ export function findProject(file: string): Project {
   const [, major] = /^\D*(\d+)\./.exec(version) ?? [];
   if (oldest && Number(major) < oldest)
     throw new UserError(`This project has ${name} ${version}. 120fps needs ${name} ${oldest}.`);
+  framework.checkVersion?.(root, dependencies);
   return { root, appRoot: root, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
 }
 
@@ -56,8 +56,14 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
   const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const marked = FRAMEWORKS.find(({ marks }) => marks?.test(source));
+  const isScript = /^[jt]s$/.test(ending);
+  // Beside JSX it is there for its styles.
+  const isAside = (name: string) =>
+    !isScript && !marked && FRAMEWORKS.some(({ marks, packages }) => marks && packages.includes(name));
   const named =
-    importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name)) ??
+    importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name) && !isAside(name)) ??
+    (isScript ? marked?.packages[0] : undefined) ??
     names.find((name) => name in dependencies) ??
     "react";
   // Through an alias, React's imports lead to Preact.

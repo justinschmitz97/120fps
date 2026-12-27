@@ -40,7 +40,8 @@ export function functionNode(bundle: Bundle, { file, line }: Location, name = ""
   const scopes = once(bundle, `functions of ${file}`, () =>
     nodesIn(parse(bundle, file), (node) => isFunction(node) || ts.isClassLike(node)).map((node) => ({
       node,
-      lines: [lineOf(node), lineOf(node, isFunction(node) ? node.parameters.pos : undefined)],
+      // Its decorators come before the line that a stack or a profile names.
+      lines: [lineOf(node), lineOf(node, isFunction(node) ? node.parameters.pos : node.name?.getStart())],
     })),
   );
   const found = scopes.filter(({ lines }) => lines.includes(line)).map(({ node }) => node);
@@ -63,7 +64,7 @@ export function runsAlways(bundle: Bundle, at: Location): boolean {
   return !!call && ts.isCallExpression(call) && EFFECT.test(callee(call)) && call.arguments.length === 1;
 }
 
-const LOOPS = /^(map|filter|forEach|reduce|some|every|find|findIndex|flatMap|from)$/;
+const LOOPS = /^(map|filter|forEach|reduce|some|every|find|findIndex|flatMap|from|repeat)$/;
 
 /** What runs a node again for every item, the innermost first; nobody knows who calls a function with a name. */
 export function loopsAround(node: ts.Node): ts.Node[] {

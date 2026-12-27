@@ -11,19 +11,22 @@ covering it; delete removed behavior from spec.
 | [props](props.md) | `props.ts`, `component.ts`, `program.ts`, `named-values.ts`, `prop-code.ts`, `value-writer.ts`, `put-together.ts`, `sidecar.ts`, `vue-sfc.ts`, `runtime/scenes.ts`, `runtime/values.ts` |
 | [measuring](measuring.md) | `measure.ts`, `load.ts`, `try-scenes.ts`, `failure.ts`, `describe-scene.ts`, `browser.ts`, `launch.ts`, `network.ts`, `progress.ts`, `hang.ts`, `memory.ts`, `versions.ts`, `samples.ts`, `interact.ts`, `interactions.ts`, `runtime/` |
 | [findings](findings.md) | `limits.ts`, `verdict.ts`, `causes.ts`, `diagnose.ts`, `advice.ts`, `heavy-parts.ts`, `own-options.ts`, `renders.ts`, `profile.ts`, `locate.ts`, `syntax.ts`, `checks.ts`, `scaling.ts`, `leaks.ts` |
+| [lit](lit.md) | `frameworks/lit.ts`, `runtime/lit.ts` |
 | [comparing](comparing.md) | `compare.ts`, `old-files.ts`, `renamed.ts`, `changes.ts`, `component-files.ts`, `import-graph.ts`, `git.ts` |
 
 ## limits
 
 - needs: Node ≥ 22.12, installed dependencies, `package.json`
   - `--vs` | no target: git repository with commit
-- supported: React ≥ 16, Preact, Vue 3
-  - refused: Vue 2
+- supported: React ≥ 16, Preact, Vue 3, Lit ≥ 2
+  - refused: Vue 2, `lit-element` without `lit`
   - Yarn Plug'n'Play: only as dev dependency, started by Yarn; tried with
     React, Vue, Vite and Tailwind 4, not with Next.js, Nuxt
-  - skipped: Svelte, Solid, Astro, Angular, Lit components
+  - skipped: Svelte, Solid, Astro, Angular components
   - Vue: no finding for effects that set state
   - Preact: no findings about renders
+  - Lit: no finding for missing keys, effects that set state, inside closed shadow
+    roots
 - browser only, skipped: async server components, server-only code, Node.js code
 - no network, no login: stub `fetch` | session in setup file
 - Umi: no own support; runtime config, like theme, not applied

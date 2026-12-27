@@ -82,7 +82,9 @@ function numbersOf(report: Report): string {
   const { metrics, props } = report;
   const faster = metrics.filter(isFaster);
   const failing = problems(report);
-  const texts = failing.length ? failing : (faster.length ? faster : metrics.slice(0, 1)).map(metricText);
+  const texts = failing.length
+    ? failing
+    : (faster.length ? faster : metrics.slice(0, 1)).map((metric) => metricText(metric, report));
   const left = texts.length - MAX_METRICS;
   return [
     ...texts.slice(0, MAX_METRICS),

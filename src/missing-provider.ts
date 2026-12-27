@@ -97,6 +97,10 @@ function declaredIn(key: string, file: string, project: Project) {
   return { key, file: module ? module.resolvedFileName : file };
 }
 
+/** Lit's, whose field may have more decorators and words in front of its name. */
+const CONSUMED =
+  /@consume\(\{[^}]*?\bcontext:\s*([\w$]+)[^}]*\}\)\s*(?:@\w+\((?:\{[^}]*\})?\)\s*)*(?:(?:public|private|protected|accessor|declare)\s+)*([\w$]+)/g;
+
 /** The context or injection key without a value that this error comes from; `field` is what the code reads from it. */
 export function contextAt(message: string, { file, line }: Location, project: Project) {
   const source = readFileSync(file, "utf8");
@@ -110,6 +114,8 @@ export function contextAt(message: string, { file, line }: Location, project: Pr
     if (field) return subject === variable || failing.includes(`${variable}.${field}`);
     return /\bthrow\b/.test(failing) && new RegExp(`\\b${variable}\\b`).test(`${lines[line - 2]} ${failing}`);
   };
+  const [, consumed] = [...source.matchAll(CONSUMED)].find(([, , name = ""]) => isMissing(name)) ?? [];
+  if (consumed) return { ...declaredIn(consumed, file, project), field };
   const [, ofClass] = /\bcontextType\s*=\s*([\w$]+)/.exec(source) ?? [];
   if (ofClass && /\bthis\.context\b/.test(failing)) return { ...declaredIn(ofClass, file, project), field };
   const reads = lines.map((text) => text.match(CONTEXT_READ));

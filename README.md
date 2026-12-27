@@ -15,7 +15,7 @@ FAIL src/InvoiceTable.tsx
      → Create the Intl.DateTimeFormat at the top level of the module, ...
 ```
 
-React, Preact and Vue, in Vite, Next.js, Nuxt, Astro or webpack. Needs
+React, Preact, Vue and Lit, in Vite, Next.js, Nuxt, Astro or webpack. Needs
 Node ≥ 22.12 and installed dependencies.
 
 ## use
@@ -110,6 +110,16 @@ Vue plugins, here Pinia, in `120fps.setup.ts`:
 import { createPinia } from "pinia";
 
 export const install = (app) => app.use(createPinia());
+```
+
+Contexts of Lit, in `120fps.setup.ts`, and what goes around the element:
+
+```ts
+import { html } from "lit";
+import { themeContext } from "./src/theme";
+
+export const contexts = new Map([[themeContext, { color: "red" }]]);
+export default (content) => html`<div class="dark">${content}</div>`;
 ```
 
 ## exit codes
