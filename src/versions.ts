@@ -35,9 +35,9 @@ export const RENDERS: Omit<Measured, "after" | "before">[] = [
 /** Too little for any change to count, or less than half of what one takes. */
 function isDecided(after: Sample[], before: Sample[]): boolean {
   const least = Math.min(after.length, before.length);
-  if (least < 3 || [...after, ...before].every(({ total }) => total < MIN_CHANGE.doubled)) return least > 2;
+  if (least < 3 || [...after, ...before].every(({ total }) => total < MIN_CHANGE.tiny.ms)) return least > 2;
   const [now, then] = [after, before].map((samples) => summarize(samples).total) as [number, number];
-  return least > 4 && Math.abs(now - then) < Math.max(MIN_CHANGE.doubled, then * MIN_CHANGE.share) / 2;
+  return least > 4 && Math.abs(now - then) < Math.max(MIN_CHANGE.tiny.ms, then * MIN_CHANGE.share) / 2;
 }
 
 /** The component as it is and, when asked to compare, as it was: measured side by side. */

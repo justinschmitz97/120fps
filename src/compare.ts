@@ -11,8 +11,9 @@ export function compareSamples(
   const totals = (samples: Sample[]) => samples.map(({ total }) => total);
   const [now, then] = [totals(after), totals(before)];
   const difference = median(now) - median(then);
-  const isDoubled = Math.max(median(now), median(then)) >= 2 * Math.min(median(now), median(then));
-  const least = isDoubled ? MIN_CHANGE.doubled : MIN_CHANGE.ms;
+  const { tiny, ms } = MIN_CHANGE;
+  const [low = 0, high = 0] = [median(now), median(then)].sort((a, b) => a - b);
+  const least = high >= low * tiny.times ? tiny.ms : ms;
   const isRelevant = Math.abs(difference) >= Math.max(least, median(then) * MIN_CHANGE.share);
   const isReal = Math.abs(separation(now, then)) > threshold || jumped(now, then);
   return { before: median(then), change: isRelevant && isReal ? (difference > 0 ? "slower" : "faster") : "same" };
