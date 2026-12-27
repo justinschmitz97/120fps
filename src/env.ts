@@ -36,12 +36,12 @@ function formsOf(value: string): string[] {
 }
 
 /** Variables whose value is a secret even if it is short or a plain word. */
-const SECRET = /(^|_)(PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)/i;
+const SECRET = /(^|_)((PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN)$)/i;
 
 /** Replacing a common word, a port number or what the variable is called would garble the report. */
 const isSecret = (name: string, value: string) =>
   SECRET.test(name)
-    ? !/^(true|false|test|root|admin)$/i.test(value) && !name.toLowerCase().includes(value.toLowerCase())
+    ? !/^(true|false|test|root|admin|login|plain|none)$/i.test(value) && !name.toLowerCase().includes(value.toLowerCase())
     : value.length >= 6 && !/^([a-z]{1,11}|[\d.]+)$/i.test(value);
 
 const envFolders = new Set<string>();

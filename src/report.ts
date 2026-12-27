@@ -66,6 +66,9 @@ export function describeError(error: unknown): NonNullable<Report["error"]> {
   return { ...known, fix: known.fix ? `${known.fix}\n${whose}` : whose };
 }
 
+/** What an address carries after `?` may let somebody in. */
+const QUERY = /((?:\b(?:https?|wss?):\/\/|(?<![\w.])\/)[^\s"'`<>?#]*)\?[^\s"'`<>#)]*=[^\s"'`<>#)]*/g;
+
 /** Also the beginning that is left of a secret where a text was cut short. */
 function hide(text: string, secrets: string[]): string {
   const left = (cut: string, secret: string) =>
@@ -86,7 +89,7 @@ export function tidy(report: Report, secrets: string[] = []): Report {
     JSON.stringify(report, (key, value) => {
       if (typeof value === "number") return Math.round(value * 10) / 10;
       if (typeof value !== "string") return value;
-      const shown = places.has(value) ? value : hide(value, secrets);
+      const shown = places.has(value) ? value : hide(value, secrets).replace(QUERY, "$1?***");
       const text = stripVTControlCharacters(shown).replace(/(?!\n)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ");
       // A fix can hold a whole setup file to copy.
       const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");
