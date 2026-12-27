@@ -50,13 +50,9 @@ export function followFiles(given: Overlay) {
     name: "120fps:followed-files",
     config: () => ({ resolve: { alias: deletedSheets(overlay) } }),
     configResolved({ plugins }) {
-      for (const one of plugins)
-        for (const name of ["load", "transform"] as const) {
-          const hook = one[name] as unknown;
-          const owner = typeof hook === "function" ? one : hook;
-          const key = typeof hook === "function" ? name : "handler";
-          if (owner) follow(owner, key, seen, overlay);
-        }
+      const all = plugins as Plugin[];
+      // Copies, since a package may give the same object to the build of the new version.
+      for (const [index, one] of all.entries()) all[index] = followed(one, seen, overlay);
     },
     generateBundle() {
       for (const id of this.getModuleIds()) seen.add(path.normalize(pathOf(id)));
@@ -84,9 +80,18 @@ function deletedSheets({ changed, read }: Overlay): Alias[] {
 
 type Hook = (this: object, ...args: unknown[]) => unknown;
 
-function follow(owner: object, key: string, seen: Set<string>, overlay: Overlay): void {
-  const original: Hook = Reflect.get(owner, key);
-  const followed: Hook = function (...args) {
+function followed(plugin: Plugin, seen: Set<string>, overlay: Overlay): Plugin {
+  const copy: Record<string, unknown> = { ...plugin };
+  for (const name of ["load", "transform"]) {
+    const hook = copy[name] as Hook | { handler: Hook } | undefined;
+    if (typeof hook === "function") copy[name] = follow(hook, seen, overlay);
+    else if (hook) copy[name] = { ...hook, handler: follow(hook.handler, seen, overlay) };
+  }
+  return copy as unknown as Plugin;
+}
+
+const follow = (hook: Hook, seen: Set<string>, overlay: Overlay): Hook =>
+  function (...args) {
     const context = new Proxy(this, {
       get(target, name) {
         const value: unknown = Reflect.get(target, name, target);
@@ -95,7 +100,5 @@ function follow(owner: object, key: string, seen: Set<string>, overlay: Overlay)
         return (file: string) => (seen.add(path.normalize(file)), value.call(target, file));
       },
     });
-    return asOf(overlay, () => original.apply(context, args));
+    return asOf(overlay, () => hook.apply(context, args));
   };
-  Reflect.set(owner, key, followed);
-}

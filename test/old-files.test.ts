@@ -108,6 +108,30 @@ describe("the old version gets as it was", { timeout: 600_000 }, () => {
     ).toEqual(["slower", "slower"]);
   });
 
+  it("what a plugin reads, and the new version still gets today's from the same plugin", async () => {
+    const plugin = `import { readFileSync } from "node:fs";
+export default {
+  name: "speed",
+  resolveId: (id) => (id === "virtual:speed" ? "\\0speed" : null),
+  load: (id) => (id === "\\0speed" ? \`export default "\${readFileSync(new URL("../../speed.yml", import.meta.url), "utf8")}"\` : null),
+};
+`;
+    const card = reads("speed", '// @ts-expect-error\nimport speed from "virtual:speed";');
+    const root = tempDir({
+      ...react(),
+      ...installed("speed-plugin", plugin),
+      "vite.config.js": 'import speed from "speed-plugin";\nexport default { plugins: [speed] };\n',
+      ...{ "speed.yml": "fast", "First.tsx": card, "Second.tsx": card },
+    });
+    commitAll(root);
+    write(root, { "speed.yml": "slow" });
+    const { reports, output } = await measure(root, "First.tsx", "Second.tsx", "--vs", "HEAD");
+    expect(
+      reports.map(({ metrics }) => metrics[0]!.change),
+      output,
+    ).toEqual(["slower", "slower"]);
+  });
+
   it("or says which file it could only take as it is now", async () => {
     const card = 'import dot from "./dot.png";\nexport default () => <img src={dot} />;\n';
     // Git LFS keeps only this in the commit.
