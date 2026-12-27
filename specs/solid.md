@@ -7,18 +7,17 @@
 - compiler: project's own plugin; none in its Vite config: `vite-plugin-solid`
   (1) | `@solidjs/vite-plugin` (2) from project, `@solidjs/start` or
   `@astrojs/solid-js`; none there: `error`, install command
-- file of a project with several frameworks: first import of one, else
-  `jsxImportSource` of nearest tsconfig or one it references
 - `src/app.tsx`: layout of the pages in `routes/`
 
 ## measuring
 
 - component made once per mount, whatever its outermost part shows later; each
   prop is a getter behind a signal
-- update: every prop with data changes in 1 step, label `update (changed data)`
+- update: data changes in 1 step (`batch` in Solid 1), label
+  `update (changed data)`
   - lists: new array, copy of first item; plain objects: copy
-  - text, numbers: same value, announced as another one, so all that reads it
-    runs again
+  - text, numbers beside them stay; without any list or object: same value,
+    announced as another one
   - not data: functions, elements, booleans, class instances
   - no prop with data, story with `render`, sidecar component: no update metric
 - after each step: `flush()` of Solid 2, so its effects count
@@ -32,7 +31,8 @@
 
 ## providers
 
-- setup file, app's shell and stories as in React
+- setup file, app's shell and stories as in React; shell made inside `render`,
+  with the component in a getter
 - known: `@solidjs/router`, `@solidjs/meta`, `@tanstack/solid-query`
 - Solid 2 names no context in its error: library whose import is used on that
   line
@@ -53,8 +53,11 @@
 - kinds: `createMemo`, `createComputed`, `createProjection`, `createSelector` →
   memo; `createEffect`, `createRenderEffect`, `createTrackedEffect`, `onMount`,
   `onSettled` → effect
-- advice: `createMemo` for updates and steps; for mount do less, since a memo
-  takes as long the first time; `onCleanup`, `lazy`; never to avoid a render
+- advice: `createMemo` for steps, and for an update if its result is needed in a
+  loop or by the same call twice, also through callers; else and for mount do
+  less, since a memo takes as long; `onCleanup`, `lazy`; never to avoid a render
+- time in `@solidjs/signals` below a function that reads: counts for that
+  function; Solid 1: not, setting a store draws in the same file
 - function that somebody wrote on the line before JSX: not part of the JSX
 
 ## limits

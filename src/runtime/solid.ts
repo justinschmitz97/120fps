@@ -66,8 +66,12 @@ export async function start(harness: SolidHarness): Promise<void> {
     const set = (key: string, value: unknown) => signals[key]?.[1]({ value });
     const valueOf = (key: string) => solid.untrack(signals[key]![0]).value;
     const data = Object.keys(props).filter((key) => isData(props[key]));
-    // The same text is announced as if it were another one, so all that depends on it runs.
-    change = data.length ? () => data.forEach((key) => set(key, changed(valueOf(key)))) : undefined;
+    const lists = data.filter((key) => typeof props[key] === "object");
+    // A signal says nothing about a text that stays the same. Only where there is nothing else, it stands for a new one.
+    const changing = lists.length ? lists : data;
+    const setAll = () => changing.forEach((key) => set(key, changed(valueOf(key))));
+    // Without it, Solid 1 runs what reads several of them once for each.
+    change = changing.length ? () => (solid.batch ? solid.batch(setAll) : setAll()) : undefined;
     const getters = Object.entries<Any>(signals).map(([key, [read]]) => [
       key,
       { enumerable: true, configurable: true, get: () => read().value },

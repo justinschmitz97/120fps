@@ -6,14 +6,20 @@ import { posix, RUNTIME, source, sourceFiles } from "../files.js";
 import { contextAt } from "../missing-provider.js";
 import { addKnownProvider } from "../providers.js";
 import { importPackage, installing, packageDirectory, readPackage } from "../packages.js";
-import { isItem, isList, lineOf, nodesIn, parse } from "../syntax.js";
+import { callee, isItem, isList, lineOf, loopsAround, nodesIn, parse } from "../syntax.js";
 import { UserError, type Bundle, type BundleInput, type Location, type Project } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { SOLID } from "./facts.js";
 import type { Framework } from "./index.js";
-import { react, wrapIn } from "./react.js";
+import { react, shellOf, wrapIn } from "./react.js";
 
 const MEMO = "createMemo";
+/** Made anew for each view, and inside of render, as all that belongs to it. */
+const SHELL = {
+  wrap: "(node) => () => <AppShell>{node()}</AppShell>",
+  props: "props",
+  children: "{props.children}",
+};
 
 /** They take routes and not the component as children, so the page has one of its own. */
 const ROUTERS = ["Router", "HashRouter", "MemoryRouter", "StaticRouter"];
@@ -72,7 +78,7 @@ const h = elementsWith(solid.createComponent);`,
   },
   shell(file, project) {
     const present = new Set([...file.present, ...ROUTERS]);
-    const code = react.shell?.({ ...file, present }, project);
+    const code = shellOf({ ...file, present }, SHELL);
     for (const name of present) if (!ROUTERS.includes(name)) file.present.add(name);
     return code;
   },
@@ -85,6 +91,8 @@ const h = elementsWith(solid.createComponent);`,
     // Which of several loops is the long one, the code does not tell.
     return row && !another ? { at: { file: row.getSourceFile().fileName, line: lineOf(row) } } : undefined;
   },
+  // Not the stores of Solid 1: setting one draws the page at once, from the same file.
+  reads: /[\\/]@solidjs[\\/]signals[\\/]/,
   kinds: [
     [/^create(Memo|Computed|Projection|Selector)$/, "memo"],
     [/^(create(Render|Tracked)?Effect|onMount|onSettled)$/, "effect"],
@@ -98,14 +106,18 @@ const h = elementsWith(solid.createComponent);`,
     const line = /^(get [\w$]+|children)?$/.test(name) && lineInJsx(bundle, at);
     if (line) return { name: `${JSX} ${base}`, at: { ...at, line } };
   },
-  advise(_, { name, hook }, metric) {
+  advise({ bundle }, hot, metric) {
+    const { name, hook } = hot;
     const isMount = metric === "mount";
     if (hook === "memo")
-      return `It is in a ${MEMO} already, which runs again for each change of what it reads: do less in it, or keep the slow part in a memo of its own that reads only what it needs.`;
+      return `It is in a ${MEMO} already, which runs again for each change of what it reads: do less in it, or, if it reads more than its slow part needs, keep that part in a memo of its own.`;
     if (hook === "effect" && !isMount)
       return "It runs again for each change of what it reads: do less in it, or have it read only what it needs.";
     if (name.startsWith(ROW))
       return "It runs for every row that is new: do less for each, prepare the values where the data is loaded, or show fewer rows at once.";
+    // Everything that its data is for runs once already, with a memo or without.
+    if (!hook && metric === "update" && !isShared(bundle, hot))
+      return `Do less here, or give it less to work on: it runs once when the data changes, and a ${MEMO} would do that, too. One only helps if several places or rows show the same result, or against changes of other data.`;
     if (name.startsWith(JSX) && !isMount)
       return `Compute this in a ${MEMO}, for a list one for all rows: JSX does it again for each change of what it reads, and at every place that shows it.`;
     // Nothing calls a component again, so there is no result to keep.
@@ -129,6 +141,25 @@ const h = elementsWith(solid.createComponent);`,
       `Call ${name} in a ${MEMO}, for a list in one for all rows: it keeps the result until something changes that it read.`,
   },
 };
+
+/** Whether an update needs its result more than once: for each row, or by the same call in another place. */
+function isShared(bundle: Bundle, { name, at }: { name: string; at?: Location }, seen = [name]): boolean {
+  const trees = bundle.files.filter((file) => /\.[jt]sx?$/.test(file)).map((file) => parse(bundle, file));
+  const calls = trees.flatMap((tree) => nodesIn(tree, ts.isCallExpression)).filter((one) => callee(one) === name);
+  const isHere = (node: ts.Node) => node.getSourceFile().fileName === at?.file && isAround(node, at.line);
+  const inJsx = trees.flatMap((tree) => nodesIn(tree, ts.isJsxExpression)).filter(isHere);
+  const spots: ts.Node[] = calls.length ? calls : inJsx;
+  if (new Set(calls.map((one) => one.getText())).size < calls.length) return true;
+  if (spots.some((one) => loopsAround(one).length > 0)) return true;
+  // The function that calls it may be the one that is called more often.
+  const callers = spots.flatMap((one) =>
+    nameOf(ts.findAncestor(one, (node) => ts.isFunctionLike(node) && !!nameOf(node))),
+  );
+  return callers.some((one) => !!one && !seen.includes(one) && isShared(bundle, { name: one }, [...seen, one]));
+}
+
+const nameOf = (owner: ts.Node | undefined) =>
+  owner && (ts.isVariableDeclaration(owner.parent) ? owner.parent : (owner as ts.FunctionDeclaration)).name?.getText();
 
 /** The packages that the code on this line takes something from. */
 function librariesAt({ file, line }: Location): string[] {
@@ -184,9 +215,7 @@ function lineInJsx(bundle: Bundle, { file, line }: Location): number | undefined
 function componentOf(element: ts.JsxOpeningLikeElement): string[] {
   const isHolder = (node: ts.Node) => ts.isFunctionLike(node) || (ts.isJsxElement(node) && node !== element.parent);
   const owner = ts.findAncestor(element, isHolder);
-  if (!owner || !ts.isFunctionLike(owner)) return [];
-  const { name } = ts.isVariableDeclaration(owner.parent) ? owner.parent : owner;
-  return name ? [name.getText()] : [];
+  return [owner && ts.isFunctionLike(owner) && nameOf(owner)].flatMap((name) => name || []);
 }
 
 /** The function for the rows of a list whose tag is on this line. */

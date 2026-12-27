@@ -203,6 +203,115 @@ export default function People() {
     });
   });
 
+  it("changes all data at once in an update, and no text that stays the same", { timeout: 300_000 }, async () => {
+    const root = project({
+      "Both.tsx": `import { createMemo } from "solid-js";
+export default function Both(props: { rows: string[]; filter: { min: number } }) {
+  let [alone, together] = [0, 0];
+  const one = createMemo(() => props.rows.length + ++alone);
+  const two = createMemo(() => {
+    const sum = one() + props.filter.min + props.rows.length;
+    if (++together > alone) throw new Error("ran once for each prop");
+    return sum;
+  });
+  return <p>{two()}</p>;
+}
+`,
+      "Same.tsx": `import { createMemo } from "solid-js";
+export default function Same(props: { query: string; page: number; rows: string[] }) {
+  let count = 0;
+  const found = createMemo(() => {
+    if (++count > 1) throw new Error("ran for nothing");
+    return props.query + props.page;
+  });
+  return <p>{found()} {props.rows.length}</p>;
+}
+`,
+    });
+    const { reports, said } = await names(root, "Both.tsx", "Same.tsx");
+    expect(said).toEqual({ "Both.tsx": ["Both.tsx pass"], "Same.tsx": ["Same.tsx pass"] });
+    expect(reports.map(({ metrics }) => metrics.map(({ name }) => name))).toEqual(
+      reports.map(() => ["mount", "update"]),
+    );
+  });
+
+  it("says to use a memo in an update only where the result is needed twice", { timeout: 300_000 }, async () => {
+    const late = (body: string) => `import { For } from "solid-js";
+import { work } from "./work";
+export default function Late(props: { rows: string[] }) {
+  let isLate = false;
+  const total = (rows: string[]) => (isLate ? work(rows.length) : rows.length);
+  setTimeout(() => (isLate = true));
+  return ${body};
+}
+`;
+    const root = project({
+      "work.ts": WORK.replace("1e6", "3e6"),
+      "Once.tsx": late("<p>{total(props.rows)}</p>"),
+      "Twice.tsx": late("<p><b>{total(props.rows)}</b> <i>{total(props.rows)}</i></p>"),
+    });
+    const { reports, output } = await measure(root, "Once.tsx", "Twice.tsx", "--budget", "update=1");
+    const fixes = Object.fromEntries(reports.map(({ file, findings }) => [file, findings[0]?.fix]));
+    expect(fixes, output).toEqual({
+      "Once.tsx": expect.stringMatching(/^Do less here, or give it less to work on/),
+      "Twice.tsx": expect.stringMatching(/^Call \w+ in a createMemo/),
+    });
+  });
+
+  it("counts reading a store for the function that reads it", { timeout: 300_000 }, async (test) => {
+    test.skip(version === 1, "Solid 1 reads and draws in the same file");
+    const root = project({
+      "Total.tsx": `import { createStore } from "solid-js";
+const [state] = createStore({ rows: Array.from({ length: 2000 }, (_, id) => ({ price: id % 7 })) });
+function total() {
+  let sum = 0;
+  for (let round = 0; round < 60; round++) for (let index = 0; index < 2000; index++) sum += state.rows[index]!.price;
+  return sum;
+}
+export default function Total(props: { rows: string[] }) {
+  return <p>{total() + props.rows.length}</p>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Total.tsx");
+    const [{ metrics, findings } = { metrics: [], findings: [] }] = reports;
+    const slowest = Math.max(...metrics.map(({ total }) => total));
+    expect(findings[0]?.title, output).toMatch(/^total is slow/);
+    expect(findings[0]!.ms / slowest, output).toBeGreaterThan(0.75);
+  });
+
+  it("puts the providers of the app's entry around it", { timeout: 300_000 }, async () => {
+    const root = project({
+      "index.html": '<div id="root"></div><script type="module" src="/src/main.tsx"></script>',
+      "src/cart.tsx": `import { createContext, createSignal, useContext, type ParentProps } from "solid-js";
+export const CartContext = createContext<{ items: string[] }>();
+const Theme = createContext<() => string>();
+export function ThemeProvider(props: ParentProps) { const [color] = createSignal("red"); return <${provider("Theme")} value={color}>{props.children}</${provider("Theme")}>; }
+export const useTheme = () => useContext(Theme)!;
+`,
+      "src/App.tsx": "export default () => <p>App</p>;\n",
+      "src/main.tsx": `import { render } from "${version === 1 ? "solid-js/web" : jsx}";
+import App from "./App";
+import { CartContext, ThemeProvider } from "./cart";
+const cart = { items: ["Pen", "Cup"] };
+render(() => <ThemeProvider><${provider("CartContext")} value={cart}><App /></${provider("CartContext")}></ThemeProvider>, document.getElementById("root")!);
+`,
+      "src/List.tsx": `import { createSignal, For, useContext } from "solid-js";
+import { CartContext, useTheme } from "./cart";
+export default function List(props: { title: string }) {
+  const [on, setOn] = createSignal(false);
+  const [cart, color] = [useContext(CartContext)!, useTheme()];
+  return <section style={{ color: color() }}><h2>{props.title}</h2><ul><For each={cart.items}>{(item) => <li>{item}</li>}</For></ul><button onClick={() => setOn(!on())}>{on() ? "On" : "Off"}</button></section>;
+}
+`,
+    });
+    const { reports, said } = await names(root, "src/List.tsx");
+    expect(said).toEqual({ "src/List.tsx": ["src/List.tsx pass", "Wrapped in providers from src/main.tsx."] });
+    expect(reports.map(({ domNodes, metrics }) => [domNodes, ...metrics.map(({ name }) => name)])).toEqual([
+      [6, "mount", "update", 'click "Off"', 'click "Off" → click "On"'],
+    ]);
+  });
+
   it("makes up the props that Solid's types ask for", { timeout: 300_000 }, async () => {
     const root = project({
       "Card.tsx": `import type { Component, Accessor, ParentProps } from "solid-js";
@@ -541,10 +650,23 @@ export default function Panel(props: { title: string; footer: JSX.Element }) {
     write(root, {
       "react/tsconfig.json": JSON.stringify({ compilerOptions: { jsx: "react-jsx" } }),
       "react/Hooked.tsx": `import { useState } from "react";\nexport default () => <p>{useState(1)[0]}</p>;\n`,
+      "react/Bridge.tsx": `import { createSignal } from "solid-js";
+import { useState } from "react";
+export default () => <p>{useState(1)[0]} {typeof createSignal}</p>;
+`,
+      // A project in JavaScript has no tsconfig.
+      "react/old/jsconfig.json": JSON.stringify({ compilerOptions }),
+      "react/old/Card.jsx": `export default () => <p class="card">Card</p>;\n`,
     });
-    const { reports, output } = await measure(root, "Plain.tsx", "react/Hooked.tsx");
+    const files = ["Plain.tsx", "react/Hooked.tsx", "react/Bridge.tsx", "react/old/Card.jsx"];
+    const { reports, output } = await measure(root, ...files);
     const said = Object.fromEntries(reports.map(({ file, verdict, update }) => [file, `${verdict}, ${update}`]));
-    expect(said, output).toEqual({ "Plain.tsx": "pass, changed data", "react/Hooked.tsx": "pass, undefined" });
+    expect(said, output).toEqual({
+      "Plain.tsx": "pass, changed data",
+      "react/Hooked.tsx": "pass, undefined",
+      "react/Bridge.tsx": "pass, undefined",
+      "react/old/Card.jsx": "pass, changed data",
+    });
   });
 
   it("finds what became slower since a commit, and only that", { timeout: 300_000 }, async () => {
