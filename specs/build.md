@@ -307,6 +307,8 @@
   with `FILL_IN` where value is unknown
   - `useLoaderData`: setup with a router whose loader returns real data
 - error thrown by the setup file: says so
+- error in a file that imports `*.macro` | `*/macro`, project's Babel plugins
+  not run: names the macro
 - nothing shows
   - `<NuxtPage>`, `<RouterView>`, `<Outlet>`: `skip`, names a page to measure
   - `<Navigate>`, `redirect()`, `navigate()`, `router.push()`: `skip`, names

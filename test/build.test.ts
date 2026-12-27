@@ -653,6 +653,17 @@ import css from "data-text:./card.css";`,
         expect.stringMatching(/ at syntax\/Card\.jsx:1 → /),
         "Built without babel.plugins of package.json.",
       ],
+      macro: [
+        {
+          ...react({ "node.macro": "*" }, { babel: { plugins: ["macros"] } }),
+          "node_modules/node.macro/package.json": "{}",
+          "node_modules/node.macro/index.js": `module.exports = () => { throw new Error("no node version"); };`,
+          "Card.jsx": `import version from "node.macro";\nexport default () => <p>{version()}</p>;\n`,
+        },
+        "error",
+        expect.stringContaining('→ "node.macro" is a Babel macro'),
+        "Built without babel.plugins of package.json.",
+      ],
       ownReactDom: [
         {
           "package.json": "{}",

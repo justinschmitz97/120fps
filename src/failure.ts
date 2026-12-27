@@ -74,10 +74,20 @@ export function explainFailure(attempt: Attempt, emptyInApp?: NothingToMeasure):
     : importError(error.message, input, at);
   if (missing) return missing;
   const isOfSetup = at && input.setup && path.resolve(at.file) === path.resolve(input.setup);
+  const macro = unrunMacro(attempt);
   const fix = isOfSetup
     ? `${path.basename(at.file)} itself throws this: fix line ${at.line} there.`
-    : (explainError(error.message, input, at) ?? adviseProps(attempt, error.message));
+    : macro
+      ? `"${macro}" is a Babel macro, and this build runs no Babel plugins of the project. Write out what it makes, or measure a component without it.`
+      : (explainError(error.message, input, at) ?? adviseProps(attempt, error.message));
   return new UserError(error.message, { kind: "render", at, fix });
+}
+
+/** A macro is nothing without Babel, which the bundle notes say did not run. */
+function unrunMacro({ input, stage, at }: Attempt): string | undefined {
+  if (!stage.bundle.notes.some((note) => /^Built without (babel\.)?plugins/.test(note))) return;
+  const sources = [at?.file, input.file].map((file) => (file && contentOf(file)) || "");
+  return captured(sources.join("\n"), /from\s+["']([^"']+[./]macro)["']/g)[0];
 }
 
 const madeUpNames = ({ made }: Pick<Attempt, "made">) => made.props.slice(0, 6).map(([name]) => name);
