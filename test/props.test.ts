@@ -72,6 +72,21 @@ describe("--init writes props that make the component show something", () => {
       "export default function Subject<T extends { id: number; name: string }>(props: { rows: T[] }) { return null; }",
       rows,
     ],
+    Bracket: [
+      "a value to props whose defaults hold brackets",
+      component("{ mark?: string; name: string }", '{ mark = "(", name }'),
+      { name: text },
+    ],
+    Snippets: [
+      "an object of the project that only shares the name of Svelte's",
+      `interface Snippet { id: string; code: string }\n${component("{ snippet: Snippet }")}`,
+      { snippet: { id: "id-0", code: text } },
+    ],
+    Shared: [
+      "values to types that a file with markup exports",
+      `import type { RowProps } from "./Row.vue";\n${component("RowProps")}`,
+      rows,
+    ],
     Typed: ["Vue's typed defineProps", vue("defineProps<{ rows: { id: number; name: string }[] }>();"), rows],
     Runtime: [
       "Vue's runtime defineProps",
@@ -135,6 +150,7 @@ function Home(props: { title: string }) { return null; }`;
       "Elements.tsx": `import type { ComponentType, ReactNode } from "react";\n${component(
         "{ trigger: JSX.Element; other: React.ReactElement; children: ReactNode; icon: ComponentType<{ className?: string }> }",
       )}`,
+      "Row.vue": `<script lang="ts">\nexport interface RowProps { rows: { id: number; name: string }[] }\n</script>\n<template><p /></template>`,
       "Callbacks.tsx": component(
         "{ onSave: () => void; getLabel: (id: number) => string; isVisible: (row: string) => boolean; load: () => Promise<string[]>; when: Date }",
       ),

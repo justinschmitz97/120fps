@@ -77,7 +77,8 @@ export function describeLargeDom(
   const isLongOne = ({ text }: { text: string }) => attributesOf(text).every((name) => props.includes(name));
   const [item, another] = found.length > 1 ? found.filter(isLongOne) : found;
   const outermost = isList && !isLarge ? { at: findOutermost(bundle, measured?.at) } : undefined;
-  const parts = [another ? undefined : item, owner, findUse(bundle, page), outermost, measured];
+  const row = isList ? bundle.framework.findRow?.(bundle, page.tag) : undefined;
+  const parts = [another ? undefined : item, owner, findUse(bundle, page), row, outermost, measured];
   const at = parts.find((part) => part?.at)?.at;
   const isHidden = isList && isClosed;
   // No library virtualizes elements that the project writes itself.

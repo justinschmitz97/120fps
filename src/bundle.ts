@@ -17,6 +17,7 @@ import { noteProgress } from "./progress.js";
 import { setupName } from "./project.js";
 import { sheetsOnce } from "./sheets.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
+import { whileBuilding } from "./stale.js";
 import {
   NothingToMeasure,
   UserError,
@@ -119,7 +120,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
 }
 
 async function runBuild(vite: Vite, config: InlineConfig, plugins: Plugin[] = [], project: Project, notes: string[]) {
-  const run = async () => ([await vite.build(config)].flat() as [Rollup.RollupOutput])[0].output;
+  const run = async () => ([await whileBuilding(() => vite.build(config))].flat() as [Rollup.RollupOutput])[0].output;
   return run().catch((error) => {
     const { plugin, hook } = error.errors?.[0] ?? error;
     const index = plugins.findIndex(({ name }) => name === plugin);
