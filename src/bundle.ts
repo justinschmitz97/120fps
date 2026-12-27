@@ -5,10 +5,10 @@ import { findDocumentAttributes } from "./document.js";
 import { environment } from "./env.js";
 import { contentOf, pathOf, posix } from "./files.js";
 import { findGlobalImports } from "./global-styles.js";
-import { keepFiles } from "./guard.js";
+import { keepFiles, queue } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
-import { buildOld } from "./old-build.js";
+import { buildOld, ignoredFiles } from "./old-build.js";
 import { assemble } from "./output.js";
 import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
@@ -34,8 +34,14 @@ export const bundle = (input: BundleInput, notes: string[] = []) =>
     throw failure;
   });
 
+/** All others may keep what they made of a file by its name, like Vue's: then the old and the new version would mix. */
+const KEEPS_NOTHING = /^(vite:react|vite-tsconfig-paths)/;
+const oneByOne = queue();
+
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const { project, overlay } = input;
+  // Before anything of them is read.
+  const ignored = overlay && ignoredFiles(project.workspace);
   keepFiles(project.workspace);
   // Vite goes by it, too, and the shell may have another one.
   process.env.NODE_ENV = "production";
@@ -58,6 +64,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const ownPlugins = tailwind ? given?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : given;
   const reachable: Reachable = new Map();
   const { frame = findDocumentAttributes(project, notes, input.file) } = input;
+  const forVue = await vuePlugins(input, ownPlugins);
   const config: InlineConfig = {
     ...vite.mergeConfig(defaults(input, env), ownConfig),
     ...fixedConfig(project),
@@ -73,7 +80,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       await reactCompiler(project, notes, compiling),
       ownPlugins,
       tailwind,
-      await vuePlugins(input, ownPlugins),
+      forVue,
       jsonAsCode,
       { name: "120fps:unread-files", enforce: "post" as const, transform: refuseUnread },
       "nuxt" in project.dependencies && nuxtPlugins(project),
@@ -82,8 +89,10 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const noted = notes.length;
   try {
     // Files load side by side, so what is noted about them comes in another order each time.
-    const setting = { vite: vite.version, own, styles, env, frame };
-    const run = () => runBuild(vite, config, ownPlugins, project, notes);
+    const setting = { vite: vite.version, own, styles, env, frame, ignored };
+    const mayMix = [...(ownPlugins ?? []), ...forVue].some(({ name }) => !KEEPS_NOTHING.test(name));
+    const start = () => runBuild(vite, config, ownPlugins, project, notes);
+    const run = () => (mayMix ? oneByOne(start) : start());
     const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
     const output = await building.finally(() => notes.push(...notes.splice(noted).sort()));
     const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");

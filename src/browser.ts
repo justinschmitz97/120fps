@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page } from "playwright-core";
+import { queue } from "./guard.js";
 import { launch } from "./launch.js";
 import { HANG_MS, PAGE_BYTES } from "./limits.js";
 import { locateStack } from "./locate.js";
@@ -66,7 +67,7 @@ export class Device {
   /** Why the last page is gone; what was cut off by it only says that it is. */
   failure?: UserError;
   private pages = 0;
-  private before: Promise<unknown> = Promise.resolve();
+  private readonly oneByOne = queue();
   /** The first runs are slower, since nothing is compiled yet. Pages can load meanwhile. */
   isWarm!: Promise<boolean>;
 
@@ -95,10 +96,8 @@ export class Device {
 
   /** A browser that died takes the others down, and one that opened pages for some twenty files has grown. */
   newContext(options: BrowserContextOptions): Promise<BrowserContext> {
-    // One after another, or two would replace the browser at once.
-    const context = this.before.then(() => this.createContext(options));
-    this.before = context.catch(() => {});
-    return context;
+    // Two at once would both replace the browser.
+    return this.oneByOne(() => this.createContext(options));
   }
 
   private async createContext(options: BrowserContextOptions): Promise<BrowserContext> {

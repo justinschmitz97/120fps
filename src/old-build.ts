@@ -1,9 +1,10 @@
-import fs, { readdirSync, readFileSync, statSync } from "node:fs";
+import fs, { readdirSync, readFileSync, statSync, type Stats } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Rollup } from "vite";
 import { filesIn, foldersUpTo, packageOf, pathOf } from "./files.js";
+import { git } from "./git.js";
 import type { Reachable } from "./harness.js";
 import { hashOf, Kept } from "./kept.js";
 import { VERSION } from "./report.js";
@@ -25,7 +26,7 @@ interface Built {
 
 type OldInput = BundleInput & { overlay: Overlay };
 /** What the build made of the project's config. */
-type Setting = object & { own: OwnConfig };
+type Setting = object & { own: OwnConfig; ignored?: string[] };
 
 const builds = new Kept<Built>("old-builds", 200 * 2 ** 20);
 
@@ -38,7 +39,7 @@ export async function buildOld(
   build: () => Promise<Output>,
 ): Promise<Output> {
   const { overlay } = input;
-  const key = keyOf(input, setting);
+  const key = setting.ignored && keyOf(input, setting);
   const kept = key && builds.get(key);
   if (kept && isCurrent(kept, overlay)) {
     for (const [id, origin] of kept.reachable) reachable.set(id, origin);
@@ -57,6 +58,32 @@ export async function buildOld(
   return output;
 }
 
+const MAX_IGNORED = 2000;
+/** No build reads them, or the package manager notes what is in them. */
+const UNREAD = /^(node_modules|\.next|\.turbo|\.output|coverage)$/;
+
+/** The state of all files that Git says nothing about, like `.nuxt`. None if that takes too long to find out. */
+export function ignoredFiles(folder: string): string[] | undefined {
+  const files: string[] = [];
+  const visit = (file: string) => {
+    if (UNREAD.test(path.basename(file)) || files.length > MAX_IGNORED) return;
+    const stat = statSync(file, { throwIfNoEntry: false });
+    // Folders count as well, since a link may lead back up.
+    files.push(`${file} ${stat?.isFile() ? stampOf(stat) : ""}`);
+    if (stat?.isDirectory()) for (const name of readdirSync(file)) visit(path.join(file, name));
+  };
+  try {
+    const listing = ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"];
+    for (const name of git("-C", folder, ...listing).split("\0")) if (name) visit(path.join(folder, name));
+  } catch {
+    // Something in there may not be read.
+    return;
+  }
+  return files.length > MAX_IGNORED ? undefined : files;
+}
+
+const stampOf = ({ size, ctimeMs }: Stats) => `${size} ${ctimeMs}`;
+
 const isCurrent = ({ modules, others }: Built, overlay: Overlay) =>
   overlay.changed.every((file) => modules.has(file) || others.has(file)) &&
   [...modules].every(([file, state]) => moduleState(file, overlay) === state) &&
@@ -71,8 +98,7 @@ function moduleState(file: string, overlay: Overlay): string {
 function stateOf(file: string): string {
   try {
     if (!packageOf(file)) return hashOf(readFileSync(file));
-    const { size, ctimeMs } = statSync(file);
-    return `${size} ${ctimeMs}`;
+    return stampOf(statSync(file));
   } catch {
     return "none";
   }
