@@ -9,7 +9,7 @@ import { createProgram } from "./program.js";
 import { syntaxError } from "./syntax.js";
 import { PropCode, SKIPPED } from "./prop-code.js";
 import { UserError, type Overlay, type Project } from "./types.js";
-import { isFromPackage, isOptional, listsIn, OPEN, rangeName, ValueWriter } from "./value-writer.js";
+import { isFromPackage, isOptional, listsIn, OPEN, rangeName, TEXT_ELEMENT, ValueWriter } from "./value-writer.js";
 
 export interface Synthesized {
   exportName: string;
@@ -57,7 +57,15 @@ export function synthesizeProps(
   const propCode = new PropCode(type, code);
   const values = new ValueWriter(checker, path.dirname(file), propCode, () => loaderData(file, project));
   const writer = new SceneWriter(checker, propCode, values, known);
-  return { exportName: declared?.exportName ?? name, parts, ...writer.scenes(propsType(type, checker)) };
+  return { exportName: declared?.exportName ?? name, parts, ...writer.scenes(propsType(type, checker), isForAnyTag(type)) };
+}
+
+/** `<T extends ValidComponent = "p">(props: …<T>)`: what the tag adds to the props stays open in Solid's types. */
+function isForAnyTag(component: ts.Type): boolean {
+  const [tag] = component.getCallSignatures()[0]?.getTypeParameters() ?? [];
+  const byDefault = tag?.getDefault();
+  const isVoid = byDefault?.isStringLiteral() && /^(input|img|hr|br)$/.test(byDefault.value);
+  return tag?.getConstraint()?.aliasSymbol?.name === "ValidComponent" && !isVoid;
 }
 
 function propsType(component: ts.Type, checker: ts.TypeChecker): ts.Type | undefined {
@@ -81,7 +89,7 @@ class SceneWriter {
     private readonly known?: string[],
   ) {}
 
-  scenes(props?: ts.Type): Omit<Synthesized, "exportName"> {
+  scenes(props?: ts.Type, isForAnyTag?: boolean): Omit<Synthesized, "exportName"> {
     // Every member of a union is a complete set of props; the one with the most lists shows the most.
     const members = props?.isUnion() ? props.types : props ? [props] : [];
     const [best, ...others] = members
@@ -94,6 +102,7 @@ class SceneWriter {
     );
     const read = this.code.readNames().filter((name) => !typed.has(name));
     const full = [...(best?.full ?? []), ...read.map((name): Given => [name, this.values.untyped(name)])];
+    if (isForAnyTag && !typed.has("children")) full.push(["children", TEXT_ELEMENT]);
     const variants = best?.variants ?? [];
     const scenes = [scene("default", full)];
     if (best && best.required.length < full.length) scenes.push(scene("required props only", best.required));
