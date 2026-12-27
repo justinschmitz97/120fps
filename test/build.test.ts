@@ -188,6 +188,28 @@ export default (phase, { defaultConfig }) => ({
         "pass",
         "Built without routes, which failed: needs PHP",
       ],
+      foreignPlugins: [
+        {
+          "package.json": manifest({ react: "*" }, { type: "module" }),
+          ...installed("vite-plugin-sentry", `throw new Error("loaded for nothing");`),
+          ...installed("electron-kit", "export const defineConfig = (given) => given;"),
+          "vite.config.js": `import sentry, { upload as send } from "vite-plugin-sentry";
+import { defineConfig } from "electron-kit";
+export default defineConfig({ plugins: [sentry(), send()], define: { SEEN: '"config"' } });`,
+          "src/Card.jsx": card("SEEN", "config"),
+        },
+        "pass",
+      ],
+      foreignSettings: [
+        {
+          "package.json": manifest({ react: "*" }, { type: "module" }),
+          ...installed("vite-plugin-pwa", "export const pwa = () => ({ options: { scope: '\"/app\"' } });"),
+          "vite.config.js": `import { pwa } from "vite-plugin-pwa";
+export default { define: { SCOPE: pwa().options.scope } };`,
+          "src/Card.jsx": card("SCOPE", "/app"),
+        },
+        "pass",
+      ],
       endingVite: [
         {
           "package.json": manifest({ react: "*" }, { type: "module" }),

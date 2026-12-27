@@ -1,11 +1,13 @@
-import { existsSync, globSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
+import * as module from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Plugin, UserConfig } from "vite";
-import { contentOf } from "./files.js";
+import { captured, contentOf } from "./files.js";
 import { withoutExit } from "./guard.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
-import { importFile, importPackage, installing, packageDirectory, readPackage } from "./packages.js";
+import { importFile, importPackage, installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { UserError, type BundleInput, type Project, type Vite } from "./types.js";
 import { compilerSfc } from "./vue-sfc.js";
 
@@ -18,7 +20,9 @@ export type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reac
 export async function userConfig(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
   if (!project.viteConfig) return withoutVite(vite, project, notes);
   const env = { command: "build", mode: "production" } as const;
-  const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
+  const { viteConfig, root: directory } = project;
+  const load = () => withoutExit(vite.loadConfigFromFile(env, viteConfig, directory, "silent"));
+  const loaded = await withoutForeign(load);
   const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
   const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
   for (const plugin of flat) {
@@ -33,6 +37,32 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
     ...(root && { root: path.resolve(project.root, root) }),
     plugins: flat.filter((plugin): plugin is Plugin => !!plugin && !FOREIGN_PLUGINS.test(plugin.name)),
   };
+}
+
+/** They can take seconds to load, only to be left out. */
+function withoutForeign<Result>(load: () => Promise<Result>): Promise<Result> {
+  let isUsed = false;
+  // Node has it since 22.15.
+  const hooks = module.registerHooks?.({
+    resolve(id, context, next) {
+      const { parentURL = "" } = context;
+      const name = packageNameOf(id.replace(/.*\/node_modules\//, ""));
+      const isForeign = FOREIGN_PLUGINS.test(name) || name.startsWith("@vitest/");
+      if (!isForeign || !parentURL.includes(".timestamp-")) return next(id, context);
+      const lines = readFileSync(fileURLToPath(parentURL), "utf8").split("\n");
+      const line = lines.find((line) => line.startsWith("import ") && line.includes(`"${id}"`));
+      const imported = line?.split(" from ")[0];
+      // What makes the whole config is no plugin.
+      if (!imported || /config/i.test(imported)) return next(id, context);
+      isUsed = true;
+      const names = captured(imported, /[{,] *(\w+)/g).filter((one) => one !== "default");
+      const code = `const none = () => []; export { ${["default", ...names].map((one) => `none as ${one}`)} };`;
+      return { url: `data:text/javascript,${encodeURIComponent(code)}`, format: "module", shortCircuit: true };
+    },
+  });
+  return load()
+    .finally(() => hooks?.deregister())
+    .catch((error) => (isUsed ? load() : Promise.reject(error)));
 }
 
 async function withoutVite(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
