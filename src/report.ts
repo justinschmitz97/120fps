@@ -174,7 +174,7 @@ function metricLines(report: Report): string[] {
     if (isCompared && !metric.change) texts.push("  new, no old value");
     const alike = shown.filter(({ name }) => short(name) === short(metric.name));
     const name = metric.kind === "update" ? "update (re-render)" : alike.length > 1 ? metric.name : short(metric.name);
-    return `  ${name.padEnd(MAX_NAME)} ${ms(metric.total).padStart(9)}${texts.join("")}`;
+    return `  ${name.padEnd(MAX_NAME)} ${msOf(metric).padStart(9)}${texts.join("")}`;
   });
 }
 
@@ -303,7 +303,7 @@ export function problems({ error, metrics, verdict }: Report): string[] {
 }
 
 export const metricText = (metric: Metric) =>
-  [metric.name, ms(metric.total), ...remarks(metric).map(([, text]) => text)].join(" ");
+  [metric.name, msOf(metric), ...remarks(metric).map(([, text]) => text)].join(" ");
 
 /** Mount and update always; of the interactions the slowest ones, which is where a user feels it. */
 function shownMetrics({ metrics, verdict }: Report): Metric[] {
@@ -356,6 +356,9 @@ function short(name: string): string {
 
 export const place = ({ file, line }: Location) => `${file}:${line}`;
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
+/** With a decimal when it would look the same as the budget that it is over. */
+const msOf = ({ total, budget }: Metric) =>
+  total > budget && Math.round(total) === budget ? `${(Math.ceil(total * 10) / 10).toFixed(1)} ms` : ms(total);
 const ms = (value: number) =>
   value < 999.5 ? `${value < 9.95 ? value.toFixed(1) : count(value)} ms` : `${(value / 1000).toPrecision(3)} s`;
 

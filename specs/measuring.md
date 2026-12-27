@@ -25,6 +25,7 @@
     WebSocket never answered, rest 404
   - unanswered fetches, files, workers, iframes not loaded: named in note,
     also on `skip` and `error`; long parts of path with digits: `…`
+- language `en-US`, whatever the machine uses
 - offline by browser flag as well: no name resolves, no preconnect
 - WebRTC: no ICE servers, no remote candidates
 - media play without a click; camera and microphone: fake, never the real ones

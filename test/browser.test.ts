@@ -87,11 +87,11 @@ export default { plugins: [{ name: "slow", transform: (code, id) =>
     ]);
     const { reports, output } = reportsOf(built);
     expect(reports.map(shown).flat(), output).toEqual([
-      "Slow.jsx pass",
       "Stuck.jsx error",
       "Stopped while building: nothing happened for 120 s. → A plugin or a config here never finishes: see whether your own build does.",
       "Later.jsx skip",
       "Not measured, since the run stopped at Stuck.jsx. → null",
+      "Slow.jsx pass",
     ]);
     const { code, reports: alone, output: said } = reportsOf(asked);
     expect(shown(alone[0]!)[1], said).toMatch(
@@ -132,6 +132,14 @@ export default function List() {
   return <p>List</p>;
 }
 `;
+  it("speaks the same language on every machine", async () => {
+    const text = "[navigator.language, new Date(0).toLocaleDateString(), (1234.5).toLocaleString()].join()";
+    const root = tempDir({ ...react(), "Lang.jsx": `export default () => { throw new Error(${text}); };\n` });
+    // Chrome takes the one of the system, which is this very one in many places.
+    const { output } = await measure(root, "Lang.jsx");
+    expect(output).toContain("en-US,1/1/1970,1,234.5");
+  });
+
   it("gives times of a mid-range phone, without those of the measuring", async () => {
     const root = tempDir({ ...react(), "List.jsx": LIST, "Plain.jsx": PLAIN });
     const { reports, output } = await measure(root, "List.jsx", "Plain.jsx");
@@ -150,7 +158,7 @@ export default function List() {
       "Card.jsx": `function toRows() {\n  let sum = 0;\n  for (let i = 0; i < 5e6; i++) sum += Math.sqrt((i * sum) % 7);\n  return sum;\n}\nexport default () => <p>{toRows()}</p>;\n`,
     });
     const blind = `const open = context.newCDPSession.bind(context); context.newCDPSession = async (page) => { const session = await open(page); const send = session.send.bind(session);
-session.send = async (method, ...rest) => { const answer = await send(method, ...rest); return method === "HeapProfiler.collectGarbage" ? { profile: { nodes: [], timeDeltas: [], samples: [] } } : answer; }; return session; };`;
+session.send = async (method, ...rest) => { const answer = await send(method, ...rest); return method === "Profiler.stop" ? { profile: { nodes: [], timeDeltas: [], samples: [] } } : answer; }; return session; };`;
     const { reports, output } = reportsOf(await run(root, ["Card.jsx", "--json"], driving(blind)));
     expect(
       causes(reports[0]!).filter((cause) => cause.startsWith("hot-function")),

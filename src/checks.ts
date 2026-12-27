@@ -159,9 +159,13 @@ async function findHeavyImports({ bundle, device }: Stage, strictness: number): 
     if (!statement && !path.isAbsolute(name)) return [];
     const label = path.isAbsolute(name) ? path.basename(name) : name;
     const via = path.isAbsolute(name) || through === name ? "" : ` through ${through}`;
-    const title = `Pulls in ${Math.round(bytes / 1000)} kB of ${label} (unminified)${via}`;
+    const title = `Pulls in ${sizeOf(bytes)} of ${label} (unminified)${via}`;
     return [
       { id: "heavy-import", metric: "load", ms, title, fix: adviseLighterImport(statement, bundle), at: statement?.at },
     ];
   });
 }
+
+/** Three digits say all that matters. */
+const sizeOf = (bytes: number) =>
+  bytes < 999_500 ? `${Math.round(bytes / 1000)} kB` : `${(bytes / 1e6).toPrecision(3)} MB`;

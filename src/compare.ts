@@ -45,7 +45,7 @@ export const isSamePlace = ({ at }: Pick<Finding, "at">, { at: old }: Pick<Findi
 
 /** The function, component, package or listener that a title is about; the numbers in it differ from run to run. */
 const subjectOf = ({ title }: Finding) =>
-  /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?(?!Cost grows )((?:(?:An?|The) )?\S+)/.exec(
+  /^(?:\d+× |Cost .*, mostly in |Pulls in [\d.]+ [kM]B of |Every mount leaves a )?(?!Cost grows )((?:(?:An?|The) )?\S+)/.exec(
     title,
   )?.[1];
 

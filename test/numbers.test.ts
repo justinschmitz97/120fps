@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf } from "../src/memory.js";
-import { closeCalls } from "../src/report.js";
+import { closeCalls, metricText } from "../src/report.js";
 import type { Finding } from "../src/types.js";
 import { mergeFindings, toMetric } from "../src/verdict.js";
 
@@ -73,6 +73,12 @@ it.each([
   ["another kind of leak in the same file", "new", leak(now), leak(once)],
   ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
   ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
+  [
+    "a package of some megabytes",
+    "remaining",
+    { ...heavy("moment"), title: "Pulls in 2.40 MB of moment (unminified)" },
+    heavy("moment"),
+  ],
   ["a leak in a file that has moved", "remaining", leak(now, "new/size.ts"), leak(now, "size.ts")],
   ["the same leak in another file", "new", leak(now, "Row.tsx"), leak(now, "size.ts")],
 ])("calls a cause next to that of the old version: %s is %s", (_, status, after, before) => {
@@ -108,6 +114,16 @@ it.each([
   ],
 ])("reads the memory of one process from %s", (_, rows) => {
   expect(bytesOf(123, rows)).toBe(1368 * 1024);
+});
+
+it.each([
+  [16.2, "16.2 ms barely over budget (16 ms)"],
+  [16.02, "16.1 ms barely over budget (16 ms)"],
+  [16.7, "17 ms barely over budget (16 ms)"],
+  [15.8, "16 ms"],
+])("prints %s ms so that it fits what is said about a budget of 16 ms", (total, text) => {
+  const metric = { name: "mount", kind: "mount" as const, total, layout: 0, spread: 0, budget: 16, fails: false };
+  expect(metricText(metric)).toBe(`mount ${text}`);
 });
 
 it.each([
