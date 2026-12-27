@@ -44,7 +44,7 @@ and some file names of 0.8 changed.
 - `npx 120fps` without arguments measures the components changed since the last
   commit
 - `--vs <ref>` measures old and new version in turns and fails on what got
-  slower: by at least 2 ms and 10 %. Default budgets count there only for new
+  slower: by at least 1.5 ms and 10 %. Default budgets count there only for new
   components and new controls
 - findings name file and line in your code, with a fix
 - the app's own providers, global styles and Tailwind are picked up

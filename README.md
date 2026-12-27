@@ -29,8 +29,7 @@ Node ≥ 22.12 and installed dependencies.
 | `npx 120fps` | changes since the last commit |
 | `npx 120fps --vs origin/main` | what this branch changed |
 
-A component takes about 4 s on a developer machine, 9 of 10 under 15 s; with
-`--vs` longer, since both versions are measured.
+A component takes about 4 s, 9 of 10 under 15 s; `--vs` measures two versions.
 
 - `--vs <ref>`: compare with a git ref. Slower or faster: by at least 1.5 ms and
   10 %, and again on a second look
@@ -39,7 +38,6 @@ A component takes about 4 s on a developer machine, 9 of 10 under 15 s; with
 - `--budget <list>`: ms limits for every component, default
   `mount=50,update=8,interaction=100`; with `--vs` the defaults only count for
   new components and controls
-- `-v`, `--version`, `-h`, `--help`
 
 ## with a coding agent
 
@@ -50,8 +48,7 @@ After changing a component, run `npx 120fps <file> --vs HEAD`.
 Fix findings at the file:line they name, until it exits 0.
 ```
 
-Without a terminal and outside CI the text is short: what fails and why, and
-what limits the result. `--json` has all of it.
+Without a terminal and outside CI the text is short; `--json` has all of it.
 
 ## as CI gate
 
@@ -71,25 +68,19 @@ jobs:
       - run: npx 120fps --vs origin/${{ github.base_ref }}
 ```
 
-Any other CI works the same with git, Node ≥ 22.12 and the full history
-(GitLab: `GIT_DEPTH: 0`): install, then `npx 120fps --vs origin/<target>`.
+Other CI: full history (GitLab: `GIT_DEPTH: 0`), install, then
+`npx 120fps --vs origin/<target>`.
 
-pnpm: run `pnpm add -D 120fps` once (`-Dw` in the root of a workspace) and
-change:
+pnpm: `pnpm add -D 120fps` once (`-Dw` in a workspace root), add
+`pnpm/action-setup` before `setup-node`, then `pnpm install --frozen-lockfile`
+and `pnpm exec 120fps --vs origin/<target>`.
 
-```yaml
-      - uses: pnpm/action-setup@v6 # before setup-node; needs packageManager
-      - run: pnpm install --frozen-lockfile # instead of npm ci
-      - run: pnpm exec 120fps --vs origin/${{ github.base_ref }}
-```
-
-- Measures changed components, and the 5 nearest that only use changed code.
-  Starts none of the first after 4 minutes, none of the others after 1 minute,
-  and lists what it skipped.
-- To leave a component out, name what to gate, changed or not:
+- Measures changed components and up to 5 that use changed code; after a few
+  minutes it starts no more and lists what it skipped.
+- To leave a component out, name what to gate:
   `npx 120fps src/checkout --vs origin/main`
-- Slim Linux images, as root: `npx playwright-core install-deps chromium`
-  (Alpine: `apk add chromium`)
+- In a Linux container (`node`, slim images), as root:
+  `npx playwright-core install-deps chromium` (Alpine: `apk add chromium`)
 
 ## props and providers
 
@@ -123,24 +114,13 @@ Skipped changes are listed and leave the exit code.
 
 ## limits
 
-- Skipped: Svelte, Solid, Angular, Node.js code, components that show nothing
-  with made-up props (`--init` helps), async server components (measure the
-  components they render).
-- Generated code has to exist: run `prisma generate`, route codegen etc. first.
-- Monorepo: run it anywhere in the repository. `.env` files are read, only
-  public variables get in.
-- `CHROME_PATH`: browser to use, for example offline.
-- No Yarn Plug'n'Play: set `nodeLinker: node-modules`.
+- Skipped: Svelte, Solid, Angular, Node.js code, async server components,
+  components that show nothing with made-up props (`--init` helps).
+- Generated code has to exist: run `prisma generate` and the like first.
 - No network or login: stub them in the setup file.
-- Umi's runtime config is not applied. Whole Docusaurus pages fail.
-- Not measured: page load, graphics card, CSS animations, later animation
-  frames, timers over 0.5 s.
-- An unchanged component that already failed the same way is skipped.
-- A page over 1.5 GB is an error.
-- Times: median of up to 12 rounds on a warm page, scaled to a mid-range phone; a
-  first visit takes about twice as long. JavaScript with effects, style, layout
-  and paint, no idle callbacks. Two runs usually differ by 5 to 15 %, 1 in 10 by
-  over 20 %.
+- `CHROME_PATH`: browser to use, for example offline.
+- Times are scaled to a mid-range phone and usually differ by 5 to 15 % between
+  runs.
 
 More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),
 [numbers](https://github.com/justinschmitz97/120fps/blob/main/specs/measuring.md#cost),
