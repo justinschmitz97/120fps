@@ -85,7 +85,7 @@ export default { plugins: [{ name: "slow", transform: (code, id) =>
       "Stuck.jsx error",
       "Stopped while building: nothing happened for 120 s. → A plugin or a config here never finishes: see whether your own build does.",
       "Later.jsx skip",
-      "Not measured, since the run stopped at Stuck.jsx. → null",
+      "Not measured, since the run stopped at Stuck.jsx. → Measure it by itself: npx 120fps Later.jsx",
       "Slow.jsx pass",
     ]);
     const { code, reports: alone, output: said } = reportsOf(asked);
