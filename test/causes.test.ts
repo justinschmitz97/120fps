@@ -5,13 +5,15 @@ import { causes, driving, FIXTURES, installed, lineOf, manifest, measure, report
 
 const HOT = "hot-function";
 
-/** The next run may be a quarter slower or faster, so it takes a few until one ends just within its budget. */
+/** The next run may be a quarter slower or faster, so it takes a few until one ends just within what they mostly take. */
 async function justWithin(root: string, file: string) {
-  for (let budget = 1000, tries = 0; ; tries++) {
+  const totals: number[] = [];
+  for (let budget = 1000; ;) {
     const { reports, output } = await measure(root, file, "--budget", `mount=${budget},update=1000`);
     const { total } = reports[0]!.metrics[0]!;
-    if (tries > 5 || (total <= budget && total > budget * 0.85)) return { ...reports[0]!, output };
-    budget = total * 1.07;
+    totals.push(total);
+    if (totals.length > 9 || (total <= budget && total > budget * 0.85)) return { ...reports[0]!, output };
+    budget = totals.toSorted((a, b) => a - b)[totals.length >> 1]! * 1.07;
   }
 }
 
