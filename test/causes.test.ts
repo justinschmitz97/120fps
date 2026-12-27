@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses } from "./apps.js";
+import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses, VUE } from "./apps.js";
 import { causes, FIXTURES, installed, lineOf, manifest, measure, tempDir } from "./files.js";
 
 const HOT = "hot-function";
@@ -49,6 +49,40 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
   };
   const MANY = "Array.from({ length: 500 }, (_, i) => ";
 
+  const inTemplate = (markup: string) =>
+    `<script setup>\nimport { Chart } from "chart";\n</script>\n<template>\n  <div>\n${markup}  </div>\n</template>\n`;
+  const VUE_CHART = `import { h } from "vue";\nexport const Chart = {\n  setup: () => () => {\n  ${WORK}  return h("i", sum);\n  },\n};\n`;
+  describeCauses(
+    { ...VUE, ...installed("chart", VUE_CHART) },
+    EVERY_CAUSE,
+    "never says so for a Vue component either",
+    {
+      "an element with and without something next to it": {
+        Alone: [
+          inTemplate("    <Chart />\n"),
+          [["hot-function", "<Chart", /→ This <Chart> is all its component shows/]],
+        ],
+        Beside: [
+          inTemplate("    <p>Sales</p>\n    <Chart />\n"),
+          [["hot-function", "<Chart", /→ Render <Chart> only once it is in view or open/]],
+        ],
+      },
+    },
+  );
+
+  describeCauses(PACKAGES, EVERY_CAUSE, "never says to render later what is all of a component", {
+    "an element with and without something next to it": {
+      Alone: [
+        `import { Chart } from "chart";\nexport default function Alone() {\n  return (\n    <div>\n      <Chart />\n    </div>\n  );\n}\n`,
+        [["hot-function", "<Chart", /→ This <Chart> is all its component shows, so it cannot wait/]],
+      ],
+      Beside: [
+        `import { Chart } from "chart";\nexport default ({ rows = [1] }) => (\n  <div>\n    <p>{rows.length}</p>\n    <Chart data={rows} />\n  </div>\n);\n`,
+        [["hot-function", "<Chart", /→ Render <Chart> only once it is in view or open, or pass it less in data\./]],
+      ],
+    },
+  });
+
   describeCauses(PACKAGES, EVERY_CAUSE, "names what keeps running: a loop, a clock, a count, a timer", {
     "a loop, even of a library that starves it": {
       Loop: [
@@ -86,7 +120,7 @@ export default function Example() {
   return <p>{now}</p>;
 }
 `,
-        [["idle-work", "requestAnimationFrame(next)"]],
+        [["idle-work", "requestAnimationFrame(next)", /→ Do less in next\(\) each time/]],
       ],
     },
     "a clock, a count and a timer that ran once": {
@@ -232,7 +266,7 @@ export default function Example() {
         [["leak", "addEventListener("]],
       ],
       Bars: [
-        'export default () => <div><style>{"@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }"}</style>{Array.from({ length: 500 }, (_, i) => <b key={i}>{i}</b>)}</div>;\n',
+        'export default () => <div><style>{"@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }"}</style>{Array.from({ length: 1500 }, (_, i) => <b key={i}>{i}</b>)}</div>;\n',
         [["idle-work", "", /→ No JavaScript runs/]],
       ],
       Spinner: [

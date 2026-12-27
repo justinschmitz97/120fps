@@ -3,8 +3,9 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Themes } from "./app-shell.js";
 import type { Stage } from "./browser.js";
+import { isMarkup } from "./component-files.js";
 import { findPreview } from "./entry.js";
-import { explainFailure, isAsyncOnly, isServerOnly, OUTER_HOOK, SERVER_ONLY } from "./failure.js";
+import { explainFailure, hasSlots, isAsyncOnly, isServerOnly, OUTER_HOOK, SERVER_ONLY } from "./failure.js";
 import { captured, pathIn } from "./files.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { setupName, setupPlace } from "./project.js";
@@ -78,10 +79,11 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
 
 /** `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts. */
 function isFrame({ isBare, cost }: Tried, { input, made: { parts = [], props } }: Shown): boolean {
-  const hasSlots = parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
-  const isText = isBare && props.some(([name, value]) => name === "children" && value === '"Text"');
+  const isFilled = isMarkup(input.file)
+    ? /<slot\b/.test(readFileSync(input.file, "utf8"))
+    : props.some(([name, value]) => name === "children" && value === '"Text"');
   const isCheap = cost < relevantMs(DEFAULT_BUDGETS.mount);
-  return hasSlots && isText && isCheap && !input.sidecar && !input.stories;
+  return hasSlots(parts) && isBare && isFilled && isCheap && !input.sidecar && !input.stories;
 }
 
 /** Whether made-up data may show more of it. */

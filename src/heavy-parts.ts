@@ -1,4 +1,5 @@
 import path from "node:path";
+import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { CLEAR_SHARE, LARGE_DOM, LONG_LIST, NOTABLE_SHARE } from "./limits.js";
 import { attributesOf, findCode, findImport, findTags, lineIn } from "./locate.js";
@@ -116,11 +117,49 @@ function findUse(bundle: Stage["bundle"], page: Overview, names = [findMainPart(
   const weigh = ({ name }: { name: string }) => page.parts[name] ?? 0;
   const find = (names: string[] = [], where = own) =>
     names
-      .flatMap((name) => findTags(where, name).map(({ at }) => ({ name, at })))
+      .flatMap((name) => findTags(where, name).map(({ at, text }) => ({ name, at, text })))
       .sort((a, b) => weigh(b) - weigh(a) || a.at.line - b.at.line)[0];
   const use = find(names) ?? find(names, bundle);
   // A shared button is no place to render fewer of them.
   return (use && find(findImport(own, use.at.file)?.names)) ?? use;
+}
+
+/** Nothing is next to or around it, so its component shows nothing without it. */
+function isAllOfIt(bundle: Stage["bundle"], { name, at, text }: { name: string; at: Location; text: string }) {
+  const [, template] = bundle.sourceOf(at.file).match(/^<template[^>]*>([\s\S]*)^<\/template>/m) ?? [];
+  if (template !== undefined) {
+    const [before = "", rest = ""] = template.replace(/<!--[\s\S]*?-->/g, "").split(text);
+    const tag = text.slice(1).split(/\s/)[0] ?? "";
+    const after = text.endsWith("/") ? rest : rest.slice(rest.lastIndexOf(`</${tag}>`) + tag.length + 2);
+    return /^\s*(<(div|section|main)\b[^>]*>\s*)*$/.test(before) && /^>\s*(<\/(div|section|main)>\s*)*$/.test(after);
+  }
+  const element = elementsOf(bundle, { ...at, line: 0 }, (tag) => tag === name).find((one) => lineOf(one) === at.line);
+  if (!element) return false;
+  let node: ts.Node = ts.isJsxOpeningElement(element) ? element.parent : element;
+  for (; ; node = node.parent) {
+    const { parent } = node;
+    if (ts.isJsxElement(parent) || ts.isJsxFragment(parent)) {
+      if (parent.children.filter((one) => !(ts.isJsxText(one) && one.containsOnlyTriviaWhiteSpaces)).length > 1)
+        return false;
+    } else if (
+      !ts.isParenthesizedExpression(parent) &&
+      !ts.isConditionalExpression(parent) &&
+      !ts.isBinaryExpression(parent) &&
+      !ts.isJsxExpression(parent)
+    )
+      return ts.isReturnStatement(parent) || ts.isArrowFunction(parent);
+  }
+}
+
+/** What to tell about the element that a package takes its time for. */
+function advisePackageUse(bundle: Stage["bundle"], use: NonNullable<ReturnType<typeof findUse>>, metric: string) {
+  const prop = attributesOf(use.text).find((name) => /(data|items|rows|options|series|events)$/i.test(name));
+  const less = prop ? `pass it less in ${prop}` : "give it less to show at once";
+  if (metric !== "mount" && metric !== "update")
+    return `${less.replace(/^./, (first) => first.toUpperCase())}, or prepare what stays the same before this step.`;
+  return isAllOfIt(bundle, use)
+    ? `This <${use.name}> is all its component shows, so it cannot wait: give it less to show at first, in what you pass to it and put inside.`
+    : `Render <${use.name}> only once it is in view or open, or ${less}.`;
 }
 
 export function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cost: Sample, metric: string) {
@@ -140,9 +179,7 @@ export function findPackages({ bundle }: Stage, page: Overview, profiled: Profil
           `Call ${names?.join(", ") || name} less often, or with less to work on.`)
         : count > 1
           ? `Render fewer than these ${count} <${use.name}> at once: only what is in view or open, and the rest when somebody gets there.`
-          : metric === "mount" || metric === "update"
-            ? `Render <${use.name}> only once it is in view or open, or give it less to show at once.`
-            : `Give <${use.name}> less to show at once, or prepare what stays the same before this step.`;
+          : advisePackageUse(bundle, use, metric);
       return use || at ? [{ id: "hot-function", ms, title, fix, at: use?.at ?? at, subject: name }] : [];
     });
 }

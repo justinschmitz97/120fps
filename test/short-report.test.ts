@@ -185,10 +185,10 @@ describe("the JSON report", () => {
   it("marks minor findings and counts every control not tried by its reason", () => {
     const untried = Array.from({ length: 12 }, (_, index) => ({
       control: `click "${index}"`,
-      reason: index ? "beyond the first 8" : "something covers it",
+      reason: index ? "only the first 8 are tried" : "something covers it",
     }));
     const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
     expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
-    expect(json.untriedReasons).toEqual({ "something covers it": 1, "beyond the first 8": 11 });
+    expect(json.untriedReasons).toEqual({ "something covers it": 1, "only the first 8 are tried": 11 });
   });
 });

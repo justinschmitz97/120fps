@@ -15,6 +15,7 @@
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
 - `.js` counts as component only when it contains JSX
+- no git, component or `package.json` here: says to run in the project folder
 - missing file or folder: error names the closest existing one
   - same path in several folders: names up to 5
 - folder or glob without component: error names a component that exists
@@ -157,8 +158,10 @@
     words under 8 letters, `disabled`, `production`, `development`, host names
   - other names: also kept under 6 chars and words under 12 letters
   - name says secret (`*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in `AUTH`,
-    `COOKIE`, `CREDENTIALS`, `DSN`): else masked from 4 chars, unless part of
-    the name
+    `COOKIE`, `CREDENTIALS`, `DSN`, `LOGIN`): else masked from 4 chars, unless
+    part of the name
+  - `*HOOK`: masked from 6 chars, host names too
+  - value with digit, letter and sign: masked from 4 chars
   - `*_PASSWORD`, `*_PASS`, `*_PWD`, `*_SECRET`: numbers and words too; kept
     only under 4 chars, `true`, `false`, `test`, `root`, `admin`, part of name
   - password inside an address of `.env*`: also masked alone, same rule
