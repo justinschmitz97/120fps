@@ -3,9 +3,9 @@ import type { InlineConfig, Plugin, Rollup } from "vite";
 import { explain, failOnMissingSheet, plainText, reasonOf } from "./build-error.js";
 import { findDocumentAttributes } from "./document.js";
 import { environment } from "./env.js";
-import { contentOf, pathOf, posix } from "./files.js";
+import { contentOf, packageOf, pathIn, pathOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
-import { findGlobalImports } from "./global-styles.js";
+import { findGlobalImports, sheetsOfApp } from "./global-styles.js";
 import { keepFiles, queue } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
@@ -56,11 +56,14 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const styles = findGlobalImports(project, input.file);
   const moduleCss = nuxtTailwind(input);
   if (moduleCss) styles.unshift({ specifier: posix(moduleCss.sheet), importer: moduleCss.sheet });
+  const isStyled = styles.length > 0 && !lacksTailwind(project, styles);
+  const { app, sheets } = isStyled || input.setup || input.alone ? { sheets: [] } : sheetsOfApp(project, input.file);
+  styles.push(...sheets);
   noteMissingStyles(input, styles, notes);
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
   const { plugins: given, reactCompiler: _, ...ownConfig } = own;
-  const tailwind = tailwindPlugin(input, notes);
+  const tailwind = tailwindPlugin(input, notes, app);
   // Its own plugin knows nothing of the old version, and searches the project again for each build.
   const ownPlugins = tailwind ? given?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : given;
   const reachable: Reachable = new Map();
@@ -96,9 +99,15 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     const run = () => (mayMix ? oneByOne(start) : start());
     const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
     const output = await building.finally(() => notes.push(...notes.splice(noted).sort()));
+    const sources = env.differing.length ? [...reachable.keys()].filter((id) => !packageOf(id)) : [];
+    const read = env.differing.filter((name) => sources.some((id) => contentOf(pathOf(id))?.includes(name)));
+    if (read.length)
+      notes.push(`.env.development has another value for ${read.join(", ")}: measured as in production.`);
+    if (app) notes.push(`Styled like ${pathIn(project.workspace, app)}, which uses this package.`);
     const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");
     return assemble(output, input, reachable, notes, path.resolve(project.appRoot, publicDir));
   } catch (error) {
+    if (app) return build({ ...input, alone: true }, notes);
     if (!frame?.without) throw error;
     const built = await build({ ...input, frame: null }, notes);
     notes.push(frame.without);
@@ -185,14 +194,18 @@ const fixedConfig = (project: Project): InlineConfig => ({
   },
 });
 
-function noteMissingStyles({ project, file, setup }: BundleInput, styles: Import[], notes: string[]): void {
-  const usesTailwind = Object.keys(project.dependencies).some((name) => /^@?tailwindcss\b/.test(name));
+function lacksTailwind({ dependencies }: Project, styles: Import[]): boolean {
+  const usesTailwind = Object.keys(dependencies).some((name) => /^@?tailwindcss\b/.test(name));
   // A stylesheet behind an alias or an import cannot be read here, so it gets the benefit of the doubt.
   const loadsTailwind = styles.some(({ specifier, importer }) =>
     /tailwind|@import\s+["'](?!https?:)/.test(contentOf(path.resolve(path.dirname(importer), specifier)) ?? "tailwind"),
   );
+  return usesTailwind && !loadsTailwind;
+}
+
+function noteMissingStyles({ project, file, setup }: BundleInput, styles: Import[], notes: string[]): void {
   const isBare = !styles.length && !setup && project.root !== project.workspace;
-  if (usesTailwind && !loadsTailwind)
+  if (lacksTailwind(project, styles))
     notes.push("Found no global stylesheet that loads Tailwind, so its utilities are missing here.");
   else if (isBare && /^(?![^]*(<style|\.(css|s[ac]ss|less)\b))[^]*\bclass(Name)?=/.test(contentOf(file) ?? ""))
     notes.push(`This package loads no global stylesheet. Import the one of your app in ${setupName(project)}.`);

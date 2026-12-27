@@ -117,6 +117,7 @@ Skipped changes are listed and leave the exit code.
 - Skipped: Svelte, Solid, Angular, Node.js code, async server components,
   components that show nothing with made-up props (`--init` helps).
 - Generated code has to exist: run `prisma generate` and the like first.
+- Yarn Plug'n'Play: `yarn add -D 120fps`, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
 - `CHROME_PATH`: browser to use, for example offline.
 - Times are scaled to a mid-range phone and usually differ by 5 to 15 % between

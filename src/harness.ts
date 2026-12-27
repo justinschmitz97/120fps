@@ -4,7 +4,7 @@ import type { Plugin, Rollup } from "vite";
 import { isMarkup, modulesAt } from "./component-files.js";
 import { contentOf, firstExisting, isFile, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
 import { exposing } from "./made-up-data.js";
-import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
+import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./program.js";
 import { mappedPaths } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
@@ -93,7 +93,8 @@ async function resolveStyle(
   // An alias becomes a path, file or not, and keeps the name. A plugin that makes a sheet up changes it.
   const isMadeUp = path.basename(file) !== path.basename(specifier);
   if (found && (isMadeUp || existsSync(file) || !posix(file).startsWith(posix(project.workspace)))) return found;
-  notes.push(`Measured without ${specifier}, which does not resolve. Is it built?`);
+  const { fix = "Is it built?" } = installing(specifier, project, path.dirname(importer));
+  notes.push(`Measured without ${specifier}, which does not resolve. ${fix}`);
   return EMPTY;
 }
 

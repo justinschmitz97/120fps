@@ -5,6 +5,19 @@ import { installed, manifest } from "./files.js";
 const from = (name: string) => `Wrapped in providers from ${name}.`;
 const DOCUMENT = `[${attributes("html")}, ${attributes("body")}]`;
 const context = `import { createContext, createElement, useContext } from "react";\n`;
+const TEXTS = {
+  ...react(),
+  ...installed(
+    "next-intl",
+    `${context}const Texts = createContext(null);
+export const NextIntlClientProvider = ({ messages, children }) => createElement(Texts.Provider, { value: messages }, children);
+export const useText = () => { const texts = useContext(Texts); if (!texts) throw new Error("No intl context found"); return texts; };`,
+  ),
+  "Card.jsx": card("text", "YOUR PATH", `import { useText } from "next-intl";`).replace(
+    "  useEffect",
+    "  const text = useText().Cart.title;\n  useEffect",
+  ),
+};
 
 describe.concurrent("what a component has around it in its app", { timeout: 600_000 }, () => {
   it("is found by what its error asks for: in the project, in the package of the hook, in a known library", () =>
@@ -122,20 +135,12 @@ export const useOrg = () => {
         "error",
         expect.stringContaining("→ It needs Tabs. Create 120fps.setup.tsx next to your package.json"),
       ],
-      texts: [
+      texts: [{ ...TEXTS, "messages/en.json": `{ "Cart": { "title": "YOUR PATH" } }` }, "pass", from("next-intl")],
+      textsInYaml: [
         {
-          ...react(),
-          "messages/en.json": `{ "Cart": { "title": "YOUR PATH" } }`,
-          ...installed(
-            "next-intl",
-            `${context}const Texts = createContext(null);
-export const NextIntlClientProvider = ({ messages, children }) => createElement(Texts.Provider, { value: messages }, children);
-export const useText = () => { const texts = useContext(Texts); if (!texts) throw new Error("No intl context found"); return texts; };`,
-          ),
-          "Card.jsx": card("text", "YOUR PATH", `import { useText } from "next-intl";`).replace(
-            "  useEffect",
-            "  const text = useText().Cart.title;\n  useEffect",
-          ),
+          ...TEXTS,
+          ...installed("yaml", "exports.parse = (title) => ({ Cart: { title } });", {}),
+          "locales/en.yml": "YOUR PATH",
         },
         "pass",
         from("next-intl"),
@@ -329,6 +334,7 @@ export const useSelector = () => { const { store } = useStoreContext(); return s
         "pass",
         "Only .env.development sets NEXT_PUBLIC_GAP, so its values were taken.",
         "Took the variables no .env file sets from the .env example.",
+        ".env.development has another value for NEXT_PUBLIC_SET: measured as in production.",
       ],
       madeUp: [
         {

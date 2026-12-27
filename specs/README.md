@@ -17,7 +17,9 @@ covering it; delete removed behavior from spec.
 - needs: Node ≥ 22.12, installed dependencies, `package.json`
   - `--vs` | no target: git repository with commit
 - supported: React ≥ 16, Preact, Vue 3
-  - refused: Vue 2, Yarn Plug'n'Play; Yarn: `nodeLinker: node-modules`
+  - refused: Vue 2
+  - Yarn Plug'n'Play: only as dev dependency, started by Yarn; tried with
+    React, Vue, Vite and Tailwind 4, not with Next.js, Nuxt
   - skipped: Svelte, Solid, Astro, Angular, Lit components
   - Vue: no finding for effects that set state
   - Preact: no findings about renders

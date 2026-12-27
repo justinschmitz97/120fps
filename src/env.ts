@@ -126,5 +126,7 @@ export function environment(
   // Parcel puts in every variable that the code names.
   const named = Object.entries("parcel" in project.dependencies ? set : {}).filter(([name]) => /^\w+$/.test(name));
   const inlined = [...importMeta, ...named.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])];
-  return { processEnv, inlined: Object.fromEntries(inlined), prefixes, notes };
+  // What a developer sees in the browser may come from the other value.
+  const differing = Object.keys(inDevelopment).filter((name) => name in client && client[name] !== inDevelopment[name]);
+  return { processEnv, inlined: Object.fromEntries(inlined), prefixes, notes, differing };
 }

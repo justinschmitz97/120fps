@@ -8,12 +8,14 @@
 - both versions built at the same time; nothing is timed meanwhile
   - one after the other in Vue projects and with Vite plugins other than React's,
     Tailwind's and `vite-tsconfig-paths`: they may keep files by name
+- types that `defineProps<Props>()` imports: each side its own
 - build of the old side kept for the next run, built anew when one differs:
   - base commit, versions of 120fps, Node and Vite, variables, `.env*`, config
   - component, scenes, props' libraries, providers
   - what the package manager noted in `node_modules`
   - a file that went into it: as the old side sees it; packages by size and time
-  - a file read from disk meanwhile, or changed since the base without being part
+  - a file that the run read from disk, or changed since the base without being
+    part
   - name, size or time of a file that Git ignores, like `.nuxt`; not looked at:
     `node_modules`, `.next`, `.turbo`, `.output`, `coverage`
   - over 2,000 ignored files and folders: not kept

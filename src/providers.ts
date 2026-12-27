@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import ts = require("typescript");
 import { isMarkup } from "./component-files.js";
@@ -17,14 +18,19 @@ const expoRoutes = (root: string) =>
     .map((file) => `./${pathIn(root, file).replace(/^(src\/)?app\//, "")}`)
     .filter((file) => !/_layout\.|\+(html|api)\b/.test(file));
 
-const TEXT_FILES = "{,src/,app/,public/,i18n/,src/i18n/}{locales,messages,lang,translations}/en{,-US}{.json,/*.json}";
+const TEXT_FILES =
+  "{,src/,app/,public/,i18n/,src/i18n/}{locales,messages,lang,translations}/en{,-US}{,/*}.{json,yml,yaml}";
 
 /** The texts of the default language, where apps keep them: one file, or one for each namespace. */
 export function defaultTexts(root: string): object | undefined {
-  const files = filesIn(root, TEXT_FILES);
+  // YAML with the package that the project's build reads it with.
+  const yaml = ["yaml", "js-yaml"].map((name) => packageDirectory(name, root)).find(Boolean);
+  const read = yaml && createRequire(import.meta.url)(yaml);
+  const files = filesIn(root, TEXT_FILES).filter((file) => read || file.endsWith(".json"));
   const texts = files.sort().map((file) => {
-    const { config } = ts.readConfigFile(file, ts.sys.readFile);
-    return [path.basename(file, ".json"), config as object] as const;
+    const isJson = file.endsWith(".json");
+    const { config } = isJson ? ts.readConfigFile(posix(file), ts.sys.readFile) : {};
+    return [path.parse(file).name, config ?? (read.parse ?? read.load)(readFileSync(file, "utf8"))] as const;
   });
   const [[name, first] = []] = texts;
   if (name !== undefined) return /^en(-US)?$/.test(name) ? first : Object.fromEntries(texts);

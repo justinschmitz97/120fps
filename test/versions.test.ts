@@ -263,6 +263,35 @@ export default { plugins: [{ name: "by-name", transform }] };`,
     expect([verdict, notes, metrics.map(({ change }) => change)], output).toEqual(["pass", [], ["same", "same"]]);
   });
 
+  it.each([
+    ["Vue's own plugin", {}],
+    [
+      "the plugin of the project",
+      { "vite.config.js": `import vue from "@vitejs/plugin-vue";\nexport default { plugins: [vue()] };\n` },
+    ],
+  ])("builds the old version with the props its types had, with %s", async (_, config) => {
+    const root = tempDir({
+      ...VUE,
+      ...config,
+      "types.ts": `export * from "./props";\n`,
+      "props.ts": "export interface Props {\n  label?: string;\n}\n",
+      "Part.vue": `<script setup lang="ts">
+import type { Props } from "./types";
+const props = defineProps<Props>();
+const end = performance.now() + ("sorted" in props ? 40 : 0);
+while (performance.now() < end);
+</script>
+<template><p>{{ label }}</p></template>
+`,
+      "Card.vue": `<script setup>import Part from "./Part.vue";</script>\n<template><Part label="Save" sorted="yes" /></template>\n`,
+    });
+    commitAll(root);
+    write(root, { "props.ts": "export interface Props {\n  label?: string;\n  sorted?: string;\n}\n" });
+    const { reports, output } = await measure(root, "Card.vue", "--vs", "HEAD");
+    expect(reports[0]!.verdict, output).toBe("fail");
+    expect(reports[0]!.metrics[0], output).toMatchObject({ name: "mount", change: "slower" });
+  });
+
   it("sees an edit between two measurements of the same process", async () => {
     const card = (name: string) => `import { useEffect } from "react";
 export default function Card() {
@@ -292,7 +321,7 @@ console.log(JSON.stringify(said)); await (await device).browser.close(); process
   it("builds the old version again only when something that went into it has changed", async () => {
     const card = (text: string) =>
       `import "./card.css";\nexport default function Card({ size }: { size: number }) {\n  return <p title={String(size)}>${text}</p>;\n}\n`;
-    const temp = tempDir({}, OUTSIDE);
+    const temp = tempDir({ "shared.json": "{}" }, OUTSIDE);
     const root = commitAll(
       tempDir({
         ...react(),
@@ -301,8 +330,12 @@ console.log(JSON.stringify(said)); await (await device).browser.close(); process
         "package-lock.json": "{}",
         "made.css": "p { margin: 1px }",
         "card.css": `@import "./made.css";`,
-        "vite.config.js": `import { appendFileSync } from "node:fs"; const builds = ${JSON.stringify(path.join(temp, "builds"))};
-export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds, "+"); } }] };`,
+        "vite.config.js": `import { appendFileSync, readFileSync } from "node:fs"; const builds = ${JSON.stringify(path.join(temp, "builds"))};
+const buildStart = () => {
+  appendFileSync(builds, "+");
+  globalThis.shared ??= readFileSync(${JSON.stringify(path.join(temp, "shared.json"))});
+};
+export default { plugins: [{ name: "count", buildStart }] };`,
         "Card.tsx": card("Card").replace("import", `import "tool";\nimport`),
         "Other.tsx": PLAIN,
       }),
@@ -324,6 +357,10 @@ export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds
       ["a sheet that Git ignores", () => ({ "made.css": "p { margin: 2px }" })],
       ["what Nuxt generates", () => ({ ".nuxt/components.d.ts": "export {};" })],
       ["what only the config reads", () => ({ "flags.json": "{}" })],
+      [
+        "a file elsewhere that a plugin has read for the new version and kept",
+        () => ({ [path.relative(root, path.join(temp, "shared.json"))]: "{ }" }),
+      ],
       ["what a package of the workspace builds", () => ({ "packages/ui/dist/index.js": "export {};" })],
       ["a package", () => ({ "node_modules/tool/index.js": "export const tool = 2;" })],
       ["the lockfile", () => ({ "package-lock.json": "{ }" })],

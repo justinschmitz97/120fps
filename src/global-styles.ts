@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ANY_SCRIPT, findEntry, findPreview, firstMatch, fromHtml, localImports } from "./entry.js";
 import { captured, foldersUpTo, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
+import { foldersWith, readPackage } from "./packages.js";
+import { findProject } from "./project.js";
 import type { Import, Project } from "./types.js";
 
 const SHEETS = [
@@ -36,6 +38,23 @@ export function findGlobalImports(project: Project, file: string): Import[] {
   ];
   const sheet = firstMatch(appRoot, SHEETS) ?? firstMatch(root, SHEETS);
   return found.length || !sheet ? found : [asImport(sheet)];
+}
+
+/** The stylesheets of an app of the repository that uses this package, for one that loads none itself. */
+export function sheetsOfApp(project: Project, file: string): { app?: string; sheets: Import[] } {
+  const { root, workspace, framework } = project;
+  const isPart = root !== workspace && existsSync(path.join(root, "package.json"));
+  const { name } = isPart ? readPackage(root) : {};
+  for (const folder of name ? foldersWith(name, workspace) : []) {
+    const { dependencies, devDependencies } = readPackage(folder);
+    const listed = { ...devDependencies, ...dependencies };
+    if (!(name in listed) || !(framework.packages[0] in listed)) continue;
+    // Sass and aliases of the app are not at hand in this package.
+    const loaded = findGlobalImports(findProject(path.join(folder, "package.json")), file);
+    const sheets = loaded.filter(({ specifier }) => specifier.endsWith(".css"));
+    if (sheets.length) return { app: folder, sheets };
+  }
+  return { sheets: [] };
 }
 
 function globalImports(importer: string): Import[] {

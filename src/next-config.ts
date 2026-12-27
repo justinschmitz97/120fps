@@ -1,12 +1,12 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Alias, SassPreprocessorOptions } from "vite";
 import { withLimit } from "./browser.js";
-import { firstExisting, nearest, posix } from "./files.js";
+import { firstExisting, nearest, packageOf, pathIn, pathOf, posix } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { readPackage } from "./packages.js";
+import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { NEXT_CONFIGS } from "./project.js";
 import type { Project } from "./types.js";
 
@@ -20,11 +20,37 @@ export const toAliases = (given: object, root: string): Alias[] =>
       : [];
   });
 
-const LOADER = /[\w@.-]+-loader\b|@(?!svgr|tailwindcss)[\w-]+\/(webpack|loader)\b/g;
-const DONE_BY_VITE = /^(next-.*|(babel|ts|swc|esbuild|css|style|sass|less|postcss|file|url|vue)-)loader$|^mini-css/;
+/** Folders besides `node_modules` that webpack looks for packages in, as an alias for each thing in them. */
+export const moduleAliases = (folders: string[] = [], root: string): Alias[] =>
+  folders.flatMap((folder, index) => {
+    const directory = path.resolve(root, folder);
+    const isLater = folders.slice(0, index).includes("node_modules");
+    const names = path.basename(folder) === "node_modules" || !existsSync(directory) ? [] : readdirSync(directory);
+    return names
+      .map((name) => ({ find: name.replace(/\.\w+$/, ""), replacement: path.join(directory, name) }))
+      .filter(({ find }) => find && !(isLater && packageDirectory(find, root)));
+  });
 
-export const otherLoaders = (rules: unknown): string[] =>
-  [...new Set(JSON.stringify(rules ?? []).match(LOADER))].filter((name) => !DONE_BY_VITE.test(name));
+const DONE_BY_VITE =
+  /^((builtin:)?((next-.*|babel|ts|swc|esbuild|css|style|sass|less|postcss|file|url|vue|lightningcss|thread|cache|source-map)-loader)|next|mini-css-extract-plugin|@rspack\/core|@(svgr|tailwindcss)\/webpack)$/;
+
+/** The loaders that rules of webpack, Rspack or Turbopack name, as package or as file of the project. */
+export function otherLoaders(rules: unknown, root: string): string[] {
+  const loadersIn = (rule: unknown, key: string): string[] => {
+    if (typeof rule === "string") return /^(use|loaders?|.*\*.*)$/.test(key) ? [rule] : [];
+    if (Array.isArray(rule)) return rule.flatMap((one) => loadersIn(one, key));
+    // The options of a loader may hold anything.
+    const inner = Object.entries(rule ?? {}).filter(([name]) => /^(use|loaders?|rules|oneOf|.*\*.*)$/.test(name));
+    return inner.flatMap(([name, one]) => loadersIn(one, name));
+  };
+  const nameOf = (loader: string) => {
+    const file = pathOf(loader);
+    return (
+      packageOf(file) ?? (/^\.|^\w:|^\//.test(file) ? pathIn(root, path.resolve(root, file)) : packageNameOf(file))
+    );
+  };
+  return [...new Set(loadersIn(rules, "").map(nameOf))].filter((name) => !DONE_BY_VITE.test(name));
+}
 
 interface Turbopack {
   resolveAlias?: object;
@@ -32,7 +58,7 @@ interface Turbopack {
 }
 
 interface WebpackConfig {
-  resolve?: { alias?: object };
+  resolve?: { alias?: object; modules?: string[] };
   module?: { rules?: unknown };
   plugins?: unknown[];
 }
@@ -55,7 +81,7 @@ interface NextConfig {
 /** Enough of webpack's own config for the usual recipes to run on, SVGR's included. */
 function webpackSettings(config: NextConfig, dir: string): WebpackConfig | undefined {
   const images = { test: /\.(svg|png|jpe?g)$/, loader: "next-image-loader", issuer: {}, resourceQuery: { not: [] } };
-  const resolve = { alias: {}, fallback: {}, extensions: [] };
+  const resolve = { alias: {}, fallback: {}, extensions: [], modules: ["node_modules"] };
   const module = { rules: [images] };
   const given = { context: dir, resolve, module, plugins: [], externals: [], experiments: {}, optimization: {} };
   const webpack = new Proxy({}, { get: () => class {} });
@@ -113,21 +139,30 @@ function settingsOf(config: NextConfig, root: string, name: string) {
   const turbopack = config.turbopack ?? experimental?.turbo;
   const leftOut = [
     ...(webpack ? [] : ["webpack()"]),
-    ...["styledComponents", "emotion", "define"].filter((one) => compiler?.[one]),
+    ...["styledComponents", "emotion"].filter((one) => compiler?.[one]),
     ...(experimental?.swcPlugins ? ["swcPlugins"] : []),
     ...(webpack?.plugins?.length ? ["webpack plugins"] : []),
-    ...otherLoaders([webpack?.module?.rules, turbopack?.rules]),
+    ...otherLoaders([webpack?.module?.rules, turbopack?.rules], root),
   ];
   const { prependData, additionalData = prependData, loadPaths = [], includePaths = [] } = sassOptions;
   const sass = { additionalData, loadPaths: [...loadPaths, ...includePaths].map((dir) => path.resolve(root, dir)) };
   // The config may set some of these itself.
   const shared = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("NEXT_PUBLIC_")));
   const defined = Object.entries({ __NEXT_ROUTER_BASEPATH: config.basePath ?? "", ...shared, ...config.env });
+  const values = [
+    ...Object.entries(compiler?.define ?? {}),
+    ...defined.map(([name, value]) => [`process.env.${name}`, value]),
+  ];
   return {
     notes: leftOut.length ? [`Built without ${leftOut.join(", ")} of ${name}.`] : [],
     config: {
-      resolve: { alias: toAliases({ ...webpack?.resolve?.alias, ...turbopack?.resolveAlias }, root) },
-      define: Object.fromEntries(defined.map(([name, value]) => [`process.env.${name}`, JSON.stringify(value)])),
+      resolve: {
+        alias: [
+          ...toAliases({ ...webpack?.resolve?.alias, ...turbopack?.resolveAlias }, root),
+          ...moduleAliases(webpack?.resolve?.modules, root),
+        ],
+      },
+      define: Object.fromEntries(values.map(([name, value]) => [name, JSON.stringify(value)])),
       css: { preprocessorOptions: { scss: sass, sass } },
       reactCompiler: config.reactCompiler ?? experimental?.reactCompiler ?? false,
     },
