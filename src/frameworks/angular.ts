@@ -7,9 +7,10 @@ import {
   entryOf,
   filesNamed,
   missingIn,
-  moduleOf,
+  modulesOf,
   polyfillsOf,
   routeTo,
+  takesFrom,
 } from "../angular-app.js";
 import { angularPlugins } from "../angular-compiler.js";
 import { componentIn, inputsAsProps, type AngularComponent } from "../angular-props.js";
@@ -182,9 +183,10 @@ function declaring(input: BundleInput, { name, node }: AngularComponent): Provid
     ...old.filter((one) => path.dirname(one) === folder),
   ]);
   const read = readIn(input);
-  const module =
-    moduleOf(name, [...around, ...old], read) ?? moduleOf(name, sourceFiles("**/*.ts", project.workspace), read);
-  return module && path.resolve(module) !== path.resolve(file)
-    ? [silent(`import ${JSON.stringify(posix(module))};`, "() => {}")]
-    : [];
+  const isOwn = (module: string) => takesFrom(file, name, module, read(module));
+  const near = modulesOf(name, [...around, ...old], read);
+  const others = near.some(isOwn) ? [] : modulesOf(name, sourceFiles("**/*.ts", project.workspace), read);
+  const modules = [...near, ...others];
+  const module = modules.find(isOwn) ?? modules[0];
+  return module && module !== file ? [silent(`import ${JSON.stringify(posix(module))};`, "() => {}")] : [];
 }

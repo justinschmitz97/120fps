@@ -5,6 +5,7 @@ import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
 import { field } from "./angular-props.js";
 import { captured, contentOf, firstExisting, isFile, nearest, posix, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
+import { mappedPaths } from "./project.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project } from "./types.js";
 
@@ -191,15 +192,24 @@ export function routeTo(file: string, name: string, { appRoot }: Project) {
   };
 }
 
-/** The file of the module that declares a component, which knows what its template may use. */
-export function moduleOf(name: string, files: string[], read: (file: string) => string): string | undefined {
+/** The files of modules that declare a component of this name, which know what its template may use. */
+export function modulesOf(name: string, files: string[], read: (file: string) => string): string[] {
   const declares = new RegExp(
     `\\bdeclarations\\s*:\\s*\\[[^\\]]*\\b${name}\\b|\\b(const|let)\\s+\\w+[^=]*=\\s*\\[[^\\]]*\\b${name}\\b`,
   );
-  return files.find((file) => {
+  return files.filter((file) => {
     const source = read(file);
     return /@NgModule\b/.test(source) && declares.test(source);
   });
+}
+
+/** Whether the class of this name in the module is the one of this file: another file may have one, too. */
+export function takesFrom(file: string, name: string, module: string, source: string): boolean {
+  const imports = new RegExp(`\\bimport\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*["']([^"']+)["']`, "g");
+  const places = captured(source, imports).flatMap((from) =>
+    from.startsWith(".") ? [path.resolve(path.dirname(module), from)] : mappedPaths(from, module),
+  );
+  return module === file || places.some((place) => place.replace(/(\.[jt]s)?$/, ".ts") === file);
 }
 
 export const appOf = ({ appRoot, workspace }: Project) => angularApp(appRoot, workspace);

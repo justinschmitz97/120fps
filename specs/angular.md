@@ -44,8 +44,9 @@
     real ones
   - `TemplateRef`, `ViewContainerRef`: `null`
   - default `<ng-content>`: text
-- component of a module: its module, nearest first in the workspace, is loaded
-  for what the template uses
+- component of a module: its module is loaded for what the template uses
+  - first one that imports the class from this file, relative or by `paths`;
+    else by name of the class, nearest first in the workspace
   - `--vs`: version before with its own module, also a deleted one; per folder
     what is there first, then what is gone, changed files of other folders last
 - sidecar `Card.120fps.ts`: inputs, or component around it

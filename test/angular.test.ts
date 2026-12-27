@@ -354,6 +354,41 @@ export class List {
   );
 
   it(
+    "takes the module that imports the component, not one with a class of the same name",
+    { timeout: 300_000 },
+    async () => {
+      const config = JSON.parse(readFileSync(path.join(PROJECT, "tsconfig.json"), "utf8"));
+      const area = (folder: string, from: string): Files => ({
+        [`src/app/${folder}/list.ts`]: `import { Component } from "@angular/core";
+@Component({ selector: "${folder}-list", standalone: false, template: "<${folder}-row /><${folder}-row />" })
+export class List {}
+`,
+        [`src/app/${folder}/row.ts`]: `import { Component } from "@angular/core";
+@Component({ selector: "${folder}-row", standalone: false, template: "<i>1</i>" })
+export class Row {}
+`,
+        [`src/app/modules/${folder}.module.ts`]: `import { NgModule } from "@angular/core";
+import { List } from "${from}/list";
+import { Row } from "${from}/row";
+@NgModule({ declarations: [List, Row] })
+export class AreaModule {}
+`,
+      });
+      const paths = { "@areas/*": ["./src/app/*"] };
+      const root = project({
+        "tsconfig.json": JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, paths } }),
+        ...area("admin", "../admin"),
+        ...area("orders", "@areas/orders"),
+      });
+      const { reports, output } = await measure(root, "src/app/admin/list.ts", "src/app/orders/list.ts", ...PATIENT);
+      expect(
+        reports.map(({ domNodes }) => domNodes),
+        output,
+      ).toEqual([5, 5]);
+    },
+  );
+
+  it(
     "stands in for what only an open dialog gets, and for a service nobody provides",
     { timeout: 300_000 },
     async () => {
