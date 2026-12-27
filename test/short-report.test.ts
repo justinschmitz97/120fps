@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyReport } from "../src/report.js";
+import { emptyReport, toJson } from "../src/report.js";
 import { ShortText } from "../src/short-report.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 
@@ -66,7 +66,8 @@ describe("the text for coding agents", () => {
   → Fix sortRows.
   … 1 more
   not tried: click "Save" (something covers it)
-  note: No network here.`);
+  note: No network here.
+  After a change: npx 120fps src/Card.tsx --vs HEAD`);
   });
 
   it("goes on below the title where a fix has code to copy", () => {
@@ -87,6 +88,7 @@ describe("the text for coding agents", () => {
       { verdict: "fail", metrics: Array.from("abcdefg", (name) => ({ ...slow, name })) },
       `${Array.from("abcde", (name) => `${name} 114 ms over budget (50 ms)`).join("; ")}; 2 more`,
     ],
+    ["the file the props come from", { props: "Card.stories.tsx" }, "mount 31 ms; props from Card.stories.tsx"],
   ])("names %s", (_, given, numbers) => {
     expect(shortReport(report(given))).toBe(`${given.verdict?.toUpperCase() ?? "PASS"} src/Card.tsx  ${numbers}`);
   });
@@ -148,6 +150,16 @@ describe("the text for coding agents", () => {
     expect(new ShortText(false).add(report(given)) === undefined).toBe(isCounted);
   });
 
+  it("ends with what fails, worst first", () => {
+    const reports = [
+      report({ verdict: "fail", metrics: [{ ...slow, total: 60 }] }),
+      report({ verdict: "fail", metrics: [slow], file: "src/b.tsx" }),
+    ];
+    expect(new ShortText(false).summary(reports)).toBe(
+      "2 components: 2 fail, 0 error, 0 pass\nWorst first: src/b.tsx, src/Card.tsx",
+    );
+  });
+
   it("says once what limits several components, and counts it at the end", () => {
     const short = new ShortText(false);
     const notes = ["No network here."];
@@ -166,5 +178,17 @@ describe("the text for coding agents", () => {
     expect(short.summary(reports)).toBe(
       "3 components: 0 fail, 0 error, 3 pass; 1 skipped\nSKIP src/c.tsx  exports no component\n3 × note: No network here.",
     );
+  });
+});
+
+describe("the JSON report", () => {
+  it("marks minor findings and counts every control not tried by its reason", () => {
+    const untried = Array.from({ length: 12 }, (_, index) => ({
+      control: `click "${index}"`,
+      reason: index ? "beyond the first 8" : "something covers it",
+    }));
+    const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
+    expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
+    expect(json.untriedReasons).toEqual({ "something covers it": 1, "beyond the first 8": 11 });
   });
 });

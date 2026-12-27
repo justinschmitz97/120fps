@@ -146,9 +146,12 @@ function groupOf({ status, metric, also = [] }: Finding, metrics: Metric[]): str
   return status ? STATUS[status] : "Also found";
 }
 
+const byReason = ({ untried }: Report) =>
+  Map.groupBy(untried, ({ reason }) => reason.replace(/, so .*| \(\d+ alike\)$/g, ""));
+
 /** By reason, with what the controls would have been used for; one alone by its name. */
-export function untriedLines({ untried }: Report): string[] {
-  const groups = Map.groupBy(untried, ({ reason }) => reason.replace(/, so .*| \(\d+ alike\)$/g, ""));
+export function untriedLines(report: Report): string[] {
+  const groups = byReason(report);
   const texts = [...groups].map(([reason, many]) => {
     const kinds = Map.groupBy(many, ({ control }) => control.replace(/^.* → /, "").split(" ")[0]);
     const counts = Array.from(kinds, ([kind, { length }]) => `${length} ${kind}`).join(", ");
@@ -177,7 +180,7 @@ function metricLines(report: Report): string[] {
     const texts = remarks(metric).map(([style, text]) => `  ${paint(style, text)}`);
     if (isCompared && !metric.change) texts.push("  new, no old value");
     const alike = shown.filter(({ name }) => short(name) === short(metric.name));
-    const name = metric.kind === "update" ? "update (re-render)" : alike.length > 1 ? metric.name : short(metric.name);
+    const name = metric.kind === "update" ? "update (same props)" : alike.length > 1 ? metric.name : short(metric.name);
     return `  ${name.padEnd(MAX_NAME)} ${msOf(metric).padStart(9)}${texts.join("")}`;
   });
 }
@@ -185,16 +188,21 @@ function metricLines(report: Report): string[] {
 type Ranked = Finding & { group: string; isMinor: boolean };
 
 /** The causes of what fails first and then, like within each group, what costs most. */
-export function rankedFindings({ findings, metrics, verdict }: Report): Ranked[] {
+export function rankedFindings(report: Report): Ranked[] {
+  const { findings, metrics } = report;
   // An exception has no cost, but matters more than one.
   const costOf = ({ id, ms }: Finding) => (id === "idle-work" ? ms : ms || Infinity);
-  const isFine = verdict === "pass" && metrics.every(({ total, budget }) => total <= budget);
-  const mountBudget = metrics.find(({ name }) => name === "mount")?.budget ?? 0;
-  // With more data than the few made-up rows it would fail.
-  const isMinor = ({ id, ms }: Finding) => isFine && !(id === "superlinear" && ms > mountBudget);
+  const isMinor = minorIn(report);
   return [...Map.groupBy(findings, (finding) => groupOf(finding, metrics))].flatMap(([group, all]) =>
     all.sort((a, b) => costOf(b) - costOf(a) || 0).map((one) => ({ ...one, group, isMinor: isMinor(one) })),
   );
+}
+
+function minorIn({ metrics, verdict }: Report): (finding: Finding) => boolean {
+  const isFine = verdict === "pass" && metrics.every(({ total, budget }) => total <= budget);
+  const mountBudget = metrics.find(({ name }) => name === "mount")?.budget ?? 0;
+  // With more data than the few made-up rows it would fail.
+  return ({ id, ms }) => isFine && !(id === "superlinear" && ms > mountBudget);
 }
 
 function findingLines(report: Report): string[] {
@@ -215,7 +223,7 @@ export function whatToDo({ at, fix, ms: cost, metric, also, status, edited }: Fi
   if (status === "fixed") return [];
   const costs = cost >= 1 ? `~${ms(cost)} ${UNITS[metric] ?? `of ${metric}`}` : metric;
   return [
-    `     ${at ? `${placeOf(at)}  ` : ""}${costs}${also?.length ? ` (also ${also.join(", ")})` : ""}`,
+    `     ${at ? `${placeOf(at)}  ` : ""}${costs}${also?.length ? ` (also slows ${also.join(", ")})` : ""}`,
     ...(edited?.length ? [`     costs more since this changed: ${edited.map(placeOf).join(", ")}`] : []),
     `     → ${fix}`,
   ];
@@ -256,9 +264,17 @@ export function toJson(reports: Report[], base?: string): string {
     scaling: report.scaling ?? null,
     error: report.error ? { ...missing, ...(report.verdict === "skip" && { kind: "skip" }), ...report.error } : null,
     metrics: report.metrics.map((metric) => ({ before: null, change: null, ...metric })),
-    findings: report.findings.map((finding) => ({ also: [], at: null, status: null, edited: [], ...finding })),
+    findings: report.findings.map((finding) => ({
+      also: [],
+      at: null,
+      status: null,
+      edited: [],
+      ...finding,
+      minor: minorIn(report)(finding),
+    })),
     untried: report.untried.slice(0, MAX_UNTRIED),
     untriedCount: report.untried.length,
+    untriedReasons: Object.fromEntries(Array.from(byReason(report), ([reason, { length }]) => [reason, length])),
   }));
   return JSON.stringify(complete, null, 2);
 }
@@ -340,7 +356,11 @@ export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string
   const texts = metrics
     .filter((metric) => hasBudget(metric, budgets) && metric.change !== "slower")
     .filter(({ total, budget }) => total > budget && total <= budget * CLOSE_CALL)
-    .map(({ name, total, budget }) => `${name} by ${Math.ceil(total - budget)} ms`);
+    // By what the row of the metric shows above the budget.
+    .map(({ name, total, budget }) => {
+      const shown = Math.round(total) === budget ? Math.ceil(total * 10) / 10 : Math.round(total);
+      return `${name} by ${+(shown - budget).toFixed(1)} ms`;
+    });
   return texts.length > 0 && `Only a little over budget, so another run may decide otherwise: ${texts.join(", ")}.`;
 }
 

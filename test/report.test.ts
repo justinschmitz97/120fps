@@ -63,13 +63,13 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
         props none · 1 DOM node
 
         mount N ms  same as before (N ms)
-        update (re-render) N ms  same as before (N ms)
+        update (same props) N ms  same as before (N ms)
 
       FAIL src/Table.tsx
         props none · 3 DOM nodes
 
         mount N ms  N× slower than before (N ms)
-        update (re-render) N ms  N× slower than before (N ms)
+        update (same props) N ms  N× slower than before (N ms)
         click "New" N ms  over budget (N ms)  new, no old value
         click "Open the men…row 1" N ms  N× slower than before (N ms)
 

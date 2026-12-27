@@ -35,7 +35,9 @@
   - nothing changed: one `skip` entry, empty `file`, reason in `error`
   - run aborts (wrong usage, no browser, …): one entry, verdict `error`,
     `file` only for a missing one; message on stderr too
-  - `untried`: first 10, all counted in `untriedCount`
+  - `untried`: first 10, all counted in `untriedCount`, per reason in
+    `untriedReasons`
+  - `findings[].minor`: needs no work, `minor:` in the text
   - `error`: `kind`, `message`, `at`, `fix`; unexpected crash: `internal`
     - `skip`: nothing there to measure
     - `build`: does not compile; `render`: throws or shows nothing; `hang`;
@@ -113,16 +115,17 @@
   it; else whole; from 1 s: seconds, 3 digits
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
-  - else: one line per component; its step every 4.5 s until the next, every
-    20 s if `CI` is unset and stdout no terminal
+  - else: one line per component; its step every 4.5 s until the next
 - several components, or changed ones: ends with
   - counts of measured ones, ref compared with, number skipped
+  - agents: 2 or more `fail`: names them, worst first, ≤ 10
   - `FAIL` by times over budget or slower, `ERROR`, `SKIP`; ≤ 40 rows
   - same `skip` reason shares one row
 - nothing measured: ends with command for a component that exists
 - text for agents: stdout no terminal, `CI` unset or empty, no `--json`; no color
   - first line: verdict, file, what fails, else what got faster, else mount;
-    ≤ 5 numbers; `props made up` if so
+    ≤ 5 numbers; `props made up`, or `props from <story or sidecar file>`
+  - `fail`: ends with how to check a change, when the report has that hint
   - ≤ 3 causes, of failing metrics and new ones; others only counted
     - those there before the change: only if there is no other
     - `minor` and `fixed` ones left out
@@ -150,8 +153,10 @@
   - cut text: also a value's beginning before `…`, from 4 chars
   - kept: names with public prefix, paths in `file`; under 6 chars, numbers,
     words under 12 letters
-  - name says secret (`*_PASSWORD`, `*_TOKEN`, `*_KEY`, `*_PIN`, …): kept only
-    under 4 chars, `true`, `false`, `test`, `root`, `admin`, part of the name
+  - name says secret (`*_PASSWORD`, `*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in
+    `AUTH`, `COOKIE`, `CREDENTIALS`, `DSN`): kept only under 4 chars, `true`,
+    `false`, `test`, `root`, `admin`, `login`, `plain`, `none`, part of the name
+- query of an address in a text → `?***`
 - output of project's own config, plugins and Sass: dropped
 - `GITHUB_STEP_SUMMARY` set: counts and table appended to that file
   - `pass`: metrics barely | still over budget

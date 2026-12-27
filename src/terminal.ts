@@ -29,7 +29,7 @@ export function silenceOthers(): void {
 
 let step = "";
 // Without a terminal, a long step is named again, so that the run does not look stuck.
-const beat = setInterval(() => step && toStderr(`${step}\n`), isForAgent ? 20_000 : 4500).unref();
+const beat = setInterval(() => step && toStderr(`${step}\n`), 4500).unref();
 
 /** `isNews`: worth a line of its own where lines cannot be replaced. */
 export function status(text: string, isNews = false): void {
