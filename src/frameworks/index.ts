@@ -7,6 +7,7 @@ import type { OwnConfig } from "../user-config.js";
 import type { Facts } from "./facts.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
+import { svelte } from "./svelte.js";
 import { vue } from "./vue.js";
 
 /** All that 120fps knows of one framework; the browser's half is in `runtime/<id>.ts`. */
@@ -80,4 +81,4 @@ export interface Framework extends Facts {
 export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
-export const FRAMEWORKS: Framework[] = [react, vue, preact];
+export const FRAMEWORKS: Framework[] = [react, vue, preact, svelte];

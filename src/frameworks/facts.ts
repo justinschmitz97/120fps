@@ -15,5 +15,10 @@ export const PROPS = "Props__";
 
 export const REACT = { core: /^(react|react-dom|scheduler)$/ } satisfies Facts;
 export const VUE = { ending: "vue", entries: ["{,app/}app.vue"], core: /^(vue|@vue(\/.*)?)$/ } satisfies Facts;
+export const SVELTE = {
+  ending: "svelte",
+  entries: ["src/routes/+layout.svelte"],
+  core: /^svelte$/,
+} satisfies Facts;
 
-export const FACTS: Facts[] = [REACT, VUE];
+export const FACTS: Facts[] = [REACT, VUE, SVELTE];

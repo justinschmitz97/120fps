@@ -10,7 +10,6 @@ import { NothingToMeasure, UserError, type Project } from "./types.js";
 /** What 120fps knows by name only. */
 const OTHERS: Record<string, string> = {
   "solid-js": "Solid",
-  svelte: "Svelte",
   "@angular/core": "Angular",
   lit: "Lit",
 };
@@ -53,7 +52,7 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   const ending = path.extname(file).slice(1);
   const written = FRAMEWORKS.find((one) => ending && one.ending === ending);
   if (written) return written;
-  if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
+  if (ending === "astro") return "Astro";
   const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
   const named =
