@@ -3,12 +3,12 @@ import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { firstExisting, nearest, posix } from "./files.js";
 import { importFile, importPackage, packageDirectory, readPackage } from "./packages.js";
-import type { Project } from "./types.js";
+import type { BundleInput, Overlay, Project } from "./types.js";
 
 const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.${ext}`);
 
 /** Next.js accepts plugin names as strings, which Vite's own loader rejects; so the config is read here. */
-export async function loadPostcss(project: Project): Promise<{ plugins: any[] } | undefined> {
+export async function loadPostcss({ project, overlay }: BundleInput): Promise<{ plugins: any[] } | undefined> {
   const file = nearest(project.root, CONFIGS, project);
   if (!file) return;
   const config = await importFile(file)
@@ -28,6 +28,8 @@ export async function loadPostcss(project: Project): Promise<{ plugins: any[] } 
         (await importPackage(name, project.root)) ??
         (await inside().then(importFile, () => {}));
       if (!plugin) throw new Error(`postcss plugin "${name}" from ${path.basename(file)} is not installed`);
+      if (name === "tailwindcss" && overlay && !Object.keys(options ?? {}).length)
+        return plugin(await tailwind3Config(project, [], overlay));
       return plugin(options === true ? undefined : options);
     }),
   );
@@ -35,42 +37,61 @@ export async function loadPostcss(project: Project): Promise<{ plugins: any[] } 
 }
 
 /** @nuxtjs/tailwindcss gives Tailwind 3 to an app with no PostCSS config, and even with no stylesheet of its own. */
-export function nuxtTailwind({ root }: Project, component: string) {
+export function nuxtTailwind({ file: component, project, overlay }: BundleInput) {
+  const { root } = project;
   const host = packageDirectory("@nuxtjs/tailwindcss", root);
   const tailwind = host && packageDirectory("tailwindcss", host);
   if (!tailwind || Number.parseInt(readPackage(tailwind).version) > 3) return;
   const own = firstExisting(root, ["assets/css/tailwind.css", "app/assets/css/tailwind.css"]);
   const postcss = async () => {
-    const file = firstExisting(root, ["tailwind.config.ts", "tailwind.config.js"]);
-    // Tailwind's own loader reads more TypeScript than Node does.
-    const config = file ? (await importFile(path.join(tailwind, "loadConfig.js")))(file) : {};
     const scanned = ["", "app/"].flatMap((folder) =>
       ["{components,layouts,pages,composables,plugins,utils}/**/*", "{app,error}"].map(
         (name) => `${posix(root)}/${folder}${name}.{vue,js,jsx,mjs,ts,tsx}`,
       ),
     );
-    const content = [config.content?.files ?? config.content ?? [], scanned, posix(component)].flat();
-    return { plugins: [(await importPackage("tailwindcss", host))({ ...config, content })] };
+    const config = await tailwind3Config(project, [...scanned, posix(component)], overlay, tailwind);
+    return { plugins: [(await importPackage("tailwindcss", host))(config)] };
   };
   return { sheet: own ?? path.join(tailwind, "tailwind.css"), postcss };
 }
 
-/** By project, file and source: each takes a search through the whole project, and a run builds many times. */
-const compiled = new Map<string, Promise<string | undefined>>();
+/** The project's own, with more to search for classes: the old version may have some that are gone from the files. */
+async function tailwind3Config(
+  { root }: Project,
+  scanned: string[],
+  overlay: Overlay | undefined,
+  tailwind = packageDirectory("tailwindcss", root) ?? "",
+) {
+  const names = ["ts", "js", "cjs", "mjs"].map((extension) => `tailwind.config.${extension}`);
+  const file = firstExisting(root, names);
+  // Tailwind's own loader reads more TypeScript than Node does.
+  const config = file ? (await importFile(path.join(tailwind, "loadConfig.js")))(file) : {};
+  const { content = [] } = config;
+  const old = overlay?.scripts().map(({ content, extension }) => ({ raw: content, extension })) ?? [];
+  const files = [content.files ?? content, scanned, old].flat();
+  return { ...config, content: { ...(Array.isArray(content) ? {} : content), files } };
+}
+
+const SHEET = /\.css(\?(?!.*\b(raw|url)\b).*)?$/;
+const TAILWIND = /@import\s+["']tailwindcss|@(tailwind|theme|apply|utility|reference)\b/;
+/** Each takes a search through the whole project. By the object of the project, which every measurement has of its own. */
+const compiled = new WeakMap<Project, Map<string, Promise<string | undefined>>>();
 
 /** Tailwind 4, wherever the project sets it up. As a PostCSS plugin it would come after Vite's import step, which drops every `@import` below other rules. */
-export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | undefined {
+export function tailwindPlugin({ project, overlay }: BundleInput, notes: string[]): Plugin | undefined {
+  const { root } = project;
+  const sheets = compiled.get(project) ?? new Map<string, Promise<string | undefined>>();
+  compiled.set(project, sheets);
   const tailwind = packageDirectory("tailwindcss", root);
   if (!tailwind || Number.parseInt(readPackage(tailwind).version) < 4) return;
   return {
     name: "120fps:tailwind",
     enforce: "pre",
     async transform(css, id) {
-      if (!/\.css$/.test(id) || !/@import\s+["']tailwindcss|@(tailwind|theme|apply|utility|reference)\b/.test(css))
-        return null;
-      const key = [root, id, css].join("\0");
-      const sheet = compiled.get(key) ?? compileSheet(css, id, root, (...asked) => this.resolve(...asked));
-      compiled.set(key, sheet);
+      if (!SHEET.test(id) || !TAILWIND.test(css)) return null;
+      const key = [!!overlay, id, css].join("\0");
+      const sheet = sheets.get(key) ?? compileSheet(css, id, root, overlay, (...asked) => this.resolve(...asked));
+      sheets.set(key, sheet);
       const code = await sheet;
       if (code !== undefined) return { code, map: null };
       notes.push(
@@ -80,7 +101,13 @@ export function tailwindPlugin({ root }: Project, notes: string[]): Plugin | und
   };
 }
 
-async function compileSheet(css: string, id: string, root: string, resolve: Rollup.PluginContext["resolve"]) {
+async function compileSheet(
+  css: string,
+  id: string,
+  root: string,
+  overlay: Overlay | undefined,
+  resolve: Rollup.PluginContext["resolve"],
+) {
   const host = ["postcss", "vite"].map((name) => packageDirectory(`@tailwindcss/${name}`, root)).find(Boolean);
   const [node, oxide] = await Promise.all(
     ["node", "oxide"].map((name) => importPackage(`@tailwindcss/${name}`, host ?? root)),
@@ -100,9 +127,16 @@ async function compileSheet(css: string, id: string, root: string, resolve: Roll
   });
   const found = compiler.root === "none" ? [] : [compiler.root ?? { base: root, pattern: "**/*" }];
   // Tailwind 4.0 calls them globs.
-  const sources = [...found, ...(compiler.sources ?? compiler.globs)].map((source) => ({
+  const changed = (overlay?.changed ?? []).map((file) => ({
+    base: path.dirname(file),
+    pattern: path.basename(file).replace(/[[\]{}()*?!]/g, "\\$&"),
+    negated: true,
+  }));
+  const sources = [...found, ...(compiler.sources ?? compiler.globs), ...changed].map((source) => ({
     negated: false,
     ...source,
   }));
-  return compiler.build(new oxide.Scanner({ sources }).scan()) as string;
+  const scanner = new oxide.Scanner({ sources });
+  // The old version has the classes of its own files, not those of today's.
+  return compiler.build([...scanner.scan(), ...(overlay ? scanner.scanFiles(overlay.scripts()) : [])]) as string;
 }

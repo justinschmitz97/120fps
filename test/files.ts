@@ -42,6 +42,48 @@ export const at = (folder: string, files: Files): Files =>
 export const installed = (name: string, code: string, rest: object = { type: "module", exports: "./index.js" }) =>
   at(`node_modules/${name}`, { "package.json": JSON.stringify({ name, ...rest }), "index.js": code });
 
+/** Stands in for Tailwind: names like \`on-red\` are its classes, and each sets a variable of that name on the page. */
+const TAILWIND = `const { readdirSync, readFileSync } = require("node:fs"); const path = require("node:path");
+exports.namesIn = (text) => text.match(/\\bon-\\w+/g) ?? [];
+exports.sheet = (names) => names.map((name) => "body { --" + name + ": 1 }").join("\\n");
+exports.Scanner = class {
+  constructor({ sources: [{ base }, ...others] }) {
+    const left = others.filter(({ negated }) => negated).map((one) => path.join(one.base, one.pattern));
+    const files = readdirSync(base).map((name) => path.join(base, name));
+    this.files = files.filter((file) => file.endsWith("x") && !left.includes(file));
+  }
+  scan() { return this.scanFiles(this.files.map((file) => ({ content: readFileSync(file, "utf8") }))); }
+  scanFiles(files) { return files.flatMap(({ content }) => exports.namesIn(content)); }
+};
+exports.compile = async () => ({ root: null, sources: [], build: exports.sheet });`;
+const PLUGIN = `const { namesIn, sheet } = require("./index.js"); const { readFileSync } = require("node:fs");
+module.exports = (given) => ({ postcssPlugin: "tailwindcss", AtRule: { tailwind(rule) {
+  const { content } = given?.content ? given : require(process.cwd() + "/tailwind.config.js");
+  rule.replaceWith(sheet((content.files ?? content).flatMap((one) => namesIn(one.raw ?? readFileSync(one, "utf8")))));
+} } });`;
+const packed = (name: string, version: string, main: string) =>
+  at(`node_modules/${name}`, { "package.json": JSON.stringify({ version, main }), "index.js": TAILWIND });
+/** As Vite and Next.js projects have it, by its major version. */
+export const TAILWINDS: Record<string, Files> = {
+  3: {
+    ...packed("tailwindcss", "3.4.0", "./plugin.js"),
+    "node_modules/tailwindcss/plugin.js": PLUGIN,
+    "node_modules/tailwindcss/loadConfig.js": "module.exports = require;",
+    "tailwind.config.js": `module.exports = { content: ["./Card.tsx"] };`,
+    "postcss.config.cjs": "module.exports = { plugins: { tailwindcss: {} } };",
+    "main.css": "@tailwind utilities;",
+    "main.tsx": `import "./main.css";`,
+  },
+  4: {
+    ...["tailwindcss", "@tailwindcss/vite", "@tailwindcss/node", "@tailwindcss/oxide"].reduce(
+      (all, name) => ({ ...all, ...packed(name, "4.0.0", "./index.js") }),
+      {},
+    ),
+    "main.css": `@import "tailwindcss";`,
+    "main.tsx": `import "./main.css";`,
+  },
+};
+
 const IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
 
 export const git = (cwd: string, ...args: string[]) =>

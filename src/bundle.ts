@@ -45,12 +45,15 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   });
   project.appRoot = own.root ?? project.root;
   const styles = findGlobalImports(project, input.file);
-  const moduleCss = nuxtTailwind(project, input.file);
+  const moduleCss = nuxtTailwind(input);
   if (moduleCss) styles.unshift({ specifier: posix(moduleCss.sheet), importer: moduleCss.sheet });
   noteMissingStyles(input, styles, notes);
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
-  const { plugins: ownPlugins, reactCompiler: compiling, ...ownConfig } = own;
+  const { plugins: given, reactCompiler: compiling, ...ownConfig } = own;
+  const tailwind = tailwindPlugin(input, notes);
+  // Its own plugin knows nothing of the old version, and searches the project again for each build.
+  const ownPlugins = tailwind ? given?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : given;
   const reachable: Reachable = new Map();
   const { frame = findDocumentAttributes(project, notes, input.file) } = input;
   const config: InlineConfig = {
@@ -60,14 +63,14 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     legacy: { inconsistentCjsInterop: isOlder },
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
     ...(!own.css?.postcss && {
-      css: { ...own.css, postcss: (await loadPostcss(project)) ?? (await moduleCss?.postcss()) },
+      css: { ...own.css, postcss: (await loadPostcss(input)) ?? (await moduleCss?.postcss()) },
     }),
     plugins: [
       harnessPlugin({ ...input, frame }, styles, reachable, notes),
       ...shimPlugins(project, notes, input.file),
       await reactCompiler(project, notes, compiling),
       ownPlugins,
-      tailwindPlugin(project, notes),
+      tailwind,
       await vuePlugins(input, ownPlugins),
       jsonAsCode,
       { name: "120fps:unread-files", enforce: "post" as const, transform: refuseUnread },

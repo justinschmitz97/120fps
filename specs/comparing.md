@@ -6,6 +6,8 @@
 - new side: working tree, uncommitted and untracked files included
 - changed files read from git while building; no checkout, no baseline file
 - both sides use today's installed packages and build config
+- Tailwind: old side has the classes of the old files, not those of today's;
+  Tailwind 3: today's too
 - both sides get same stories, sidecar and made up props
   - optional prop the old version does not get: left out on both, note
 - old side throws or renders < half the nodes with them:

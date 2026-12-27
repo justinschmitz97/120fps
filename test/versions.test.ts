@@ -1,10 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { react } from "./apps.js";
 import {
   byName,
   causes,
+  CLI,
   commitAll,
   git,
   installed,
@@ -13,6 +16,7 @@ import {
   preload,
   reportsOf,
   run,
+  TAILWINDS,
   tempDir,
   write,
   type Files,
@@ -184,6 +188,50 @@ export default function List({ items }: { items: string[] }) {
       "new: sortFast is slow",
       'remaining: Every mount leaves a "resize" listener behind',
     ]);
+  });
+
+  it.each(["3", "4"])("styles the old version with the classes it had, with Tailwind %s", async (version) => {
+    const card = (own: string, other: string) => `import { useEffect } from "react";
+const isStyled = (name: string) => getComputedStyle(document.body).getPropertyValue("--on-" + name) !== "";
+export default function Card() {
+  useEffect(() => {
+    if (!isStyled("${own}")) throw new Error("no style");
+    if (isStyled("${other}")) throw new Error("a style of the other version");
+  }, []);
+  return <p className="on-${own}">Card</p>;
+}
+`;
+    // Tailwind 3 takes more to search, but cannot leave a file out.
+    const before = card("old", version === "3" ? "none" : "new");
+    const { of } = await compare({ ...TAILWINDS[version], "Card.tsx": before }, { "Card.tsx": card("new", "old") });
+    const { verdict, notes, metrics } = of("Card.tsx");
+    expect([verdict, notes, metrics.map(({ change }) => change)]).toEqual(["pass", [], ["same", "same"]]);
+  });
+
+  it("sees an edit between two measurements of the same process", async () => {
+    const card = (name: string) => `import { useEffect } from "react";
+export default function Card() {
+  useEffect(() => {
+    if (!getComputedStyle(document.body).getPropertyValue("--on-" + "${name}")) throw new Error("no style for ${name}");
+  }, []);
+  return <p className="on-${name}">Card</p>;
+}
+`;
+    const root = commitAll(tempDir({ ...react(), ...TAILWINDS[4], "Card.tsx": card("base") }));
+    write(root, { "Card.tsx": card("first") });
+    const code = `import { writeFileSync } from "node:fs";
+const load = (name) => import(new URL(name, ${JSON.stringify(pathToFileURL(CLI))}));
+const { Device } = await load("browser.js"); const { measure } = await load("measure.js"); const { selectTargets } = await load("targets.js");
+const device = Device.start(); const said = [];
+for (const text of ${JSON.stringify(["", card("second")])}) {
+  if (text) writeFileSync("Card.tsx", text);
+  const { overlay } = selectTargets(["Card.tsx"], "HEAD");
+  const { verdict, error, notes } = await measure("Card.tsx", { device, budgets: {}, before: overlay });
+  said.push([verdict, error?.message, ...notes]);
+}
+console.log(JSON.stringify(said)); await (await device).browser.close(); process.exit();`;
+    const said = execFileSync(process.execPath, ["--input-type=module", "-e", code], { cwd: root, encoding: "utf8" });
+    expect(JSON.parse(said)).toEqual(Array(2).fill(["pass", null]));
   });
 
   it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {

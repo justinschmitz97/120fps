@@ -4,7 +4,7 @@ import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
 import { posix } from "./files.js";
-import { attempt, baseOf, git, linesOf } from "./git.js";
+import { attempt, baseOf, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./project.js";
 import { UserError, type Overlay } from "./types.js";
@@ -67,6 +67,14 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
   const nameOf = (file: string) => posix(path.relative(top, existsSync(file) ? realpathSync.native(file) : file));
   const contents = new Map<string, string>();
   return {
+    changed: [...oldNames.keys()].map((name) => path.join(top, name)),
+    scripts() {
+      const names = new Set([...oldNames.values()].filter((name) => name !== null));
+      const scripts = [...names].filter((name) => /\.(vue|[mc]?[jt]sx?|html|mdx?)$/.test(name));
+      const unread = scripts.filter((name) => !contents.has(name));
+      for (const [name, content] of contentsAt(top, base, unread)) contents.set(name, content);
+      return scripts.map((name) => ({ content: contents.get(name) ?? "", extension: path.extname(name).slice(1) }));
+    },
     get(file) {
       const name = oldNames.get(nameOf(file));
       if (name && !contents.has(name)) contents.set(name, git("-C", top, "show", `${base}:${name}`));

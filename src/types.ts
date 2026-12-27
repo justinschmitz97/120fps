@@ -127,6 +127,10 @@ export interface Import {
 
 /** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
 export interface Overlay {
+  /** The files that are different by now, also new ones. */
+  changed: string[];
+  /** The old code among them, for tools that search a whole project. */
+  scripts(): { content: string; extension: string }[];
   get(file: string): string | null | undefined;
   /** Where a moved file was, since that is what its old imports start from. */
   origin(file: string): string;
