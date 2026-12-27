@@ -117,6 +117,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   };
   const project = findProject(file);
   checkInstalled(project);
+  report.update = project.framework.words.update;
   // Tailwind 3, browserslist and friends look for their config in the working directory.
   process.chdir(project.root);
   progress("reading props");

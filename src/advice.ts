@@ -85,7 +85,7 @@ function adviseFunction(stage: Stage, { name, hook, via }: HotFunction, metric: 
     return `${via ? `Give ${via.split(" ")[0]} less to do here` : "Do less on this line, or move the calculation to a worker"}: ${it} also changes something or waits for it, so it has to run each time.`;
   if (isStepCode)
     return `Call ${it} once for the same input and keep the result, give it less to do, or move it to a worker.`;
-  if (hook && metric === "update")
+  if (hook && metric === "update" && !stage.bundle.framework.words.update)
     return `Its ${hook} runs again although nothing changed: keep what it depends on the same between renders.`;
   if (hook) return `It is in a ${hook} already, so make it do less, or prepare the result where the data is loaded.`;
   return stage.bundle.framework.words.once(it);

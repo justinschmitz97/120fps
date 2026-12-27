@@ -79,6 +79,8 @@ export interface Framework extends Facts {
     install?: string;
     /** What it exports to make a tag known, where that takes more than an import. */
     register?(tag: string): string;
+    /** What the update is, where a parent never renders again with the same props. */
+    update?: string;
     /** What keeps a computed value, after "in a". */
     memo: string;
     /** Where to end what a component starts, before "call …" or "remove …". */
