@@ -3,8 +3,9 @@
 ## rules
 
 - metric cause: ≥ 5 % of metric, and
-  - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms
-  - metric fails: ≥ 1 ms
+  - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms,
+    in its fastest round too
+  - metric fails: ≥ 1 ms, or ≥ half of it
 - causes searched for: every failing metric, mount, update, 2 slowest
   interactions
   - with old version: see comparing
@@ -25,7 +26,8 @@
 - slow function, place: first that applies
   - effect without a dependency list: that effect
   - line of the pattern to change, if it holds > 20 % of the time
-    - time on the statement after it counts, unless that one loops
+    - time on the statement after it counts, unless that one loops or calls
+      something that is not about its result
   - line with > 40 %
   - call into package, else first line
 - library or browser call: charged to project function making it, place: the
@@ -34,10 +36,15 @@
   around it; one kept in a variable, also inside `memo()`: that name
 - function has no pattern in > 20 % of its time: general advice
 - failing metric, causes explain less than half
+  - first, longest list with > 100 items and ≥ half of what is rendered, drawn
+    or removed in that step, ≥ 25 % of metric: `large-dom`, however few nodes
+    - cost: its part of framework, layout and painting, plus its items' code
+      in packages
   - every package with ≥ 25 % of the unexplained time
     - place: its element the page has most of, in the measured file | in
       another one, else its import
     - element inside a shared wrapper: the wrapper in the measured file
+    - interaction: give it less to show, not "only once it is open"
     - no element, no import: not reported
   - note with split into script, layout, painting and what to try for the
     largest; node count alone explains nothing
@@ -52,7 +59,7 @@
 | `wasted-renders` | same output rendered again: new prop, context value or parent |
 | `remount` | component defined while rendering, key changes for same data, list ≥ 10 without keys (not in server components) |
 | `cascade` | effect of the project sets state, so it renders again |
-| `large-dom` | > 1,500 nodes |
+| `large-dom` | > 1,500 nodes, or list that takes the time |
 | `superlinear` | exponent of time or of script alone ≥ 1.35 over last step of 50, 200, 800 items, ≥ 20 ms |
 | `leak` | interval or `window`/`document` listener left by each of 4 mounts, or a loop of frames or timeouts |
 | `idle-work` | > 100 ms per second busy (at most 1,000), or page changed > 30 times per second, without input |
@@ -83,6 +90,11 @@
   - longest: most items of all lists with ≥ half the nodes of the largest
   - several elements could be the item: the one whose attributes it has, else
     its component
+  - `SelectItem` of a library: also written `<Select.Item>`
+  - list made inside a package: first component in the markup
+  - not visible yet: advice is to render it once it is open
+  - element of that file whose types have `virtual…`, or for a closed list
+    `lazyMount`, `unmountOnExit`, `keepMounted`: advice names that prop
   - cost: painting, one layout; for mount also React's time for that list
 - `cascade`: place is the effect; cost is what rendered a second time
   - advice by what effect reads (browser, storage, subscription) and by where
@@ -95,6 +107,7 @@
   - `await import()` in a handler or async function; for rendering, a lazy
     component in a file of its own
     - component, hook, or used while the file loads: lazy component only
+    - several components with an import each from the package: all named
   - `* as` used as a whole: import by name; looked up by variable: own object
   - package without an import in the project: not reported
   - package has a file of that name: import from it

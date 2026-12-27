@@ -1,7 +1,7 @@
 import { HangError, type Stage } from "./browser.js";
 import { isSamePlace, looksChanged } from "./compare.js";
 import type { Work } from "./diagnose.js";
-import { DEFAULT_BUDGETS, FAR_TOO_SLOW, relevantMs, RETRIED } from "./limits.js";
+import { DEFAULT_BUDGETS, FAR_FEWER, FAR_TOO_SLOW, relevantMs, RETRIED } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { missingParent } from "./missing-provider.js";
 import { spreadOf, summarize } from "./samples.js";
@@ -36,6 +36,17 @@ export class Versions {
   readonly budgetOf = (kind: MetricKind) => this.budgets[kind] ?? DEFAULT_BUDGETS[kind];
   /** Where the old version had a file that is somewhere else by now. */
   readonly origin = (file: string) => this.changes?.origin(file) ?? file;
+
+  /** The first step in which this version has far fewer elements on the page, which also makes it faster. */
+  private hasFewer = false;
+  noteFewer(step: string, now: number, then: number): void {
+    if (this.hasFewer || now >= then * FAR_FEWER.times || then - now < FAR_FEWER.nodes) return;
+    this.hasFewer = true;
+    const [some, all] = [now, then].map((count) => count.toLocaleString("en-US"));
+    this.report.notes.push(
+      `After ${step}, ${some} DOM nodes in place of ${all}. If that was not the aim, something is missing.`,
+    );
+  }
 
   /** Both in turns, so that a busy moment of the machine hits both. */
   sides(round = 0): Stage[] {

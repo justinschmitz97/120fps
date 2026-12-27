@@ -1,10 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
 import { SERVER_ONLY } from "./failure.js";
-import { posix } from "./files.js";
+import { captured, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
 import { MAX_NODES, ROUGH } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
@@ -123,8 +123,11 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     report.verdict = "fail";
     return;
   }
-  const before = options.before && (await loader.loadBefore(mounted, options.before));
+  const before =
+    options.before && (await loader.loadBefore(mounted, withNewName(options.before, file, made.exportName)));
   const versions = new Versions(mounted.stage, before?.stage, budgets, report, options.before);
+
+  if (before) versions.noteFewer("mount", mounted.nodes, before.nodes);
 
   progress("measuring");
   const measured = await sampleRenders(versions);
@@ -164,6 +167,17 @@ function synthesize(
     if (error instanceof UserError) return made;
     throw error;
   }
+}
+
+/** The only component of a file may have another name by now, which its old version answers to as well. */
+function withNewName(changes: Overlay, file: string, name: string): Overlay {
+  const old = changes.get(file);
+  const namesIn = (code: string) => captured(code, /^export (?:async )?(?:function|const|class) ([A-Z]\w*)/gm);
+  const [oldName, another] = typeof old === "string" ? namesIn(old) : [];
+  const isRenamed = oldName && !another && namesIn(readFileSync(file, "utf8")).join() === name && oldName !== name;
+  if (!isRenamed) return changes;
+  const renamed = `${old}\nexport { ${oldName} as ${name} };\n`;
+  return { ...changes, get: (one) => (path.normalize(one) === file ? renamed : changes.get(one)) };
 }
 
 /** An unchanged component that never worked here says nothing about the change. */

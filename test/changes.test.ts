@@ -25,6 +25,7 @@ const REASONS = {
   user: /^Uses code that changed.* none is started after 60 s/,
   unused: /^Changed, but no component is known to use it/,
   frame: /^Changed, but only the frame around the pages uses it/,
+  shared: /^Changed, and every page gets it/,
   output: /^Changed, but left out as build output/,
   packages: /^Cannot be compared/,
 };
@@ -151,6 +152,7 @@ describe.concurrent("without a file, 120fps lists what a change affects", { time
         "vue/Badge.vue changed",
         "vue/Row.vue user",
         "web/src/App.tsx user",
+        "web/src/main.css shared",
       ],
     },
     "the pages for a stylesheet of the whole app, and never the files around them": {
@@ -176,8 +178,10 @@ describe.concurrent("without a file, 120fps lists what a change affects", { time
         "old/nav.ts frame",
         "old/pages/about.tsx user",
         "old/pages/index.tsx user",
+        "old/site.css shared",
         "old/unused.ts unused",
         "web/app/about/page.tsx user",
+        "web/app/globals.css shared",
         "web/app/page.tsx user",
         "web/components/Header.tsx user",
       ],

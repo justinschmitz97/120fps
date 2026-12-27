@@ -35,6 +35,7 @@
   - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
+  - spinner without height, single pulsing block ≤ 60 px wide: not one
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing, by name if it is an async component
     - nothing around the fallback: `skip`

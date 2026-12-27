@@ -57,12 +57,13 @@ export function selectTargets(names: string[], ref?: string): Selection {
 }
 
 function changedTargets({ components, leftOut, affected }: ReturnType<typeof changesSince>, ref: string) {
-  const { users, unused, framing } = affected();
+  const { users, unused, framing, shared } = affected();
   const forOne = `${COMMAND} <file> --vs ${ref}`;
   const tooFar = `Uses code that changed. Only the ${MAX_USERS} nearest such components are measured, and none is started after ${USERS_MS / 1000} s. Measure it with: ${forOne}`;
   const tooLate = `Changed, but no component is started after ${CHANGES_MS / 60_000} minutes. Measure it with: ${forOne}`;
   const frame = "Changed, but only the frame around the pages uses it (entry, layout, _app or root), which is skipped.";
   const alone = `Changed, but no component is known to use it. If one does: ${forOne}`;
+  const everywhere = `Changed, and every page gets it, for which only the components in this list stand. Measure another one with: ${forOne}`;
   const targets: Target[] = [
     ...components.map((file): Target => ({ file, latest: [CHANGES_MS, tooLate] })),
     ...users.slice(0, MAX_USERS).map((file): Target => ({ file, isUser: true, latest: [USERS_MS, tooFar] })),
@@ -70,6 +71,7 @@ function changedTargets({ components, leftOut, affected }: ReturnType<typeof cha
   const skipped: Selection["skipped"] = [
     ...users.slice(MAX_USERS).map((file): [string, string] => [file, tooFar]),
     ...unused.map((file): [string, string] => [file, framing.includes(file) ? frame : alone]),
+    ...shared.map((file): [string, string] => [file, everywhere]),
     ...leftOut.map((file): [string, string] => [
       file,
       `Changed, but left out as build output. To measure it: ${COMMAND} ${argument(file)}`,

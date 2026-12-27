@@ -37,6 +37,8 @@ export const SAME_COST = { times: 1.5, superlinear: 2, ms: 2 };
 export const ASKED_CLOSER = 0.6;
 /** Times the old number of nodes from which on the change made the page large. */
 export const MORE_NODES = 1.1;
+/** So few of the old nodes are left that somebody may miss them. */
+export const FAR_FEWER = { times: 0.7, nodes: 10 };
 
 /** What a cause has to cost: nobody goes after less than 5 ms in a metric that passes. */
 export const CAUSE = { share: 0.05, failing: 1, passing: 5 };
