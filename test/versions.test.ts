@@ -269,6 +269,7 @@ export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds
       ["a sheet that Git ignores", () => ({ "made.css": "p { margin: 2px }" })],
       ["a package", () => ({ "node_modules/tool/index.js": "export const tool = 2;" })],
       ["the lockfile", () => ({ "package-lock.json": "{ }" })],
+      ["what is installed", () => ({ "node_modules/.package-lock.json": "{}" })],
       ["a variable", () => ({ ".env.local": "VITE_NAME=1" })],
       ["the scenes", () => ({ "Card.120fps.tsx": "export default [{ size: 2 }];\n" })],
       ["the config", () => ({ "vite.config.js": `${readFileSync(path.join(root, "vite.config.js"), "utf8")}// new` })],

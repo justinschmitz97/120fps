@@ -85,12 +85,13 @@ function keyOf({ overlay, ...input }: OldInput, setting: Setting): string | unde
   const env = Object.entries(process.env).filter(([name]) => !/^(TE?MP|TMPDIR|KEPT_BY_120FPS)$/i.test(name));
   const { root, appRoot, workspace } = input.project;
   const folders = [...foldersUpTo(workspace, root), path.resolve(appRoot, setting.own.envDir || ".")];
-  const files = folders.flatMap((folder) => filesIn(folder, ".env*"));
-  const variables = files.map((file) => [file, stateOf(file)]);
+  // Package managers write down there what they have installed.
+  const files = folders.flatMap((folder) => filesIn(folder, "{.env*,node_modules/.*.{json,yaml,yml}}"));
+  const around = files.map((file) => [file, hashOf(readFileSync(file))]);
   const plain = (_name: string, value: unknown) =>
     value instanceof Map ? [...value] : typeof value === "function" || value instanceof RegExp ? String(value) : value;
   try {
-    return hashOf(JSON.stringify([VERSION, process.version, own, env, variables, overlay.base, input, setting], plain));
+    return hashOf(JSON.stringify([VERSION, process.version, own, env, around, overlay.base, input, setting], plain));
   } catch {
     // A config with circles in it.
     return;
