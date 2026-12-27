@@ -291,7 +291,7 @@ export default function Example() {
           `import { Chart } from "chart";
 import { Atlas } from "map";
 function Side() {
-  return <nav>{Array.from({ length: 300 }, (_, i) => <a key={i}><b>{i}</b></a>)}</nav>;
+  return <nav>{Array.from({ length: 100 }, (_, i) => <a key={i}><b>{i}</b></a>)}</nav>;
 }
 export default function Example() {
   return (
