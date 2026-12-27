@@ -6,6 +6,7 @@ import { contentOf, firstExisting, isFile, onlyFor, OWN, packageOf, pathOf, posi
 import { exposing } from "./made-up-data.js";
 import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./program.js";
+import { noteProgress } from "./progress.js";
 import { mappedPaths } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
 import { NothingToMeasure, UserError, type BundleInput, type Import, type Overlay, type Project } from "./types.js";
@@ -36,6 +37,8 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
       if (importer === ENTRY) return resolveForEntry(this, id, input);
       const { kind } = options as { kind?: string };
       // Not found here may still be found below; what nothing finds fails the build.
+      // Files of packages never get to the hooks of the plugins below.
+      noteProgress();
       const find: Find = (target, kind) => this.resolve(target, importer, { kind } as object).catch(() => null);
       if (id.startsWith(".prisma/") && !(await find(id)))
         throw new UserError("Prisma's client is not generated. Run npx prisma generate, then measure again.");
