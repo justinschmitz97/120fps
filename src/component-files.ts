@@ -58,8 +58,11 @@ const SERVER_CODE =
   /^\s*import\b[^;]*?["'](server-only|node:.*|fs|path|next\/headers|.*\b(prisma|server|auth|db)\b.*)["']/m;
 const PART = /<slot\b|\{\s*(props\.)?children\s*\}/;
 /** Whether it may show something without data or content from outside. */
-export const showsMarkup = (text: string) =>
-  /<\w/.test(text) && !PART.test(text) && !/\buse\w*(Query|SWR|Fetch)\b/.test(text);
+export function showsMarkup(text: string): boolean {
+  // Without a tag of its own, what it passes on may be all there is to show.
+  const isWrapper = !/<[a-z]/.test(text) && /<[A-Z][^<>]*\{\s*\.\.\.\w+\s*\}/.test(text);
+  return /<\w/.test(text) && !isWrapper && !PART.test(text) && !/\buse\w*(Query|SWR|Fetch)\b/.test(text);
+}
 
 /** Whether it surely shows something by itself. Read from its text, since trying takes as long as measuring. */
 export function isSelfContained(file: string, text: string): boolean {
