@@ -1,0 +1,10 @@
+-import { useState } from "react";
++import { useState, type UIEvent } from "react";
++  const [limit, setLimit] = useState(80);
++  const showMore = ({ currentTarget: list }: UIEvent<HTMLElement>) => {
++    if (list.scrollTop + list.clientHeight > list.scrollHeight - 200) setLimit(limit + 80);
++  };
+-        <div className="icons">
+-          {icons.map((icon) => (
++        <div className="icons" onScroll={showMore}>
++          {icons.slice(0, limit).map((icon) => (

@@ -1,0 +1,2 @@
+-    ? guests.filter((guest, i) => guests.findIndex((other) => plain(other.name) === plain(guest.name)) === i)
++    ? [...Map.groupBy(guests, ({ name }) => plain(name)).values()].map(([first]) => first)

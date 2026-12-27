@@ -1,0 +1,6 @@
++const { compare } = new Intl.Collator("en", { sensitivity: "base" });
++const sorted = customers.toSorted((a, b) => compare(a.name, b.name));
+-  const hits = customers
+-    .toSorted((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+-    .filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()));
++  const hits = sorted.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()));

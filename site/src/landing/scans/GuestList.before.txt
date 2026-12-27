@@ -1,0 +1,16 @@
+FAIL src/components/GuestList.tsx
+  props none · 605 DOM nodes
+
+  mount                          23 ms
+  update                        1.1 ms
+  click "Hide duplicates"       363 ms  over budget (100 ms)
+
+  1. plain is slow
+     src/components/GuestList.tsx:5  ~297 ms of click "Hide duplicates"
+     → Call plain once for the same input and keep the result, give it less to do, or move it to a worker.
+  2. GuestList is slow
+     src/components/GuestList.tsx:11  ~26 ms of click "Hide duplicates"
+     → Move the slow part of GuestList into a useMemo that depends on all it reads, or out of the component if it never changes. What this step itself changes is computed again all the same: prepare all that stays the same before.
+
+After a change: npx 120fps src/components/GuestList.tsx --vs HEAD
+120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 3.3× those of this machine

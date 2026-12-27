@@ -1,0 +1,13 @@
+PASS src/components/IconPicker.tsx
+  props none · 5 DOM nodes
+
+  mount                         1.2 ms  same as before (1.3 ms)
+  update                        0.4 ms  same as before (0.6 ms)
+  click "Change icon"            17 ms  12× faster than before (206 ms)
+  then scroll <div> (…sx:10)    4.8 ms
+
+  minor: fixed: 4,506 DOM nodes; IconPicker renders 1,500 <button>
+
+  not tried: 2 (click "Icon 2", click "Change icon" → click "Icon 1"), each with its reason in --json
+
+120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 3.3× those of this machine

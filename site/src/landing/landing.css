@@ -1,0 +1,56 @@
+.landing {
+  --gutter: clamp(1rem, 4vw, 4rem);
+
+  position: relative;
+  min-height: 100vh;
+  background: var(--void);
+  color: var(--ink);
+  font: 400 var(--text-lg) / 1.55 var(--font-text);
+}
+
+:where(.landing) {
+  h1,
+  h2,
+  h3,
+  p,
+  ul,
+  ol,
+  dl,
+  dd {
+    margin: 0;
+    padding: 0;
+  }
+
+  h1,
+  h2 {
+    font: 900 2rem / 1 var(--font-dot);
+    font-variation-settings: "ROND" 100;
+    text-wrap: balance;
+  }
+
+  h3 {
+    font-size: 1.375rem;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  p {
+    max-width: 34rem;
+    text-wrap: pretty;
+  }
+
+  ul,
+  ol {
+    list-style: none;
+  }
+
+  a {
+    color: inherit;
+    text-underline-offset: 0.25em;
+  }
+
+  a:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
+  }
+}

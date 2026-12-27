@@ -1,0 +1,70 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/doto/full.css";
+
+:root {
+  color-scheme: dark;
+
+  --pitch: 0.1875rem;
+
+  --void: oklch(0 0 0);
+  --panel: oklch(0.205 0 0);
+  --raised: oklch(0.27 0 0);
+  --key: oklch(0.32 0 0);
+
+  --ink: oklch(0.96 0 0);
+  --ink-dim: oklch(0.82 0 0);
+  --ink-inverse: oklch(0.16 0 0);
+  --ink-inverse-dim: oklch(0.42 0 0);
+
+  --dot-off: oklch(0.34 0 0);
+  --dot-edge: oklch(0.64 0 0);
+
+  --pass: oklch(0.87 0.1 152);
+  --pass-strong: oklch(0.7 0.16 152);
+  --warn: oklch(0.82 0.13 85);
+  --fail: oklch(0.82 0.1 25);
+  --fail-strong: oklch(0.62 0.21 27);
+  --fail-surface: oklch(0.36 0.1 25);
+  --focus: oklch(0.74 0.13 262);
+
+  --font-text: "Geist Variable", system-ui, sans-serif;
+  --font-dot: "Doto Variable", ui-monospace, monospace;
+  --font-code: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+
+  --frame: calc(1s / 120);
+  --exit: calc(var(--frame) * 11);
+  --fast: calc(var(--frame) * 14);
+  --base: calc(var(--frame) * 24);
+  --slow: calc(var(--frame) * 36);
+  --ease-out: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --dot-mask: radial-gradient(circle closest-side, #000 60%, #0000 74%);
+  --edge-fade: linear-gradient(90deg, #0000, #000 1rem calc(100% - 1rem), #0000);
+}
+
+body {
+  background: var(--void);
+  color: var(--ink);
+  font: 400 var(--text-md) / 1.4 var(--font-text);
+}
+
+.dots {
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.8;
+  stroke-linecap: round;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

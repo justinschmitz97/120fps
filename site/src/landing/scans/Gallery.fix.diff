@@ -1,0 +1,12 @@
+-import { useLayoutEffect, useRef, useState } from "react";
++import { useState } from "react";
+-  const grid = useRef<HTMLDivElement>(null);
+-  useLayoutEffect(() => {
+-    for (const cover of grid.current!.querySelectorAll<HTMLElement>(".cover")) {
+-      cover.style.height = `${cover.offsetWidth}px`;
+-    }
+-  }, [columns]);
+-      <div className="covers" ref={grid} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
++      <div className="covers" style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+-          <div key={id} className="cover">
++          <div key={id} className="cover" style={{ aspectRatio: 1 }}>
