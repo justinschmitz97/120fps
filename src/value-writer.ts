@@ -1,5 +1,5 @@
 import ts = require("typescript");
-import { captured, posix } from "./files.js";
+import { captured, packageOf, posix } from "./files.js";
 import { namedNumber, namedString } from "./named-values.js";
 import { packageDirectory, packageEntry } from "./packages.js";
 import { BLANK, ICON, type PropCode } from "./prop-code.js";
@@ -49,6 +49,9 @@ const CLASSES: Record<string, [from: string, make: (library: string, value: stri
   Observable: ["rxjs", (library, value) => `${library}.of(${value})`],
   Subject: ["rxjs", (library) => `new (${library}.Subject)()`],
   BehaviorSubject: ["rxjs", (library, value) => `new (${library}.BehaviorSubject)(${value})`],
+  TemplateRef: ["@angular/core", () => "null"],
+  ElementRef: ["@angular/core", () => `{ nativeElement: document.createElement("div") }`],
+  ViewContainerRef: ["@angular/core", () => "null"],
   FormControl: ["@angular/forms", (library, value) => `new (${library}.FormControl)(${value})`],
   FormGroup: ["@angular/forms", (library) => `new (${library}.FormGroup)({})`],
 };
@@ -189,9 +192,8 @@ export class ValueWriter {
     if (/^(ReadonlySet|Set|Iterable)$/.test(text)) return `new Set(${this.list(within, () => entry(first, "id"))})`;
     if (/^(ReactElement|Element|VNode|ReactPortal)$/.test(text) && type.getProperty("props")) return TEXT_ELEMENT;
     if (/^(RefObject|MutableRefObject)$/.test(text)) return "{ current: null }";
-    if (/^(TemplateRef|ElementRef|ViewContainerRef)$/.test(text)) return undefined;
     const [from, make] = CLASSES[text] ?? [];
-    if (from && make && isFromPackage(type.symbol))
+    if (from && make && type.symbol.declarations?.some((one) => packageOf(one.getSourceFile().fileName) === from))
       return make(`lib("${from}")`, (first && next(first)) ?? "undefined");
     return this.libraryObject(type);
   }

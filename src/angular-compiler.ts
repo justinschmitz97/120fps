@@ -5,8 +5,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type tsc from "typescript";
 import type { Plugin, ResolvedConfig } from "vite";
 import { appOf, polyfillsOf, usesZone, withoutPages, type AngularApp } from "./angular-app.js";
-import { componentIn } from "./angular-props.js";
-import { nearest, onlyFor, packageOf, posix } from "./files.js";
+import { componentsIn } from "./angular-props.js";
+import { contentOf, filesIn, nearest, onlyFor, packageOf, posix } from "./files.js";
 import { hashOf, Kept } from "./kept.js";
 import { importFile, installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { VERSION } from "./report.js";
@@ -24,7 +24,6 @@ interface Compiled {
   program: tsc.Program;
   compiler: any;
   transformers: tsc.CustomTransformers;
-  isDeferring: boolean;
   needs: Set<string>;
 }
 
@@ -98,19 +97,16 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
 
   async function compile(roots: string[], options: tsc.CompilerOptions): Promise<Compiled> {
     const host: any = ts.createCompilerHost(options, true);
-    let isDeferring = false;
     const needs = new Set<string>();
     host.jsDocParsingMode = ts.JSDocParsingMode?.ParseForTypeErrors;
     host.readFile = read;
     host.resourceNameToFileName = (name: string, from: string) => {
       const file = path.resolve(path.dirname(from), name);
-      return host.fileExists(file) ? file : null;
+      return read(file) === undefined ? null : file;
     };
     host.readResource = (file: string) => {
       needs.add(file);
-      const text = (/\.(html?|svg)$/i.test(file) && read(file)) || "";
-      isDeferring ||= /@defer\b/.test(text);
-      return text;
+      return (/\.(html?|svg)$/i.test(file) && read(file)) || "";
     };
     host.transformResource = async (text: string, { type, containingFile, resourceFile }: Record<string, string>) => {
       if (type !== "style") return null;
@@ -122,10 +118,13 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     const { compiler } = built;
     await compiler.analyzeAsync();
     const { transformers } = compiler.prepareEmit();
-    return { compiler, program: built.getTsProgram(), transformers, isDeferring, needs };
+    return { compiler, program: built.getTsProgram(), transformers, needs };
   }
 
-  const setting = [VERSION, cli, version, JSON.stringify(alone), JSON.stringify(app?.options)].join("\0");
+  const postcss = filesIn(project.root, "{postcss,tailwind}.config.*").map(contentOf);
+  const setting = [VERSION, cli, version, ...[alone, app?.options, postcss].map((one) => JSON.stringify(one))].join(
+    "\0",
+  );
   let whole: Promise<Compiled> | undefined;
   async function emit(file: string) {
     const sourceIn = ({ program }: Compiled) => program.getSourceFile(posix(file));
@@ -135,13 +134,15 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     const single = await compile([file], alone);
     const [broken] = single.program.getSyntacticDiagnostics(sourceIn(single));
     if (broken) throw syntaxError(file, broken);
-    if (path.relative(file, input.file) === "") await checkTemplate();
+    await checkTemplates(file);
     const errorsIn = (one: Compiled): tsc.Diagnostic[] =>
       one.compiler.getDiagnosticsForFile(sourceIn(one), 1).filter(({ category }: tsc.Diagnostic) => category === 1);
-    const isWhole = single.isDeferring || /@defer\b/.test(read(file) ?? "") || errorsIn(single).length > 0;
-    const all = () => [input.file, ...(named ? angular.readConfiguration(named).rootNames : [])];
+    const isDeferring = [file, ...single.needs].some((one) => /@defer\b/.test(read(one) ?? ""));
+    const isWhole = isDeferring || errorsIn(single).length > 0;
+    const ownFiles = [input.file, input.sidecar, input.setup, input.stories].filter((one) => one !== undefined);
+    const all = () => [...ownFiles, ...(named ? angular.readConfiguration(named).rootNames : [])];
     const used = isWhole ? await (whole ??= compile(all(), options)) : single;
-    const source = sourceIn(used) ?? sourceIn(single);
+    const source = sourceIn(used);
     if (!source) return null;
     // Angular leaves a class with such a mistake as it is; those above are about types only.
     const mistake = isWhole && errorsIn(used).find(({ code }) => /^-99[1-6]/.test(`${code}`));
@@ -171,13 +172,14 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
   }
 
   /** A file alone does not say that its template has a mistake, and shows what is left of it. */
-  async function checkTemplate() {
-    const { template } = componentIn(input.file, read(input.file) ?? "", input.exportName, read);
+  async function checkTemplates(file: string) {
     const { parseTemplate } = await import(pathToFileURL(fromCli.resolve("@angular/compiler")).href);
-    const [error] = parseTemplate(template.text, template.file, {}).errors ?? [];
-    if (!error) return;
-    const at = { file: template.file, line: template.line + error.span.start.line + 1 };
-    throw new UserError(`Syntax error: ${error.msg.replace(/ in \S+@\d+:\d+$/, "")}`, { kind: "build", at });
+    for (const { template } of componentsIn(file, read(file) ?? "", read)) {
+      const [error] = parseTemplate(template.text, template.file, {}).errors ?? [];
+      if (!error) continue;
+      const at = { file: template.file, line: template.line + error.span.start.line + 1 };
+      throw new UserError(`Syntax error: ${error.msg.replace(/ in \S+@\d+:\d+$/, "")}`, { kind: "build", at });
+    }
   }
 
   async function link(code: string, file: string) {
@@ -188,9 +190,8 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       pathToFileURL(path.join(cli ?? "", "bundles/linker/babel/index.js")).href
     );
     const silent = { level: 4, debug() {}, info() {}, warn() {}, error() {} };
-    const { resolve, dirname, relative } = path;
     const plugin = createEs2015LinkerPlugin({
-      fileSystem: { resolve, dirname, relative, exists: existsSync, readFile: readFileSync },
+      fileSystem: { ...path, exists: existsSync, readFile: readFileSync },
       logger: silent,
       // It keeps what a module of a package declares.
       linkerJitMode: true,
@@ -215,7 +216,7 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
         ...{ ngJitMode: "false", ngI18nClosureMode: "false", ngHmrMode: "false" },
       },
       resolve: {
-        conditions: ["es2022", "es2020", "module", "browser", "production"],
+        conditions: ["es2022", "es2020", "module", "browser", "development|production"],
         alias: aliasesOf(given.paths, given.pathsBasePath),
       },
       css: {
@@ -257,7 +258,10 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       filter: { id: /\.(ts|m?js)$/, code: hasZone ? /\.\.\.|\basync\b/ : /\.\.\./ },
       async handler(code, id) {
         const tsconfigRaw = {
-          compilerOptions: { experimentalDecorators: true, useDefineForClassFields: !!options.useDefineForClassFields },
+          compilerOptions: {
+            experimentalDecorators: true,
+            useDefineForClassFields: options.useDefineForClassFields ?? true,
+          },
         };
         const loader = id.endsWith(".ts") ? "ts" : "js";
         const how = { loader, supported, tsconfigRaw, sourcefile: id, sourcemap: "external", logLevel: "silent" };

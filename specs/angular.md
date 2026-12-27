@@ -14,30 +14,39 @@
   - result kept on disk until file, template, stylesheet or a file it imports,
     settings or versions change
 - packages: Angular's linker, result kept on disk
-- `angular.json` | Nx `project.json`: production configuration
+- `angular.json` | Nx `project.json`: configuration `production`, whatever its
+  `defaultConfiguration` says
+  - entry: `browser` | `main`
   - `fileReplacements`, `styles`, `polyfills`, `stylePreprocessorOptions`,
     `inlineStyleLanguage`, `tsConfig`
+  - component of another framework in the workspace: none of these
   - library: app that imports it, also through other libraries; none: first one
 - Sass from packages: also files that `exports` does not name
 - `async` and object spread lowered with project's esbuild; `async` only with
   Zone.js
 - routes: pages and guards blanked, so no page is in the bundle
-- errors with file and line: TypeScript syntax, template syntax
+- errors with file and line: TypeScript syntax, template syntax, also of a child
 
 ## component
 
 - exported class with `@Component`: name of file, else first one
-- inputs: `@Input`, `input()`, `input.required()`, `model()`, with alias
+- inputs: `@Input`, `input()`, `input.required()`, `model()`, with alias, also
+  those of a class it extends in the project
   - `Observable`, `Subject`, `BehaviorSubject`, `FormControl`, `FormGroup`:
     real ones
+  - `TemplateRef`, `ViewContainerRef`: `null`
   - default `<ng-content>`: text
-- component of a module: its module is loaded for what the template uses
+- component of a module: its module, nearest first in the workspace, is loaded
+  for what the template uses
+  - `--vs`: version before with its own module
 - sidecar `Card.120fps.ts`: inputs, or component around it
 
 ## measuring
 
 - `createApplication()` once, `createComponent()` per mount
-- step: inside `NgZone`, then one tick; without Zone.js: tick
+- with Zone.js: default of the Angular version and what the app provides;
+  without: zoneless
+- step: inside `NgZone`, which checks once; without Zone.js: tick
 - update: component marked for check, inputs unchanged
 - `value` + `valueChange`: written back into input
 

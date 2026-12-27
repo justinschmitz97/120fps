@@ -7,6 +7,7 @@ import { anyData } from "./values.js";
 const standIn = (): unknown =>
   new Proxy(() => {}, {
     get(_, name) {
+      if (name === Symbol.toPrimitive) return () => "";
       if (name === "then" || typeof name === "symbol") return;
       return name === "subscribe" ? () => ({ unsubscribe() {} }) : standIn();
     },
@@ -38,11 +39,14 @@ export async function start(harness: AngularHarness): Promise<void> {
   for (const { name, story, meta } of storiesOf(harness.stories))
     fps.scenes.push({ name, props: { ...meta.args, ...story.args } });
 
-  const hasZone = "Zone" in globalThis;
-  const withoutZone = core.provideZonelessChangeDetection ?? core.provideExperimentalZonelessChangeDetection;
+  const withoutZone =
+    core.provideZonelessChangeDetection ??
+    core.provideExperimentalZonelessChangeDetection ??
+    core.ɵprovideZonelessChangeDetection;
   const providers: unknown[] = [
     { provide: harness.APP_BASE_HREF, useValue: "/" },
-    hasZone ? core.provideZoneChangeDetection() : withoutZone(),
+    // With Zone.js it depends on the version and on what the app provides.
+    "Zone" in globalThis ? [] : withoutZone(),
   ];
   const late: ((app: Any) => void)[] = [];
   const after = (use: (app: Any) => void) => void late.push(use);
@@ -66,16 +70,13 @@ export async function start(harness: AngularHarness): Promise<void> {
   /** As in the app: with Zone.js, Angular looks for changes as soon as the zone is left. */
   const act = (work: () => void) => {
     zone.run(work);
-    if (!(zone instanceof core.NgZone) || zone.hasPendingMicrotasks) app.tick();
+    if (!(zone instanceof core.NgZone)) app.tick();
   };
   const clear = () => {
     if (!shown) return;
     const { ref } = shown;
     shown = undefined;
-    act(() => {
-      app.detachView(ref.hostView);
-      ref.destroy();
-    });
+    act(() => ref.destroy());
   };
   const show = (index: number, view: Any, { children, ...props }: Record<string, unknown>) =>
     act(() => {

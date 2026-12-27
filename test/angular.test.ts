@@ -5,6 +5,7 @@ import {
   byName,
   causes,
   commitAll,
+  installed,
   lineOf,
   manifest,
   measure,
@@ -88,7 +89,22 @@ const namesOf = ({ metrics }: Report) => metrics.map(({ name }) => name);
 // CI sets PROJECT in the job that installs the packages.
 describe.skipIf(!isInstalled && process.env.PROJECT !== "angular")("Angular", () => {
   it("makes up inputs of every kind", { timeout: 300_000 }, async () => {
-    await passAll(project({}), {
+    const root = project(
+      {
+        "node_modules/topics/package.json": `{ "name": "topics", "types": "index.d.ts" }`,
+        "node_modules/topics/index.d.ts": "export interface Subject { title: string }\n",
+        "src/app/field.ts": `import { Directive, input, Input } from "@angular/core";
+@Directive()
+export class Field {
+  @Input({ required: true }) title!: string;
+  hint = input.required<string>();
+}
+`,
+      },
+      [],
+      { topics: "*" },
+    );
+    await passAll(root, {
       "src/app/Signals.ts": sees(
         `[typeof this.count(), this.rows().length > 1, typeof this.rows()[0].name, this.size(), this.open(), typeof this.label()]`,
         ["number", true, "string", "m", false, "string"],
@@ -119,6 +135,16 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "angular")("Angular", ()
   }`,
         },
       ),
+      "src/app/Derived.ts": sees(`[typeof this.title, typeof this.hint(), this.size()]`, ["string", "string", 2], {
+        imports: `import { Field } from "./field";`,
+        members: "size = input(2);",
+      }).replace("class Card", "class Card extends Field"),
+      "src/app/Slots.ts": sees(`[this.row, typeof this.topic().title]`, [null, "string"], {
+        imports: `import { NgTemplateOutlet } from "@angular/common";\nimport type { Subject } from "topics";`,
+        uses: "NgTemplateOutlet",
+        members: `@Input({ required: true }) row!: core.TemplateRef<unknown>;\n  topic = input.required<Subject>();`,
+        template: `<ng-container *ngTemplateOutlet="row" />`,
+      }),
       "src/app/Filled.ts": sees(`this.host.nativeElement.querySelector("b").textContent !== ""`, true, {
         members: `host = inject(core.ElementRef);`,
         template: "<b><ng-content /></b>",
@@ -154,6 +180,48 @@ export const orders: Routes = [{ path: "orders/:id", component: Card }];
     expect(reports["src/app/Shop.ts"]!.notes).toEqual(["Wrapped in providers from src/main.ts."]);
   });
 
+  it("starts from the file that angular.json names, with its production settings", { timeout: 300_000 }, async () => {
+    const config = JSON.parse(readFileSync(path.join(PROJECT, "angular.json"), "utf8"));
+    const { build } = config.projects.shop.architect;
+    build.options.browser = "src/main.browser.ts";
+    build.defaultConfiguration = "";
+    const root = project({
+      "angular.json": JSON.stringify(config),
+      "src/main.ts": "",
+      "src/main.browser.ts": `import type { ApplicationConfig } from "@angular/core";
+import { bootstrapApplication } from "@angular/platform-browser";
+import { App } from "./app/app";
+bootstrapApplication(App, { providers: [{ provide: "shop", useValue: "corner" }] } as ApplicationConfig);
+`,
+    });
+    await passAll(root, {
+      "src/app/Card.ts": sees(`[this.shop, environment.name]`, ["corner", "production"], {
+        imports: `import { environment } from "../environment";`,
+        members: `shop = inject("shop" as never);`,
+      }),
+    });
+  });
+
+  it("leaves a component of another framework in the same workspace alone", { timeout: 300_000 }, async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*", "react-dom": "*", "@angular/core": "*", "zone.js": "*" }),
+      ...installed("zone.js", "globalThis.Zone = {};"),
+      "angular.json": readFileSync(path.join(PROJECT, "angular.json"), "utf8").replace(
+        `"browser":`,
+        `"polyfills": ["zone.js"], "browser":`,
+      ),
+      "tsconfig.json": "{}",
+      "src/styles.scss": "",
+      "libs/Card.tsx": `export default function Card() {
+  if ("Zone" in globalThis) throw new Error("patched");
+  return <p>Card</p>;
+}
+`,
+    });
+    const { reports } = await measure(root, "libs/Card.tsx", ...PATIENT);
+    expect(reports.map(({ verdict, error }) => [verdict, error])).toEqual([["pass", null]]);
+  });
+
   it("measures a component of a module, and what changes after a wait with Zone.js", { timeout: 300_000 }, async () => {
     const config = JSON.parse(readFileSync(path.join(PROJECT, "angular.json"), "utf8"));
     config.projects.shop.architect.build.options.polyfills = ["zone.js"];
@@ -164,7 +232,7 @@ import { AppModule } from "./app/app.module";
 
 platformBrowser().bootstrapModule(AppModule);
 `,
-      "src/app/app.module.ts": `import { Component, NgModule, Pipe } from "@angular/core";
+      "src/app/app.module.ts": `import { Component, NgModule, Pipe, provideZoneChangeDetection } from "@angular/core";
 import { BrowserModule } from "@angular/platform-browser";
 import { List } from "./List";
 
@@ -176,7 +244,7 @@ export class Loud {
 @Component({ selector: "app-row", standalone: false, template: "<i>row</i>" })
 export class Row {}
 
-@NgModule({ imports: [BrowserModule], declarations: [List, Row, Loud], providers: [{ provide: "shop", useValue: "corner" }] })
+@NgModule({ imports: [BrowserModule], declarations: [List, Row, Loud], providers: [provideZoneChangeDetection(), { provide: "shop", useValue: "corner" }] })
 export class AppModule {}
 `,
       "src/app/List.ts": `import { ChangeDetectionStrategy, Component, Inject } from "@angular/core";
@@ -198,8 +266,26 @@ export class List {
 }
 `,
     });
-    const { reports, output } = await measure(root, "src/app/List.ts", ...PATIENT);
-    expect(reports.map(shown), output).toEqual([["src/app/List.ts pass", "Wrapped in providers from src/main.ts."]]);
+    write(root, {
+      "src/app/Once.ts": card({
+        options: "changeDetection: core.ChangeDetectionStrategy.Eager,",
+        members: `checks = 0;
+  constructor() {
+    void Promise.resolve().then(() => this.checks);
+    setTimeout(() => {
+      if (this.checks !== 1) throw new Error(this.checks + " checks");
+    });
+  }
+  ngDoCheck() {
+    this.checks++;
+  }`,
+      }),
+    });
+    const { reports, output } = await measure(root, "src/app/List.ts", "src/app/Once.ts", ...PATIENT);
+    expect(reports.map(shown), output).toEqual([
+      ["src/app/List.ts pass", "Wrapped in providers from src/main.ts."],
+      ["src/app/Once.ts pass", "Wrapped in providers from src/main.ts."],
+    ]);
     // It, its heading, and three rows with an <i> each.
     expect(reports[0]!.domNodes, output).toBe(8);
   });
@@ -327,7 +413,23 @@ bootstrapApplication(App, { providers: [{ provide: "name", useValue: "${name}" }
     });
     for (const name of ["angular.json", "src"]) rmSync(path.join(root, name), { recursive: true });
     const members = `name = inject("name" as never);`;
-    await passAll(root, { "libs/ui/src/Card.ts": sees("this.name", "second", { members }) });
+    write(root, {
+      "libs/ui/src/ui.module.ts": `import { Component, NgModule } from "@angular/core";
+import { Old } from "./parts/Old";
+@Component({ selector: "ui-row", standalone: false, template: "<i>1</i><i>2</i>" })
+export class Row {}
+@NgModule({ declarations: [Old, Row] })
+export class UiModule {}
+`,
+    });
+    const reports = await passAll(root, {
+      "libs/ui/src/Card.ts": sees("this.name", "second", { members }),
+      "libs/ui/src/parts/Old.ts": `import { Component } from "@angular/core";
+@Component({ selector: "ui-old", standalone: false, template: "<ui-row />" })
+export class Old {}
+`,
+    });
+    expect(reports["libs/ui/src/parts/Old.ts"]!.domNodes).toBe(4);
   });
 
   it("names the cause with file and line, and what helps in Angular", { timeout: 300_000 }, async () => {
@@ -399,6 +501,11 @@ bootstrapApplication(App, { providers: [{ provide: "name", useValue: "${name}" }
       }),
       "src/app/Broken.html": "<ul>\n  <li>{{ name }}</b></li>\n</ul>\n",
       "src/app/Broken.ts": `import { Component } from "@angular/core";\n@Component({ selector: "app-b", templateUrl: "./Broken.html" })\nexport class Broken { name = 1 }\n`,
+      "src/app/Parent.ts": card({
+        imports: `import { Broken } from "./Broken";`,
+        uses: "Broken",
+        template: "<app-b />",
+      }),
       "src/app/Syntax.ts": card({ members: "name = ;" }),
       "src/app/Hidden.ts": card({}).replace("export class", "class"),
     };
@@ -410,6 +517,7 @@ bootstrapApplication(App, { providers: [{ provide: "name", useValue: "${name}" }
       fix: expect.stringMatching(/provide: API_URL, useValue/),
     });
     expect(errors["Broken"], output).toMatchObject({ at: { file: "src/app/Broken.html", line: 2 } });
+    expect(errors["Parent"], output).toMatchObject({ at: { file: "src/app/Broken.html", line: 2 } });
     expect(errors["Syntax"], output).toMatchObject({
       at: { file: "src/app/Syntax.ts", line: lineOf(path.join(root, "src/app/Syntax.ts"), "name = ;") },
     });
@@ -475,5 +583,45 @@ export default class Around {}
     expect(causes(reports.find(({ file }) => file.endsWith("Worse.ts"))!), output).toContain(
       `hot-function src/app/Worse.ts:${lineOf(path.join(root, "src/app/Worse.ts"), "performance.now()")}`,
     );
+  });
+
+  it("compares with a version that was in a module and had a template file", { timeout: 300_000 }, async () => {
+    const module = (declared: string) => `import { NgModule } from "@angular/core";
+import { Old } from "./Old";
+import { Row } from "./row";
+@NgModule({ imports: [Row], declarations: [${declared}] })
+export class OldModule {}
+export const all = [Old];
+`;
+    const root = project({
+      ".gitignore": "node_modules\n",
+      "src/app/row.ts": card({ template: "<i>1</i><i>2</i>" }).replace("class Card", "class Row"),
+      "src/app/old.module.ts": module("Old"),
+      "src/app/Old.html": "<app-card />",
+      "src/app/Old.ts": `import { Component } from "@angular/core";
+@Component({ selector: "app-old", standalone: false, templateUrl: "./Old.html" })
+export class Old {}
+`,
+    });
+    commitAll(root);
+    rmSync(path.join(root, "src/app/Old.html"));
+    write(root, {
+      "src/app/old.module.ts": module(""),
+      "src/app/Old.ts": `import { Component } from "@angular/core";
+import { Row } from "./row";
+@Component({ selector: "app-old", imports: [Row], template: "<app-card />" })
+export class Old {}
+`,
+    });
+    const { reports, output } = await measure(root, "src/app/Old.ts", "--vs", "HEAD");
+    expect(
+      reports.map(({ verdict }) => verdict),
+      output,
+    ).toEqual(["pass"]);
+    expect(
+      reports[0]!.metrics.map(({ before }) => typeof before),
+      output,
+    ).toEqual(["number", "number"]);
+    expect(reports[0]!.notes.join(), output).not.toMatch(/old version|before/i);
   });
 });

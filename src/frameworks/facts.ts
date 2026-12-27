@@ -18,7 +18,7 @@ export const VUE = { ending: "vue", entries: ["{,app/}app.vue"], core: /^(vue|@v
 
 export const ANGULAR = {
   marks: /@Component\(/,
-  core: /^(@angular\/(animations|common|compiler|core|forms|platform-browser(-dynamic)?|router)|rxjs|tslib|zone\.js)$/,
+  core: /^(@angular\/(animations|common|compiler|core|forms|platform-browser(-dynamic)?|router)|zone\.js)$/,
 } satisfies Facts;
 
 export const FACTS: Facts[] = [REACT, VUE, ANGULAR];

@@ -27,10 +27,15 @@ export const firstMatch = (directory: string, patterns: string[]): string | unde
   patterns.flatMap((pattern) => filesIn(directory, pattern))[0];
 
 /** Next.js has none, though one may be left from before. */
-export const findPage = ({ appRoot, dependencies }: Project) =>
-  "next" in dependencies
-    ? undefined
-    : firstExisting(appRoot, ["index.html", "public/index.html", "src/app.html", "src/index.html"]);
+export const findPage = ({ appRoot, dependencies, framework }: Project) => {
+  const places = [
+    "index.html",
+    "public/index.html",
+    "src/app.html",
+    ...(framework.id === "angular" ? ["src/index.html"] : []),
+  ];
+  return "next" in dependencies ? undefined : firstExisting(appRoot, places);
+};
 
 export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);
 
@@ -50,6 +55,7 @@ export function findEntry(project: Project): string | undefined {
   // A layout below a route group or a locale takes the place of the root layout.
   const [nested] = globSync("{,src/}app/{[[]*,(*}/layout.{tsx,jsx,js}", { cwd: root });
   return (
+    project.framework.entry?.(project) ??
     script ??
     firstMatch(appRoot, ENTRIES) ??
     (nested

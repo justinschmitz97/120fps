@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   angularApp,
   angularShell,
   appOf,
+  entryOf,
   filesNamed,
   missingIn,
   moduleOf,
@@ -11,9 +11,10 @@ import {
   routeTo,
 } from "../angular-app.js";
 import { angularPlugins } from "../angular-compiler.js";
-import { componentIn, inputsAsProps } from "../angular-props.js";
-import { captured, posix, sourceFiles } from "../files.js";
+import { componentIn, inputsAsProps, type AngularComponent } from "../angular-props.js";
+import { captured, contentOf, filesIn, foldersUpTo, posix, sourceFiles } from "../files.js";
 import { silent } from "../made-up-data.js";
+import { packageDirectory } from "../packages.js";
 import type { Bundle, BundleInput, Location, Provider } from "../types.js";
 import { ANGULAR } from "./facts.js";
 import type { Framework, KnownProvider } from "./index.js";
@@ -45,22 +46,24 @@ export const angular: Framework = {
   given: () => "core, browser, APP_BASE_HREF",
   propsOf(file, source, _, requested) {
     const component = componentIn(file, source, requested);
-    return { code: inputsAsProps(source, component), exportName: component.exportName };
+    return { code: inputsAsProps(file, source, component), exportName: component.exportName };
   },
   h: "const h = (tag, props, text) => Object.assign(document.createElement(tag), props, { textContent: text });",
   known: KNOWN,
   arrange({ shells, providers, data }, input) {
-    const [before, after] = "@angular/router" in input.project.dependencies ? router(input) : [[], []];
-    return [...before, ...providers, ...shells, ...data, ...declaring(input), ...after];
+    const { file, exportName, project } = input;
+    const component = componentIn(file, readIn(input)(file), exportName);
+    const routes = packageDirectory("@angular/router", project.root) ? [router(input, component.name)] : [];
+    return [...routes, ...providers, ...shells, ...data, ...declaring(input, component)];
   },
+  entry: entryOf,
   shell: angularShell,
   styles(project) {
+    if (project.framework.id !== "angular") return [];
     const app = appOf(project);
     const importer = path.join(app?.base ?? project.root, "angular.json");
-    return [...polyfillsOf(project), ...(app ? filesNamed(app, "styles") : [])].map((specifier) => ({
-      specifier,
-      importer,
-    }));
+    const all = [...polyfillsOf(project), ...(app ? filesNamed(app, "styles") : [])];
+    return all.map((specifier) => ({ specifier, importer }));
   },
   asksFor: missingIn,
   parentOf(message, input) {
@@ -70,10 +73,12 @@ export const angular: Framework = {
     // Whoever opens a dialog gives it these.
     const isGiven = /(Ref|ActiveModal|ActiveOffcanvas)$/.test(key);
     const given = isGiven ? "standIn()" : isService ? "" : `any("data", 0, false)`;
+    // A directive of a package belongs to an element, so here it would be an empty one.
+    const service = file ? `add(__${key})` : `__${key}.ɵprov && add(__${key})`;
     return {
       from: key,
       imports: `import { ${key} as __${key} } from ${JSON.stringify(module)};`,
-      wrap: `(add, { standIn, any }) => add(${given ? `{ provide: __${key}, useValue: ${given} }` : `__${key}`})`,
+      wrap: `(add, { standIn, any }) => ${given ? `add({ provide: __${key}, useValue: ${given} })` : service}`,
       ...(given && { without: "what whoever opens it passes" }),
     };
   },
@@ -115,7 +120,7 @@ export const angular: Framework = {
 };
 
 /** `<tr>` in an `@for` or with an `*ngFor`. */
-function findRow({ files, sourceOf }: Bundle, tag: string): { at: Location } | undefined {
+function findRow({ files, sourceOf }: Bundle, tag: string, seen = [tag]): { at: Location } | undefined {
   for (const file of files) {
     const source = sourceOf(file);
     for (const { 0: element, index } of source.matchAll(new RegExp(`<${tag}(?=[\\s/>])[^>]*`, "g"))) {
@@ -124,7 +129,7 @@ function findRow({ files, sourceOf }: Bundle, tag: string): { at: Location } | u
       // The loop is around the component that has it.
       const code = file.endsWith(".html") ? sourceOf(file.replace(/html$/, "ts")) : source.slice(0, index);
       const owner = captured(code, /\bselector:\s*["'`]([\w-]+)/g).at(-1);
-      const outer = owner && owner !== tag && findRow({ files, sourceOf } as Bundle, owner);
+      const outer = owner && !seen.includes(owner) && findRow({ files, sourceOf } as Bundle, owner, [...seen, owner]);
       if (outer) return outer;
     }
   }
@@ -140,9 +145,14 @@ function enclosingLoop(text: string): number {
   return loops.find(isOpen)?.index ?? -1;
 }
 
+/** As this version of the project has it. */
+const readIn =
+  ({ overlay }: BundleInput) =>
+  (file: string) =>
+    overlay?.get(file) ?? contentOf(file) ?? "";
+
 /** Nobody goes anywhere: a link that works in the app must not fail here, where its pages are missing. */
-function router({ file, project, exportName }: BundleInput): [Provider[], Provider[]] {
-  const { name } = componentIn(file, readFileSync(file, "utf8"), exportName);
+function router({ file, project }: BundleInput, name: string): Provider {
   const { url, params } = routeTo(file, name, project);
   const imports = `import { provideRouter as __routes, Router as __Router, UrlSegment as __Segment } from "@angular/router";`;
   const settle = `({ injector }) => {
@@ -151,14 +161,16 @@ function router({ file, project, exportName }: BundleInput): [Provider[], Provid
     const at = { url: ${JSON.stringify(url)}.map((part) => new __Segment(part, {})), params: ${JSON.stringify(params)} };
     for (const [name, value] of Object.entries(at)) root[name].next((root.snapshot[name] = value));
   }`;
-  return [[silent(imports, "(add) => add(__routes([]))")], [silent("", `(_, { after }) => after(${settle})`)]];
+  return silent(imports, `(add, { after }) => { add(__routes([])); after(${settle}); }`);
 }
 
-/** A component without `imports` of its own gets what its template uses from the module that declares it. */
-function declaring({ file, project, exportName }: BundleInput): Provider[] {
-  const { name, isStandalone, node } = componentIn(file, readFileSync(file, "utf8"), exportName);
-  if (isStandalone || /\bimports\s*:/.test(node.getText())) return [];
-  const module = moduleOf(name, sourceFiles("**/*.ts", project.appRoot));
+/** A component without `imports` of its own gets what its template uses from the module that declares it, most often in a folder around it. */
+function declaring(input: BundleInput, { name, node }: AngularComponent): Provider[] {
+  const { file, project } = input;
+  if (/\bstandalone\s*:\s*true|\bimports\s*:/.test(node.getText())) return [];
+  const around = foldersUpTo(project.workspace, path.dirname(file)).flatMap((folder) => filesIn(folder, "*.ts"));
+  const read = readIn(input);
+  const module = moduleOf(name, around, read) ?? moduleOf(name, sourceFiles("**/*.ts", project.workspace), read);
   return module && path.resolve(module) !== path.resolve(file)
     ? [silent(`import ${JSON.stringify(posix(module))};`, "() => {}")]
     : [];

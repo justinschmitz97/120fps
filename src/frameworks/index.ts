@@ -53,6 +53,8 @@ export interface Framework extends Facts {
   shell?(file: AppFile, project: Project): string | undefined;
   /** The folder of the app that shows this file, where that is not the one with the package.json. */
   appRoot?(file: string, workspace: string): string | undefined;
+  /** The file that starts the app, where a setting names it. */
+  entry?(project: Project): string | undefined;
   /** Global styles that no import names. */
   styles?(project: Project): Import[];
   /** Where the loop is that draws the rows `<tag>`, for a page that only has elements and no components. */
