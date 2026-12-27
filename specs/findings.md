@@ -12,7 +12,7 @@
     shares its time
   - framework's share: without the round where it is highest, if several
 - causes searched for: every failing metric, mount, update, 2 slowest
-  interactions; of those within 15 % of the slowest left, the one tried first
+  interactions; of those within 10 % of the slowest left, the one tried first
   - with old version: see comparing
   - share of a function near that limit, or < 30 samples: up to 4× the samples
 - same cause in several metrics: one finding, its metric is the one it costs
@@ -23,7 +23,7 @@
   one, of those with ≥ 80 % of their budget; others; `heavy-import`
   - in there by cost, `large-dom` at a quarter of its own: the price of showing
     that much, so any notable mistake is the better place to start
-  - within 15 % of the dearest left: what one line ends first (styles, layout
+  - within 10 % of the dearest left: what one line ends first (styles, layout
     in a loop, `remount`, `cascade`, `wasted-renders`), then functions, nodes;
     same kind: by file and line
 - cost of a slow function: charged to components calling it, never to others
