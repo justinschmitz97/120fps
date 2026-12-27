@@ -337,7 +337,7 @@ defineProps(["row", "activeId"]);
         ...installed(
           "tables",
           `import { Teleport, h } from "vue";
-export const Table = () => h(Teleport, { to: "body" }, Array.from({ length: 700 }, (_, i) => h("p", { key: i }, Array.from({ length: 9 }, () => h("b", i)))));
+export const Table = () => h(Teleport, { to: "body" }, Array.from({ length: 250 }, (_, i) => h("p", { key: i }, Array.from({ length: 9 }, () => h("b", i)))));
 `,
         ),
         "data.ts": MODULE,
@@ -404,7 +404,7 @@ const rows = ref(makeRows(1_000_000));
         Longer: [
           `<script setup>
 const groups = Array.from({ length: 20 }, (_, i) => i);
-const rows = ${ROWS};
+const rows = ${ROWS}.slice(0, 1700);
 </script>
 <template>
   <div>
@@ -420,7 +420,7 @@ const rows = ${ROWS};
 import { ref } from "vue";
 import Row from "./Row.vue";
 const activeId = ref(1);
-const rows = ${ROWS}.slice(0, 1500);
+const rows = ${ROWS}.slice(0, 600);
 </script>
 <template>
   <ul>
@@ -440,7 +440,7 @@ const rows = ${ROWS}.slice(0, 1500);
           `<script setup>
 import { ref } from "vue";
 const votes = ref(0);
-const rows = ${ROWS}.slice(0, 600);
+const rows = ${ROWS}.slice(0, 300);
 </script>
 <template>
   <ul>

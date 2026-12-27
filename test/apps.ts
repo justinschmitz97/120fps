@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import type { Report } from "../src/types.js";
 import { at, manifest, measure, shown, tempDir, write, type Files } from "./files.js";
 
 /** A component that throws what it sees, unless that is what the test expects. */
@@ -32,6 +33,15 @@ export const react = (dependencies: Files = {}, rest = {}) => ({
 });
 export const VUE = { "package.json": manifest({ vue: "*" }) };
 
+/** Several runs side by side, so that a long list does not hold up the end of the suite. */
+async function measureAll(root: string, files: string[], size: number, ...options: string[]): Promise<Report[]> {
+  const parts = Array.from({ length: Math.ceil(files.length / size) }, (_, part) =>
+    files.slice(part * size, (part + 1) * size),
+  );
+  const runs = await Promise.all(parts.map((part) => measure(root, ...part, ...options)));
+  return runs.flatMap(({ reports }) => reports);
+}
+
 /** The project, then what is said about its `Card`: first the verdict. */
 type App = [files: Files, verdict: string, ...said: unknown[]];
 
@@ -41,7 +51,7 @@ export async function expectAll(apps: Record<string, App>, root = tempDir({})): 
     write(root, at(name, { ".git/HEAD": "", ...files }));
     return `${name}/${Object.keys(files).find((file) => /(^|\/)Card\.\w+$/.test(file))}`;
   });
-  const { reports } = await measure(root, ...files);
+  const reports = await measureAll(root, files, 8);
   const said = reports.map((report) => {
     const [first, ...rest] = shown(report) as string[];
     return [first!.replace(/\/.* /, " "), ...rest];
@@ -69,7 +79,7 @@ export async function expectCauses(
     ...shared,
     ...Object.fromEntries(files.map((file, index) => [file, Object.values(cases)[index]![0]])),
   };
-  const { reports } = await measure(tempDir(sources), ...files, "--budget", budgets);
+  const reports = await measureAll(tempDir(sources), files, 4, "--budget", budgets);
   const problems = Object.entries(cases).flatMap(([name, [, causes, wrong = []]]) => {
     const { findings, error, file: own } = reports.find(({ file }) => file === `${name}.${extension}`)!;
     const said = findings.map(({ id, at, title, fix }) => `${id} ${at?.file}:${at?.line} ${title} → ${fix}`);
