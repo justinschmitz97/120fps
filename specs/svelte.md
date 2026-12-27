@@ -20,6 +20,7 @@
 - `export let`: type, else default; `<slot>`, `<slot name>` filled with text;
   slot with content of its own: left as is
 - snippet: `<span>` with text
+- in `bind:this={…}` of the markup: left out, whatever its type
 - `export let` with `HTML…Element` in its type and default `null`: left out
 - page and layout of SvelteKit: `data` by type `PageData` | `LayoutData` of
   `./$types`; `form` left out
@@ -54,6 +55,7 @@
   reads it
 - context nothing sets: when all else failed, value made up by the text of its
   key, only while component then renders; note names key; else first error stands
+  - fails with one of them made up: tried again without that one
 - list made up: `{#each}` goes through its items; `$state()` around made-up data
   leaves it as it is
 

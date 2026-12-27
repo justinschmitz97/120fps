@@ -17,9 +17,9 @@ const made = (key: unknown) => {
 const messageOf = (error: unknown) => String((error as Error)?.message);
 
 /** Runs it again with made-up values for what is missing, one more each time, and keeps them only when it works in the end. */
-export function withContexts(contexts: Contexts, run: () => void): void {
+export function withContexts(contexts: Contexts, run: () => void, optional: unknown[] = []): void {
   const fps: Asking = window.__fps;
-  const missing = (fps.missing ??= new Set());
+  const missing = (fps.missing = new Set());
   try {
     return run();
   } catch (first) {
@@ -28,7 +28,7 @@ export function withContexts(contexts: Contexts, run: () => void): void {
     let error = messageOf(first);
     // It grows meanwhile: with one of them the component may come as far as asking for the next.
     for (const key of missing) {
-      if (contexts.has(key)) continue;
+      if (contexts.has(key) || optional.includes(key)) continue;
       const { size } = missing;
       contexts.set(key, made(key));
       try {
@@ -44,6 +44,8 @@ export function withContexts(contexts: Contexts, run: () => void): void {
       }
     }
     for (const key of added) contexts.delete(key);
-    throw first;
+    if (!added.length) throw first;
+    // It fails since the last one was made up: nothing after that changed anything.
+    withContexts(contexts, run, [...optional, added.at(-1)]);
   }
 }

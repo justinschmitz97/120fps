@@ -85,6 +85,7 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
     await passAll(
       project({
         "board.svelte.ts": `export type Mode = "grid" | "list";\nexport const board = $state({ rows: 4 });\n`,
+        "rows.svelte.js": `/** @typedef {{ mode: "wide" | "narrow" }} Rows */\nexport const count = () => 4;\n`,
         "Shown.svelte": "<script>\n  let { children } = $props();\n</script>\n\n{@render children()}\n",
         "Types.svelte": `<script module lang="ts">\n  export interface Shared { label: string }\n</script>\n\n<script lang="ts">\n  let { label }: Shared = $props();\n</script>\n\n<p>{label}</p>\n`,
       }),
@@ -93,6 +94,11 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
           `import { board, type Mode } from "./board.svelte.js";\n  let { mode }: { mode: Mode } = $props();`,
           "[board.rows, mode]",
           [4, "grid"],
+        ),
+        "rows.svelte": sees(
+          `import { count } from "./rows.svelte.js";\n  /** @type {import("./rows.svelte.js").Rows} */\n  let { mode } = $props();`,
+          "[count(), mode]",
+          [4, "wide"],
         ),
         "Runes.svelte": sees(
           `import type { Snippet } from "svelte";
@@ -203,11 +209,22 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
   export let label;
 </script>
 
-<label>{label} <input bind:this={field} /></label>
+<label>{label} <input {...$$restProps} /></label>
+`,
+      "Search.svelte": `<script lang="ts">
+  interface Props { field: HTMLInputElement | undefined; label: string; [other: string]: unknown }
+  let { field = $bindable(), label, ...others }: Props = $props();
+  $effect.pre(() => field?.focus());
+</script>
+
+<label>{label} <input {...others} bind:this={field} /></label>
 `,
     });
-    const { reports, output } = await measure(root, "Field.svelte");
-    expect(reports[0]!.given, output).toEqual({ label: "label 1" });
+    const { reports, output } = await measure(root, "Field.svelte", "Search.svelte");
+    expect(
+      reports.map(({ given }) => given),
+      output,
+    ).toEqual([{ label: "label 1" }, { label: "Label" }]);
   });
 
   it("mounts, changes the data, clicks, types and finds what stays behind", { timeout: 300_000 }, async () => {
@@ -541,6 +558,16 @@ export const createQuery = () => {
 
 <p>{left.name.toUpperCase()} {right.title.toUpperCase()}</p>
 `,
+        // Made up, the optional one in the middle would lack its function.
+        "Radio.svelte": `<script lang="ts">
+  import { getContext } from "svelte";
+  const user = getContext<{ name: string }>("user").name.toUpperCase();
+  const isValid = getContext<{ check(id: string): boolean } | undefined>("form")?.check("a") ?? true;
+  const group = getContext<{ value: string }>("radio-group").value.toUpperCase();
+</script>
+
+<p>{user} {isValid} {group}</p>
+`,
         "Users.svelte": `<script lang="ts">\n  import { createQuery } from "@tanstack/svelte-query";\n  const users = createQuery();\n</script>\n\n<p>{users.data}</p>\n`,
         "Broken.svelte": `<script lang="ts">
   import { getContext } from "svelte";
@@ -556,6 +583,7 @@ export const createQuery = () => {
         "Field.svelte",
         "Chain.svelte",
         "Both.svelte",
+        "Radio.svelte",
         "Users.svelte",
         "Broken.svelte",
         ...PATIENT,
@@ -571,6 +599,10 @@ export const createQuery = () => {
         "What the context has for first, second, third is made up, since nothing sets it here.",
       ]);
       expect(said["Both.svelte"]![0], output).toBe("Both.svelte pass");
+      expect(said["Radio.svelte"], output).toEqual([
+        "Radio.svelte pass",
+        "What the context has for user, radio-group is made up, since nothing sets it here.",
+      ]);
       expect(said["Users.svelte"]![0], output).toBe("Users.svelte pass");
       expect(said["Broken.svelte"]!.slice(0, 2), output).toEqual([
         "Broken.svelte error",

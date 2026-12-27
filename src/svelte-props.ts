@@ -9,6 +9,7 @@ export const SCRIPT = /<script((?:\s+[\w:-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)
 export const ownParts = (source: string) =>
   source.replace(/(<script\b[^]*?<\/script>)|<!--[^]*?-->/g, (_, script = "") => script);
 const SNIPPET = `import("svelte").Snippet`;
+const WITHOUT = "Without__";
 
 /** What a component takes as one prop: `name: local = value`. */
 interface Prop {
@@ -40,6 +41,7 @@ export function virtualScript(written: string, file: string): string {
     code,
     ...parameters,
     ...typedefs(code),
+    `type ${WITHOUT}<T, Name> = { [Key in keyof T as Key extends Name ? never : Key]: T[Key] };`,
     // What the code does with an untyped prop says what it is, and it is read as text.
     `export function ${PROPS}(${pattern}: ${type}) { /* ${readable(source)} */ }`,
   ].join("\n");
@@ -52,7 +54,7 @@ const readable = (source: string) =>
     .replace(/\{#if ([\w.]+)\}(?=(?:(?!\{[#/]if)[^])*\{:else)/g, "$& $1 ? <")
     .replaceAll("*/", "* /");
 
-/** What SvelteKit gives a page or layout without a type: its editor tools add that. What a sent form came to is left out, since it takes the place of the form. */
+/** What SvelteKit gives a page or layout without a type: its editor tools add that. */
 const typeInRoute = (name: string, route?: string) =>
   route && name === "data" ? `import("./$types").${route === "page" ? "PageData" : "LayoutData"}` : undefined;
 
@@ -71,14 +73,16 @@ function runes(tree: ts.SourceFile, markup: string, route?: string) {
     const props = [...used].map((one) => ({ name: one, local: `${whole}.${one}` }));
     return { pattern: whole, type: typed ?? typeOf(props, markup, route) };
   }
-  const props = name.elements.flatMap((one): Prop[] => {
+  const all = name.elements.flatMap((one): Prop[] => {
     if (one.dotDotDotToken) return [];
     const local = one.name.getText();
     return [{ name: (one.propertyName ?? one.name).getText(), local, value: defaultOf(one.initializer) }];
   });
-  const shown = props.filter(({ name }) => !route || name !== "form");
-  const type = typed ?? typeOf(shown, markup, route);
-  return { pattern: patternOf(shown), type: route ? `Omit<${type}, "form">` : type };
+  const props = all.filter((one) => isGiven(one, markup, route));
+  const left = all.filter((one) => !props.includes(one)).map((one) => `"${one.name}"`);
+  // `Omit` would lose the members of a union, and every name next to an index signature.
+  const type = typed && left.length ? `${WITHOUT}<${typed}, ${left.join(" | ")}>` : typed;
+  return { pattern: patternOf(props), type: type ?? typeOf(props, markup, route) };
 }
 
 /** `export let size = "md"`, and the slots. */
@@ -93,9 +97,9 @@ function legacy(tree: ts.SourceFile, markup: string, route?: string) {
     const name = one.name.getText();
     return { name, local: name, value: defaultOf(one.initializer), type: one.type?.getText() ?? jsDocType(one) };
   });
-  // An element is what the component finds itself, or does without.
+  // An element that it can do without.
   const isElement = ({ value, type = "" }: Prop) => value === "null" && /\b(HTML|SVG)\w*Element\b/.test(type);
-  const props = all.filter((one) => !isElement(one) && (!route || one.name !== "form"));
+  const props = all.filter((one) => !isElement(one) && isGiven(one, markup, route));
   // Slots that show nothing unless they are filled; what the others show by default is known to work.
   const slots = [...markup.matchAll(/<slot\b([^>]*?)(?:\/>|>\s*<\/slot>)/g)].map(
     ([, attributes = ""]) => attributes.match(/\bname=["']?([\w-]+)/)?.[1] ?? "children",
@@ -111,6 +115,10 @@ function legacy(tree: ts.SourceFile, markup: string, route?: string) {
   ];
   return { pattern: patternOf(props), type: types.join(" & ") };
 }
+
+/** Not the element that the component finds itself, and not what a sent form came to, which takes the place of the form. */
+const isGiven = ({ name, local }: Prop, markup: string, route?: string) =>
+  !markup.includes(`bind:this={${local}}`) && !(route && name === "form");
 
 const patternOf = (props: Prop[]) =>
   `{ ${props.map(({ name, local, value }) => `${name === local ? name : `${name}: ${local}`}${value ? ` = ${value}` : ""}`).join(", ")} }`;
