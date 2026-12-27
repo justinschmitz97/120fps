@@ -140,6 +140,12 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
 
 <svelte:element this={headingTag}>{title}</svelte:element>
 `,
+        "Made.svelte": `<script>
+  let { tag, title } = $props();
+</script>
+
+<svelte:element this={tag}>{title}</svelte:element>
+`,
         "Untyped.svelte": sees(
           "let { people, notice, footer } = $props();",
           "[people.length, typeof people[0].name, typeof footer]",
@@ -259,6 +265,18 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
         "for (let",
         /^A handler in the markup of Spread\.svelte is slow$/,
         /./,
+      ],
+      "Sum.svelte": [
+        `<script lang="ts">\n  let { rows }: { rows: number[] } = $props();\n  const sum = $derived.by(() => {\n    let sum = rows.length;\n    ${loop}\n    return sum;\n  });\n</script>\n\n<p>{sum}</p>\n`,
+        "for (let",
+        /^A \$derived in Sum\.svelte is slow$/,
+        /^It is in a \$derived already, so make it do less/,
+      ],
+      "Sorted.svelte": [
+        `<script lang="ts">\n  let { rows }: { rows: { name: string }[] } = $props();\n  const all = Array.from({ length: 60000 }, (_, id) => ({ name: \`\${(id * 7919) % 60013}\` }));\n  const first = $derived.by(() => {\n    const names = [...all, ...rows];\n    names.sort((a, b) => a.name.localeCompare(b.name));\n    return names[0].name;\n  });\n</script>\n\n<p>{first}</p>\n`,
+        "names.sort",
+        /./,
+        /^Sort names once: outside of the component, where the data is loaded\.$/,
       ],
       "Statement.svelte": [
         `${start}  export let count = 3;\n  let total = 0;\n  $: {\n    let sum = count;\n    ${loop}\n    total = sum;\n  }\n</script>\n\n<p>{total}</p>\n`,
