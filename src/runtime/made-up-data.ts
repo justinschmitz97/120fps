@@ -4,11 +4,15 @@ import { anyData, PROBED, UNSET, type Compared } from "./values.js";
 /** Makes up what a place has under a name once the app runs. */
 type Answer = (name: string) => unknown;
 
+function noteOnce(note: string): void {
+  const { notes } = window.__fps;
+  if (!notes.includes(note)) notes.push(note);
+}
+
 /** `note` is what the report says as soon as one of these values is used. */
 export function answering(compared: Compared, note: string): Answer {
   return (name) => {
-    const { notes } = window.__fps;
-    if (!notes.includes(note)) notes.push(note);
+    noteOnce(note);
     return anyData(name, 0, undefined, 0, compared);
   };
 }
@@ -68,7 +72,7 @@ export function answerRequests(answer: Answer): void {
   Object.defineProperty(XMLHttpRequest.prototype, "response", {
     get() {
       const response = get?.call(this);
-      return this.responseType === "json" ? JSON.parse(JSON.stringify(response)) : response;
+      return answers.get(JSON.stringify(response)) ?? response;
     },
   });
 }
@@ -94,11 +98,8 @@ export function fillContext(React: Any, context: Any, name: string, made: Any, k
       return unset.length ? { ...value, ...Object.fromEntries(unset.map((key) => [key, made[key]])) } : value;
     }, [value]);
     if (filled !== value) {
-      const note = `Values of ${name} are made up, since nothing sets them here.`;
-      const { notes, madeUp = new Set() } = window.__fps;
-      if (!notes.includes(note)) notes.push(note);
-      for (const key of keys) madeUp.add(key);
-      window.__fps.madeUp = madeUp;
+      noteOnce(`Values of ${name} are made up, since nothing sets them here.`);
+      window.__fps.madeUp = new Set([...(window.__fps.madeUp ?? []), ...keys]);
     }
     return React.createElement(context.Provider, { value: filled }, children);
   }
