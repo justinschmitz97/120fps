@@ -75,9 +75,11 @@
   - with ≥ 5 rounds: slowest and fastest of each side left out
 - likely slower or faster: measured again on two new pages, second result counts
 - controls matched by name, else name without digits, else place, role and code
-  of handler, else place and action, with note; without counterpart:
-  `new, no old value`, budget counts
-  - by place and action: only if the first round leaves equally many DOM nodes
+  of handler, else its turn on the page; without counterpart:
+  `new, no old value`, budget counts, note names what is new and what is gone
+  - by turn, with note: only if all other controls are the same in the same order,
+    texts share a word or handlers a call with the same arguments, and the first
+    round adds equally many DOM nodes; without a text of its own: same condition
 
 ## findings
 

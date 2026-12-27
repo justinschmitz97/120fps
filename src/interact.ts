@@ -1,6 +1,7 @@
 import path from "node:path";
 import { withLimit, type Stage } from "./browser.js";
 import { locateCode } from "./locate.js";
+import { findReworded } from "./renamed.js";
 import type { Report } from "./types.js";
 
 export interface Interaction {
@@ -14,6 +15,8 @@ export interface Interaction {
   label: string;
   /** Its action, the code behind it and the tags around it: the same for all days of a calendar and most fields of a form. */
   look: string;
+  /** Of what handles it. */
+  code: string;
   /** In a list, and where the pointer only passes, the text is what it holds, not which control it is. */
   isInRow: boolean;
   /** The same control in the next row, for when the first row is the one already chosen. */
@@ -43,17 +46,19 @@ function inOrder<T extends { look: string }>(controls: T[]): T[] {
   return sorted.sort((a, b) => lateRankOf(a) - lateRankOf(b));
 }
 
-/** Finds each control in the old version: by name, else by a text that only counts something else, else by place, role and handler, else by place alone, see `isReplaced`. */
-export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): void {
+/** Finds each control in the old version: by name, else by a text that only counts something else, else by place, role and handler, else by its turn among the others. Returns what is gone. */
+export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): Interaction[] {
   const left = new Set(old);
   const byText = ({ name }: Interaction) => name.replace(/\d+/g, "#");
   const byPlace = ({ look, path }: Interaction) => `${look} ${path}`;
-  const byPlaceAlone = ({ kind, key, path }: Interaction) => `${kind} ${key} ${path}`;
-  for (const keyOf of [({ name }: Interaction) => name, byText, byPlace, byPlaceAlone])
+  for (const keyOf of [({ name }: Interaction) => name, byText, byPlace])
     for (const control of controls) {
       const match = !filed.has(control.name) && [...left].find((one) => keyOf(one) === keyOf(control));
       if (match && left.delete(match)) filed.set(control.name, match);
     }
+  for (const [control, match] of findReworded(filed, controls, old))
+    if (left.delete(match)) filed.set(control.name, match);
+  return [...left];
 }
 
 type Found = Awaited<ReturnType<typeof window.__fps.findControls>>["found"][number];
@@ -89,7 +94,7 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const why = one.reason ?? (isForeign ? "only a library listens to it" : undefined);
     if (!why) {
       const isInRow = one.place.includes("*") || kind === "hover";
-      controls.set(one.id, { ...spot, kind, key, look: one.look, isInRow });
+      controls.set(one.id, { ...spot, kind, key, look: one.look, code: one.code, isInRow });
       continue;
     }
     const first = controls.get(one.id);

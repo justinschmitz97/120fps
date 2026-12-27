@@ -377,7 +377,7 @@ function short(name: string): string {
 export const place = ({ file, line }: Location) => `${file}:${line}`;
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
 /** With a decimal when it would look the same as the budget that it is over. */
-const msOf = ({ total, budget }: Metric) =>
+export const msOf = ({ total, budget }: Metric) =>
   total > budget && Math.round(total) === budget ? `${(Math.ceil(total * 10) / 10).toFixed(1)} ms` : ms(total);
 const ms = (value: number) =>
   value < 999.5 ? `${value < 9.95 ? value.toFixed(1) : count(value)} ms` : `${(value / 1000).toPrecision(3)} s`;

@@ -50,6 +50,8 @@ export class Versions {
     private readonly changes?: Overlay,
   ) {}
 
+  /** Controls that only the old version has. */
+  readonly gone: string[] = [];
   readonly budgetOf = (kind: MetricKind) => this.budgets[kind] ?? DEFAULT_BUDGETS[kind];
   /** Where the old version had a file that is somewhere else by now. */
   readonly origin = (file: string) => this.changes?.origin(file) ?? file;
