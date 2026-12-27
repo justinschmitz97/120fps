@@ -10,7 +10,7 @@
     `solid-js`, `lit`, `@angular/core`; not in strings and comments
   - dependencies: `react`, then `vue` | `nuxt`, then `preact`, then others
   - none: React
-- Solid, Svelte, Astro, Angular, Lit: `skip`, names library
+- Solid, Svelte, Astro, Lit: `skip`, names library
 - Vue 2: refused before build, names version
 - Yarn PnP: packages found through `pnpapi`; `.pnp.cjs`, but not started by
   Yarn: refused before build, names command
