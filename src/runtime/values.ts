@@ -17,9 +17,9 @@ export const QUERY = /^(query|search|filter|keyword|q)(Text|Term|String)?$|(Quer
 export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const FLAG =
   /^(is|has|can|should|show|hide)[A-Z]|^(disabled|loading|active|checked|selected|open|error|completed|done)$/;
-/** Calls the harness, React and Vue make to find out what an object is. */
+/** Calls the harness, React, Vue and Lit make to find out what an object is. */
 export const PROBED =
-  /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
+  /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^_[_$]/;
 
 export function looksLikeDate(name: string): boolean {
   return (
