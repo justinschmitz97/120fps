@@ -60,6 +60,11 @@ describe("--init writes props that make the component show something", () => {
       ),
       { currency_code: "USD", balance: "3", priceRange: { min: "3", max: "20" }, query: "" },
     ],
+    Formats: [
+      "ids, addresses and versions in their usual form",
+      component("{ uuid: string; zipCode: string; ipAddress: string; version: string }"),
+      { uuid: "00000000-0000-4000-8000-000000000000", zipCode: "10001", ipAddress: "192.0.2.1", version: "1.2.3" },
+    ],
     Unions: [
       "the member of a union that has something to show",
       `enum State { Empty = "e", Ready = "r" }\n${component(
