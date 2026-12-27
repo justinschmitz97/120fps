@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PLAIN, react } from "./apps.js";
+import { PLAIN, react, VUE } from "./apps.js";
 import {
   byName,
   causes,
@@ -23,6 +23,7 @@ import {
   type Files,
   shown,
 } from "./files.js";
+import type { Report } from "../src/types.js";
 
 /** What is said about both versions of these files, by the name of the component. */
 async function compare(before: Files, after: Files, ...args: string[]) {
@@ -210,6 +211,58 @@ export default function Card() {
     expect([verdict, notes, metrics.map(({ change }) => change)]).toEqual(["pass", [], ["same", "same"]]);
   });
 
+  const vuePart = (own: string) => ({
+    "Part.vue": `<script setup>
+import { onMounted, ref } from "vue";
+const text = ref();
+onMounted(() => {
+  if (getComputedStyle(text.value).getPropertyValue("--of") !== "${own}") throw new Error("not its own style");
+});
+</script>
+<template><p ref="text">Card</p></template>
+<style scoped>p { --of: ${own}; }</style>
+`,
+  });
+  const part = (own: string) => ({
+    "name.ts": `export const name = "${own}";\n`,
+    "Part.tsx": `import { name } from "./name";
+export function Part() {
+  if (name !== "${own}") throw new Error("a file of the other version");
+  return <p>Card</p>;
+}
+`,
+  });
+  it.each([
+    [
+      "Vue's own plugin",
+      "Card.vue",
+      { ...VUE, "Card.vue": `<script setup>import Part from "./Part.vue";</script>\n<template><Part /></template>\n` },
+      vuePart,
+    ],
+    [
+      "a plugin of the project",
+      "Card.tsx",
+      {
+        "vite.config.js": `const codes = (globalThis.codes ??= new Map());
+const transform = async (code, id) => {
+  if (!id.endsWith("name.ts")) return;
+  codes.set(id, code);
+  await new Promise((done) => setTimeout(done, 200));
+  return codes.get(id);
+};
+export default { plugins: [{ name: "by-name", transform }] };`,
+        "Card.tsx": `import { Part } from "./Part";\nexport default () => <Part />;\n`,
+      },
+      part,
+    ],
+  ])("mixes nothing of both versions where %s keeps files by name", async (_, card, files, changed) => {
+    const root = commitAll(tempDir({ ...react(), ...files, ...changed("old") }));
+    write(root, changed("new"));
+    const { reports, output } = await measure(root, card, "--vs", "HEAD");
+    const [{ verdict, notes, metrics }] = reports as [Report];
+    expect([verdict, notes, metrics.map(({ change }) => change)], output).toEqual(["pass", [], ["same", "same"]]);
+  });
+
   it("sees an edit between two measurements of the same process", async () => {
     const card = (name: string) => `import { useEffect } from "react";
 export default function Card() {
@@ -244,7 +297,7 @@ console.log(JSON.stringify(said)); await (await device).browser.close(); process
       tempDir({
         ...react(),
         ...installed("tool", "export const tool = 1;"),
-        ".gitignore": "made.css\nnode_modules\n.env.local\n",
+        ".gitignore": "made.css\nnode_modules\n.env.local\n.next\n.nuxt\ndist\ngen\nflags.json\n",
         "package-lock.json": "{}",
         "made.css": "p { margin: 1px }",
         "card.css": `@import "./made.css";`,
@@ -263,11 +316,15 @@ export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds
       return readFileSync(path.join(temp, "builds"), "utf8").length;
     };
     const kept = path.join(temp, "120fps-kept/old-builds");
+    const many = Array.from({ length: 2000 });
     const cutOff = () => readdirSync(kept).forEach((name) => truncateSync(path.join(kept, name), 1000));
     const changes: [what: string, change: () => Files][] = [
       ["another file", () => ({ "Other.tsx": "export default () => <p>Other</p>;\n" })],
       ["a new file", () => ({ "New.tsx": PLAIN })],
       ["a sheet that Git ignores", () => ({ "made.css": "p { margin: 2px }" })],
+      ["what Nuxt generates", () => ({ ".nuxt/components.d.ts": "export {};" })],
+      ["what only the config reads", () => ({ "flags.json": "{}" })],
+      ["what a package of the workspace builds", () => ({ "packages/ui/dist/index.js": "export {};" })],
       ["a package", () => ({ "node_modules/tool/index.js": "export const tool = 2;" })],
       ["the lockfile", () => ({ "package-lock.json": "{ }" })],
       ["what is installed", () => ({ "node_modules/.package-lock.json": "{}" })],
@@ -276,9 +333,14 @@ export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds
       ["the config", () => ({ "vite.config.js": `${readFileSync(path.join(root, "vite.config.js"), "utf8")}// new` })],
       ["the commit", () => (git(root, "commit", "-qam", "next"), {})],
       ["the kept build itself", () => (cutOff(), {})],
+      [
+        "too many files that Git ignores",
+        () => Object.fromEntries(many.map((_, index) => [`gen/${index}.json`, "{}"])),
+      ],
+      ["nothing, with that many", () => ({})],
     ];
     const builds: Record<string, number> = { first: await buildsAfter({ "Card.tsx": card("one") }) };
-    builds.edit = await buildsAfter({ "Card.tsx": card("two") });
+    builds.edit = await buildsAfter({ "Card.tsx": card("two"), ".next/trace": "1" });
     for (const [what, change] of changes) builds[what] = await buildsAfter({ "Card.tsx": card(what), ...change() });
     expect(builds).toEqual({ first: 2, edit: 1, ...Object.fromEntries(changes.map(([what]) => [what, 2])) });
   });
