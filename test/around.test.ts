@@ -343,12 +343,12 @@ export const routeTree = rootRoute.addChildren([page.update({ id: "/page" })]);
       empty: [
         {
           ...react(),
-          "src/theme.ts": `import { createContext } from "react";\nexport const ListContext = createContext({ rows: [] as string[], isOpen: false });\n`,
-          "src/Card.tsx": `import { useContext } from "react";\nimport { ListContext } from "./theme";\nexport default () => {\n  const { rows, isOpen } = useContext(ListContext);\n  return isOpen ? <p>{rows}</p> : null;\n};\n`,
+          "src/theme.ts": `import { createContext } from "react";\nexport const ListContext = createContext({ rows: [] as string[], isAdmin: false });\n`,
+          "src/Card.tsx": `import { useContext } from "react";\nimport { ListContext } from "./theme";\nexport default () => {\n  const { rows, isAdmin } = useContext(ListContext);\n  return isAdmin ? <p>{rows}</p> : null;\n};\n`,
         },
         "skip",
         expect.stringMatching(
-          /^It renders nothing with what ListContext gives it here\.[^]*<ListContext\.Provider value=\{\{ rows: FILL_IN, isOpen: FILL_IN \}\}>/,
+          /^It renders nothing with what ListContext gives it here\.[^]*<ListContext\.Provider value=\{\{ rows: FILL_IN, isAdmin: FILL_IN \}\}>/,
         ),
       ],
     },

@@ -29,10 +29,18 @@ EventTarget.prototype.removeEventListener = function (type, listener, options) {
   unlisten.call(target, type, listener, options);
 };
 
+/** Lit listens with an object that keeps the function in a field, whose name is private; Vue keeps several in an array. */
+function functionIn(listener: unknown): unknown {
+  if (!listener || typeof listener !== "object" || Array.isArray(listener)) return listener;
+  const inField = Object.values(listener).find((field) => typeof field === "function");
+  const handleEvent: unknown = Reflect.get(listener, "handleEvent");
+  return Object.hasOwn(listener, "handleEvent") ? handleEvent : (inField ?? handleEvent);
+}
+
 export function handlersOf(target: object): [name: string, handler: unknown][] {
   const react = Object.keys(target).find((name) => /^__react(Props|EventHandlers)\$/.test(name));
   const props = Object.entries((react && Reflect.get(target, react)) || {});
-  const native = [...(listeners.get(target) ?? [])];
+  const native = Array.from(listeners.get(target) ?? [], ([name, one]): [string, unknown] => [name, functionIn(one)]);
   return [
     ...props.flatMap(([name, value]): [string, unknown][] =>
       typeof value === "function" ? [[name.replace(/^on/, "").toLowerCase(), value]] : [],

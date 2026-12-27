@@ -107,6 +107,7 @@ export class ValueWriter {
     if (type.getProperty("$$typeof")) return ICON;
     // A node of the page, which nobody can make up.
     if (type.getProperty("nodeName")) return this.untyped(name, within.length);
+    if (type.getProperty("_$litType$")) return TEXT_ELEMENT;
     const [signature] = type.getCallSignatures();
     // Svelte's, which only its compiler may call.
     if (signature && nameOf(type) === "Snippet") return TEXT_ELEMENT;

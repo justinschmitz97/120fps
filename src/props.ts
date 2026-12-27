@@ -122,6 +122,8 @@ class SceneWriter {
     if (best && best.required.length < full.length) scenes.push(scene("required props only", best.required));
     const switches = variants.filter(({ value }) => value === "true").map(({ name }): Given => [name, "true"]);
     if (switches.length) scenes.push(scene("every switch on", [...full, ...switches]));
+    // An error message shows nothing without an error.
+    if (best?.errors.length) scenes.push(scene("with an error", [...full, ...best.errors]));
     const fallbacks = scenes.length;
     scenes.push(...others.map(({ label, full }, index) => scene(label ?? `other props ${index + 1}`, full)));
     const step = Math.ceil(variants.length / MAX_VARIANTS);
@@ -138,18 +140,24 @@ class SceneWriter {
     const isVoid = properties.some(({ name }) => /^(maxLength|srcSet)$/i.test(name));
     const required: Given[] = [];
     const full: Given[] = [];
+    const errors: Given[] = [];
     const variants: Variant[] = [];
     for (const property of properties) {
       const { name } = property;
       const canMiss = isOptional(property);
       const isOwn = !isFromPackage(property) || (name === "children" && !isVoid);
-      if (canMiss && (SKIPPED.test(name) || !isOwn)) continue;
+      const isError = /error(s|_?message)?$/i.test(name);
+      if (canMiss && ((SKIPPED.test(name) && !isError) || !isOwn)) continue;
       const type = this.checker.getNonNullableType(this.checker.getTypeOfSymbol(property));
       const value =
         type.flags & ts.TypeFlags.Never
           ? this.values.untyped(name)
           : this.values.value(type, rangeName(name, type, properties));
       if (value === undefined) continue;
+      if (canMiss && isError && SKIPPED.test(name)) {
+        errors.push([name, value]);
+        continue;
+      }
       const isSet = !canMiss || this.isWorthSetting(name, type);
       if (!canMiss) required.push([name, value]);
       if (isSet) full.push([name, value]);
@@ -157,7 +165,7 @@ class SceneWriter {
       if (isFromPackage(property)) continue;
       variants.push(...this.variantsOf(name, type, isSet ? value : undefined));
     }
-    return { required, full, variants };
+    return { required, full, errors, variants };
   }
 
   /** An optional prop that is no mere switch and that the component has no value of its own for. */

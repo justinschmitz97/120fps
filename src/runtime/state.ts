@@ -69,7 +69,13 @@ export interface Adapter {
   addScenes(source: string, fallbacks: number): void;
   scaleKey(scene: number): string | undefined;
   given(scene: number): Record<string, unknown> | undefined;
-  gaps(): { waitsFor: string[]; awaits: string[]; hasOthers: boolean; lists: { empty: number; filled: number } };
+  gaps(): {
+    waitsFor: string[];
+    awaits: string[];
+    hasOthers: boolean;
+    empty: string[];
+    lists: { empty: number; filled: number };
+  };
   /** Whether nothing shows until something in it that awaits is done. */
   isHeld?(): boolean;
   /** Shows the rest without what is not done yet. */

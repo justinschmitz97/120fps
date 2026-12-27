@@ -7,6 +7,7 @@ import { report } from "./errors.js";
 import { reportCaught } from "./fibers.js";
 import { longestList } from "./lists.js";
 import { domNodes, labelOf, lacks, stillShows, unknownTags } from "./look.js";
+import { elementsIn, textOf } from "./shadow.js";
 import { fps, type Adapter, type Size, type State } from "./state.js";
 import { traceTimers, watchChanges } from "./unrest.js";
 
@@ -90,6 +91,7 @@ const api = {
   domNodes,
   dropPoint,
   effect,
+  elementsIn,
   findControls,
   finishAnimations,
   labelOf,
@@ -103,6 +105,7 @@ const api = {
   stillShows,
   stopRecording,
   takeErrors,
+  textOf,
   traceTimers,
   unknownTags,
   watch,

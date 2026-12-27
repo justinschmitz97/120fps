@@ -122,14 +122,23 @@ async function withoutVite(vite: Vite, project: Project, notes: string[]): Promi
 
 const manifestOf = ({ root }: Project) => (existsSync(path.join(root, "package.json")) ? readPackage(root) : {});
 
-export const bundlerConfig = ({ root }: Project) =>
-  globSync("{next,craco,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
+/** The usual name, else the file that the scripts of package.json build with. */
+export function bundlerConfig(project: Project): string | undefined {
+  const [usual] = globSync("{next,craco,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: project.root });
+  const { build, ...others } = manifestOf(project).scripts ?? {};
+  const scripts = [build, ...Object.values(others)].join("\n");
+  const named = captured(scripts, /\b(?:webpack|rspack|rsbuild)\b[^\n&|;]*?\s(?:--config|-c)[= ]["']?([^\s"']+)/g);
+  return usual ?? named.find((file) => existsSync(path.join(project.root, file)));
+}
 
 async function bundlerSettings(project: Project, notes: string[]): Promise<OwnConfig> {
   const { root } = project;
   const file = bundlerConfig(project);
-  const given = file && (await importFile(path.join(root, file)));
-  const called = typeof given === "function" ? await given({ production: true }, { mode: "production" }) : given;
+  const read = async () => {
+    const given = await importFile(path.join(root, file ?? ""));
+    return typeof given === "function" ? given({ production: true }, { mode: "production" }) : given;
+  };
+  const called = file && (await withoutExit(read));
   const { module, plugins = [], resolve, source, tools, webpack } = [called].flat()[0] || {};
   // Craco takes a list, or one to `add`, whose entries may be lists of a plugin and its place.
   const added = [webpack?.plugins?.add ?? webpack?.plugins ?? []].flat(2);

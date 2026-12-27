@@ -1,4 +1,5 @@
 import { isWaiting, startTimer } from "./clock.js";
+import { observeAll } from "./shadow.js";
 import { fps } from "./state.js";
 
 /** Keeps what is due and counts how often it runs, by the stack that started it first, and can stop it. */
@@ -56,7 +57,7 @@ export async function watchChanges(duration: number, loopShare: number, isBrief:
     seen.changes++;
     seen.isDrawnAnew ||= records.some(({ type }) => type !== "attributes");
   });
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  observeAll(observer, document.body, { childList: true, attributes: true, characterData: true });
   const from = performance.now();
   const pause = (ms: number) => new Promise((done) => startTimer(done, ms));
   const drawFrames = async () => {
