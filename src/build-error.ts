@@ -131,7 +131,10 @@ function explainSource(error: unknown, errors: BuildError[], project: Project): 
     text.match(/Undefined variable\.[^]*?\d+ [│|](.*)\n *[│|]( *)(\^+)/) ?? [];
   const variable = used.slice(indent.length, indent.length + mark.length);
   const wanted = reason.match(MISSING_PACKAGE)?.slice(1).find(Boolean);
+  // With no place to look at, all there is to say is whose build it is.
+  const where = pathIn(project.workspace, project.root) || "your project";
   return new UserError(`Build failed: ${variable ? `Sass does not know ${variable}.` : reason}`, {
+    ...(!at && { fix: `Run the own build of ${where}: if that works, report this to 120fps.` }),
     ...(at && { at }),
     ...(sheet && { fix: variable ? DEFINE : "Correct the stylesheet, then measure again." }),
     ...(wanted && installing(wanted, project)),

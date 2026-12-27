@@ -131,7 +131,8 @@ async function addHints(report: Report, target: Target, isAlone: boolean): Promi
       next.push(`The props were made up. To measure with real ones: ${command} --init`);
     next.push(`After a change: ${command} --vs HEAD`);
   }
-  if (verdict !== "skip" || !isNamed || !error || error.fix) return;
+  // A file that uses one that only runs on a server does so too.
+  if (verdict !== "skip" || !isNamed || !error || error.fix || error.message.includes("client component")) return;
   const { componentUsing } = await import("./targets.js");
   const user = componentUsing(file);
   if (user) error.fix = `Measure a component that uses it: ${COMMAND} ${argument(user)}`;

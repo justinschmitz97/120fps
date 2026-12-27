@@ -62,6 +62,8 @@
   - `react-native-web` in dependencies: used for `react-native`
     - `.web.*` files first
     - not in dependencies, file imports `react-native`: `skip`
+      and says in which package to install `react-native-web`
+  - a build error without a place: says whose own build to run
   - React Compiler when Babel, bundler or Expo config turns it on
   - loaders of webpack config, package or file, unless Vite does the same,
     `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
