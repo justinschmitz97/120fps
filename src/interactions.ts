@@ -3,6 +3,7 @@ import { looksChanged, noteFewer } from "./compare.js";
 import { discover, fileOld, perform, prepare, type Interaction } from "./interact.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { locateCode } from "./locate.js";
+import { isReplaced } from "./renamed.js";
 import { isClearlySlower, summarize } from "./samples.js";
 import type { Report, Sample } from "./types.js";
 import { remount, ROUNDS, type Measured, type Versions } from "./versions.js";
@@ -207,6 +208,7 @@ export class Interactions {
       [trial.rounds, result.after] = [round, [cost]];
     if (round) return;
     if (versions.before) await this.countAfter(stage, trial);
+    if (!this.controlOn(stage, interaction)) return;
     // Cold it takes longest, so this one is enough to leave it out.
     if (trial.isPointless && !versions.before && cost.total < this.limit) trial.rounds = 1;
     if (isCurrent && kind === "type") await this.tryMoreText(result, interaction);
@@ -228,7 +230,10 @@ export class Interactions {
 
   private async countAfter(stage: Stage, trial: Trial): Promise<void> {
     const nodes = await countNodes(stage);
+    const { name } = trial.interaction;
     if (stage === this.versions.current) trial.nodes = nodes;
+    else if (isReplaced(this.versions.report, trial.interaction, this.old.get(name), nodes === trial.nodes))
+      this.old.delete(name);
     else if (trial.nodes !== undefined) noteFewer(this.versions.report, trial.result.name, trial.nodes, nodes);
   }
 

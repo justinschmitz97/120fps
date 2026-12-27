@@ -69,12 +69,15 @@
 - no more rounds
   - after 3: all of both sides < 1.5 ms
   - after 5: medians < 5 % or < 1 ms apart
-- change counts when ≥ 1.5 ms, ≥ 10 % and outside noise (rank test)
+- change counts when ≥ 2.5 ms, ≥ 10 % and outside noise (rank test)
+  - ≥ 1.5 ms if one side takes 2.5 times as long as the other
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
   - with ≥ 5 rounds: slowest and fastest of each side left out
 - likely slower or faster: measured again on two new pages, second result counts
 - controls matched by name, else name without digits, else place, role and code
-  of handler; without counterpart: `new, no old value`, budget counts
+  of handler, else place and action, with note; without counterpart:
+  `new, no old value`, budget counts
+  - by place and action: only if the first round leaves equally many DOM nodes
 
 ## findings
 
@@ -92,6 +95,7 @@
   - `large-dom`: always the same; `idle-work`: by file only
 - `new`: no counterpart on old side, or > 1.5 times + 2 ms as expensive
   - `superlinear`: > 2 times
+  - `heavy-import` of the same package and size: never `new`
   - `new` in one metric, `remaining` in another: `new`
   - `large-dom` only when nodes grew by > 10 %
   - `leak`: counted, one more of its kind than before: `new`

@@ -11,7 +11,10 @@ export function compareSamples(
   const totals = (samples: Sample[]) => samples.map(({ total }) => total);
   const [now, then] = [totals(after), totals(before)];
   const difference = median(now) - median(then);
-  const isRelevant = Math.abs(difference) >= Math.max(MIN_CHANGE.ms, median(then) * MIN_CHANGE.share);
+  const { tiny, ms } = MIN_CHANGE;
+  const [low = 0, high = 0] = [median(now), median(then)].sort((a, b) => a - b);
+  const least = high >= low * tiny.times ? tiny.ms : ms;
+  const isRelevant = Math.abs(difference) >= Math.max(least, median(then) * MIN_CHANGE.share);
   const isReal = Math.abs(separation(now, then)) > threshold || jumped(now, then);
   return { before: median(then), change: isRelevant && isReal ? (difference > 0 ? "slower" : "faster") : "same" };
 }
@@ -74,8 +77,10 @@ export function withStatus(findings: Finding[], known: Finding[] = [], origin: O
     .toSorted((a, b) => Number(wasThere(b)) - Number(wasThere(a)))
     .map((finding): Finding => {
       const times = finding.id === "superlinear" ? SAME_COST.superlinear : SAME_COST.times;
+      // The same code of a package takes twice as long to load on a busy machine.
+      const isUnchanged = ({ id, title }: Finding) => id === "heavy-import" && title === finding.title;
       const index = left.findIndex(
-        (old) => isSame(finding, old, origin) && finding.ms <= old.ms * times + SAME_COST.ms,
+        (old) => isSame(finding, old, origin) && (isUnchanged(old) || finding.ms <= old.ms * times + SAME_COST.ms),
       );
       // Without a cost it is the number that tells: one leak more in the same file is a new one.
       if (index >= 0 && !finding.ms) left.splice(index, 1);

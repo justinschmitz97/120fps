@@ -54,16 +54,21 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
   const isRendered = renders.some(({ type, isMemo }) => type === self && !isMemo);
   if (name === "update" && isRendered && isUnexplained()) {
-    const shown = [...new Set(renders.map(({ type }) => type))];
-    const share = shown.reduce((sum, type) => sum + (components[type]?.scriptShare ?? 0), 0);
-    causes.push(...findSameProps(components[self], reactMs + share * script, cost));
+    const shown = new Map(renders.map(({ type }) => [components[type]?.place, components[type]?.scriptShare ?? 0]));
+    const share = [...shown.values()].reduce((sum, one) => sum + one, 0);
+    const same = findSameProps(components[self], reactMs + share * script, cost);
+    // What renders in there for nothing is part of it, unless it is much by itself.
+    if (same.length)
+      causes = causes.filter(({ id, ms }) => id !== "wasted-renders" || ms >= cost.total * NOTABLE_SHARE);
+    causes.push(...same);
   }
   if (isUnexplained() && list)
     causes = withLongList(stage, causes, list, profiled, cost, [components[list.type], components[self]]);
   if (isUnexplained()) causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }, name));
   const split = `${causes.length ? "All of" : "No single cause for"} ${name}: ${breakDown(cost)}`;
   return {
-    causes: causes.map((candidate) => ({ ...candidate, metric: name })),
+    // One function may call another, so what both take can add up to more than there is.
+    causes: causes.map((candidate) => ({ ...candidate, ms: Math.min(candidate.ms, cost.total), metric: name })),
     ...(isUnexplained(causes.filter(({ id }) => id !== "large-dom")) && { rest: split }),
   };
 }
@@ -77,8 +82,8 @@ function describeComponent(stage: Stage, { name, code }: { name: string; code: s
   const [, variable = ""] = (at && functionAt(stage, at).match(/^.*(?:const|let|var)\s+(\w+)/)) ?? [];
   // React calls the render() of a class, somewhere below its first line.
   const [before = ""] = code.startsWith("class") ? code.split(/^\s*render\(/m) : [];
-  const scriptShare = shares.get(placeOf(asset, line + before.split("\n").length - 1));
-  return { name: name.replace(/\$\d+$/, "") || variable, at, scriptShare };
+  const place = placeOf(asset, line + before.split("\n").length - 1);
+  return { name: name.replace(/\$\d+$/, "") || variable, at, place, scriptShare: shares.get(place) };
 }
 
 function findSameProps(own: Component | undefined, ms: number, cost: Sample): Candidate[] {

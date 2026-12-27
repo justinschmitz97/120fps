@@ -93,7 +93,9 @@ function adviseFunction(stage: Stage, { name, hook, via }: HotFunction, metric: 
 
 /** Stands for the words of the framework. */
 const MEMO = "{memo}";
-const ADDS_STYLES = /insertRule|createElement\(["']style/g;
+/** Also writing the whole text of a sheet: `textContent = ".box { color: red }"`. */
+const ADDS_STYLES =
+  /insertRule|createElement\(["']style|(?<=createElement\(["']style[^]*)\.append(?:Child)?\(|\.(?:textContent|innerHTML) = [`"'][^\n]*\{[^\n]*:/g;
 const GIVES_BACK = /\breturn\s+[^;\s]|=>\s*[^\s{]/;
 
 /** It waits, calls a hook, or changes something that it has not made itself: sets state, writes to a field or calls something without taking its answer. */

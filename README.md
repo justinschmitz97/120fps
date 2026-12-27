@@ -31,8 +31,8 @@ Node ≥ 22.12 and installed dependencies.
 
 A component takes about 4 s, 9 of 10 under 15 s; `--vs` measures two versions.
 
-- `--vs <ref>`: compare with a git ref. Slower or faster: by at least 1.5 ms and
-  10 %, and again on a second look
+- `--vs <ref>`: compare with a git ref. Slower or faster: by at least 2.5 ms
+  (1.5 ms on tiny numbers) and 10 %, and again on a second look
 - `--json`: full report
 - `--init`: writes `Table.120fps.tsx` with editable props
 - `--budget <list>`: ms limits for every component, default

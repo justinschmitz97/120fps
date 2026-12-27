@@ -66,9 +66,11 @@ async function explainGrowth(
   const [previous, last] = grown.slice(-2);
   const [script, total] = [scripts.at(-1), totals.at(-1)];
   if (!previous || !last || !script || !total) return;
-  const { functions } = await profile(stage, render(last.count), () => stage.step("unmount"));
+  const { functions, ms } = await profile(stage, render(last.count), () => stage.step("unmount"));
+  // Chrome does not count promise callbacks as script, and Vue renders in one.
+  const scriptMs = Math.max(script.ms, Math.min(ms, total.ms));
   const unexpected = last.ms - (previous.ms * last.count) / previous.count;
-  const hot = functions.find(({ share }) => share * script.ms >= unexpected / 2);
+  const hot = functions.find(({ share }) => share * scriptMs >= unexpected / 2);
   // JavaScript that no function of the project explains is React or garbage collection.
   if (grown === scripts && !hot) return;
   const advice = hot && adviseOn(stage, hot);

@@ -5,7 +5,9 @@
 - metric cause: ≥ 5 % of metric, and
   - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms,
     in its fastest round too
-  - metric fails: ≥ 1 ms, or ≥ half of it
+  - metric fails, or passes with ≥ 80 % of its budget: ≥ 1 ms, or ≥ half of it
+  - never more than the metric; what one function made (`styled()`, factories)
+    shares its time
   - framework's share: without the round where it is highest, if several
 - causes searched for: every failing metric, mount, update, 2 slowest
   interactions
@@ -82,13 +84,15 @@
   - component of a package without `memo()`: not reported
   - failing update, nothing else explains it: `memo()` around the component, if
     that saves ≥ 25 %: time of React and of what rendered, not of frames
+    - others in there: only with ≥ 25 % of the update
     - has `memo()` already, or did not render: not reported
 - `remount` of a component defined while rendering: also inside a wasted
   render; cost includes its part of layout and painting
   - `styled()` in a component: place is that call
 - `remount` by keys: 0 ms for a list without keys
-  - new key each time, in a Vue template: share of elements built anew × metric
+  - new key each time, like `Math.random()`: share of elements built anew × metric
   - place: element in the loop (React), `:key` in the template (Vue)
+  - `id ?? Math.random()` in React: not reported by its text
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
   - several elements could be the item: the one whose attributes it has, else
@@ -109,6 +113,8 @@
     else the state is set
   - effect reads a ref or the page: keep it, `useLayoutEffect` or CSS
   - effect sets a flag to `true`: keep it, `memo()` what renders alike
+- `style-injection`: rule inserted, `<style>` made or its whole text written;
+  place is the one of these lines that takes the most time
 - `layout-thrash`: advice reads what a write changes after that write
 - `heavy-import`: place is the import statement, `* as` before others, never
   a type import; cost is its code running once

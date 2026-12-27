@@ -92,6 +92,12 @@ export default function Pager() {
   return <div><button onClick={() => setSize(${size})}>${name}</button><ol>{Array.from({ length: size }, (_, row) => <li key={row}>{row}</li>)}</ol></div>;
 }
 `;
+    const form = (name: string, work: string) => `import { useState } from "react";
+export default function Form() {
+  const [sum, setSum] = useState(0);
+  return <p><button onClick={() => { ${work}setSum(sum + 1); }}>${name}</button>{sum}</p>;
+}
+`;
     const part = (name: string, tag: string) =>
       `const ${name} = ({ row }: { row: number }) => { let x = 0; for (let k = 0; k < 30000; k++) x += Math.sqrt(k); return <${tag}>{row} {x > 0}</${tag}>; };\n`;
     const cells = (row: string, cell: string) =>
@@ -102,6 +108,7 @@ export default function Pager() {
       {
         "List.tsx": list(400, 40, "Recalculate"),
         "Pager.tsx": pager(0, "Hide"),
+        "Form.tsx": form("Send", ""),
         "Cells.tsx": cells("Row", "memo(Cell)"),
         "server/package.json": manifest({ next: "15", react: "19" }),
         "server/node_modules/next/package.json": '{ "name": "next", "version": "15.0.0" }',
@@ -110,6 +117,7 @@ export default function Pager() {
       {
         "List.tsx": list(200, 16, "Compute"),
         "Pager.tsx": pager(200, "Show all"),
+        "Form.tsx": form("Submit", "for (const end = performance.now() + 20; performance.now() < end; ); "),
         "Cells.tsx": cells("memo(Row)", "Cell"),
         "server/app/Menu.tsx": keys(""),
       },
@@ -120,6 +128,10 @@ export default function Pager() {
     ]);
     const { verdict, metrics } = of("Pager.tsx");
     expect([verdict, metrics.at(-1)], output).toMatchObject(["pass", { name: 'click "Show all"', before: null }]);
+    // Slower, but far from the budget.
+    const { metrics: clicks, notes } = of("Form.tsx");
+    expect(clicks.at(-1), output).toMatchObject({ name: 'click "Submit"', change: "slower", fails: true });
+    expect(notes, output).toEqual(['click "Submit" is compared with click "Send", which was in its place.']);
     // Another component re-renders now, although the update takes as long as before.
     const { metrics: times, findings } = of("Cells.tsx");
     expect(

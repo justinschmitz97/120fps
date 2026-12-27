@@ -24,8 +24,8 @@ export const ROUGH = { ms: 4, share: 0.4 };
 /** One sample against another. */
 export const CLEARLY_SLOWER = { times: 1.25, ms: 4 };
 
-/** Next to an old version: less is noise, or nothing that anyone feels. */
-export const MIN_CHANGE = { ms: 1.5, share: 0.1 };
+/** Next to an old version: less is noise, or nothing that anyone feels. `tiny`: enough from so many times the other side on. */
+export const MIN_CHANGE = { ms: 2.5, share: 0.1, tiny: { ms: 1.5, times: 2.5 } };
 /** Standard deviations between the two sides; the first is p < 0.01, the second worth a closer look. */
 export const CERTAIN = 2.57;
 export const SUSPICIOUS = 1.3;

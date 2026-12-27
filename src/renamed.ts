@@ -1,8 +1,16 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
+import type { Interaction } from "./interact.js";
 import { parseText } from "./syntax.js";
-import type { Overlay } from "./types.js";
+import type { Overlay, Report } from "./types.js";
+
+/** What has another text and another handler is the control from before only if both leave as many nodes on the page. */
+export function isReplaced({ notes }: Report, now: Interaction, old: Interaction | undefined, isAlike: boolean) {
+  if (!old || now.look === old.look || now.label === old.label) return false;
+  if (isAlike) notes.push(`${now.name} is compared with ${old.name}, which was in its place.`);
+  return !isAlike;
+}
 
 /** The only component of a file may have another name by now, which its old version answers to as well. */
 export function withNewName(changes: Overlay, file: string, name: string): Overlay | undefined {

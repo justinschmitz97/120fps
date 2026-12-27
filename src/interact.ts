@@ -43,12 +43,13 @@ function inOrder<T extends { look: string }>(controls: T[]): T[] {
   return sorted.sort((a, b) => lateRankOf(a) - lateRankOf(b));
 }
 
-/** Finds each control in the old version: by name, else by a text that only counts something else, else by place, role and handler. */
+/** Finds each control in the old version: by name, else by a text that only counts something else, else by place, role and handler, else by place alone, see `isReplaced`. */
 export function fileOld(filed: Map<string, Interaction>, controls: Interaction[], old: Interaction[]): void {
   const left = new Set(old);
   const byText = ({ name }: Interaction) => name.replace(/\d+/g, "#");
   const byPlace = ({ look, path }: Interaction) => `${look} ${path}`;
-  for (const keyOf of [({ name }: Interaction) => name, byText, byPlace])
+  const byPlaceAlone = ({ kind, key, path }: Interaction) => `${kind} ${key} ${path}`;
+  for (const keyOf of [({ name }: Interaction) => name, byText, byPlace, byPlaceAlone])
     for (const control of controls) {
       const match = !filed.has(control.name) && [...left].find((one) => keyOf(one) === keyOf(control));
       if (match && left.delete(match)) filed.set(control.name, match);
