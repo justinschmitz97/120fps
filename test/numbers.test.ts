@@ -32,17 +32,19 @@ it.each([
   ["less than 10 % more", "same fail", around(215), around(200)],
   ["a jump with one stray round", "slower fail", samples(44, 45, 43, 44, 46), samples(2, 2, 50, 2, 2)],
   ["a jump seen in only three rounds", "slower fail", samples(200, 201, 202), samples(100, 101, 102)],
-  ["a little over the budget", "undefined pass, close by 4 ms", around(54), []],
-  ["clearly over it", "undefined fail, close by 7 ms", around(57), []],
+  ["far below the budget", "undefined pass", around(39), []],
+  ["a little below it", "undefined pass, close at 43 ms", around(43), []],
+  ["a little over it", "undefined pass, close at 54 ms", around(54), []],
+  ["clearly over it", "undefined fail, close at 57 ms", around(57), []],
   ["far over it", "undefined fail", samples(40, 50, 70, 80, 90), []],
-  ["a little over it and no slower than before", "same pass, close by 4 ms", around(54), around(54)],
-  ["clearly over it and no slower than before", "same fail, close by 7 ms", around(57), around(57)],
+  ["a little over it and no slower than before", "same pass, close at 54 ms", around(54), around(54)],
+  ["clearly over it and no slower than before", "same fail, close at 57 ms", around(57), around(57)],
 ])("judges %s: %s", (_, expected, after, before) => {
   const budgets = { mount: 50 };
   const metric = toMetric({ name: "mount", kind: "mount", after, before } as never, budgets);
   const close = closeCalls([metric], budgets) || "";
-  const by = /by \d+ ms/.exec(close)?.[0];
-  expect(`${metric.change} ${metric.fails ? "fail" : "pass"}${by ? `, close ${by}` : ""}`).toBe(expected);
+  const at = /\d+ ms(?= of 50 ms)/.exec(close)?.[0];
+  expect(`${metric.change} ${metric.fails ? "fail" : "pass"}${at ? `, close at ${at}` : ""}`).toBe(expected);
 });
 
 it("asks for a closer look before it is certain, but not on two samples", () => {

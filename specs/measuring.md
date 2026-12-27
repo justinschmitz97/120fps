@@ -59,7 +59,7 @@
   - with `--vs`: metric slower, or new finding that no metric stands for
 - JSON `environment.browserVersion`: of the browser that measured
 - over budget by ≤ 10 % of it: `pass`
-- over budget by ≤ 25 % of it: note that another run may decide otherwise
+- 80 to 125 % of budget: note that another run may decide otherwise
   - not for metrics compared with an old version
 
 ## cost

@@ -355,13 +355,9 @@ export const hasBudget = ({ kind, change }: Pick<Metric, "kind" | "change">, bud
 export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string | false {
   const texts = metrics
     .filter((metric) => hasBudget(metric, budgets) && metric.change !== "slower")
-    .filter(({ total, budget }) => total > budget && total <= budget * CLOSE_CALL)
-    // By what the row of the metric shows above the budget.
-    .map(({ name, total, budget }) => {
-      const shown = Math.round(total) === budget ? Math.ceil(total * 10) / 10 : Math.round(total);
-      return `${name} by ${+(shown - budget).toFixed(1)} ms`;
-    });
-  return texts.length > 0 && `Only a little over budget, so another run may decide otherwise: ${texts.join(", ")}.`;
+    .filter(({ total, budget }) => total > budget / CLOSE_CALL && total <= budget * CLOSE_CALL)
+    .map((metric) => `${metric.name} ${msOf(metric)} of ${metric.budget} ms`);
+  return texts.length > 0 && `Close to budget, so another run may decide otherwise: ${texts.join(", ")}.`;
 }
 
 function scalingText({ prop, points, growth }: Scaling): string {
