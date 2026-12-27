@@ -260,7 +260,7 @@ interface Compiled {
   map: Rollup.ExistingRawSourceMap;
 }
 /** Half of the build of an app that compiles all of its components. */
-const compiled = new Kept<Compiled>("react-compiler", 50 * 2 ** 20);
+const compiled = new Kept<Compiled>("react-compiler", 10 * 2 ** 20);
 
 /** For projects without a Vite config; the others have it among their own plugins. */
 async function reactCompiler({ root }: Project, notes: string[], on?: boolean | object) {

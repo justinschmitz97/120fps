@@ -30,7 +30,7 @@ type OldInput = BundleInput & { overlay: Overlay };
 /** What the build made of the project's config. */
 type Setting = object & { own: OwnConfig; ignored?: string[] };
 
-const builds = new Kept<Built>("old-builds", 200 * 2 ** 20);
+const builds = new Kept<Built>("old-builds", 20 * 2 ** 20);
 
 /** Between two edits the old version stays the same, and so does its build. */
 export async function buildOld(
