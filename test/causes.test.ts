@@ -443,6 +443,29 @@ export default function Example() {
     expect(close.found, close.output).toEqual(parts.map((name) => `mount ${name} is slow`).sort());
   });
 
+  it("lets no cause decide the verdict of what is just within its budget", async () => {
+    const root = tempDir({
+      ...react(),
+      "Rules.tsx": `import { useLayoutEffect } from "react";
+const sheet = document.head.appendChild(document.createElement("style")).sheet;
+const addRules = () => {
+  for (let i = 0; i < 200; i++) sheet.insertRule(\`.r\${i} { color: rgb(\${i}, 0, 0) }\`);
+};
+export default function Rules() {
+  ${WORK}  useLayoutEffect(addRules, []);
+  return <p>{sum}</p>;
+}
+`,
+    });
+    const measured = async (budget: number) => {
+      const { reports, output } = await measure(root, "Rules.tsx", "--budget", `mount=${budget},update=1000`);
+      return { output, ...reports[0]! };
+    };
+    const { metrics } = await measured(1000);
+    const { verdict, findings, output } = await measured(metrics[0]!.total * 1.1);
+    expect([verdict, findings.map(({ id }) => id)], output).toEqual(["pass", ["hot-function"]]);
+  });
+
   it("names the long list a library draws, and the prop of the library against it", () =>
     expectCauses(
       {
