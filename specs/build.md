@@ -301,7 +301,8 @@
 
 - `file:line` in project and next step, where known
 - broken JSON, also `package.json`: line of the mistake
-- `undefined` that is an import the module does not export: names both
+- `undefined` that is an import the module does not export: names both,
+  also in the script of a `.vue` file
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
   - `useLoaderData`: setup with a router whose loader returns real data

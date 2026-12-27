@@ -3,14 +3,13 @@ import path from "node:path";
 import ts = require("typescript");
 import { pathIn, posix } from "./files.js";
 import { contextAt, hookAt, missingParent, parentInReach } from "./missing-provider.js";
-import { compilerOptions } from "./program.js";
+import { checkedProgram, compilerOptions } from "./program.js";
 import { setupPlace } from "./project.js";
 import { UserError, type BundleInput, type Location, type Project } from "./types.js";
 
 /** A default import of a named export, or the other way round, is undefined once it runs. */
 function brokenImport(file: string, project: Project, failing = ""): UserError | undefined {
-  const program = ts.createProgram([file], { ...compilerOptions(file, project), checkJs: true });
-  const tree = program.getSourceFile(file);
+  const { program, tree } = checkedProgram(file, { ...compilerOptions(file, project), checkJs: true }, project);
   const nameAt = ({ start = 0, length = 0 }: ts.Diagnostic) => tree?.text.slice(start, start + length) ?? "";
   const found = program
     .getSemanticDiagnostics(tree)

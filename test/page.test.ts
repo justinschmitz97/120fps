@@ -531,6 +531,7 @@ export default ({ user = 0 }) => {
 }
 `,
       "vue/Boxes.vue": "<template><div><FancyBox /><x-tag>Text</x-tag></div></template>\n",
+      "vue/Gone.vue": `<script setup>\nimport { gone } from "../routes";\ngone();\n</script>\n<template><p>Gone</p></template>\n`,
       "Click.tsx": `const router = { push() {} };\nexport default () => null && <p onClick={() => router.push("/pay")} />;\n`,
       "Effect.tsx": `import { useEffect } from "react";
 const router = { push: async (to: string) => {} };
@@ -587,6 +588,7 @@ export default function Menu() {
       "vue/Pay.vue",
       "vue/Total.vue",
       "vue/Boxes.vue",
+      "vue/Gone.vue",
       "next/Page.tsx",
     ];
     const { reports, output } = await measure(root, ...names, ...others);
@@ -609,6 +611,7 @@ export default function Menu() {
       ["Logo.tsx", /→ Give it real props .*--init/],
       ["Loud.tsx", /^"Cannot load data:… PASS 'Loud\.tsx' x{100,162}…"/],
       ["vue/Boxes.vue", /FancyBox, x-tag/],
+      ["vue/Gone.vue", /has no exported member 'gone'\..* → Correct the import, or export it there\.$/],
       ["broken/Card.tsx", /→ 120fps\.setup\.tsx itself throws/],
       ["vue/Pay.vue", / line 7 leads .* 120fps\.setup\.ts next to/],
       ["vue/Total.vue", /→ .* its own code or a package/],

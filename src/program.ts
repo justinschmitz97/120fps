@@ -48,6 +48,20 @@ export function createHost(options: ts.CompilerOptions, project: Project): ts.Co
   return host;
 }
 
+/** TypeScript reads no markup: of such a file it checks the script, on the same lines. */
+export function checkedProgram(file: string, options: ts.CompilerOptions, project: Project) {
+  const isScript = /\.[mc]?[jt]sx?$/.test(file);
+  const entry = posix(isScript ? file : `${file}.ts`);
+  const host = createHost(options, project);
+  const { readFile, fileExists } = host;
+  const markup = /<\/?script\b[^>]*>|(?<=^|<\/script>)(?!<script\b)[^]+?(?=<script\b|$)/g;
+  const script = () => readFile(file)?.replace(markup, (other) => other.replace(/[^\n]/g, " "));
+  host.readFile = (name) => (!isScript && name === entry ? script() : readFile(name));
+  host.fileExists = (name) => name === entry || fileExists(name);
+  const program = ts.createProgram([entry], options, host);
+  return { program, tree: program.getSourceFile(entry) };
+}
+
 /** Reads only what can decide the props of `entry`, a file that needs not exist when its `code` is given. */
 export function createProgram(entry: string, project: Project, overlay?: OtherFiles, code?: string): ts.Program {
   const options = compilerOptions(entry, project);

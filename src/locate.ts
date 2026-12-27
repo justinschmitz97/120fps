@@ -116,13 +116,9 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
     return `Import ${used} from a file of its own, like "${from}/${names[0]}": "${from}" always comes whole.`;
   const lazily = `into a file of its own and load that with ${bundle.framework.words.lazy}`;
   // No component is used by calling a method of it, as `toast.success()` does.
-  const hasMethods = (name: string) => RegExp(`\\b${name}\\.\\w+\\(`).test(source);
+  const isShown = (name: string) => /^(use)?[A-Z]/.test(name) && !RegExp(`\\b${name}\\.\\w+\\(`).test(source);
   // A component, a hook, or what is called while the file loads.
-  if (
-    names.some(
-      (name) => (/^(use)?[A-Z]/.test(name) && !hasMethods(name)) || RegExp(`^\\S.*= ${name}\\b`, "m").test(source),
-    )
-  )
+  if (names.some((name) => isShown(name) || new RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
     return `This needs ${used} to show up, so move the part with it ${lazily}.`;
   return `Load ${used} once it is needed: with await import("${from}") in a handler or an async function; if rendering needs it, move that part ${lazily}.`;
 }
