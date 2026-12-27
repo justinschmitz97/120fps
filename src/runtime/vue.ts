@@ -3,14 +3,12 @@ import type { Any, Harness } from "./state.js";
 
 export interface VueHarness extends Harness {
   vue: Any;
-  /** Nuxt has `<Suspense>` around every page, so the children that await are there too. */
-  isNuxt?: boolean;
   /** Each adds to the app, or puts a component around the measured one. */
   providers: ((app: Any, surround: (component: Any, props?: object) => void) => void)[];
 }
 
 export async function start(harness: VueHarness): Promise<void> {
-  const { createApp, h, shallowRef } = harness.vue;
+  const { createApp, h, shallowRef, Suspense } = harness.vue;
   const fps = window.__fps;
   const component = harness.module[harness.exportName] ?? harness.module.default;
   if (!component) throw new Error("this file has no default export to mount");
@@ -32,8 +30,13 @@ export async function start(harness: VueHarness): Promise<void> {
   const app = createApp({ render: () => (void tick.value, draw()) });
   app.config.errorHandler = (error: unknown) => window.dispatchEvent(new ErrorEvent("error", { error }));
   for (const install of harness.providers) install(app, (...surrounding) => around.push(surrounding));
-  // Only for the component itself: around its children it would hide everything while one of them waits for the network.
-  if (harness.isNuxt || component.setup?.constructor.name === "AsyncFunction") around.push([harness.vue.Suspense]);
+  // Without it, nothing that awaits in its setup would show; with it, nothing at all shows until each of them is done.
+  const hold = { isPending: false, hasEnded: false, isGivenUp: false };
+  const onPending = () => (hold.isPending = true);
+  const onResolve = () => (hold.isPending &&= !(hold.hasEnded = true));
+  around.push([
+    (_: object, { slots }: Any) => (hold.isGivenUp ? slots.default() : h(Suspense, { onPending, onResolve }, slots)),
+  ]);
   app.mount("#root");
 
   fps.adapter = {
@@ -54,6 +57,12 @@ export async function start(harness: VueHarness): Promise<void> {
             h(component, { ...sized, ...handlers, ...model.value }, slots && { ...slots, $stable: true });
     },
     update: () => void tick.value++,
-    unmount: () => void (shown.value = () => null),
+    isHeld: () => hold.isPending,
+    unmount() {
+      // One that waits for an answer that never comes must not hide the others.
+      hold.isGivenUp ||= hold.isPending && !hold.hasEnded;
+      hold.isPending = false;
+      shown.value = () => null;
+    },
   };
 }

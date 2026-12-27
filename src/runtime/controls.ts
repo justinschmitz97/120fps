@@ -11,13 +11,15 @@ const ROLES = /^(button|tab|menuitem.*|option|checkbox|switch|radio|combobox|lin
 const GESTURES = "dblclick doubleclick contextmenu wheel touchstart touchmove touchend".split(" ");
 const NEVER = new Map([
   ["upload", "no file is picked"],
+  ["pick", "its colors open outside of the page"],
   ["drop", "only a drop target, so it is not dragged itself"],
   ...GESTURES.map((name) => [name, "only left clicks, keys, hovers, drags and scrolling are tried"] as const),
 ]);
 /** What a field takes, by its type. Typed part by part a date only counts at the end, so it starts out complete. */
 const BY_TYPE: [type: RegExp, actions: string[]][] = [
   [/^file$/, ["upload"]],
-  [/hidden|color/, []],
+  [/hidden/, []],
+  [/^color$/, ["pick"]],
   [/^range$/, ["press ArrowRight"]],
   [/date|time|month|week/, ["press ArrowUp"]],
   [/^select/, ["choose"]],
@@ -88,7 +90,10 @@ function actionsOn(element: Element, isBox: boolean): string[] {
     // Nobody types into a read-only field, but as a select it opens on a click.
     if (known && !(readOnly && known[0]?.startsWith("press"))) return known;
     if (!readOnly && !/checkbox|radio|button|submit|reset|image/.test(type))
-      return [...typingIn(element, role, arrows, hasKeys || (submits && type !== "textarea")), ...escape];
+      return [
+        ...typingIn(element, role, arrows, hasKeys || (submits && type !== "textarea") || isSentAround(element)),
+        ...escape,
+      ];
   }
   if (role === "slider") return ["press ArrowRight"];
   if (/dialog$/.test(role)) return ["press Escape"];
@@ -98,6 +103,10 @@ function actionsOn(element: Element, isBox: boolean): string[] {
   const opens = isBox || role === "combobox" || element.matches("[aria-haspopup]:not([aria-haspopup=false])");
   return [isSubmit ? "click submit" : opens ? "click opens" : "click", ...arrows, ...scrollsOn(element)];
 }
+
+/** Around a field of a chat or a search: what waits for Enter without a form. */
+const isSentAround = ({ parentElement: around }: Element): boolean =>
+  !!around && (/Enter|\b13\b/.test(String(handlerOf(around, /^key/))) || isSentAround(around));
 
 function typingIn(field: Element, role: string, arrows: string[], hasEnter: boolean): string[] {
   const { type = "", inputMode } = field as HTMLInputElement;
@@ -109,8 +118,10 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
 function isClicked(element: Element, role: string): boolean {
   if ((element.matches("button,a[href],input") || ROLES.test(role)) && reactsToClick(element)) return true;
   if (element.matches("summary,input[type=checkbox],input[type=radio]")) return true;
-  // What lies around a dialog only watches for clicks next to it, and a label passes them on.
-  return !element.matches("[role=presentation],[tabindex='-1'],form,label") && !!handlerOf(element, POINTER);
+  // What lies around a dialog only watches for clicks next to it, and a label passes them on to its field.
+  const isAround =
+    element.matches("[role=presentation],[tabindex='-1'],form") || !!(element as HTMLLabelElement).control;
+  return !isAround && !!handlerOf(element, POINTER);
 }
 
 /** Of the element itself, whatever its label or field does. */
@@ -131,6 +142,8 @@ interface Found {
   /** What a control is recognized by, see `Interaction`. */
   action: string;
   label: string;
+  /** What is written around one that has no word of its own. */
+  near?: string;
   look: string;
   path: number[];
   tag: string;
@@ -145,6 +158,18 @@ function handlerFor(action: string, element: Element, target: Element): unknown 
   if (action === "hover") return handlerOf(element, HOVER);
   if (NEVER.has(action)) return handlerOf(target, RegExp(`^${action}$`));
   return handlerOf(target, action.startsWith("click") ? POINTER : /^(input|change|key|scroll|drag)/);
+}
+
+/** The first text next to it that belongs to no other control, from at most three elements further out. */
+function wordsAround({ parentElement: around }: Element, depth = 3): string | undefined {
+  if (!around || !depth) return;
+  const texts = document.createTreeWalker(around, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const { textContent, parentElement } = texts.currentNode;
+    const isApart = !parentElement?.closest("button,a,label,select,script,style,[role=button]");
+    if (isApart && /\p{L}{2}/u.test(textContent ?? "")) return textContent?.replace(/\s+/g, " ").trim();
+  }
+  return wordsAround(around, depth - 1);
 }
 
 /** By place and action, so that the rows of a list count once. */
@@ -169,7 +194,9 @@ function add(
   const alike = found.get(key);
   if (alike) return void alike.count++;
   const look = `${action} ${code} ${tag} ${type} ${place.replace(/[\d*]/g, "")}`;
-  const spot = { label: labelOf(element), path: pathOf(element), reason: isRepeated ? "the same in another row" : why };
+  const label = labelOf(element);
+  const near = /\p{L}/u.test(label) ? undefined : wordsAround(element);
+  const spot = { label, near, path: pathOf(element), reason: isRepeated ? "the same in another row" : why };
   found.set(key, { id, action, tag, code, look, place, isGesture: GESTURES.includes(action), count: 1, ...spot });
 }
 

@@ -38,12 +38,18 @@
   - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
+  - Vue, part awaits in its setup and a request is open: ≤ 0.3 s
   - spinner without height, single pulsing block ≤ 60 px wide: not one
 - then one note, first that fits; with open request: remedy in note of its own
-  - part of a `<Suspense>` still missing, by name if it is an async component
+  - part of a `<Suspense>` still missing; async component: name, runs on server
     - nothing around the fallback: `skip`
   - unless path says so, such as `Skeleton.tsx`: only a loading state, login or
     message that data is missing or failed to load
+    - loading state in a file with state and several branches: always
+  - unless path says so: `Loading…` line, spinner or skeleton beside the rest
+  - no list has a row, and one is filled by a store, a hook or a request
+    - not by own state without a request; not errors, toasts, selections, fields
+  - frame around app root: nothing of the component
 - navigation, new tabs and iframes blocked; no `document.startViewTransition`
 - `location.reload()`, `window.close()`, other page without an action: exception
   with line and state to set up; by an action: that one not timed, with address
@@ -126,9 +132,12 @@
   nothing covers it
 - hidden checkbox or radio: its visible label; transparent combobox: box around it
   that listens
-- read-only field: click, no typing; color field: nothing
+  - wide element with free space in the middle: on its first child
+- label without field, with a handler: clicked
+- read-only field: click, no typing; color field: listed, picker is not in page
 - text fields: first letter, or third if that shows more nodes, or as many and
   costs more; then, with key handler or form's submit handler: Enter, Escape
+  - key handler around it that names Enter: Enter
 - date and time fields: hold valid value, then ArrowUp
 - submit and Enter: fields of form filled first until browser accepts them:
   required boxes and lists, `min`, `max`, simple `pattern`
@@ -142,16 +151,19 @@
 - all but scrolling: no change on page and no code of the project that handles
   it, on control or around, within budget and 100 ms, not slower than old version:
   not timed; one round is enough, not with `--vs`
-  - handler with an empty body: no code
+  - no code: handler with an empty body, handler that asks for other keys, any
+    handler of a field that took no letter, such as a full one
   - so canvas, request or storage of the project: timed
   - counts: text or elements drawn, even if back at once; attributes, values
-  - does not: what changes without it, ripple, focus or page scroll of a click
+  - does not: what changes without it, ripple, page scroll, focus after a click
 - every control left out: in `untried` with name and reason
   - no listener, disabled, repeated row, covered, beyond limits, no effect,
     drop target, hover of a library, upload, keyboard shortcuts of project,
     its double-clicks, context menus, wheel and touch events
 - name: accessible name ≤ 40 chars, else name of its icon in an icon set, else
   tag or role and `file:line` of handler
+  - without a word, such as `-` or `10`, or a handler of the project: first words
+    around it
   - dialog and list: never named by their content
 - found again by place and text, words with digits aside, and enabled; else
   tried on new page; still not there: left out

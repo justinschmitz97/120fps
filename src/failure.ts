@@ -104,9 +104,9 @@ export function hangAdvice(attempt: Pick<Attempt, "input" | "made" | "report">):
 }
 
 /** Hooks that bring something from outside: a context, a store, data. */
-const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/g;
+export const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effect)[A-Z]\w*|inject)(?=[(<])/;
 const outerHooks = ({ input, at }: Attempt) => {
-  const hooks = [input.file, at?.file ?? ""].flatMap((file) => contentOf(file)?.match(OUTER_HOOK) ?? []);
+  const hooks = [input.file, at?.file ?? ""].flatMap((file) => contentOf(file)?.match(RegExp(OUTER_HOOK, "g")) ?? []);
   return [...new Set(hooks)].slice(0, 3).join(", ");
 };
 
@@ -115,7 +115,7 @@ function explainEmpty(attempt: Attempt): UserError {
   if (input.sidecar)
     return new UserError(`It renders nothing with the props in ${path.basename(input.sidecar)}.`, { kind: "render" });
   const { parts = [] } = made;
-  if (parts.length > 1 && madeUpNames(attempt).includes("children")) {
+  if (parts.length > 1 && made.props.some(([name]) => name === "children")) {
     const { name, ext } = path.parse(input.file);
     const { component } = report;
     const fix = `Put them together as your app does, in ${name}.120fps${ext} next to it: export default () => <${component}>…</${component}>;`;

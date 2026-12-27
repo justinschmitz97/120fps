@@ -90,7 +90,7 @@ describe.concurrent("interactions", { timeout: 600_000 }, () => {
         ],
         [`click "Close": ${BEYOND}`],
       ],
-      "Selects.tsx": [clicks("Assignee", "Reviewer"), ['type "Color": nothing listens to it']],
+      "Selects.tsx": [clicks("Assignee", "Reviewer"), ['pick "Color": its colors open outside of the page']],
     });
     const { metrics, given } = reports.find(({ file }) => file === "Controls.tsx")!;
     expect(given).toEqual({ title: "Title" });
@@ -370,8 +370,12 @@ export default function Tabs() {
         [],
       ],
       "Tabs.tsx": [
-        ['press ArrowRight in "Views"', 'press Escape in "Views"'],
-        ['click "Today": nothing listens to it', 'click "Day": nothing listens to it'],
+        ['press ArrowRight in "Views"'],
+        [
+          'click "Today": nothing listens to it',
+          'click "Day": nothing listens to it',
+          `press Escape in "Views": ${NO_CHANGE}`,
+        ],
       ],
     });
     const { metrics } = reports.find(({ file }) => file === "Mail.tsx")!;
@@ -409,9 +413,32 @@ export default function Effects() {
       <b ref={spinner} />
       <button onClick={blink}>{text}</button>
       <button onClick={ripple}>Ripple</button>
-      <input aria-label="Full" maxLength={2} defaultValue="ab" />
+      <input aria-label="Full" maxLength={2} defaultValue="ab" onChange={() => setText("Sell")} />
       <p style={{ height: 2000 }} />
       <a href="#" onClick={() => {}}>Top</a>
+    </div>
+  );
+}
+`,
+      "Heard.tsx": `import { useEffect, useRef, useState } from "react";
+export default function Heard() {
+  const [last, setLast] = useState("");
+  const chips = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // One listener for all that it holds, and nothing for a click beside them.
+    chips.current!.addEventListener("click", ({ target }) => {
+      if ((target as HTMLElement).dataset.chip) setLast("chip");
+    });
+  }, []);
+  return (
+    <div>
+      <p>{last}</p>
+      <ul role="listbox" tabIndex={0} aria-label="Days" onKeyDown={({ key }) => key === "ArrowDown" && setLast("day")}><li>Mon</li></ul>
+      <div onKeyDown={({ key }) => key === "Enter" && setLast("message")}><input aria-label="Message" /></div>
+      <div ref={chips}><span data-chip="sale">Sale</span></div>
+      <label onClick={() => setLast("label")}>Terms</label>
+      <div><b>Amount</b><button onClick={() => setLast("less")}>-</button></div>
+      <input type="color" aria-label="Paint" onChange={() => setLast("color")} />
     </div>
   );
 }
@@ -452,6 +479,16 @@ export default function Quiet() {
     const steps = stepsOf(reports);
     expect(steps, output).toEqual({
       "Effects.tsx": [clicks("Buy", "Ripple"), [`type "Full": ${NO_CHANGE}`, `click "Top": ${NO_CHANGE}`]],
+      "Heard.tsx": [
+        [
+          'type "Message"',
+          ...clicks("Sale", "Terms"),
+          'click "-" near "Amount"',
+          'press ArrowDown in "Days"',
+          'press Enter in "Message"',
+        ],
+        ['pick "Paint": its colors open outside of the page', `press Escape in "Days": ${NO_CHANGE}`],
+      ],
       "Quiet.tsx": [
         clicks("Draw", "Save", "Color"),
         [`click "Noop": ${NO_CHANGE}`, 'click "Orders": it leads to /orders', 'choose in "Language": it leads to /de/'],

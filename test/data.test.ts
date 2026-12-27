@@ -43,6 +43,19 @@ describe.concurrent("a component that shows nothing without its app's data", { t
         "pass",
         REQUESTS,
       ],
+      besideHeading: [
+        {
+          ...react(),
+          "Card.tsx": `${HOOKS}export default function Card() {
+  const [rows, setRows] = useState<{ title: string }[]>([]);
+  useEffect(() => void fetch("/api/posts").then((answer) => answer.json()).then(setRows), []);
+  return <section><h2>Posts</h2><ul>{rows.map((row) => <li key={row.title}>{row.title}</li>)}</ul></section>;
+}
+`,
+        },
+        "pass",
+        REQUESTS,
+      ],
       byXhr: [
         {
           ...react(),
@@ -166,6 +179,28 @@ export const useLoaderData = () => { const data = useContext(Data); if (!data) t
         },
         "pass",
         "Wrapped in providers from react-router, without your loader's data.",
+      ],
+      byRoute: [
+        {
+          ...react({ "@tanstack/react-router": "*" }),
+          ...installed(
+            "@tanstack/react-router",
+            `export const createRootRoute = () => {}, createMemoryHistory = () => {}, createRouter = () => ({});
+export const RouterContextProvider = ({ children }) => children;
+const closed = () => { throw new Error("Invariant failed"); };
+export const createFileRoute = () => (options) => ({ options, useLoaderData: closed, useParams: closed });`,
+          ),
+          "Card.tsx": `import { createFileRoute } from "@tanstack/react-router";\n${loader}
+export const Route = createFileRoute("/$id")({ loader: () => loader(), component: Posts });
+function Posts() {
+  const { id } = Route.useParams();
+  const posts = Route.useLoaderData({ select: (data: { posts: { title: string; at: Date }[] }) => data.posts });
+  if (posts.length !== 20 || !id) throw new Error(posts.length);
+  return ${shows}
+}\n`,
+        },
+        "pass",
+        "What Route.useParams(), Route.useLoaderData() returns is made up, since the route is not open here.",
       ],
       byProp: [
         {

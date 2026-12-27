@@ -1,5 +1,5 @@
 import { finishAnimations, settle } from "./clock.js";
-import { handlersOf } from "./listeners.js";
+import { handlersOf, listen, unlisten } from "./listeners.js";
 import { labelOf } from "./look.js";
 import { fps } from "./state.js";
 
@@ -93,6 +93,9 @@ function focus(element: Element, kind: string) {
 function freeSpot(element: Element) {
   const topmost = ({ x, y }: ReturnType<typeof spotOn>) => document.elementFromPoint(x, y);
   const spots = [0.5, 0.1, 0.9].flatMap((x) => [0.5, 0.1, 0.9].map((y) => spotOn(element, x, y)));
+  // Who clicks on a wide row aims at what is in it: one listener may serve all that it holds.
+  if (topmost(spotOn(element)) === element && !element.matches("a,button,label,[role]"))
+    spots.unshift(...[...element.children].map((child) => spotOn(child)));
   const free = spots.filter((spot) => element.contains(topmost(spot)));
   const inside = (spot: (typeof spots)[0]) => topmost(spot)?.closest("a,button,input,select,textarea") ?? element;
   const covering = topmost(spotOn(element))?.localName ?? "something";
@@ -121,14 +124,26 @@ const EVENTS = new Map([
   ["hover", /^(mouse|pointer)(enter|over|move)/],
   ["press", /^(key|submit)/],
 ]);
-let compare = () => false;
-/** Whether the action that `watch` was called for had an effect. */
-export const hasChanged = () => compare();
+/** What tells a key from others in the code of a handler. */
+const KEY_NAMES: Record<string, RegExp> = {
+  Enter: /Enter|\b13\b/,
+  Escape: /Esc|\b27\b/,
+  ArrowDown: /Arrow|\b40\b/,
+  ArrowRight: /Arrow|\b39\b/,
+  ArrowUp: /Arrow|\b38\b/,
+};
+let compare = () => ({ hasChanged: false, codes: [] as string[] });
+/** Whether the action that `watch` was called for had an effect, and the code of what handled it, on its control and around it. */
+export const effect = () => compare();
 
-/** From now on it notes what changes, apart from what does so without being asked. Returns the code of what handles the action, on its control and around it. */
-export async function watch({ kind, path }: Pick<Target, "kind" | "path">): Promise<string[]> {
+/** From now on it notes what changes, apart from what does so without being asked. */
+export async function watch({ kind, path, key = "" }: Omit<Target, "label">): Promise<void> {
   const isKey = kind === "press";
   const handlers = handlersAround(elementAt(path), kind);
+  // A full field takes no more letters, so its handler never hears of them.
+  let isHeard = kind !== "type";
+  const hear = () => void (isHeard = true);
+  listen.call(window, "input", hear, true);
   const drawn = new Set<Node>();
   // The ripple of a button lies over it and says nothing. A text that comes back was drawn twice.
   const isRipple = (node: Node) =>
@@ -138,10 +153,10 @@ export async function watch({ kind, path }: Pick<Target, "kind" | "path">): Prom
       if (type !== "childList" || removedNodes.length || ![...addedNodes].every(isRipple)) drawn.add(target);
   });
   observer.observe(document, { subtree: true, childList: true, characterData: true });
-  // A click moves the focus by itself and a link the page, a key only when somebody reads it.
+  // A click moves the focus by itself, a key only when somebody reads it. The browser scrolls the page for both.
   const stateOf = (element: Element) => {
     const { attributes, value, checked, scrollTop, scrollLeft, shadowRoot } = element as HTMLInputElement;
-    const moved = (isKey || element !== document.documentElement) && [scrollTop, scrollLeft];
+    const moved = element !== document.documentElement && [scrollTop, scrollLeft];
     const hasFocus = isKey && element === document.activeElement;
     return `${Array.from(attributes, (one) => one.value)} ${[value, checked, moved, hasFocus, shadowRoot?.innerHTML]}`;
   };
@@ -151,11 +166,14 @@ export async function watch({ kind, path }: Pick<Target, "kind" | "path">): Prom
   const [before, restless] = [look(), new Set(drawn)];
   compare = () => {
     observer.disconnect();
+    unlisten.call(window, "input", hear, true);
     const isEffect = ([one, state]: [Element, string]) =>
       before.has(one) && state !== before.get(one) && first.get(one) === before.get(one);
-    return drawn.size > restless.size || [...look()].some(isEffect);
+    // One that asks for other keys has nothing to do with this one.
+    const isFor = (code: string) =>
+      isHeard && (!isKey || !/\b(key|code|keyCode|which)\b/.test(code) || !!KEY_NAMES[key]?.test(code));
+    return { hasChanged: drawn.size > restless.size || [...look()].some(isEffect), codes: handlers.filter(isFor) };
   };
-  return handlers;
 }
 
 function handlersAround(control: Element | undefined, kind: string): string[] {

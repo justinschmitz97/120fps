@@ -1,19 +1,46 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import ts = require("typescript");
 import type { Themes } from "./app-shell.js";
 import type { Stage } from "./browser.js";
 import { findPreview } from "./entry.js";
-import { isAsyncOnly, isServerOnly, SERVER_ONLY } from "./failure.js";
-import { pathIn } from "./files.js";
+import { explainFailure, isAsyncOnly, isServerOnly, OUTER_HOOK, SERVER_ONLY } from "./failure.js";
+import { captured, pathIn } from "./files.js";
 import { setupName, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
+import { nodesIn, parseText } from "./syntax.js";
 import type { Scenes, Tried } from "./try-scenes.js";
 import { UserError, type BundleInput, type Report } from "./types.js";
 
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT =
   /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
-export const isMeant = ({ file, project }: BundleInput) => IS_MEANT.test(pathIn(project.root, file));
+/** Not of a loading state when the code goes on to show something else. */
+function isMeant({ file, project }: BundleInput, lacks = ""): boolean {
+  const code = readFileSync(file, "utf8");
+  const branches = code.match(/(\breturn|[?:])\s*\(?\s*<\w|\bv-else\b/g) ?? [];
+  const goesOn = branches.length > 1 && /\b(use(State|Reducer|SWR|Fetch|AsyncData|\w*Query)|ref)\b/.test(code);
+  return IS_MEANT.test(pathIn(project.root, file)) && !(goesOn && lacks === "a loading state");
+}
+
+const V_FOR = /\bv-for="[^"]*?\s(?:in|of)\s+([^"]+)"/g;
+const OFTEN_EMPTY = /error|issue|toast|selected|checked|field/i;
+/** Whether a list stays empty that the component fills with what a store, a hook or a request gives it. */
+function hasNoRows({ lists }: Tried, { file }: BundleInput, hasRequests: boolean): boolean {
+  if (!lists.empty || lists.filled) return false;
+  const code = readFileSync(file, "utf8");
+  const tree = parseText("list.tsx", captured(code, /<script[^>]*>([^]*?)<\/script>/g).join("\n") || code);
+  const outside: string[] = [];
+  const isOutside = (text: string) =>
+    outside.some((name) => new RegExp(`(?<![.\\w])${name}\\b`).test(text)) ||
+    (hasRequests ? /\b(use[A-Z]\w*|ref|reactive)[(<]/ : OUTER_HOOK).test(text);
+  for (const { name, initializer } of nodesIn(tree, ts.isVariableDeclaration))
+    if (initializer && !ts.isFunctionLike(initializer) && isOutside(initializer.getText()))
+      outside.push(...(name.getText().match(/\w+/g) ?? []));
+  const mapped = nodesIn(tree, ts.isPropertyAccessExpression).filter(({ name }) => name.text === "map");
+  const listed = [...mapped.map(({ expression }) => expression.getText()), ...captured(code, V_FOR)];
+  return listed.some((list) => isOutside(list) && !OFTEN_EMPTY.test(list));
+}
 const PREVIEW_SETUP = /decorators|initialGlobals|loaders/;
 
 interface Shown {
@@ -27,6 +54,7 @@ interface Shown {
 
 export async function describeScene(stage: Stage, { names, given }: Scenes, scene: Tried, shown: Shown): Promise<void> {
   const { input, made, report } = shown;
+  if (isFrame(scene, shown)) throw explainFailure({ input, stage, made, report });
   report.domNodes = scene.nodes;
   const unregistered = describeUnregistered(scene, input);
   report.scene = names[scene.index] ?? "";
@@ -47,6 +75,20 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
   );
 }
 
+/** `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts. */
+function isFrame({ isBare }: Tried, { input, made: { parts = [], props } }: Shown): boolean {
+  const hasSlots = parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
+  const isText = isBare && props.some(([name, value]) => name === "children" && value === '"Text"');
+  return hasSlots && isText && !input.sidecar && !input.stories;
+}
+
+/** Whether made-up data may show more of it. */
+export function needsData(scene: Tried, input: BundleInput, { network }: Stage): boolean {
+  const { lacks, waitsFor, awaits, still } = scene;
+  const isWaiting = waitsFor.length || awaits.length || still || /^(nothing|a loading state)$/.test(lacks ?? "");
+  return !isMeant(input, lacks) && (!!isWaiting || hasNoRows(scene, input, network.requests.size > 0));
+}
+
 function missingPreview({ stories, project, shell }: BundleInput): string[] {
   const preview = stories && findPreview(project);
   if (!preview || shell?.has(preview) || !PREVIEW_SETUP.test(readFileSync(preview, "utf8"))) return [];
@@ -54,17 +96,26 @@ function missingPreview({ stories, project, shell }: BundleInput): string[] {
   return [`The story renders without the decorators, loaders and globals of ${from}.`];
 }
 
-function missingParts(stage: Stage, { lacks, waitsFor, hasOthers }: Tried, input: BundleInput): string[] {
+function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] {
+  const { lacks, waitsFor, awaits, hasOthers, still } = scene;
   const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
   if (parts && !hasOthers) throw isAsyncOnly(input, parts);
-  const isMissing = lacks && !parts && !isMeant(input);
-  if (!isMissing && !waitsFor.length) return [];
-  const missing = isMissing
-    ? `Only ${lacks} was measured.`
-    : `Of ${parts || "what a <Suspense> holds"}, only the fallback was measured.`;
+  const isMissing = lacks && !isMeant(input, lacks);
+  const without = [...new Set(awaits)].map((name) => (name ? `<${name}>` : "a component")).join(", ");
+  // What is made up in the browser would not reach it either.
+  if (parts) return [`Of ${parts}, only the fallback was measured: an async component runs on the server alone.`];
+  const { size: requests } = stage.network.requests;
+  const [missing] = [
+    isMissing && `Only ${lacks} was measured.`,
+    without && `Measured without ${without}: an answer that a setup awaits never comes.`,
+    waitsFor.length && "Of what a <Suspense> holds, only the fallback was measured.",
+    !lacks && still && !isMeant(input) && `It still shows ${still}, so what comes after that was not measured.`,
+    !lacks && hasNoRows(scene, input, !!requests) && "A list in it has no rows here, so none was measured.",
+  ].filter((one) => !!one);
+  if (!missing) return [];
   // Requests that nobody answers have a remedy in a note of their own.
   const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
-  return [stage.network.requests.size ? missing : missing + remedy];
+  return [requests ? missing : missing + remedy];
 }
 
 function missingFromApp({ input, themes, isEmptyInApp }: Shown): string[] {

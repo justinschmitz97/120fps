@@ -217,14 +217,17 @@ export class Interactions {
 
   /** Its cost, and whether it had an effect; nothing when another row takes its place. */
   private async watchOnce(stage: Stage, trial: Trial): Promise<Sample | undefined> {
-    const { kind, path, after, other } = trial.interaction;
-    const codes = await stage.run((target) => window.__fps.watch(target), { kind, path });
+    const { kind, path, key, after, other } = trial.interaction;
+    await stage.run((target) => window.__fps.watch(target), { kind, path, key });
     const cost = await stage.cost(() => trial.result.work(stage));
-    const [isUnchanged, left] = await stage.run(() => [!window.__fps.hasChanged(), window.__fps.left ?? ""] as const);
-    if (isUnchanged && other && !after) return void this.takeOtherRow(trial, other);
+    const { hasChanged, codes, left } = await stage.run(() => ({
+      left: window.__fps.left ?? "",
+      ...window.__fps.effect(),
+    }));
+    if (!hasChanged && other && !after) return void this.takeOtherRow(trial, other);
     // Without a body a handler does nothing.
     const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(stage, code));
-    Object.assign(trial, { left, isPointless: !!left || (isUnchanged && !isHandled) });
+    Object.assign(trial, { left, isPointless: !!left || (!hasChanged && !isHandled) });
     return cost;
   }
 

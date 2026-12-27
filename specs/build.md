@@ -170,7 +170,6 @@
   - `useAppConfig`: app's own config
   - `useAsyncData`: runs its handler; `useFetch`: asks `globalThis.$fetch`
     - no data: note names the way to give some
-  - every component inside `<Suspense>`, as Nuxt has around pages
   - `@nuxt/fonts`: note, fallback fonts
   - color mode: light
   - `@nuxtjs/i18n`: `useI18n` of vue-i18n with one locale, paths as they are
@@ -274,7 +273,9 @@
   - Vue Router installed and app's own not applied: empty router
   - `push` + `replace` stay on page, unknown route name resolves to `/`
   - Nuxt: `$route`, `$router`, `$config`, `$colorMode`
-  - component with `async setup`: `<Suspense>` around it
+  - `<Suspense>` around it, so that what awaits in its setup shows
+    - still nothing after first mount, since an answer never comes: without it,
+      note names parts that are missing
   - Quasar CLI: Quasar with all its components, `quasar.css`
 - lazily loaded pages of route tables: left out
   - component shows `RouterView`: kept
@@ -284,8 +285,11 @@
 
 ## made-up data
 
-- when: nothing or only a loading state shows, and component made a GET, uses
-  TanStack Query or `react-redux`, or reads a React context
+- when: component made a GET, uses TanStack Query or `react-redux`, or reads a
+  React context, and one of these is on the page
+  - nothing or a loading state, also beside the rest
+  - part that awaits
+  - list without rows, see measuring
   - not with setup file, sidecar or story, nor for `Skeleton.tsx` and the like
   - kept only if data was read and nothing is missing then; else first try
     stays, with its notes and its reason
@@ -305,6 +309,9 @@
 - `--vs`: old version gets the same; contexts it does not have are left out
 - data of a route's `loader` | `clientLoader`: by its return type, in
   `useLoaderData` and prop `loaderData`
+- file of a TanStack route: `Route.useLoaderData()` by the return type of its
+  `loader`; `useRouteContext`, `useParams`, `useSearch`, `useLoaderDeps` by theirs
+  - note names them
 
 ## errors
 

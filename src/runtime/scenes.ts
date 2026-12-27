@@ -35,19 +35,32 @@ type Node = Record<string, Any>;
 const partsOf = (children: Any): Node[] =>
   [children].flat(Infinity).flatMap((one) => (one?.props ? [one, ...partsOf(one.props.children)] : []));
 
-/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async. */
+/** Vue's marks for a `v-for`, with keys and without. */
+const VUE_LIST = 128 | 256;
+/** What `map` returned, among the children that a component of React wrote. A fragment has them as its props. */
+function listsIn({ tag, memoizedProps }: Node): unknown[] {
+  const written = tag === 7 ? memoizedProps : memoizedProps?.children;
+  if (!Array.isArray(written)) return [];
+  return written.length && !written[0]?.key ? written.filter(Array.isArray) : [written];
+}
+
+/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async, and what awaits in its setup. */
 function gaps() {
   const { measured } = window.__fps;
-  const found = { waitsFor: [] as string[], hasOthers: false };
+  const found = { waitsFor: [] as string[], awaits: [] as string[], hasOthers: false, lists: { empty: 0, filled: 0 } };
   const visit = (node: Node | string | null, isInside: boolean): void => {
     if (!node || typeof node !== "object") return;
-    const { type, tag, memoizedProps, suspense } = node;
+    const { type, tag, memoizedProps, suspense, patchFlag } = node;
     const children = [node.component?.subTree ?? suspense?.activeBranch ?? node.children ?? []].flat();
     for (let { child } = node; child; child = child.sibling) children.push(child);
     if (isInside && (suspense?.isInFallback || (tag === 13 && node.memoizedState))) {
       const onServer = partsOf(memoizedProps?.children).filter((one) => one.type?.constructor.name === "AsyncFunction");
       return void found.waitsFor.push("", ...onServer.map((one) => one.type.name));
     }
+    if (isInside && node.component?.asyncDep && !node.component.asyncResolved)
+      found.awaits.push(type.name ?? type.__name ?? "");
+    const lists = tag === undefined ? [patchFlag > 0 && patchFlag & VUE_LIST && node.children] : listsIn(node);
+    if (isInside) for (const list of lists) if (Array.isArray(list)) found.lists[list.length ? "filled" : "empty"]++;
     found.hasOthers ||= isInside && typeof type === "string";
     for (const child of children) visit(child, isInside || [type, type?.render].includes(measured));
   };

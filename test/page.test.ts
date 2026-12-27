@@ -2,7 +2,20 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { react } from "./apps.js";
-import { at, byName, FIXTURES, installed, lineOf, manifest, measure, reasons, shown, tempDir } from "./files.js";
+import {
+  at,
+  byName,
+  commitAll,
+  FIXTURES,
+  installed,
+  lineOf,
+  manifest,
+  measure,
+  reasons,
+  shown,
+  tempDir,
+  write,
+} from "./files.js";
 
 const REACT = path.join(FIXTURES, "react");
 const effect = (work: string) => `import { useEffect } from "react";
@@ -26,6 +39,13 @@ describe.concurrent("a page", { timeout: 600_000 }, () => {
   throw new Error("no rows");
 }
 `,
+      "Clients.tsx": `import { useClients } from "./clients";
+export default function Clients() {
+  const page = useClients().slice(0, 5);
+  return <section><h2>Clients</h2><ul>{page.map((name) => <li key={name}>{name}</li>)}</ul></section>;
+}
+`,
+      "clients.ts": "const clients: string[] = [];\nexport const useClients = () => clients;\n",
       "Close.tsx": effect("window.close();"),
       // The path says what a component is there for, and "designs" is no sign-in.
       "designs/Team.tsx": `export default () => <form><h1>Log in</h1><input type="password" aria-label="Password" /></form>;\n`,
@@ -36,6 +56,11 @@ async function Posts() {
 }
 export default () => <main><h1>Feed</h1><Suspense fallback={<p>One moment</p>}><div><Posts /></div></Suspense></main>;
 `,
+      // Only the frame of the page around it can be seen.
+      "Framed.tsx": `import "./frame.css";
+export default () => <ul>{([] as string[]).map((name) => <li key={name}>{name}</li>)}</ul>;
+`,
+      "frame.css": "#root { border: 1px solid; }",
       "Frame.tsx": `export const Frame = ({ children }: { children?: import("react").ReactNode }) => <div>{children}</div>;
 export const FrameTitle = () => <b>Title</b>;
 export const FrameBody = () => <p>Body</p>;
@@ -57,6 +82,25 @@ const Rows = lazy(async () => {
 });
 export default () => <Rows />;
 `,
+      // A name says only what a spinner is there for, not what comes after it.
+      "Loading.tsx": `import { useState } from "react";
+export default function Loading() {
+  const [rows] = useState<string[]>();
+  if (!rows) return <p>Loading…</p>;
+  return <ul>{rows.map((row) => <li key={row}>{row}</li>)}</ul>;
+}
+`,
+      "Sheet.tsx": `import { useState, type ReactNode } from "react";
+export function Sheet({ children, size }: { children?: ReactNode; size?: "small" | "large" }) {
+  const [isOpen] = useState(true);
+  return <div data-size={size} hidden={!isOpen}>{children}</div>;
+}
+export const SheetTitle = () => <b>Title</b>;
+export const SheetContent = () => <p>Content</p>;
+`,
+      "Spinner.tsx": `export default () => <div aria-busy="true"><b>…</b></div>;\n`,
+      "News.tsx":
+        "export default () => <section><h2>What is new in the shop this week</h2><p>Loading more…</p></section>;\n",
       "Order.tsx": `import { useState } from "react";
 import { save } from "./actions";
 export default function Order() {
@@ -91,8 +135,12 @@ export default function Sdk() {
       // Neither a hidden spinner nor one without height waits, as Vuetify has in each field.
       "Rows.tsx": `const flat = { display: "block", height: 0 };
 export default () => <><i role="progressbar" hidden /><i role="progressbar" style={flat} /><ul><li>1</li></ul></>;\n`,
-      "Tasks.tsx": `const tasks: string[] = [];
-export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
+      // Starts out empty for its users, too.
+      "Tasks.tsx": `import { useState } from "react";
+export default function Tasks() {
+  const [tasks] = useState<string[]>([]);
+  return <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
+}
 `,
       "Line.tsx": `export default () => <div className="animate-pulse" style={{ height: 20 }} />;\n`,
       "Users.tsx": "export default () => <p>Could not load the users.</p>;\n",
@@ -113,15 +161,19 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
       ["Broken.tsx error 0", '"no rows" 3'],
+      ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
-      ["Feed.tsx pass 3", `Of <Posts>, only the fallback was measured. ${stub}`],
+      ["Feed.tsx pass 3", "Of <Posts>, only the fallback was measured: an async component runs on the server alone."],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
+      ["Framed.tsx skip 0", "It renders nothing on its own"],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
       ["Line.tsx pass 1", `Only a loading state was measured. ${stub}`],
+      ["Loading.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
+      ["News.tsx pass 3", `It still shows "Loading more…", so what comes after that was not measured. ${stub}`],
       [
         "Order.tsx pass 1",
         'Order.tsx:5 throws, maybe since server actions return nothing here, so the number of click "7" is not usable: "Cannot read properties of undefined (reading \'id\')"',
@@ -135,6 +187,8 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
         "It renders nothing on its own",
         "Not in the project and no network here, so what these show or do is missing: pay.test.",
       ],
+      ["Sheet.tsx skip 0", "Sheet alone is an empty frame for its parts SheetTitle, SheetContent."],
+      ["Spinner.tsx pass 2"],
       [
         "Stats.tsx pass 1",
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
@@ -378,6 +432,49 @@ onMounted(() => {
       [
         "app/pages/Extra.vue pass",
         "Not registered, so only empty tags: ExtraCard. Nuxt finds components when it prepares. Run: npx nuxi prepare",
+      ],
+    ]);
+  });
+
+  it("shows a Vue component without what waits for an answer that never comes, in both versions, and says so", async () => {
+    const page = (text: string, name: string) =>
+      `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
+    const child = (awaited: string) =>
+      `<script setup>\nawait ${awaited};\n</script>\n<template><b>Child</b></template>\n`;
+    const root = tempDir({
+      "package.json": manifest({ vue: "*" }),
+      "Icon.vue": child(`fetch("/icon.json")`),
+      "Rows.vue": child("null"),
+      "Held.vue": page("Old", "Icon"),
+      "Page.vue": page("Old", "Rows"),
+      "store.ts": "export const useStore = () => ({ clients: [] as string[] });\n",
+      "Table.vue": `<script setup lang="ts">
+import { computed } from "vue";
+import { useStore } from "./store";
+const store = useStore();
+const page = computed(() => store.clients.slice(0, 5));
+</script>
+<template><h2>Clients</h2><ul><li v-for="name in page" :key="name">{{ name }}</li></ul></template>
+`,
+    });
+    commitAll(root);
+    write(root, { "Held.vue": page("New", "Icon"), "Page.vue": page("New", "Rows") });
+    const { reports, output } = await measure(root, "Held.vue", "Page.vue", "Table.vue", "--vs", "HEAD");
+    expect(
+      reports.map((report) => [report.domNodes, ...shown(report)]),
+      output,
+    ).toEqual([
+      [
+        2,
+        "Held.vue pass",
+        "Measured without <Icon>: an answer that a setup awaits never comes.",
+        "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /icon.json.",
+      ],
+      [3, "Page.vue pass"],
+      [
+        2,
+        "Table.vue pass",
+        "A list in it has no rows here, so none was measured. To measure the rest, stub what it waits for or reads in 120fps.setup.ts.",
       ],
     ]);
   });

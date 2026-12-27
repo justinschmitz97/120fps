@@ -1,12 +1,12 @@
 // The last of the scripts: what node and the harness call in the page.
-import { aim, choose, dropPoint, hasChanged, watch } from "./actions.js";
+import { aim, choose, dropPoint, effect, watch } from "./actions.js";
 import { finishAnimations, idle, isSettled, postTask, settle } from "./clock.js";
 import { startRecording, stopRecording } from "./commits.js";
 import { findControls } from "./controls.js";
 import { report } from "./errors.js";
 import { reportCaught } from "./fibers.js";
 import { longestList } from "./lists.js";
-import { domNodes, labelOf, lacks, unknownTags } from "./look.js";
+import { domNodes, labelOf, lacks, stillShows, unknownTags } from "./look.js";
 import { fps, type Adapter, type Size, type State } from "./state.js";
 import { traceTimers, watchChanges } from "./unrest.js";
 
@@ -76,9 +76,9 @@ const api = {
   choose,
   domNodes,
   dropPoint,
+  effect,
   findControls,
   finishAnimations,
-  hasChanged,
   labelOf,
   lacks,
   longestList,
@@ -87,6 +87,7 @@ const api = {
   settle,
   startRecording,
   step,
+  stillShows,
   stopRecording,
   takeErrors,
   traceTimers,
