@@ -6,6 +6,7 @@ import { contentOf, firstExisting, isFile, onlyFor, OWN, packageOf, pathOf, posi
 import { exposing } from "./made-up-data.js";
 import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./program.js";
+import { noteProgress } from "./progress.js";
 import { mappedPaths } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
 import { NothingToMeasure, UserError, type BundleInput, type Import, type Overlay, type Project } from "./types.js";
@@ -21,7 +22,13 @@ const MISSING = "\0missing:";
 const ROUTE_PAGE = /\(\)\s*=>\s*import\([^()]*\)/g;
 const ROUTE_TABLE = /\bRouteRecordRaw\b|\bcreateRouter\(|\bcomponent:\s*(async\s*)?\(\)\s*=>\s*import\(/;
 
-export function harnessPlugin(input: BundleInput, styles: Import[], reachable: Reachable, notes: string[]): Plugin {
+export function harnessPlugin(
+  input: BundleInput,
+  styles: Import[],
+  reachable: Reachable,
+  notes: string[],
+  modules: string[] = [],
+): Plugin {
   const { file, project, overlay, frame } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, code]) => [shellId(from), code]));
   if (frame) shells.set(frame.id, frame.source);
@@ -30,6 +37,8 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
     name: "120fps",
     enforce: "pre",
     async resolveId(id, importer, options) {
+      // Files of packages never get to the hooks of the plugins below.
+      noteProgress();
       if (id === ENTRY || shells.has(id)) return id;
       const style = id.startsWith(STYLE) && styles[Number(id.slice(STYLE.length))];
       if (style) return resolveStyle(this, style, project, notes);
@@ -44,7 +53,7 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
         throw new NothingToMeasure(`${path.basename(importer)} uses React Native, which runs in no browser by itself.`);
       if (importer.includes("node_modules") && kind === "require-call")
         return (await find(id, kind)) ?? `${MISSING}${id}`;
-      return resolveSource(find, id, path.normalize(importer), input);
+      return resolveSource(find, id, path.normalize(importer), input, modules);
     },
     load: onlyFor({ id: [OWN, /^\0/] }, (id: string) => {
       if (id === ENTRY) return entrySource(input, styles.length);
@@ -109,7 +118,13 @@ async function resolveForEntry(context: Rollup.PluginContext, id: string, { file
 }
 
 /** For the project's own files what Vite does not know: old places, aliases of frameworks, packages that are not built. */
-async function resolveSource(find: Find, id: string, importer: string, { project, overlay }: BundleInput) {
+async function resolveSource(
+  find: Find,
+  id: string,
+  importer: string,
+  { project, overlay }: BundleInput,
+  modules: string[],
+) {
   const origin = overlay?.origin(importer) ?? importer;
   if (origin !== importer && id.startsWith(".")) id = posix(path.resolve(path.dirname(origin), id));
   const isBare = /^[@\w]/.test(id);
@@ -120,7 +135,8 @@ async function resolveSource(find: Find, id: string, importer: string, { project
   const isOthers = importer.includes("node_modules") || /^(virtual:|server-only$)/.test(id) || !(isBare || overlay);
   if (!isAliased && isOthers) return null;
   const inside = isAliased ? id.slice(2) : id;
-  for (const target of [id, ...folders.map((name) => path.join(project.root, name, inside))]) {
+  const places = [...(isBare ? modules : []), ...folders.map((name) => path.join(project.root, name))];
+  for (const target of [id, ...places.map((folder) => path.join(folder, inside))]) {
     const found = await find(target);
     if (found) return found;
   }

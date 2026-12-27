@@ -6,7 +6,7 @@ import ts = require("typescript");
 import type { Plugin, UserConfig } from "vite";
 import { captured, contentOf } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { moduleAliases, nextConfig, otherLoaders, toAliases } from "./next-config.js";
+import { moduleFolders, nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
 import { importFile, readPackage } from "./packages.js";
 import { nodesIn, parseText } from "./syntax.js";
@@ -16,7 +16,12 @@ import type { Project, Vite } from "./types.js";
 const FOREIGN_PLUGINS =
   /react-router|remix|astro|sveltekit|tanstack|router-generator|nitro|pwa|workbox|sentry|checker|visualizer|compress|legacy|dts|devtools|cloudflare|netlify|vercel|mkcert|inspect|html-transform|singlefile|electron|external|lib-inject/i;
 
-export type OwnConfig = Omit<UserConfig, "plugins"> & { plugins?: Plugin[]; reactCompiler?: boolean | object };
+export type OwnConfig = Omit<UserConfig, "plugins"> & {
+  plugins?: Plugin[];
+  reactCompiler?: boolean | object;
+  /** Folders with files that are imported like packages. */
+  modules?: string[];
+};
 
 export async function userConfig(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
   if (!project.viteConfig) return withoutVite(vite, project, notes);
@@ -117,7 +122,8 @@ async function bundlerSettings(project: Project, notes: string[]): Promise<OwnCo
   // Parcel reads them from package.json, and Craco has webpack's in a field of their own.
   const alias = { ...manifestOf(project).alias, ...source?.alias, ...webpack?.alias, ...resolve?.alias };
   return {
-    resolve: { alias: [...toAliases(alias, root), ...moduleAliases(resolve?.modules, root)] },
+    resolve: { alias: toAliases(alias, root) },
+    modules: moduleFolders(resolve?.modules, root),
     define: Object.fromEntries(defined.filter((one) => isPlain(one) && one[0] !== "process.env.NODE_ENV")),
   };
 }

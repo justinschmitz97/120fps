@@ -172,6 +172,28 @@ export default (phase, { defaultConfig }) => ({
         "Built without babel.plugins of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
       ],
+      moduleFolders: [
+        {
+          ...react(),
+          "webpack.config.js": `module.exports = { resolve: { modules: ["src/first", "node_modules", __dirname + "/src/second"] } };`,
+          "tsconfig.json": JSON.stringify({
+            compilerOptions: { allowJs: true, paths: { mapped: ["./src/mapped.js"] } },
+          }),
+          "src/mapped.js": `export default "by tsconfig";`,
+          "src/first/mapped.js": "",
+          "src/first/react.svg": "",
+          "src/first/both.js": `export default "by the first";`,
+          "src/second/both.js": "",
+          "src/second/badge.css": "",
+          "src/second/badge.js": `export default "a script";`,
+          "src/Card.jsx": card(
+            "[mapped, both, badge]",
+            ["by tsconfig", "by the first", "a script"],
+            `import mapped from "mapped"; import both from "both"; import badge from "badge"; import "badge.css";`,
+          ),
+        },
+        "pass",
+      ],
       craco: [
         {
           ...react(),
@@ -472,36 +494,14 @@ export const compile = async (css, { base, customCssResolver }) => {
       noSheet: [
         {
           "package.json": "{}",
-          "ui/package.json": manifest({ react: "*" }),
+          "ui/package.json": JSON.stringify({ name: "@acme/ui", peerDependencies: { react: "*" } }),
+          // Which of its apps shows it is a guess, and that app's Tailwind config is out of reach here.
+          "web/package.json": manifest({ "@acme/ui": "*", react: "*" }),
+          "web/src/index.css": "@tailwind utilities;",
           "ui/Card.jsx": `export default () => <p className="p-4">Card</p>;`,
         },
         "pass",
         "This package loads no global stylesheet. Import the one of your app in 120fps.setup.tsx.",
-      ],
-      sheetOfApp: [
-        {
-          "package.json": "{}",
-          "ui/package.json": JSON.stringify({ name: "@acme/ui", peerDependencies: { react: "*", tailwindcss: "*" } }),
-          "ui/src/styles.css": "p { margin: 0 }",
-          "ui/Card.jsx": card(styled("color"), "rgb(1, 2, 3)"),
-          "tools/package.json": manifest({ "@acme/ui": "*" }),
-          "web/package.json": manifest({ "@acme/ui": "*", react: "*" }),
-          "web/src/main.jsx": `import "./index.css";`,
-          "web/src/index.css": "/* tailwind */ .card { color: rgb(1, 2, 3) }",
-        },
-        "pass",
-        "Styled like web, which uses this package.",
-      ],
-      brokenSheetOfApp: [
-        {
-          "package.json": "{}",
-          "ui/package.json": JSON.stringify({ name: "@acme/ui", peerDependencies: { react: "*" } }),
-          "ui/Card.jsx": PLAIN,
-          "web/package.json": manifest({ "@acme/ui": "*", react: "*" }),
-          "web/src/main.jsx": `import "./index.css";`,
-          "web/src/index.css": `@import "@/gone.css";`,
-        },
-        "pass",
       ],
       ownSheet: [
         {

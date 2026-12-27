@@ -136,6 +136,16 @@ export const useOrg = () => {
         expect.stringContaining("→ It needs Tabs. Create 120fps.setup.tsx next to your package.json"),
       ],
       texts: [{ ...TEXTS, "messages/en.json": `{ "Cart": { "title": "YOUR PATH" } }` }, "pass", from("next-intl")],
+      brokenTexts: [
+        {
+          ...TEXTS,
+          ...installed("yaml", "exports.parse = () => { throw new Error('Map keys must be unique'); };", {}),
+          "locales/en.yml": "a: 1\na: 2",
+          "Card.jsx": `import { useText } from "next-intl";\nexport default () => <p>{Object.keys(useText()).length}</p>;\n`,
+        },
+        "pass",
+        "Wrapped in providers from next-intl, without your texts.",
+      ],
       textsInYaml: [
         {
           ...TEXTS,
@@ -359,8 +369,9 @@ export const useSelector = () => { const { store } = useStoreContext(); return s
       variables: [
         {
           ...react(),
-          ".env": "NEXT_PUBLIC_SET=real\nSERVER_SECRET=hidden\n",
-          ".env.development": "NEXT_PUBLIC_SET=development\nNEXT_PUBLIC_GAP=development\nPRIVATE=hidden\n",
+          ".env": "NEXT_PUBLIC_SET=real\nNEXT_PUBLIC_SE=real\nSERVER_SECRET=hidden\n",
+          ".env.development":
+            "NEXT_PUBLIC_SET=development\nNEXT_PUBLIC_SE=development\nNEXT_PUBLIC_GAP=development\nPRIVATE=hidden\n",
           ".env.example":
             "NEXT_PUBLIC_SET=example\nNEXT_PUBLIC_GAP=example\nSERVER_SECRET=example\nVITE_GAP=example\nEMPTY=\n",
           "Card.jsx": card(

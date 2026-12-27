@@ -52,8 +52,8 @@
   - config: `webpack.config`, `rspack.config`, `rsbuild.config`, `craco.config`,
     object | function
   - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco
-  - `resolve.modules`: what lies in these folders; behind `node_modules` in the
-    list: only if no package has the name
+  - `resolve.modules`: folders in their order, for what neither tsconfig nor an
+    installed package resolves
   - `DefinePlugin`, `EnvironmentPlugin`, also of Craco's `webpack.plugins`,
     `source.define`: applied; other values than literals, names and objects:
     named in note
@@ -206,10 +206,8 @@
 - Tailwind 4: compiled before Vite's `@import` step
   - aliases like `#build/ui.css`: resolved by the bundler
 - Tailwind project, no global stylesheet loads Tailwind: note
-- package of a workspace without setup file and without global stylesheet, or
-  with Tailwind that none loads: `.css` files of an app that lists it, with note
-  - they break the build: without them
-  - none, component with classes and without a stylesheet of its own: note
+- package of a workspace without global stylesheet, component with classes and
+  without a stylesheet of its own: note
 - stylesheet that is not there, behind an alias too: left out, with note
   - of a workspace package: folder and command that builds it
   - one a plugin makes up under another name, like `uno.css`: kept
