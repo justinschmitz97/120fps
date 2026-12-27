@@ -59,8 +59,8 @@ export interface Framework extends Facts {
   reads?: RegExp;
   /** What a function is, by the name of the call or option that holds it: effect, computed, setup, watcher, callback. */
   kinds?: [holder: RegExp, kind: string][];
-  /** For a function in a profile that only the compiler's output has. */
-  describe?(name: string, at: Location, bundle: Bundle): Named | undefined;
+  /** For a function in a profile that only the compiler's output has, which starts there at `place`: `asset:line`. */
+  describe?(name: string, at: Location, bundle: Bundle, place: string): Named | undefined;
   /** For a slow function whose code shows no reason; `line`: where most of its time goes. */
   advise?(stage: Stage, hot: HotFunction, metric: string, line: string): string | undefined;
   /** Parts of messages. */
