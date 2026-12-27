@@ -41,7 +41,7 @@ const SECRET = /(^|_)((PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)|(AUTH|CO
 /** Replacing a common word, a port number or what the variable is called would garble the report. */
 const isSecret = (name: string, value: string) =>
   SECRET.test(name)
-    ? !/^(true|false|test|root|admin|login|plain|none)$/i.test(value) &&
+    ? !/^(true|false|test|root|admin|login|plain|none|basic|oauth|local|enabled|disabled)$/i.test(value) &&
       !name.toLowerCase().includes(value.toLowerCase())
     : value.length >= 6 && !/^([a-z]{1,11}|[\d.]+)$/i.test(value);
 

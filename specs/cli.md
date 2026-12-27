@@ -19,6 +19,8 @@
   - same path in several folders: names up to 5
 - folder or glob without component: error names a component that exists
 - named file without component: names a component that imports it
+  - also for a skip without a next step
+  - never one without an export (app entry) or with an async one
 - same target twice: measured once; `#Export` of folder or glob: refused
 - targets run one after another in one browser
 
@@ -155,7 +157,8 @@
     words under 12 letters
   - name says secret (`*_PASSWORD`, `*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in
     `AUTH`, `COOKIE`, `CREDENTIALS`, `DSN`): kept only under 4 chars, `true`,
-    `false`, `test`, `root`, `admin`, `login`, `plain`, `none`, part of the name
+    `false`, `test`, `root`, `admin`, `login`, `plain`, `none`, `basic`, `oauth`,
+    `local`, `enabled`, `disabled`, part of the name
 - query of an address in a text → `?***`
 - output of project's own config, plugins and Sass: dropped
 - `GITHUB_STEP_SUMMARY` set: counts and table appended to that file

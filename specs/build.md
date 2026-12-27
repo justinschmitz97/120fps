@@ -117,7 +117,8 @@
   - existing files stay unchanged, new ones deleted at exit
   - also in Node programs they start; not in workers or other programs
   - `node_modules` exempt
-- import that does not resolve: message names importer, line and next step
+- import that does not resolve: message names importer, line and next step,
+  also for `import()` that fails only on the page
   - `install` | `add` with the lockfile's package manager
   - unbuilt workspace package: its `build`, `generate`, `ready`, `prepare`,
     `build:*`, `compile*` or `bundle*` script
@@ -310,6 +311,7 @@
   - `<Navigate>`, `redirect()`, `navigate()`, `router.push()`: `skip`, names
     line + condition, says to set that state in the setup file
     - only if called while mounting, not by a handler
+    - no condition, path with a page file below `app/` | `pages/`: names it
 - component Nuxt does not know: `npx nuxi prepare`
 - `X is not defined`: set `globalThis.X` in the setup file
 - `cookies()`, `headers()`, `__dirname`: `skip`, runs on the server

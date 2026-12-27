@@ -72,12 +72,12 @@ Other CI: full history (GitLab: `GIT_DEPTH: 0`), install, then
 `npx 120fps --vs origin/<target>`.
 
 pnpm: `pnpm add -D 120fps` once (`-Dw` in a workspace root), add
-`pnpm/action-setup` before `setup-node`, then `pnpm install --frozen-lockfile`
-and `pnpm exec 120fps --vs origin/<target>`.
+`pnpm/action-setup` before `setup-node` (needs `packageManager`), then run
+`pnpm install --frozen-lockfile` and `pnpm exec 120fps --vs origin/<target>`.
 
-- Measures changed components and up to 5 that use changed code; after a few
-  minutes it starts no more and lists what it skipped.
-- To leave a component out, name what to gate:
+- Measures changed components and up to 5 that use changed code, starting none
+  after 4 minutes (those 5: after 1), and lists what it skipped.
+- To gate only some components:
   `npx 120fps src/checkout --vs origin/main`
 - In a Linux container (`node`, slim images), as root:
   `npx playwright-core install-deps chromium` (Alpine: `apk add chromium`)
