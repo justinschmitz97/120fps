@@ -179,6 +179,7 @@ export default (phase, { defaultConfig }) => ({
           "vite.config.js": `export default { plugins: [
   { name: "routes", buildStart() { this.error("needs PHP"); } },
   { name: "sizes", closeBundle() { throw new Error("no dist"); } },
+  { name: "unplugin-auto-import", config() { throw new Error("no server"); } },
 ] };`,
           ...installed("watcher", `try { require("not-installed"); } catch {}`, {}),
           "src/read.js": `import "watcher"; export const read = () => "read";`,

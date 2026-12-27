@@ -21,8 +21,13 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
   const loaded = await withoutExit(vite.loadConfigFromFile(env, project.viteConfig, project.root, "silent"));
   const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
   const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
-  // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
-  for (const plugin of flat) if (plugin) plugin.closeBundle = undefined;
+  for (const plugin of flat) {
+    if (!plugin) continue;
+    // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
+    plugin.closeBundle = undefined;
+    // Takes seconds to look for all the packages it knows, and only for the development server.
+    if (plugin.name === "unplugin-auto-import") plugin.config = undefined;
+  }
   return {
     ...config,
     ...(root && { root: path.resolve(project.root, root) }),
