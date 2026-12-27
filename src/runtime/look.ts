@@ -68,8 +68,9 @@ const CONTAINERS = "dialog,[role$=dialog],[role=listbox],[role=menu],[role=tabli
 export function labelOf(element: Element): string {
   const field = element as HTMLInputElement;
   const ids = element.getAttribute("aria-labelledby")?.split(" ") ?? [];
-  const root = element.getRootNode() as Document | ShadowRoot;
-  const labelledBy = ids.map((id) => root.getElementById(id)?.textContent).join(" ");
+  // The root of one that is no longer on the page is an element.
+  const root = element.getRootNode() as Partial<Document>;
+  const labelledBy = ids.map((id) => root.getElementById?.(id)?.textContent).join(" ");
   // A list, a dialog or an editor is not called by everything in it.
   const isContainer = element.matches(`${CONTAINERS},select,[contenteditable]`);
   const text =
