@@ -6,9 +6,12 @@
 - workspace root: topmost `package.json`, no higher than repo's `.git`
 - framework, first match:
   - extension `.vue`, `.svelte`, `.astro`
-  - `@jsxImportSource` | first import from `react`, `preact`, `vue`,
-    `solid-js`, `lit`, `@angular/core`; not in strings and comments
-  - `jsxImportSource` of nearest tsconfig, if dependencies have several
+  - `@jsxImportSource` in the file
+  - import from `react`, `preact`, `vue`, `solid-js`, `lit`, `@angular/core`; not
+    in strings and comments
+  - several imported, or none imported and several in dependencies:
+    `jsxImportSource` of nearest tsconfig | jsconfig, or of one it references;
+    else first of the list below, whatever the order of the imports
   - dependencies: `react`, then `vue` | `nuxt`, then `preact`, `solid-js`, others
   - none: React
 - Svelte, Astro, Angular, Lit: `skip`, names library
