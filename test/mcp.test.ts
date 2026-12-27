@@ -130,12 +130,35 @@ describe.concurrent("the MCP server", () => {
     expect(files()).toEqual(["Card.jsx"]);
   });
 
-  it("starts anew when a config has changed that Node keeps in memory", async ({ expect, ...test }) => {
+  it("keeps no config and no stylesheet from before an edit", async ({ expect, ...test }) => {
     const config = (ms: number) => ({ "next.config.mjs": `export default { env: { WORK: "${ms}" } };` });
-    const root = tempDir({ ...react(), ...config(0), "Card.jsx": busyFor("process.env.WORK") });
+    const packages = ["tailwindcss", "@tailwindcss/postcss", "@tailwindcss/node", "@tailwindcss/oxide"].map((name) => [
+      `node_modules/${name}/package.json`,
+      `{ "version": "4.0.0", "exports": "./index.mjs" }`,
+    ]);
+    const root = tempDir({
+      ...react(),
+      ...config(0),
+      ...Object.fromEntries(packages),
+      "node_modules/@tailwindcss/oxide/index.mjs": "export class Scanner { scan() { return []; } }",
+      "node_modules/@tailwindcss/node/index.mjs": `import { readFileSync } from "node:fs";
+const build = () => (readFileSync("Card.jsx", "utf8").includes("gap-4") ? ".gap-4 { --gap: 4 }" : "");
+export const compile = async () => ({ root: "none", sources: [], build });`,
+      "main.css": `@import "tailwindcss";`,
+      "Card.jsx": `import "./main.css";\n${busyFor("process.env.WORK")}`,
+    });
     const { check } = serve(root, test);
     expect((await check({ files: ["Card.jsx"] })).text).toMatch(/^PASS /);
     write(root, config(90));
     expect((await check({ files: ["Card.jsx"] })).text).toMatch(/^FAIL Card\.jsx {2}.*over budget/);
+    write(root, {
+      "Card.jsx": `import "./main.css";
+const look = (element) => {
+  if (element && !getComputedStyle(element).getPropertyValue("--gap")) throw new Error("no gap");
+};
+export default () => <p className="gap-4" ref={look}>Card</p>;
+`,
+    });
+    expect((await check({ files: ["Card.jsx"] })).text).toMatch(/^PASS Card\.jsx {2}/);
   });
 });

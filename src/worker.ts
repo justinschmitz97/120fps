@@ -90,7 +90,9 @@ async function work({ files, vs, isFull }: Job): Promise<Answer> {
   };
 }
 
-process.on("disconnect", () => void closeBrowser(device).finally(() => process.exit()));
+// While a config of the project loads, `process.exit` is another one.
+const { exit } = process;
+process.on("disconnect", () => void closeBrowser(device).finally(() => exit()));
 process.on("message", (job: Job) => {
   void work(job)
     .catch((error: unknown): Answer => {
