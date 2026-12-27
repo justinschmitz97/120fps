@@ -81,7 +81,8 @@
 - `skip`: no component, set of parts nobody uses, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
   or broken without the change too; further cases: see comparing
-  - async server component: names a component file it renders
+  - code of a server: names a client component it renders, else another one that
+    shows something by itself
 - `error`: component fails to build or mount, or 120fps itself fails
 - one broken component never stops others
 - no file named: no changed component is started after 4 min, no user of

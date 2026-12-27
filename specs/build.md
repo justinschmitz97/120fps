@@ -182,6 +182,7 @@
     - no data: note names the way to give some
   - `@nuxt/fonts`: note, fallback fonts
   - color mode: light
+  - `useNuxtApp().$i18n`: locale `en`, texts as their keys
   - `@nuxtjs/i18n`: `useI18n` of vue-i18n with one locale, paths as they are
   - Nuxt UI: colors of app config; UnoCSS module: its Vite plugin
   - component without a stand-in, like `NuxtLayout`: only its content
@@ -319,6 +320,7 @@
     - nothing shows at all: `open`, `is…Open` and their kind are on
   - Redux: what `useSelector` reads and state does not hold; same object until
     state sets it
+  - Nuxt, nothing shows or it throws: `$fetch`, `useFetch`, `useAsyncData`
 - never set: `next*`, `*cursor`, `hasNext*`, `hasMore*`, `*error(s)`,
   `*failure`, `*failed`; flags: false
 - step that throws on a line with a made-up name: note, number not usable, no

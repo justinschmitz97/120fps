@@ -407,7 +407,7 @@ export default () => {
       "app/.nuxt/ui/button.ts": 'export default "button";\n',
       "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
       "app/.nuxt/app.config.mjs": 'export default { title: "shop" };\n',
-      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig, useAsyncData } from '#app/nuxt';
+      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig, useNuxtApp, useAsyncData } from '#app/nuxt';
 export { cn } from '../utils/cn';
 export { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';
 `,
@@ -441,11 +441,24 @@ onMounted(() => {
   <carousel /><NuxtImg alt="x" /><NuxtWelcome /><Rows />
 </template>
 `,
+      "app/pages/Latest.vue": `<script setup>
+const language = useNuxtApp().$i18n.locale.value;
+const { results } = await $fetch("/api/" + language);
+</script>
+<template><ul><li v-for="{ title } in results" :key="title">{{ title }}</li></ul></template>
+`,
       "app/pages/Extra.vue": "<template><div><ExtraCard /><p>a</p><p>b</p></div></template>\n",
     });
-    const { reports, output } = await measure(root, "app/pages/index.vue", "app/pages/Extra.vue");
+    const { reports, output } = await measure(
+      root,
+      ...["index", "Latest", "Extra"].map((name) => `app/pages/${name}.vue`),
+    );
     expect(reports.map(shown), output).toEqual([
       ["app/pages/index.vue pass"],
+      [
+        "app/pages/Latest.vue pass",
+        "What requests ask for is made up, since no server answers here. For real data, stub $fetch in 120fps.setup.ts.",
+      ],
       [
         "app/pages/Extra.vue pass",
         "Not registered, so only empty tags: ExtraCard. Nuxt finds components when it prepares. Run: npx nuxi prepare",

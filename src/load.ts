@@ -107,7 +107,7 @@ export class Loader {
     const changes = this.nextAttempt(input, !!scenes, error, at);
     // Development mode has done its work once its message is known; a later one may need it again.
     if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
-    const withData = scenes && (await this.loadWithData(input, stage, !error));
+    const withData = scenes && (await this.loadWithData(input, stage, true));
     if (withData) return withData;
     return this.loadTogether(explainFailure(attempt, this.emptyInApp), input);
   }
@@ -145,7 +145,7 @@ export class Loader {
   private async loadWithData(
     input: BundleInput,
     { gaps, network, device }: Stage,
-    isEmpty = false,
+    isNothing = false,
   ): Promise<Mounted | undefined> {
     // Whoever writes a setup file, a story or a scene of their own decides what is there.
     if (input.data || input.setup || input.sidecar || input.stories) return;
@@ -154,7 +154,7 @@ export class Loader {
     // What it asked for without an answer is what it now gets.
     report.notes = first.notes.filter((note) => !gaps.includes(note));
     try {
-      const data = madeUpData(input, network.requests, isEmpty);
+      const data = madeUpData(input, network.requests, isNothing);
       const mounted = data.length ? await this.load({ ...input, data }) : undefined;
       if (mounted && !mounted.lacks && (await mounted.stage.run(() => window.__fps.madeUp?.size))) return mounted;
       await mounted?.stage.close();

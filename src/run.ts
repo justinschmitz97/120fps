@@ -55,8 +55,7 @@ async function addHints(report: Report, target: Target, isAlone: boolean): Promi
       next.push(`The props were made up. To measure with real ones: ${command} --init`);
     next.push(`After a change: ${command} --vs HEAD`);
   }
-  if (verdict !== "skip" || !isNamed || !error || error.fix || /client component it renders: /.test(error.message))
-    return;
+  if (verdict !== "skip" || !isNamed || !error || error.fix || /component it renders: /.test(error.message)) return;
   const { componentNear, componentUsing } = await import("./targets.js");
   // A file that uses one that only runs on a server does so too.
   const user = /cannot run in a browser/.test(error.message) ? undefined : componentUsing(file);

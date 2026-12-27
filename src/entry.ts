@@ -1,7 +1,7 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { argument, COMMAND } from "./command.js";
-import { modulesAt } from "./component-files.js";
+import { isSelfContained, modulesAt } from "./component-files.js";
 import { captured, filesIn, firstExisting, isFile, SCRIPT } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
 import type { Project } from "./types.js";
@@ -61,9 +61,14 @@ export function adviseAlternative(file: string, project: Project): string {
   const files = new Set([file]);
   // A Set is walked to its end, so this follows what the imports import.
   for (const one of files) for (const next of localImports(one, project)) files.add(next);
-  const isClient = (one: string) => /^\s*["']use client["']/m.test(readFileSync(one, "utf8"));
-  const client = [...files].find(isClient);
+  files.delete(file);
+  const rendered = [...files].map((one): [string, string] => [one, readFileSync(one, "utf8")]);
+  const clients = rendered.filter(([, text]) => /^\s*["']use client["']/m.test(text) && /<[a-z]/.test(text));
+  const isSure = (one: [string, string]) => isSelfContained(...one);
+  const [client] = clients.find(isSure) ?? clients[0] ?? [];
   if (client) return `Measure a client component it renders: ${COMMAND} ${argument(client)}`;
+  const [other] = rendered.find(isSure) ?? [];
+  if (other) return `Measure a component it renders: ${COMMAND} ${argument(other)}`;
   return "next" in project.dependencies
     ? "It renders no client component of your own, so there is nothing to measure here."
     : "Measure the client components it renders.";

@@ -2,7 +2,14 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { changesSince } from "./changes.js";
 import { argument, COMMAND } from "./command.js";
-import { componentEndings, isBeside, isComponent, markupEndings, OUTER_HOOK } from "./component-files.js";
+import {
+  componentEndings,
+  isBeside,
+  isComponent,
+  isMeasurable,
+  isSelfContained,
+  markupEndings,
+} from "./component-files.js";
 import { captured, filesIn, isFile, posix } from "./files.js";
 import { mainBranch } from "./git.js";
 import { UserError, type Overlay } from "./types.js";
@@ -93,26 +100,6 @@ function exampleFile(): string | undefined {
   const isSure = (file: string) => isSelfContained(file, readFileSync(file, "utf8"));
   const file = inside.find(isSure) ?? files.find(isSure) ?? inside[0] ?? files[0];
   return file && argument(file);
-}
-
-/** What starts the app exports nothing, and an async server component cannot be measured. */
-const isMeasurable = (file: string, text: string) =>
-  isComponent(file, "") &&
-  (!/\.[jt]sx?$/.test(file) ||
-    (/^export\b/m.test(text) && !/^export (default )?async\b(?! function [a-z])/m.test(text)));
-
-const SERVER_CODE =
-  /^\s*import\b[^;]*?["'](server-only|node:.*|fs|path|next\/headers|.*\b(prisma|server|auth|db)\b.*)["']/m;
-const PART = /<slot\b|\{\s*(props\.)?children\s*\}/;
-/** Whether it surely shows something by itself. Read from its text, since trying takes as long as measuring. */
-function isSelfContained(file: string, text: string): boolean {
-  const exported = captured(text, /^export (?:default )?(?:const|function|class) ([A-Z]\w*)/gm);
-  const isOnServer = SERVER_CODE.test(text) || (/\bawait\b/.test(text) && !/["']use client["']/.test(text));
-  const isPart = exported.length > 1 || /^export \{[^}]*,/m.test(text) || PART.test(text);
-  const needsApp = isOnServer || OUTER_HOOK.test(text);
-  return (
-    isMeasurable(file, text) && !needsApp && !isPart && /<(a|button|h\d|img|input|label|p|span|svg|table)\b/.test(text)
-  );
 }
 
 const readAll = () => sourcesIn(".").map((file): [string, string] => [file, readFileSync(file, "utf8")]);

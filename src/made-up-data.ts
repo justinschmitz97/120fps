@@ -25,12 +25,13 @@ interface Context {
   opens: string[];
 }
 
-/** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. One that `isEmpty` may only be closed. */
-export function madeUpData({ file, project }: BundleInput, requests: Set<string>, isEmpty: boolean): Provider[] {
+/** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. With `isNothing` it showed nothing or threw. */
+export function madeUpData({ file, project }: BundleInput, requests: Set<string>, isNothing: boolean): Provider[] {
   const text = readFileSync(file, "utf8");
   const isAsking = [...requests].some((request) => request.startsWith("GET "));
   // What it does not ask for itself or through a module, it does not ask for.
-  if (!isAsking && !/^\s*import\s/m.test(text)) return [];
+  const hasNuxt = isNothing && "nuxt" in project.dependencies;
+  if (!isAsking && !hasNuxt && !/^\s*import\s/m.test(text)) return [];
   const program = isMarkup(file) ? undefined : ts.createProgram([file], compilerOptions(file, project));
   const own = program?.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
   const code = own?.map(({ text }) => text).join("\n") ?? text;
@@ -38,7 +39,7 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
   const hasQueries = /\buse\w*Quer(y|ies)\b/.test(code) && packageDirectory(library, path.dirname(file));
   const hasStore = /["']react-redux["']/.test(code) && packageDirectory("react-redux", path.dirname(file));
   const contexts = program ? contextsOf(program, file) : [];
-  if (!isAsking && !hasQueries && !hasStore && !contexts.length) return [];
+  if (!isAsking && !hasNuxt && !hasQueries && !hasStore && !contexts.length) return [];
   const setup = setupName(project);
   const answering = (what: string, remedy: string) =>
     `__data.answering(__compared, ${JSON.stringify(`${what} is made up${remedy} ${setup}.`)})`;
@@ -46,8 +47,9 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
     `import * as __data from ${source(path.join(RUNTIME, "made-up-data.js"))};`,
     hasQueries ? `import { QueryClient as __Queries } from "${library}";` : "",
     // `user.role === "ADMIN"` says what a role looks like.
-    `const __compared = ${comparedLiterals(code)}; const __answer = ${answering("What requests ask for", ", since no server answers here. For real data, stub fetch in")}; __data.answerRequests(__answer);`,
+    `const __compared = ${comparedLiterals(code)}; const __answer = ${answering("What requests ask for", `, since no server answers here. For real data, stub ${hasNuxt ? "$fetch" : "fetch"} in`)}; __data.answerRequests(__answer);`,
     hasQueries ? "__data.answerQueries(__Queries, __answer);" : "",
+    hasNuxt ? "__data.answerNuxt(__answer);" : "",
   ];
   const redux = silent(
     `import { ReactReduxContext as __Redux } from "react-redux";`,
@@ -60,7 +62,7 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
     ...contexts.map(({ name, from, value, opens }, index) => ({
       ...silent(
         `import { ${path.isAbsolute(from) ? exposed(name) : name} as __context${index} } from ${JSON.stringify(from)};`,
-        `__data.fillContext(React, __context${index}, "${name}", ((any) => (${value}))(anyData), ${JSON.stringify(captured(value, /"(\w+)":/g))}, ${JSON.stringify(isEmpty ? opens : [])})`,
+        `__data.fillContext(React, __context${index}, "${name}", ((any) => (${value}))(anyData), ${JSON.stringify(captured(value, /"(\w+)":/g))}, ${JSON.stringify(isNothing ? opens : [])})`,
       ),
       exposes: { file: from, name },
     })),

@@ -77,6 +77,17 @@ export function answerRequests(answer: Answer): void {
   });
 }
 
+/** `$fetch`, by which Nuxt's own hooks ask as well. */
+export function answerNuxt(answer: Answer): void {
+  const answers = new Map<string, unknown>();
+  Object.assign(globalThis, {
+    $fetch: async (asked: string) => {
+      if (!answers.has(asked)) answers.set(asked, answer(nameIn(asked.split("/"))));
+      return answers.get(asked);
+    },
+  });
+}
+
 const isUnset = (value: unknown, key: string) =>
   !UNSET.test(key) &&
   (value == null ||
