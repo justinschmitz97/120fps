@@ -6,6 +6,7 @@ import type { Component } from "../renders.js";
 import type { Bundle, BundleInput, Import, Location, Project, Provider } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import type { Facts } from "./facts.js";
+import { lit } from "./lit.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
 import { vue } from "./vue.js";
@@ -94,4 +95,4 @@ export interface Framework extends Facts {
 export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
-export const FRAMEWORKS: Framework[] = [react, vue, preact];
+export const FRAMEWORKS: Framework[] = [react, vue, preact, lit];

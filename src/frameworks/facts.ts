@@ -15,5 +15,10 @@ export const PROPS = "Props__";
 
 export const REACT = { core: /^(react|react-dom|scheduler)$/ } satisfies Facts;
 export const VUE = { ending: "vue", entries: ["{,app/}app.vue"], core: /^(vue|@vue(\/.*)?)$/ } satisfies Facts;
+export const LIT = {
+  marks:
+    /\bfrom\s*["']lit(-element)?(\/[^"']*)?["'][^]*(@customElement\(|\bcustomElements\.define\(|(?<!abstract )\bclass\s+\w+\s+extends\s[^{]*Element\b[^]*\bhtml`)/,
+  core: /^(lit|lit-html|lit-element|@lit\/.*)$/,
+} satisfies Facts;
 
-export const FACTS: Facts[] = [REACT, VUE];
+export const FACTS: Facts[] = [REACT, VUE, LIT];

@@ -12,7 +12,6 @@ const OTHERS: Record<string, string> = {
   "solid-js": "Solid",
   svelte: "Svelte",
   "@angular/core": "Angular",
-  lit: "Lit",
 };
 
 const VITE_CONFIGS = ["js", "mjs", "ts", "cjs", "mts", "cts"].map((ext) => `vite.config.${ext}`);

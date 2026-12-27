@@ -45,6 +45,7 @@ jobs:
           - tanstack-start
           - react-router
           - preact-vite
+          - lit
           - webpack-react
     steps:
       - uses: actions/checkout@v7
@@ -59,6 +60,14 @@ jobs:
       - run: pnpm test:frameworks
         env:
           PROJECT: ${{ matrix.project }}
+      # Its tests take both versions of the framework from its project.
+      - if: matrix.project == 'lit'
+        run: |
+          npm ci --prefix test/frameworks/lit
+          npm ci --prefix test/frameworks/lit/version-2
+          pnpm exec vitest run test/lit.test.ts
+        env:
+          PROJECT: lit
 
   # The CI job of the README, on the images people run it in.
   gate:
