@@ -215,10 +215,7 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
           const text = read(id) ?? code;
           return text === code ? null : { code: text, map: null };
         }
-        const profiled = /@angular\/core\//.test(id) && /\b(function|const) setProfiler\b/.test(code);
-        const text = profiled ? `${code}\nglobalThis.__setProfiler = setProfiler;` : code;
-        if (text.includes("ɵɵngDeclare")) return link(text, id);
-        return profiled ? { code: text, map: null } : null;
+        return code.includes("ɵɵngDeclare") ? link(code, id) : null;
       },
     ),
   };
