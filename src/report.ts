@@ -35,7 +35,7 @@ export const emptyReport = (file: string): Report => ({
   next: [],
 });
 
-const reportAt = () =>
+export const reportAt = () =>
   `https://github.com/justinschmitz97/120fps/issues (120fps ${VERSION}, Node ${process.version}, ${process.platform})`;
 
 /** What the system refuses says nothing about the component. */

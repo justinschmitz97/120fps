@@ -4,6 +4,7 @@ import { existsSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Browser } from "playwright-core";
+import { noteProgress } from "./progress.js";
 import { UserError } from "./types.js";
 // `import … from` would first scan these megabytes for exports.
 import playwright = require("playwright-core");
@@ -21,6 +22,7 @@ export async function launch(args: string[]): Promise<{ browser: Browser; note?:
   const own = process.env.CHROME_PATH;
   let failure = "";
   const start = async (used: string, options: LaunchOptions) => {
+    noteProgress();
     const browser = await playwright.chromium.launch({ args, ...options });
     return { browser, note: failure && `${failure}, so ${used} ${browser.version()} measured.` };
   };
@@ -71,6 +73,7 @@ async function download(): Promise<string | undefined> {
   // The run may end before the download does.
   process.once("exit", () => installer.kill());
   installer.stdout.on("data", (text) => {
+    noteProgress();
     const [, percent, size] = /.*\b(\d+)% of ([\d.]+ \w+)/s.exec(text) ?? [];
     if (percent) state = percent === "100" ? "Unpacking Chromium" : `Downloading Chromium: ${percent}% of ${size}`;
   });

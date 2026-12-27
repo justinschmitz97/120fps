@@ -176,5 +176,9 @@ In this order, until one works:
 - no answer within 15 s: hang, whether it ends later or not
   - located with debugger
   - in one scene of several: scene left out, with note
+- 120 s without progress: run ends, component `error` of kind `hang` with name
+  of step, those after it `skip`
+  - progress: new step, file built, answer of a page, browser start, part of
+    download; computer asleep or busy with one calculation: not counted
 - Vue component nobody registered (tag browser does not know): note names it;
   nothing else rendered: `error`

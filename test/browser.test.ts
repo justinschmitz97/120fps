@@ -54,6 +54,52 @@ await context.exposeBinding("end", async ({ page }, name, from, to) => { const c
     ]);
   });
 
+  /** Two minutes without progress take 12 s. */
+  const IN_A_HURRY =
+    "const start = setInterval; globalThis.setInterval = (run, ms, ...rest) => start(run, ms / 10, ...rest);";
+  it("ends the run when nothing happens for two minutes, and never because something is slow", async () => {
+    const chain = Object.fromEntries(
+      [1, 2, 3, 4].map((n) => [
+        `late${n}.js`,
+        n < 4 ? `export * from "./late${n + 1}.js";\n` : "export const n = 4;\n",
+      ]),
+    );
+    const root = tempDir({
+      ...react(),
+      ...chain,
+      "vite.config.js": `const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+export default { plugins: [{ name: "slow", transform: (code, id) =>
+  /Stuck/.test(id) ? new Promise((done) => (globalThis.kept = done)) : /late/.test(id) ? wait(4000).then(() => null) : null }] };
+`,
+      "Slow.jsx": 'import { n } from "./late1.js";\nexport default () => <p>{n}</p>;\n',
+      "Stuck.jsx": PLAIN,
+      "Later.jsx": PLAIN,
+    });
+    const [built, asked] = await Promise.all([
+      run(root, ["Slow.jsx", "Stuck.jsx", "Later.jsx", "--json"], preload(IN_A_HURRY)),
+      run(
+        root,
+        ["Later.jsx", "--json"],
+        driving(`${IN_A_HURRY} const newSession = context.newCDPSession; context.newCDPSession = async (page) => {
+  const session = await newSession.call(context, page); const send = session.send.bind(session);
+  session.send = (name, ...rest) => (name === "HeapProfiler.collectGarbage" ? new Promise(() => {}) : send(name, ...rest)); return session; };`),
+      ),
+    ]);
+    const { reports, output } = reportsOf(built);
+    expect(reports.map(shown).flat(), output).toEqual([
+      "Slow.jsx pass",
+      "Stuck.jsx error",
+      "Stopped while building: nothing happened for 120 s. → A plugin or a config here never finishes: see whether your own build does.",
+      "Later.jsx skip",
+      "Not measured, since the run stopped at Stuck.jsx. → null",
+    ]);
+    const { code, reports: alone, output: said } = reportsOf(asked);
+    expect(shown(alone[0]!)[1], said).toMatch(
+      /^Stopped while finding causes: nothing happened for 120 s\. → Run it again\./,
+    );
+    expect(code).toBe(2);
+  });
+
   it("starts another one for the next component when it died", async () => {
     const root = tempDir({ ...react(), "Killer.jsx": PLAIN, "Next.jsx": PLAIN });
     // The first page of a browser is the one that takes the speed of the machine.
@@ -104,7 +150,7 @@ export default function List() {
       "Card.jsx": `function toRows() {\n  let sum = 0;\n  for (let i = 0; i < 5e6; i++) sum += Math.sqrt((i * sum) % 7);\n  return sum;\n}\nexport default () => <p>{toRows()}</p>;\n`,
     });
     const blind = `const open = context.newCDPSession.bind(context); context.newCDPSession = async (page) => { const session = await open(page); const send = session.send.bind(session);
-session.send = async (method, ...rest) => { const answer = await send(method, ...rest); return method === "Profiler.stop" ? { profile: { nodes: [], timeDeltas: [], samples: [] } } : answer; }; return session; };`;
+session.send = async (method, ...rest) => { const answer = await send(method, ...rest); return method === "HeapProfiler.collectGarbage" ? { profile: { nodes: [], timeDeltas: [], samples: [] } } : answer; }; return session; };`;
     const { reports, output } = reportsOf(await run(root, ["Card.jsx", "--json"], driving(blind)));
     expect(
       causes(reports[0]!).filter((cause) => cause.startsWith("hot-function")),

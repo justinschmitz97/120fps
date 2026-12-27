@@ -10,6 +10,7 @@ import { MAX_NODES, ROUGH } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { checkInstalled } from "./packages.js";
 import { findProject, findSetup, findSidecar } from "./project.js";
+import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { outerProviders } from "./providers.js";
 import { closeCalls, describeError, emptyReport } from "./report.js";
@@ -42,6 +43,9 @@ export async function measure(target: string, options: MeasureOptions): Promise<
   return report.error?.message === CRASHED ? attempt(target, options) : report;
 }
 
+/** The component at which the run came to a standstill; whatever comes after it would wait as well. */
+let stoppedAt = "";
+
 async function attempt(target: string, options: MeasureOptions): Promise<Report> {
   const file = path.resolve(target);
   const cwd = process.cwd();
@@ -49,9 +53,11 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
   const buildNotes: string[] = [];
   try {
     if (!existsSync(file)) throw new UserError(`${target} does not exist.`);
-    await run(file, options, report, buildNotes);
+    if (stoppedAt) throw new NothingToMeasure(`Not measured, since the run stopped at ${stoppedAt}.`);
+    await endAtStandstill(() => run(file, options, report, buildNotes));
   } catch (error) {
     // One component that breaks the tool must not cost the results of the others.
+    if (error instanceof Standstill) stoppedAt = report.file;
     if (error instanceof NothingToMeasure) report.verdict = "skip";
     else report.notes = [...new Set([...report.notes, ...buildNotes])];
     report.error = error instanceof HangError ? { kind: "hang", message: error.message } : describeError(error);
@@ -81,7 +87,11 @@ async function release(starting: Promise<Device>, report: Report): Promise<void>
 }
 
 async function run(file: string, options: MeasureOptions, report: Report, buildNotes: string[]): Promise<void> {
-  const { device, budgets, exportName, progress = () => {} } = options;
+  const { device, budgets, exportName } = options;
+  const progress = (step: string) => {
+    noteProgress(step);
+    options.progress?.(step);
+  };
   const project = findProject(file);
   checkInstalled(project);
   // Tailwind 3, browserslist and friends look for their config in the working directory.

@@ -9,6 +9,7 @@ import { GROWS, watchMemory } from "./memory.js";
 import { Network, ORIGIN } from "./network.js";
 import type { Action } from "./runtime/page.js";
 import type { Size } from "./runtime/state.js";
+import { noteProgress } from "./progress.js";
 import { median } from "./samples.js";
 import { UserError, type Bundle, type Location, type Sample } from "./types.js";
 
@@ -136,7 +137,10 @@ export class HangError extends Error {}
 export async function withLimit<Result>(work: Promise<Result>, what: string, limit = HANG_MS): Promise<Result> {
   const { promise: expired, reject } = Promise.withResolvers<never>();
   const timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
-  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+  return Promise.race([work, expired]).finally(() => {
+    clearTimeout(timer);
+    noteProgress();
+  });
 }
 
 export const CRASHED = "The page crashed twice. Most likely the component needs more memory than a browser gives it.";
