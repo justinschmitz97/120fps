@@ -268,15 +268,20 @@ export default function Tasks() {
 
   it("takes no component of the project for one of a package, however it is imported", async () => {
     const root = tempDir({
-      ...react(),
+      ...react({ "@acme/ui": "*" }),
       "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@parts/*": ["./parts/*"] } } }),
       "parts/Rows.tsx": `import { useState } from "react";
 export const Rows = () => (useState(false)[0] ? <ul /> : <p>Loading…</p>);
 `,
       "Alias.tsx": `import { Rows } from "@parts/Rows";\nexport default () => <Rows />;\n`,
       "Base.tsx": `import { Rows } from "parts/Rows";\nexport default () => <Rows />;\n`,
+      "parts/package.json": `{ "name": "@acme/ui", "version": "1.0.0" }`,
+      "Linked.tsx": `import { Rows } from "@acme/ui/Rows.tsx";\nexport default () => <Rows />;\n`,
+      "node_modules/@acme/other/package.json": "{}",
     });
-    const { reports, output } = await measure(root, "Alias.tsx", "Base.tsx");
+    // As npm links the packages of the same repository.
+    symlinkSync(path.join(root, "parts"), path.join(root, "node_modules/@acme/ui"), "junction");
+    const { reports, output } = await measure(root, "Alias.tsx", "Base.tsx", "Linked.tsx");
     for (const { notes } of reports) expect(notes.join("\n"), output).toContain("Only a loading state was measured.");
   });
 

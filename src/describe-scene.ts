@@ -6,10 +6,10 @@ import type { Stage } from "./browser.js";
 import { isMarkup, OUTER_HOOK } from "./component-files.js";
 import { findPreview } from "./entry.js";
 import { hasSlots, isAsyncOnly, isServerOnly, SERVER_ONLY } from "./failure.js";
-import { captured, pathIn } from "./files.js";
+import { captured, packageOf, pathIn } from "./files.js";
 import { STYLES } from "./import-graph.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
-import { packageNameOf } from "./packages.js";
+import { packageDirectory, packageNameOf } from "./packages.js";
 import { setupName, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
 import { nodesIn, parseText } from "./syntax.js";
@@ -21,12 +21,12 @@ const IS_MEANT =
   /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
 
 /** Whether it never shows anything else: no condition, no hook, and nothing but packages and styles that it uses. */
-function isAllOfIt(code: string, { dependencies }: Project): boolean {
+function isAllOfIt(code: string, { dependencies, root }: Project): boolean {
   const imports = [...code.matchAll(/\bimport\s(?:([^;"']*?)\sfrom)?\s*["']([^"']+)["']/g)];
   const isKnown = (from = "") => {
-    // One of the same repository may hold what comes later.
-    const version = dependencies[packageNameOf(from)] ?? "file:";
-    return STYLES.test(from) || !/^(workspace|file|link|portal):/.test(version);
+    const name = packageNameOf(from);
+    // One of the same repository, which is only linked, may hold what comes later.
+    return STYLES.test(from) || (name in dependencies && !!packageOf(packageDirectory(name, root) ?? ""));
   };
   const known = new Set(imports.flatMap(([, names]) => names?.match(/\w+/g) ?? []));
   const parts = captured(code, /(?<!\w)<([A-Z]\w*|component\b|\w+-[\w-]+)/g);
