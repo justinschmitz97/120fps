@@ -1,7 +1,9 @@
 import { childrenOf, componentOf, flagsOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
-import { longestList } from "./lists.js";
+import { listElement, longestList, type Overview } from "./lists.js";
 import { fps, type Commit, type Rebuilt, type RenderRecord } from "./state.js";
 
+let before: Overview;
+let elementBefore: Element | undefined;
 let deleted: { type: Function; key: string | null; props: object }[] = [];
 
 /** Functions with the same source count as the same: what they closed over shows in what they render, see `showsOther`. */
@@ -183,7 +185,8 @@ const hook = {
     if (type) deleted.push({ type, key: fiber.key, props: fiber.memoizedProps ?? {} });
   },
   onCommitFiberRoot(_id: number, root: Fiber) {
-    react.root = root;
+    // Libraries have roots of their own, like the wave of a button in antd.
+    if (!react.root || root.containerInfo?.id === "root") react.root = root;
     if (!fps.commits) return;
     fps.commits.push(record(root));
     deleted = [];
@@ -196,7 +199,8 @@ Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook });
 /** From now on it keeps what React does, and which elements are there already. */
 export function startRecording(): void {
   fps.commits = [];
-  longestList();
+  before = longestList();
+  elementBefore = listElement;
   for (const element of document.querySelectorAll("#root *")) Reflect.set(element, "__fpsOld", true);
 }
 
@@ -204,12 +208,18 @@ export function stopRecording(scene: number) {
   const { commits, types, scenes, measured } = fps;
   fps.commits = null;
   const elements = [...document.querySelectorAll("#root *")];
+  const page = longestList();
+  const isGone = page.weight < before.weight / 2;
+  const rendered = commits?.reduce((sum, { weight }) => sum + weight, 0) ?? 0;
+  const isDrawn = rendered >= page.weight || listElement !== elementBefore;
   return {
     rebuilt: elements.filter((element) => !Reflect.has(element, "__fpsOld")).length / Math.max(1, elements.length),
     commits: commits ?? [],
     types: types.map((type) => ({ name: type.name, code: String(type) })),
     // The scene of a story or sidecar may hand it new props each time.
     self: scenes[scene]?.view || !measured ? -1 : types.indexOf(measured),
-    page: longestList(),
+    page,
+    /** The longest list that was drawn or removed meanwhile. */
+    list: isGone ? before : isDrawn ? page : undefined,
   };
 }

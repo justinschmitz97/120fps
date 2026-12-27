@@ -1,7 +1,7 @@
 import { childrenOf, componentOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
 import { domNodes } from "./look.js";
 
-const NO_LIST = { type: -1, tag: "", props: "", code: "", count: 0, weight: 0, isKeyless: false };
+const NO_LIST = { type: -1, tag: "", item: "", props: "", code: "", count: 0, weight: 0, isKeyless: false };
 
 /** What the rows of a list in Vue were given and showed at the last look. */
 const rows = new WeakMap<object, { props: Fiber; html: string }>();
@@ -21,12 +21,32 @@ function sharedProps(tag: string, children: Fiber[]) {
   return [{ tag, prop, count: looks.length, others: looks.filter(({ isOther }) => isOther).length }];
 }
 
+/** Wrappers of a library have no name, or one that says nothing. */
+function nameWithin(node: Fiber): string {
+  const [child] = childrenOf(node);
+  const name = nameOf(node);
+  return child && /^$|(Component|Element|Wrapper|Provider)$/.test(name) ? nameWithin(child) : name;
+}
+const elementWithin = (node?: Fiber): Element | undefined =>
+  node && ([node.stateNode, node.el].find((it) => it instanceof Element) ?? elementWithin(childrenOf(node)[0]));
+
+/** The first one in the longest list, at the last look. */
+export let listElement: Element | undefined;
+
+/** The code that runs for each of these: of a component in React, of its setup and its render function in Vue. */
+const codeOf = (node: Fiber) =>
+  [componentOf(node), node.component?.render, node.type?.setup].flatMap((code) =>
+    typeof code === "function" ? { name: String(code.name), code: String(code) } : [],
+  );
+
 /** The longest list, all lists, and how much each component renders, in React and in Vue. */
 export function longestList() {
   /** One for all that the same component renders of the same tag with the same props. */
   const lists: Record<string, typeof NO_LIST> = {};
   const parts: Record<string, number> = {};
   const counts: Record<string, number> = {};
+  const kinds = new Map<unknown, { first: Fiber; count: number }>();
+  const firsts = new Map<object, Fiber | undefined>();
   const shared: ReturnType<typeof sharedProps> = [];
   const visit = (node: Fiber, owner?: Function): number => {
     owner = componentOf(node) ?? owner;
@@ -38,12 +58,22 @@ export function longestList() {
       const type = owner ? typeId(owner) : -1;
       const props = Object.keys(children[0]?.memoizedProps ?? children[0]?.props ?? {}).join();
       const list = (lists[`${type} ${tag} ${props} ${isKeyless}`] ??= { ...NO_LIST, type, tag, props, isKeyless });
-      Object.assign(list, { code: String(owner), count: list.count + children.length, weight: list.weight + weight });
+      const count = list.count + children.length;
+      Object.assign(list, {
+        tag,
+        item: nameWithin(children[0]!),
+        code: String(owner),
+        count,
+        weight: list.weight + weight,
+      });
+      firsts.set(list, children[0]);
       shared.push(...sharedProps(tag, children));
     }
     const name = nameOf(node);
     parts[name] = (parts[name] ?? 0) + weight;
     counts[name] = (counts[name] ?? 0) + 1;
+    const kind = kinds.get(node.type) ?? { first: node, count: 0 };
+    kinds.set(node.type, { ...kind, count: kind.count + 1 });
     return weight;
   };
   const root = react.root?.current ?? Reflect.get(document.getElementById("root") ?? {}, "_vnode");
@@ -53,6 +83,14 @@ export function longestList() {
   const heavy = byWeight.filter(({ weight }) => weight >= (byWeight[0]?.weight ?? 0) / 2);
   heavy.sort((a, b) => b.count - a.count);
   const longest = heavy.find(({ isKeyless }) => !isKeyless) ?? heavy[0] ?? NO_LIST;
-  return { ...longest, lists: byWeight, shared, size, parts, counts, nodes: domNodes() };
+  const inEach = [...kinds.values()].filter(({ count }) => count >= longest.count);
+  listElement = elementWithin(firsts.get(longest));
+  return {
+    ...longest,
+    ...{ lists: byWeight, shared, size, parts, counts, nodes: domNodes() },
+    isClosed: listElement?.checkVisibility() === false,
+    /** What runs for each item, as far as it is a function. */
+    codes: longest.count ? inEach.flatMap(({ first }) => codeOf(first)) : [],
+  };
 }
 export type Overview = ReturnType<typeof longestList>;
