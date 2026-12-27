@@ -1,5 +1,6 @@
 import { childrenOf, componentOf, flagsOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
 import { listElement, longestList, type Overview } from "./lists.js";
+import { elementsIn, partsOf } from "./shadow.js";
 import { fps, type Commit, type Rebuilt, type RenderRecord } from "./state.js";
 
 let before: Overview;
@@ -196,31 +197,33 @@ const hook = {
 };
 Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook });
 
+const appRoot = () => document.getElementById("root")!;
+
 /** From now on it keeps what React does, and which elements are there already. */
 export function startRecording(): void {
   fps.commits = [];
   before = longestList();
   elementBefore = listElement;
-  for (const element of document.querySelectorAll("#root, #root *"))
-    Reflect.set(element, "__fpsOld", element.childElementCount);
+  for (const element of [appRoot(), ...elementsIn(appRoot())])
+    Reflect.set(element, "__fpsOld", partsOf(element).length);
 }
 
 /** Elements that took the place of others, not what was only added, like a panel that opened. */
 function countRebuilt(): number {
   const count = (parent: Element): number => {
-    const children = [...parent.children];
+    const children = partsOf(parent);
     const [old, made] = [true, false].map((isOld) => children.filter((one) => Reflect.has(one, "__fpsOld") === isOld));
     const isRebuilt = Reflect.get(parent, "__fpsOld") > old!.length;
-    const own = isRebuilt ? made!.reduce((sum, one) => sum + 1 + one.querySelectorAll("*").length, 0) : 0;
+    const own = isRebuilt ? made!.reduce((sum, one) => sum + 1 + elementsIn(one).length, 0) : 0;
     return old!.reduce((sum, one) => sum + count(one), own);
   };
-  return count(document.querySelector("#root")!);
+  return count(appRoot());
 }
 
 export function stopRecording(scene: number) {
   const { commits, types, scenes, measured } = fps;
   fps.commits = null;
-  const elements = [...document.querySelectorAll("#root *")];
+  const elements = elementsIn(appRoot());
   const page = longestList();
   const isGone = page.weight < before.weight / 2;
   const rendered = commits?.reduce((sum, { weight }) => sum + weight, 0) ?? 0;

@@ -21,7 +21,7 @@ export class PropCode {
     const name = declared && ts.isParameter(declared) ? declared.name : undefined;
     this.body = (name ? declared?.parent : component.symbol?.valueDeclaration)?.getText() ?? "";
     this.receiver = name && ts.isIdentifier(name) ? name.text : "props";
-    this.compared = comparedLiterals(this.body);
+    this.compared = comparedLiterals(this.body, declared?.getSourceFile().text);
     const binding = name && ts.isObjectBindingPattern(name) ? name.elements : [];
     this.bound = new Map(binding.map((element) => [(element.propertyName ?? element.name).getText(), element]));
   }
@@ -39,7 +39,9 @@ export class PropCode {
   /** `error ? <Alert /> : <Table />`, `if (notice) return <p>…`, `children ?? <Months />`: with it the component shows something else. */
   hidesTheRest(name: string): boolean {
     const local = `(?<![\\w.])(?:props\\.)?${this.localName(name)}`;
-    return new RegExp(`\\bif \\(${local}\\)\\s*\\{?\\s*return\\b|${local} \\?\\??\\s*\\(?\\s*<`).test(this.body);
+    return new RegExp(`\\bif \\(${local}\\)\\s*\\{?\\s*return\\b|${local} \\?\\??\\s*\\(?\\s*(html\`\\s*)?<`).test(
+      this.body,
+    );
   }
 
   /** The names a component without prop types reads: `props.title` and `const { title } = props`. */
@@ -72,8 +74,11 @@ export class PropCode {
     `any(${JSON.stringify(name)}, ${index}, ${isList}, ${depth}, ${this.compared})`;
 }
 
+/** Prices of a cart from Shopify, also where a file only hands them on. */
+const CART_MONEY = ["subtotalAmount", "totalAmount", "amountPerQuantity", "amountUsed"];
+
 /** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */
-export function comparedLiterals(body: string): string {
+export function comparedLiterals(body: string, file = body): string {
   // `roles.includes("admin")` looks for it too; only a plural, since `url.includes("youtube")` is no whole value.
   const looksFor = /(?<!typeof )(?<![\w.])(?:\w+\??\.)*(\w+)(?:\s*===?\s*|(?<=s)\??\.includes\()["']([^"'\n]*)["']/g;
   const found = [...body.matchAll(looksFor)].map(([, name = "", value = ""]) => ({ name, value }));
@@ -84,5 +89,9 @@ export function comparedLiterals(body: string): string {
   // What shows nothing stays out, and ids have to differ.
   const usable = found.filter(({ name, value }) => !/^(id|key|length)$/.test(name) && !BLANK.test(value));
   const byName = [...Map.groupBy(usable, ({ name }) => name)];
-  return JSON.stringify(Object.fromEntries(byName.map(([name, all]) => [name, all.map(({ value }) => value)])));
+  // `<Money data={price} />` of Shopify takes nothing but its object, which is known by an empty list here.
+  const handed = captured(file, /<Money\s+data=\{[\w?.]*?(\w+)\}/g);
+  const money = file.includes("@shopify/hydrogen") ? [...CART_MONEY, ...handed] : [];
+  const literals = byName.map(([name, all]): [string, string[]] => [name, all.map(({ value }) => value)]);
+  return JSON.stringify(Object.fromEntries([...money.map((name) => [name, []]), ...literals]));
 }

@@ -83,8 +83,9 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
   );
   const read = (name: string): string | undefined => {
     const file = path.normalize(name);
-    const old = overlay?.get(replaced.get(file) ?? file);
-    const text = old === undefined ? ts.sys.readFile(replaced.get(file) ?? file) : (old ?? undefined);
+    const source = replaced.get(file) ?? file;
+    if (overlay?.get(source) === null) return;
+    const text = overlay?.read(source)?.toString() ?? ts.sys.readFile(source);
     return text && file.endsWith(".ts") && !packageOf(file) ? withoutPages(text) : text;
   };
   let config: ResolvedConfig;

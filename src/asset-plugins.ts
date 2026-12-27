@@ -53,6 +53,24 @@ export function imagePlugin({ dependencies, root }: Project, notes: string[]): P
   };
 }
 
+/** A script that Monaco starts as a worker by its address, which Vite would hand over without what it imports. */
+export function workerPlugin(): Plugin {
+  const address = /(\besmModuleLocationBundler: \(\) => )new URL\(('[^']+'), import\.meta\.url\)/;
+  return {
+    name: "120fps:workers",
+    enforce: "pre",
+    transform: onlyFor({ code: "esmModuleLocationBundler: () => new URL(" }, (code: string) => {
+      const [, , file] = code.match(address) ?? [];
+      if (!file) return null;
+      const worker = JSON.stringify(`${file.slice(1, -1)}?worker&url`);
+      return {
+        code: `import __worker from ${worker};\n${code.replace(address, "$1new URL(__worker, location.href)")}`,
+        map: null,
+      };
+    }),
+  };
+}
+
 /** Packages like geist call next/font too. */
 export function fontPlugin(notes: string[]): Plugin {
   const googleFonts = new Set<string>();

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { react, VUE } from "./apps.js";
-import { commitAll, FIXTURES, lineOf, measure, reasons, tempDir, write } from "./files.js";
+import { describeTopics, react, VUE, working } from "./apps.js";
+import { commitAll, FIXTURES, installed, lineOf, measure, reasons, tempDir, write } from "./files.js";
 import type { Report } from "../src/types.js";
 
 const REACT = path.join(FIXTURES, "react");
@@ -23,6 +23,37 @@ const stepsOf = (reports: Report[]): Steps =>
     ]),
   );
 const steady = (text: string) => text.replaceAll(/0\.\d+|xx+/g, "…");
+
+/** What a component is, what is timed on it, and what is not tried; without that list, it does not matter here. */
+type Page = [source: string, timed: string[], untried?: string[], check?: (report: Report) => void];
+const describeSteps = (title: string, topics: Record<string, Record<string, Page>>, budgets?: string) =>
+  describeTopics(
+    title,
+    topics,
+    (pages) => {
+      const sources = Object.fromEntries(Object.entries(pages).map(([file, [source]]) => [file, source]));
+      return measure(tempDir({ ...react(), ...sources }), ".", ...(budgets ? ["--budget", budgets] : []));
+    },
+    ({ reports, output }, pages) => {
+      for (const [file, [, timed, untried, check]] of Object.entries(pages)) {
+        const report = reports.find((one) => one.file === file)!;
+        const [seen, left] = stepsOf([report])[file]!;
+        expect(seen, output).toEqual(timed);
+        if (untried) expect(left, output).toEqual(untried);
+        check?.(report);
+      }
+    },
+  );
+const onlySlow =
+  (name: string) =>
+  ({ metrics }: Report) =>
+    expect(metrics.filter(({ total }) => total > 30).map((metric) => metric.name)).toEqual([name]);
+const leavesOut = (text: string) => (report: Report) => expect(stepsOf([report])[report.file]![1]).toContain(text);
+const CHANGES = "its text, its place or whether it is disabled changes with each page load";
+const ICON = "<button> (Texts.tsx:11)";
+const ELSE = "only left clicks, keys, hovers, drags and scrolling are tried";
+const TOOLS = ["Bold", "Italic", "Code", "Link", "Quote", "Table", "Undo", "Redo", "Print", "Publish"];
+const TOOL_BUTTONS = TOOLS.map((name) => `<button onClick={() => log("${name}")}>${name}</button>`).join("");
 
 describe.concurrent("interactions", { timeout: 600_000 }, () => {
   it("use fields, keys and buttons like a person, up to 8 and the main one first, and say what they leave out", async () => {
@@ -98,10 +129,10 @@ describe.concurrent("interactions", { timeout: 600_000 }, () => {
     expect([...budgets]).toEqual(["mount 50", "update 8", "interaction 100"]);
   });
 
-  it("find each control again on the next page, or say that they cannot", async () => {
-    const root = tempDir({
-      ...react(),
-      "Search.tsx": `import { useState } from "react";
+  describeSteps("find each control again on the next page, or say that they cannot", {
+    "hits that a field finds": {
+      "Search.tsx": [
+        `import { useState } from "react";
 const Field = ({ name, from, hits }: { name: string; from: number; hits: string[] }) => {
   const [text, setText] = useState("");
   const [picked, pick] = useState("");
@@ -121,7 +152,18 @@ export default () => (
   </>
 );
 `,
-      "Signup.tsx": `import { useState } from "react";
+        [
+          'type "City"',
+          'type "Name"',
+          'type "City" → click "Paris"',
+          'type "Name" → click "Hannah"',
+          'type "City" → click "Accra"',
+        ],
+      ],
+    },
+    "a form that is only sent once it is filled in": {
+      "Signup.tsx": [
+        `import { useState } from "react";
 export default function Signup() {
   const [log, setLog] = useState("");
   const send = (event: React.FormEvent) => (event.preventDefault(), setLog("sent"));
@@ -144,7 +186,22 @@ export default function Signup() {
   );
 }
 `,
-      "Shadow.tsx": `import { useState } from "react";
+        [
+          'click "Buy"',
+          'type "Seats"',
+          'type "Code"',
+          'click "Terms"',
+          'click "Free"',
+          'choose in "Country"',
+          'press Enter in "Seats"',
+        ],
+        undefined,
+        leavesOut('click "Redeem": no made-up value fits "Coupon", so the form is not sent'),
+      ],
+    },
+    "a click that changes a shadow root": {
+      "Shadow.tsx": [
+        `import { useState } from "react";
 export default function Shadow() {
   const [clicks, setClicks] = useState(0);
   const draw = (host: HTMLElement | null) => {
@@ -153,7 +210,13 @@ export default function Shadow() {
   return <div><span ref={draw} /><button onClick={() => setClicks(clicks + 1)}>Go</button></div>;
 }
 `,
-      "Texts.tsx": `import { useState } from "react";
+        ['click "Go"'],
+        [],
+      ],
+    },
+    "a name that is another one after each page load": {
+      "Texts.tsx": [
+        `import { useState } from "react";
 let mounts = 0;
 export default function Texts() {
   const [order] = useState(Math.random);
@@ -169,7 +232,17 @@ export default function Texts() {
   );
 }
 `,
-      "Wizard.tsx": `import { useState } from "react";
+        ['click "Order …"', `click ${ICON}`],
+        [
+          `click "……": ${CHANGES}`,
+          `click "Order …" → click "……": ${CHANGES}`,
+          `click ${ICON} → click "……": ${CHANGES}`,
+        ],
+      ],
+    },
+    "a button in the place of the one before": {
+      "Wizard.tsx": [
+        `import { useState } from "react";
 export default function Wizard() {
   const [step, setStep] = useState(1);
   const finish = () => setStep(3);
@@ -181,54 +254,16 @@ export default function Wizard() {
   );
 }
 `,
-    });
-    const { reports, output } = await measure(root, ".");
-    const CHANGES = "its text, its place or whether it is disabled changes with each page load";
-    const ICON = "<button> (Texts.tsx:11)";
-    const steps = stepsOf(reports);
-    steps["Search.tsx"]!.pop();
-    steps["Signup.tsx"]![1] = steps["Signup.tsx"]![1]!.filter((text) => !text.endsWith(BEYOND));
-    expect(steps, output).toEqual({
-      "Search.tsx": [
-        [
-          'type "City"',
-          'type "Name"',
-          'type "City" → click "Paris"',
-          'type "Name" → click "Hannah"',
-          'type "City" → click "Accra"',
-        ],
+        ['click "Next"', 'click "Next" → click "Finish"'],
+        [],
       ],
-      "Shadow.tsx": [['click "Go"'], []],
-      "Signup.tsx": [
-        [
-          'click "Buy"',
-          'type "Seats"',
-          'type "Code"',
-          'click "Terms"',
-          'click "Free"',
-          'choose in "Country"',
-          'press Enter in "Seats"',
-        ],
-        ['click "Redeem": no made-up value fits "Coupon", so the form is not sent'],
-      ],
-      "Texts.tsx": [
-        ['click "Order …"', `click ${ICON}`],
-        [
-          `click "……": ${CHANGES}`,
-          `click "Order …" → click "……": ${CHANGES}`,
-          `click ${ICON} → click "……": ${CHANGES}`,
-        ],
-      ],
-      "Wizard.tsx": [['click "Next"', 'click "Next" → click "Finish"'], []],
-    });
+    },
   });
 
-  it("try what opens a menu before more of the same, and nothing that an earlier one left on the page", async () => {
-    const NAMES = ["Bold", "Italic", "Code", "Link", "Quote", "Table", "Undo", "Redo", "Print", "Publish"];
-    const buttons = NAMES.map((name) => `<button onClick={() => log("${name}")}>${name}</button>`).join("");
-    const root = tempDir({
-      ...react(),
-      "Calendar.tsx": `import { useState } from "react";
+  describeSteps("try what opens a menu before more of the same, and nothing that an earlier one left on the page", {
+    "what opens a menu, before days that are all alike": {
+      "Calendar.tsx": [
+        `import { useState } from "react";
 export default function Calendar() {
   const [month, setMonth] = useState("December");
   const [isOpen, open] = useState(false);
@@ -251,7 +286,17 @@ export default function Calendar() {
   );
 }
 `,
-      "Pay.tsx": `import { useEffect, useState } from "react";
+        [
+          ...clicks("View", "Previous", "December", "Day 1", "Day 2", "Day 3", "Day 4", "Day 5"),
+          'click "View" → click "Year"',
+          'click "View" → click "Week"',
+          'click "Previous" → click "November"',
+        ],
+      ],
+    },
+    "a page that an earlier one still changes": {
+      "Pay.tsx": [
+        `import { useEffect, useState } from "react";
 const lock = () => document.querySelector("button")?.setAttribute("aria-disabled", "true");
 export default function Pay() {
   const [times, pay] = useState(0);
@@ -259,12 +304,15 @@ export default function Pay() {
   return <button onClick={() => pay(times + 1)}>Pay {times}</button>;
 }
 `,
-      "Mail.tsx": `import { useEffect, useState } from "react";
+        clicks("Pay 0"),
+        [],
+      ],
+    },
+    "a button after others that leave something behind": {
+      "Mail.tsx": [
+        `import { useEffect, useState } from "react";
 let mounts = 0;
-const wait = () => {
-  const end = performance.now() + 40;
-  while (performance.now() < end);
-};
+const wait = () => ${working(40)};
 const leave = () => document.body.append(document.createElement("p"));
 function send() {
   leave();
@@ -288,13 +336,20 @@ export default function Mail() {
   );
 }
 `,
-      "Toolbar.tsx": `import { useState } from "react";
+        [...clicks("Reply", "Send", "Save 0"), 'click "Reply" → click "Discard"'],
+        [],
+        onlySlow('click "Send"'),
+      ],
+    },
+    "fields and the main button, before more of the same": {
+      "Toolbar.tsx": [
+        `import { useState } from "react";
 export default function Toolbar() {
   const [text, log] = useState("");
   const [title, rename] = useState("");
   return (
     <div>
-      ${buttons}
+      ${TOOL_BUTTONS}
       <h2 onDoubleClick={() => log("rename")} onContextMenu={() => log("menu")} onTouchEnd={() => log("swipe")}>Title</h2>
       <textarea role="textbox" aria-label="Notes" style={{ width: 1, padding: 0, border: 0 }} onInput={() => log("note")} />
       <p contentEditable="plaintext-only" aria-label="Lead" onInput={() => rename("lead")} />
@@ -303,7 +358,16 @@ export default function Toolbar() {
   );
 }
 `,
-      "Login.tsx": `import { useState } from "react";
+        ['type "Notes"', 'type "Lead"', ...clicks("Bold", "Italic", "Code", "Link", "Quote", "Publish")],
+        [
+          ...clicks("Table", "Undo", "Redo", "Print").map((name) => `${name}: ${BEYOND}`),
+          ...["doubleclick", "contextmenu", "touchend"].map((event) => `${event} "Title": ${ELSE}`),
+        ],
+      ],
+    },
+    "a form that a wrong entry keeps open": {
+      "Login.tsx": [
+        `import { useState } from "react";
 let isSending = false;
 export default function Login() {
   const [mail, setMail] = useState("");
@@ -326,7 +390,13 @@ export default function Login() {
   );
 }
 `,
-      "Tabs.tsx": `import { useState } from "react";
+        ['click "Sign in"', 'type "email"', 'type "password"', 'press Enter in "email"', 'press Enter in "password"'],
+        [`click "Sign in" → click "Sending": ${NO_CHANGE}`],
+      ],
+    },
+    "keys where a click does nothing": {
+      "Tabs.tsx": [
+        `import { useState } from "react";
 export default function Tabs() {
   const [chosen, choose] = useState(0);
   return (
@@ -336,33 +406,6 @@ export default function Tabs() {
   );
 }
 `,
-    });
-    const { reports, output } = await measure(root, ".");
-    const events = "only left clicks, keys, hovers, drags and scrolling are tried";
-    const steps = stepsOf(reports);
-    expect({ ...steps, "Calendar.tsx": steps["Calendar.tsx"]!.slice(0, 1) }, output).toEqual({
-      "Calendar.tsx": [
-        [
-          ...clicks("View", "Previous", "December", "Day 1", "Day 2", "Day 3", "Day 4", "Day 5"),
-          'click "View" → click "Year"',
-          'click "View" → click "Week"',
-          'click "Previous" → click "November"',
-        ],
-      ],
-      "Pay.tsx": [clicks("Pay 0"), []],
-      "Mail.tsx": [[...clicks("Reply", "Send", "Save 0"), 'click "Reply" → click "Discard"'], []],
-      "Toolbar.tsx": [
-        ['type "Notes"', 'type "Lead"', ...clicks("Bold", "Italic", "Code", "Link", "Quote", "Publish")],
-        [
-          ...clicks("Table", "Undo", "Redo", "Print").map((name) => `${name}: ${BEYOND}`),
-          ...["doubleclick", "contextmenu", "touchend"].map((event) => `${event} "Title": ${events}`),
-        ],
-      ],
-      "Login.tsx": [
-        ['click "Sign in"', 'type "email"', 'type "password"', 'press Enter in "email"', 'press Enter in "password"'],
-        [`click "Sign in" → click "Sending": ${NO_CHANGE}`],
-      ],
-      "Tabs.tsx": [
         ['press ArrowRight in "Views"'],
         [
           'click "Today": nothing listens to it',
@@ -370,15 +413,15 @@ export default function Tabs() {
           `press Escape in "Views": ${NO_CHANGE}`,
         ],
       ],
-    });
-    const { metrics } = reports.find(({ file }) => file === "Mail.tsx")!;
-    expect(metrics.filter(({ total }) => total > 30).map(({ name }) => name)).toEqual(['click "Send"']);
+    },
   });
 
-  it("count only what took effect or much time, and only list what leads to another page", async () => {
-    const root = tempDir({
-      ...react(),
-      "Dead.tsx": `import { useState } from "react";
+  describeSteps(
+    "count only what took effect or much time, and only list what leads to another page",
+    {
+      "controls without an effect on the page": {
+        "Dead.tsx": [
+          `import { useState } from "react";
 export default function Dead() {
   const [count, setCount] = useState(0);
   return (
@@ -393,7 +436,13 @@ export default function Dead() {
   );
 }
 `,
-      "Drawer.tsx": `import { useState } from "react";
+          clicks("Add", "Keep", "Send"),
+          [`type "Frozen": ${NO_CHANGE}`, `click "0 AddResetKeepSend": ${NO_CHANGE}`, `click "Reset": ${NO_CHANGE}`],
+        ],
+      },
+      "a click beside the panel": {
+        "Drawer.tsx": [
+          `import { useState } from "react";
 export default function Drawer() {
   const [isOpen, setOpen] = useState(true);
   if (!isOpen) return <button onClick={() => setOpen(true)}>Open</button>;
@@ -405,7 +454,13 @@ export default function Drawer() {
   );
 }
 `,
-      "Effects.tsx": `import { useEffect, useRef, useState } from "react";
+          clicks("Panel", 'Panel" → click "Open'),
+          [],
+        ],
+      },
+      "effects that end as they began, next to a spinner": {
+        "Effects.tsx": [
+          `import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 export default function Effects() {
   const [text, setText] = useState("Buy");
@@ -440,7 +495,13 @@ export default function Effects() {
   );
 }
 `,
-      "Heard.tsx": `import { useEffect, useRef, useState } from "react";
+          clicks("Buy", "Ripple"),
+          [`type "Full": ${NO_CHANGE}`, `click "Top": ${NO_CHANGE}`],
+        ],
+      },
+      "listeners around the control": {
+        "Heard.tsx": [
+          `import { useEffect, useRef, useState } from "react";
 export default function Heard() {
   const [last, setLast] = useState("");
   const chips = useRef<HTMLDivElement>(null);
@@ -463,15 +524,33 @@ export default function Heard() {
   );
 }
 `,
-      "Keys.tsx": `export default function Keys() {
+          [
+            'type "Message"',
+            ...clicks("Sale", "Terms"),
+            'click "-" near "Amount"',
+            'press ArrowDown in "Days"',
+            'press Enter in "Message"',
+          ],
+          ['pick "Paint": its colors open outside of the page', `press Escape in "Days": ${NO_CHANGE}`],
+        ],
+      },
+      "a key that takes time and changes nothing": {
+        "Keys.tsx": [
+          `export default function Keys() {
   const track = (name: string) => {
-    for (const end = performance.now() + 20; performance.now() < end; );
+    ${working(20)}
     localStorage.setItem("key", name);
   };
   return <input aria-label="Tracked" onKeyDown={(event) => track(event.key)} />;
 }
 `,
-      "Quiet.tsx": `import { useEffect, useRef } from "react";
+          ['type "Tracked"', 'press Enter in "Tracked"', 'press Escape in "Tracked"'],
+          [],
+        ],
+      },
+      "drawing, sending and leaving the page": {
+        "Quiet.tsx": [
+          `import { useEffect, useRef } from "react";
 export default function Quiet() {
   const paper = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLParagraphElement>(null);
@@ -501,33 +580,200 @@ export default function Quiet() {
   );
 }
 `,
-    });
-    // What leads to another page is only left out if it is far below its budget.
-    const { reports, output } = await measure(root, ".", "--budget", "interaction=2000");
-    const steps = stepsOf(reports);
-    expect(steps, output).toEqual({
-      "Dead.tsx": [
-        clicks("Add", "Keep", "Send"),
-        [`type "Frozen": ${NO_CHANGE}`, `click "0 AddResetKeepSend": ${NO_CHANGE}`, `click "Reset": ${NO_CHANGE}`],
-      ],
-      "Drawer.tsx": [clicks("Panel", 'Panel" → click "Open'), []],
-      "Effects.tsx": [clicks("Buy", "Ripple"), [`type "Full": ${NO_CHANGE}`, `click "Top": ${NO_CHANGE}`]],
-      "Heard.tsx": [
-        [
-          'type "Message"',
-          ...clicks("Sale", "Terms"),
-          'click "-" near "Amount"',
-          'press ArrowDown in "Days"',
-          'press Enter in "Message"',
+          clicks("Draw", "Save", "Color"),
+          [
+            `click "Noop": ${NO_CHANGE}`,
+            'click "Orders": it leads to /orders',
+            'choose in "Language": it leads to /de/',
+          ],
         ],
-        ['pick "Paint": its colors open outside of the page', `press Escape in "Days": ${NO_CHANGE}`],
-      ],
-      "Keys.tsx": [['type "Tracked"', 'press Enter in "Tracked"', 'press Escape in "Tracked"'], []],
-      "Quiet.tsx": [
-        clicks("Draw", "Save", "Color"),
-        [`click "Noop": ${NO_CHANGE}`, 'click "Orders": it leads to /orders', 'choose in "Language": it leads to /de/'],
-      ],
+      },
+    },
+    "interaction=2000",
+  );
+
+  it("reach, name and watch what is in open shadow roots", async () => {
+    const root = tempDir({
+      ...react(),
+      "Panel.tsx": `import { useEffect, useRef, useState } from "react";
+class Button120 extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = "<style>b { color: red }</style><button><b>!</b><slot></slot></button>";
+  }
+}
+class List120 extends HTMLElement {
+  connectedCallback() {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    root.innerHTML = "<label for=q>Find</label><input id=q><ul>" + "<li><i>row</i></li>".repeat(30) + "</ul><p hidden>Loading…</p>";
+    root.querySelector("input")!.addEventListener("input", { handleEvent: () => (root.querySelector("ul")!.textContent = "none") });
+  }
+}
+customElements.define("button-120", Button120);
+customElements.define("list-120", List120);
+export default function Panel() {
+  const [count, setCount] = useState(0);
+  const button = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const add = () => setCount((old) => old + 1);
+    button.current!.addEventListener("click", add);
+    return () => button.current?.removeEventListener("click", add);
+  }, []);
+  return <><list-120 /><button-120 ref={button}>Save</button-120>{count > 0 && <p>Saved</p>}</>;
+}
+`,
     });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports), output).toEqual({ "Panel.tsx": [['type "Find"', 'click "!Save"'], []] });
+    expect(reports[0], output).toMatchObject({ verdict: "pass", domNodes: 69, notes: [] });
+  });
+
+  it("click a web component once, itself or the button that fills it", async () => {
+    const element = (
+      tag: string,
+      inside: string,
+      props = "",
+      content = "",
+      rest = "",
+    ) => `import { useState } from "react";
+class Element120 extends HTMLElement {
+  static formAssociated = true;
+  internals = this.attachInternals();
+  get form() { return this.internals.form; }
+  type = "";
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = ${JSON.stringify(inside)};
+  }
+}
+customElements.define("${tag}", Element120);
+export default function Page() {
+  const [count, setCount] = useState(0);
+  const add = () => setCount(count + 1);
+  return <div><${tag} ${props}>${content}</${tag}><p>{count}</p>${rest}</div>;
+}
+`;
+    const box = "width:200px;height:40px;";
+    const root = tempDir({
+      ...react(),
+      "Card.tsx": element(
+        "card-120",
+        `<div style="width:300px;height:200px"><slot></slot><button>x</button></div>`,
+        "onClick={add}",
+        "Rome",
+      ),
+      "Slotted.tsx": element(
+        "slotted-120",
+        `<button style="${box}padding:0;border:0"><slot></slot></button>`,
+        "onClick={add}",
+        `<b style={{ display: "block", width: 200, height: 40 }}>Save</b>`,
+      ),
+      "Transparent.tsx": element(
+        "transparent-120",
+        `<input type="checkbox" style="${box}opacity:0">`,
+        `onClick={add} aria-label="Agree"`,
+      ),
+      "Labelled.tsx": element(
+        "labelled-120",
+        `<style>:host{display:inline-block}</style><label style="display:block;${box}"><input type="checkbox" style="opacity:0"><slot></slot></label>`,
+        "onClick={add}",
+        "Wifi",
+      ),
+      "Hidden.tsx": element(
+        "hidden-120",
+        `<button tabindex="-1" aria-hidden="true" style="${box}"></button>`,
+        `role="switch" onClick={add} aria-label="Dark"`,
+      ),
+      "Drawn.tsx": element(
+        "drawn-120",
+        `<canvas></canvas><button style="${box}">Draw</button>`,
+        `onClick={({ currentTarget }) => currentTarget.shadowRoot.querySelector("canvas").getContext("2d").fillRect(0, 0, 9, 9)}`,
+      ),
+      // The handler of the library says nothing about the one that the project gives it.
+      ...installed(
+        "lib",
+        `import { createElement } from "react";
+customElements.define("lib-120", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = '<button style="${box}"><slot></slot></button>';
+  }
+});
+export const Button = ({ onPress, children }) => createElement("lib-120", { onClick: () => onPress() }, children);
+`,
+      ),
+      "Wrapped.tsx": `import { Button } from "lib";
+export default () => <Button onPress={() => { let sum = 0; for (let i = 0; i < 4e6; i++) sum += Math.sqrt((i * sum) % 7); globalThis.sum = sum; }}>Compute</Button>;
+`,
+      "Send.tsx": element(
+        "send-120",
+        `<button style="${box}"><slot></slot></button>`,
+        `type="submit" onClick={add}`,
+        "Send",
+      ).replace(/<div>(.*)<\/div>/, "<form onSubmit={(event) => event.preventDefault()}>$1</form>"),
+    });
+    const { reports, output } = await measure(root, ".");
+    const only = (name: string) => [[`click "${name}"`], []];
+    expect(stepsOf(reports), output).toEqual({
+      "Card.tsx": [['click "Romex"', 'click "x"'], []],
+      "Drawn.tsx": only("Draw"),
+      "Hidden.tsx": only("Dark"),
+      "Labelled.tsx": only("Wifi"),
+      "Send.tsx": only("Send"),
+      "Slotted.tsx": only("Save"),
+      "Transparent.tsx": only("Agree"),
+      "Wrapped.tsx": only("Compute"),
+    });
+  });
+
+  it("read the page as before when a shadow root is closed or comes late", async () => {
+    const root = tempDir({
+      ...react(),
+      "Late.tsx": `import { useState } from "react";
+class Root120 extends HTMLElement {
+  connectedCallback() {
+    if (!this.shadowRoot) this.attachShadow({ mode: this.title as ShadowRootMode }).innerHTML = "<p>hint</p>";
+  }
+}
+customElements.define("root-120", Root120);
+export default function Late() {
+  const [count, setCount] = useState(0);
+  const [isOpen, setOpen] = useState(false);
+  return <div>
+    <root-120 title="closed" />
+    <button onClick={() => setOpen(true)}>Hint</button>
+    <button style={{ textTransform: "uppercase" }} onClick={() => setCount(count + 1)}>Save</button>
+    <button onClick={() => setCount(count + 2)}>Add<br />two</button>
+    <p>{count}</p>
+    <details><summary>More</summary>{isOpen && <root-120 title="open" />}<p>Loading…</p></details>
+  </div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports)["Late.tsx"]![0], output).toEqual(['click "Hint"', 'click "SAVE"', 'click "Add two"']);
+    expect(reports[0]!.notes, output).toEqual([]);
+  });
+
+  it("know what a component of Vue and its parent both listen for", async () => {
+    const root = tempDir({
+      ...VUE,
+      "Chat.vue": `<script setup lang="ts">
+import { ref } from "vue";
+import Wrapper from "./Wrapper.vue";
+const sent = ref(0);
+const send = (event: KeyboardEvent) => { if (event.key === "Enter") sent.value++; };
+</script>
+<template><Wrapper @keydown="send"><input placeholder="Message" /><p>{{ sent }}</p></Wrapper></template>
+`,
+      "Wrapper.vue": `<script setup lang="ts">
+const leave = (event: KeyboardEvent) => { if (event.key === "Tab") event.stopPropagation(); };
+</script>
+<template><div @keydown="leave"><slot /></div></template>
+`,
+    });
+    const { reports, output } = await measure(root, "Chat.vue");
+    expect(stepsOf(reports)["Chat.vue"]![0], output).toContain('press Enter in "Message"');
   });
 
   it("count a control in thousands of rows once and still reach what comes after them", async () => {

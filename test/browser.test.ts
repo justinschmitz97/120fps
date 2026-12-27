@@ -1,23 +1,14 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { react } from "./apps.js";
-import { causes, CLI, measure, preload, reasons, reportsOf, run, shown, tempDir } from "./files.js";
+import { causes, driving, measure, preload, reasons, reportsOf, run, shown, tempDir } from "./files.js";
 
-/** Changes the driver of the browser before 120fps gets it; `context` is a new page's, `first` runs before a start and `early` before all else. */
-const driving = (change: string, early = "", first = "") =>
-  preload(
-    `import { createRequire } from "node:module"; ${early} const { chromium } = createRequire(${JSON.stringify(CLI)})("playwright-core");
-const launch = chromium.launch; chromium.launch = async function (options) {
-  ${first}
-  const browser = await launch.call(this, options); const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (options) => { const context = await newContext(options); ${change} return context; }; return browser; };`,
-  );
 const crash = (call: string) => `export default () => {\n  ${call};\n  return <p>Card</p>;\n};\n`;
 const PLAIN = "export default () => <p>Card</p>;\n";
 
 describe.concurrent("the browser", { timeout: 600_000 }, () => {
   it("goes on when a page dies, and blames the component only the second time", async () => {
-    // Well over the limit, since macOS counts less of it as in use, and nothing it could compress.
+    // Well over the limit, since macOS counts less of it as in use, and nothing it could compress. A busy machine takes its time to fill it.
     const GREED = `const kept = [];
 const noise = new Uint8Array(655360);
 for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.subarray(at, at + 65536));
@@ -29,7 +20,7 @@ for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.su
       "Twice.jsx": crash('end("Twice", 1, 9)'),
       "Clicked.jsx": `export default () => <button onClick={() => { end("Clicked", 1, 99); for (const end = Date.now() + 1000; Date.now() < end; ); }}>Go</button>;\n`,
       "Greedy.jsx":
-        crash(`for (const end = Date.now() + 9000; Date.now() < end; )
+        crash(`for (const end = Date.now() + 14_000; Date.now() < end; )
     if (kept.length < 3800) kept.push(noise.slice())`) + GREED,
       "Garbage.jsx":
         "export default () => <p>{Array.from({ length: 12 }, () => new Array(1e6).fill(0.5)).length}</p>;\n",
@@ -94,7 +85,7 @@ export default { plugins: [{ name: "slow", transform: (code, id) =>
       "Stuck.jsx error",
       "Stopped while building: nothing happened for 120 s. → A plugin or a config here never finishes: see whether your own build does.",
       "Later.jsx skip",
-      "Not measured, since the run stopped at Stuck.jsx. → null",
+      "Not measured, since the run stopped at Stuck.jsx. → Measure it by itself: npx 120fps Later.jsx",
       "Slow.jsx pass",
     ]);
     const { code, reports: alone, output: said } = reportsOf(asked);
@@ -211,8 +202,10 @@ session.send = async (method, ...rest) => { const answer = await send(method, ..
     expect(shown(reports[0]!)).toEqual([
       "Card.jsx pass",
       expect.stringMatching(/^CHROME_PATH .*no-chrome did not start \(.+\), so [\w ]+ [\d.]+ measured\.$/),
-      "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
     ]);
+    expect(reports[0]!.notes).toContain(
+      "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
+    );
   });
 
   // Elsewhere it is found at a fixed path.

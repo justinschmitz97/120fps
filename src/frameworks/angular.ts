@@ -60,7 +60,7 @@ export const angular: Framework = {
   entry: entryOf,
   served(project) {
     const app = appOf(project);
-    return app && assetsOf(app);
+    return app ? assetsOf(app) : [];
   },
   shell: angularShell,
   styles(project) {
@@ -150,11 +150,13 @@ function enclosingLoop(text: string): number {
   return loops.find(isOpen)?.index ?? -1;
 }
 
-/** As this version of the project has it. */
+/** As this version of the project has it, where null says that it does not have it yet. */
 const readIn =
   ({ overlay }: BundleInput) =>
-  (file: string) =>
-    overlay?.get(file) ?? contentOf(file) ?? "";
+  (file: string) => {
+    const old = overlay?.get(file);
+    return (old === undefined ? contentOf(file) : old) ?? "";
+  };
 
 /** Nobody goes anywhere: a link that works in the app must not fail here, where its pages are missing. */
 function router({ file, project }: BundleInput, name: string): Provider {

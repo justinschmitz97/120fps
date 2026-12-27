@@ -3,14 +3,14 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page } from "playwright-core";
 import { queue } from "./guard.js";
+import { HangError, untilHung, withLimit } from "./hang.js";
 import { launch } from "./launch.js";
-import { HANG_MS, PAGE_BYTES } from "./limits.js";
+import { PAGE_BYTES } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { GROWS, watchMemory } from "./memory.js";
 import { Network, ORIGIN } from "./network.js";
 import type { Action } from "./runtime/page.js";
 import type { Size } from "./runtime/state.js";
-import { noteProgress } from "./progress.js";
 import { median } from "./samples.js";
 import { UserError, type Bundle, type Location, type Sample } from "./types.js";
 
@@ -29,7 +29,7 @@ const UNLIMITED_FRAMES = [...SCREEN_FRAMES, "--disable-frame-rate-limit", "--dis
 /** The switch above does not hold for WebRTC, which would ask these servers for the address of this machine. */
 const WITHOUT_ICE = `RTCPeerConnection = webkitRTCPeerConnection = new Proxy(RTCPeerConnection, { construct: (Peer, [config]) => new Peer({ ...config, iceServers: [] }) });
 RTCPeerConnection.prototype.setConfiguration = () => {};`;
-const SCRIPTS = "state errors clock look listeners fibers lists commits controls actions unrest page".split(" ");
+const SCRIPTS = "state errors shadow clock look listeners fibers lists commits controls actions unrest page".split(" ");
 /** Compiled as modules, which a page cannot have before its own scripts: here they share one scope. */
 const pageScript = () => {
   const codeOf = (name: string) => readFileSync(new URL(`./runtime/${name}.js`, import.meta.url), "utf8");
@@ -109,11 +109,11 @@ export class Device {
 
   /** Repeated after every sample: a busy machine slows down both alike, so that it cancels out. */
   async pace(times = 1): Promise<void> {
-    const before = await counters(this.cdp);
+    const before = await counters(this.browser, this.cdp);
     // Not one by one, since a build in this process holds up every answer; and apart, since only a task that is over counts.
     const expression = `(async () => { for (let left = ${times}; left--; left && (await new Promise((done) => setTimeout(done)))) (${drawList})(); })()`;
     await this.cdp.send("Runtime.evaluate", { expression, awaitPromise: true });
-    const ms = ((await counters(this.cdp)).TaskDuration - before.TaskDuration) * 1000;
+    const ms = ((await counters(this.browser, this.cdp)).TaskDuration - before.TaskDuration) * 1000;
     this.paces.push(...Array.from({ length: times }, () => ms / times));
   }
 
@@ -138,22 +138,13 @@ type Counters = Record<
   number
 >;
 
-async function counters(cdp: CDPSession): Promise<Counters> {
-  const { metrics } = await withLimit(cdp.send("Performance.getMetrics"), "the page");
+async function counters(browser: Browser, cdp: CDPSession): Promise<Counters> {
+  const { metrics } = await untilHung(browser, cdp.send("Performance.getMetrics"), "the page");
   return Object.fromEntries(metrics.map(({ name, value }) => [name, value])) as Counters;
 }
 
-export class HangError extends Error {}
-
-/** A component can loop forever, and then the page never answers again. */
-export async function withLimit<Result>(work: Promise<Result>, what: string, limit = HANG_MS): Promise<Result> {
-  const { promise: expired, reject } = Promise.withResolvers<never>();
-  const timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
-  return Promise.race([work, expired]).finally(() => {
-    clearTimeout(timer);
-    noteProgress();
-  });
-}
+// Whoever drives a page finds both here.
+export { HangError, withLimit };
 
 export const CRASHED = "The page crashed twice. Most likely the component needs more memory than a browser gives it.";
 type Soon<Result> = Result | Promise<Result>;
@@ -205,7 +196,8 @@ export class Stage {
     };
     const [bundle, { device, page, cdp }] = await Promise.all([building, newPage()]);
     stage = new Stage(page, cdp, bundle, device);
-    await page.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+    // Its scripts run before that.
+    await stage.untilHung(page.goto(ORIGIN, { waitUntil: "domcontentloaded", timeout: 0 }), "Loading its code");
     page.on("request", (request) => {
       if (request.isNavigationRequest() && request.frame() !== page.mainFrame()) stage.network.noteFrame(request);
     });
@@ -257,7 +249,7 @@ export class Stage {
   async run<Argument, Result>(body: (argument: Argument) => Result, argument?: Argument): Promise<Awaited<Result>> {
     const expression = `(${body})(${JSON.stringify(argument)})`;
     const call = this.cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    const answer = withLimit(Promise.race([call, this.crash]), "the page");
+    const answer = this.untilHung(Promise.race([call, this.crash]), "the page");
     const { result, exceptionDetails } = await answer.catch((error: unknown) => {
       if (this.device.browser.isConnected()) throw error;
       throw new UserError("The browser closed while it measured.", { kind: "setup", fix: "Run it again." });
@@ -265,6 +257,8 @@ export class Stage {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   }
+
+  untilHung = <Result>(work: Promise<Result>, what: string) => untilHung(this.device.browser, work, what);
 
   step(action: Action, scene = 0, size?: Size): Promise<void> {
     return this.run(({ action, scene, size }) => window.__fps.step(action, scene, size), { action, scene, size });
@@ -283,9 +277,10 @@ export class Stage {
   }
 
   private async busy(work: () => Promise<unknown>) {
-    const before = await counters(this.cdp);
+    const { browser } = this.device;
+    const before = await counters(browser, this.cdp);
     await work();
-    const after = await counters(this.cdp);
+    const after = await counters(browser, this.cdp);
     const spent = (name: keyof Counters) => (after[name] - before[name]) * 1000;
     const layout = spent("LayoutDuration") + spent("RecalcStyleDuration");
     const layouts = after.LayoutCount - before.LayoutCount;
@@ -321,9 +316,10 @@ export class Stage {
     // It never ends, or fails only once the page is replaced.
     work().catch(() => {});
     await sleep(1500);
-    await this.cdp.send("Debugger.pause");
+    // A page that waits for a request answers not even this.
+    const pausing = this.cdp.send("Debugger.pause").then(() => paused);
     // Without a pause there is no place to name, and the finding stands without it.
-    return locateStack(this, await withLimit(paused, "the debugger", 3000).catch(() => ""));
+    return locateStack(this, await withLimit(pausing, "the debugger", 3000).catch(() => ""));
   }
 
   async takeErrors(step = "that step") {

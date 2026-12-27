@@ -3,9 +3,9 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Themes } from "./app-shell.js";
 import type { Stage } from "./browser.js";
-import { isMarkup } from "./component-files.js";
+import { isMarkup, OUTER_HOOK } from "./component-files.js";
 import { findPreview } from "./entry.js";
-import { explainFailure, hasSlots, isAsyncOnly, isServerOnly, OUTER_HOOK, SERVER_ONLY } from "./failure.js";
+import { hasSlots, isAsyncOnly, isServerOnly, SERVER_ONLY } from "./failure.js";
 import { captured, pathIn } from "./files.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { setupName, setupPlace } from "./project.js";
@@ -56,19 +56,22 @@ interface Shown {
 
 export async function describeScene(stage: Stage, { names, given }: Scenes, scene: Tried, shown: Shown): Promise<void> {
   const { input, made, report } = shown;
-  if (isFrame(scene, shown)) throw explainFailure({ input, stage, made, report });
   report.domNodes = scene.nodes;
   const unregistered = describeUnregistered(scene, input);
   report.scene = names[scene.index] ?? "";
   report.given = await stage.run((index) => window.__fps.adapter.given(index), scene.index);
   const source = /\.[mc]?jsx?$/.test(input.file) ? "how its code uses them" : "its types";
   const madeUp = made.props.length ? `made up from ${source}` : "none";
-  report.props = given ? path.basename(input.sidecar ?? input.stories ?? "") : madeUp;
+  const written = input.together
+    ? `made up, put together as in ${input.together.from}`
+    : path.basename(input.sidecar ?? input.stories ?? "");
+  report.props = given ? written : madeUp;
   const fromPage = await stage.run(() => window.__fps.notes);
   report.notes.push(
     ...unregistered,
     ...(given ? missingPreview(input) : []),
     ...missingParts(stage, scene, input),
+    ...hiddenParts(scene, input),
     ...missingFromApp(shown),
     ...fromPage,
     ...stage.bundle.notes,
@@ -78,7 +81,10 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
 }
 
 /** `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts. */
-function isFrame({ isBare, cost }: Tried, { input, made: { parts = [], props } }: Shown): boolean {
+export function isFrame(
+  { isBare, cost }: Tried,
+  { input, made: { parts = [], props } }: Pick<Shown, "input" | "made">,
+): boolean {
   const isFilled = isMarkup(input.file)
     ? /<slot\b/.test(readFileSync(input.file, "utf8"))
     : props.some(([name, value]) => name === "children" && value === '"Text"');
@@ -121,6 +127,11 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   // Requests that nobody answers have a remedy in a note of their own.
   const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
   return [requests ? missing : missing + remedy];
+}
+
+function hiddenParts({ empty }: Tried, { together }: BundleInput): string[] {
+  const hidden = together?.parts.filter((name) => empty.includes(name)) ?? [];
+  return hidden.length ? [`Not shown at first, so not part of the mount: ${hidden.join(", ")}.`] : [];
 }
 
 function missingFromApp({ input, themes, isEmptyInApp }: Shown): string[] {

@@ -13,7 +13,7 @@ const canRender = (value: Any) => typeof value === "function" || (typeof value =
 function measuredIn({ module, exportName, stories, sidecar }: ReactHarness): Any {
   const exported = module[exportName];
   // A route of TanStack Router names its component in its options.
-  const component = exported?.options?.component ?? exported;
+  const component = exported?.options?.component ?? exported?.options?.shellComponent ?? exported;
   if (canRender(component) || stories || sidecar) return component;
   const found = Object.keys(module).filter((name) => canRender(module[name]));
   throw new Error(`"${exportName}" is not a component. This file exports: ${found.join(", ") || "none"}`);

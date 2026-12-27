@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
 import { field } from "./angular-props.js";
-import { captured, contentOf, isFile, nearest, posix, sourceFiles } from "./files.js";
+import { captured, contentOf, nearest, posix, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project } from "./types.js";
@@ -41,19 +41,13 @@ export function angularApp(folder: string, workspace: string): AngularApp | unde
   return appIn(isShared ? userOf(own, folders, base, (root) => !!appIn(root)) : own) ?? apps[0];
 }
 
-/** The file behind an address, as `assets` lists it. */
-export function assetsOf({ base, sourceRoot, options }: AngularApp): (address: string) => string | undefined {
+/** What `assets` lists, and at which address. */
+export function assetsOf({ base, sourceRoot, options }: AngularApp): { from: string; at: string }[] {
   const listed: (string | { input: string; output?: string })[] = options.assets ?? [];
-  const places = listed.map((one) =>
-    typeof one === "string"
-      ? { from: one, to: path.relative(sourceRoot, one) }
-      : { from: one.input, to: one.output ?? "" },
-  );
-  return (address) =>
-    places
-      .map(({ from, to }) => ({ from, rest: path.relative(path.join("/", to), path.normalize(address)) }))
-      .flatMap(({ from, rest }) => (rest.startsWith("..") ? [] : path.join(base, from, rest)))
-      .find(isFile);
+  return listed.map((one) => {
+    const [from, to = ""] = typeof one === "string" ? [one, path.relative(sourceRoot, one)] : [one.input, one.output];
+    return { from: path.join(base, from), at: posix(path.join("/", to)) };
+  });
 }
 
 /** From library to library, by the names that the workspace gives them, until an app imports one. */

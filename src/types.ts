@@ -137,6 +137,8 @@ export interface OtherFiles {
 export interface Overlay extends OtherFiles {
   /** The commit. */
   base: string;
+  /** The same as bytes; nothing for a file that is new, not changed, or in Git LFS. */
+  read(file: string): Buffer | undefined;
   /** The files that are different by now, also new ones. */
   changed: string[];
   /** The old code among them, for tools that search a whole project. */
@@ -150,6 +152,8 @@ export interface BundleInput {
   setup?: string;
   stories?: string;
   sidecar?: string;
+  /** Stands for the sidecar of a set of parts. */
+  together?: Together;
   /** What the made-up props take from packages and files of the project. */
   libraries: string[];
   providers: Provider[];
@@ -173,6 +177,14 @@ export interface Frame {
   without?: string;
 }
 
+/** A scene that a file of the project, `from`, shows how to write. */
+export interface Together {
+  id: string;
+  code: string;
+  from: string;
+  parts: string[];
+}
+
 export interface Provider {
   from: string;
   without?: string;
@@ -185,10 +197,13 @@ export interface Provider {
 export interface Bundle {
   assets: Map<string, string | Uint8Array>;
   html: string;
-  /** Where the file behind an address would be. */
-  fileAt(address: string): string;
-  /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
-  packages: Map<string, { bytes: number; through: string }>;
+  publicFile(name: string): Uint8Array | undefined;
+  /** What the component itself pulls in: bytes per npm package or project file, what the project imports to get it, and whether it waits for that. */
+  packages: Map<string, { bytes: number; through: string; isFirst: boolean }>;
+  /** The same for two versions of which the browser gets the same. */
+  fingerprint: string;
+  /** Changed files that this build of the old version could only take as they are now. */
+  missed: string[];
   /** The project's files among it, the measured one first. */
   files: string[];
   notes: string[];

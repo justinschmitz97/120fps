@@ -66,7 +66,7 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
 
-  # The CI job of the README, on the images people run it in.
+  # The CI job of the README, on the images people run it in, as root and as another user.
   gate:
     runs-on: ubuntu-latest
     strategy:
@@ -75,10 +75,10 @@ jobs:
         include:
           - { manager: npm }
           - { manager: pnpm }
-          - { manager: npm, image: "node:24" }
-          - { manager: npm, image: "node:24-slim", git: "apt-get update && apt-get install -y git" }
-          - { manager: npm, image: "node:24-alpine", git: "apk add git" }
-          - { manager: npm, image: "mcr.microsoft.com/playwright:v1.66.1-noble" }
+          - { manager: npm, image: "node:24", user: node }
+          - { manager: npm, image: "node:24-slim", user: node, git: "apt-get update && apt-get install -y git" }
+          - { manager: npm, image: "node:24-alpine", user: node, git: "apk add git" }
+          - { manager: npm, image: "mcr.microsoft.com/playwright:v1.66.1-noble", user: pwuser }
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -90,5 +90,5 @@ jobs:
       - run: npm pack
       - run: sh test/gate.sh ${{ matrix.manager }}
         if: ${{ !matrix.image }}
-      - run: docker run --rm -v "$PWD:/120fps:ro" ${{ matrix.image }} sh -c "${{ matrix.git || 'true' }} && sh /120fps/test/gate.sh npm"
+      - run: docker run --rm -v "$PWD:/120fps:ro" ${{ matrix.image }} sh -c "${{ matrix.git || 'true' }} && sh /120fps/test/gate.sh npm && su ${{ matrix.user }} -c 'sh /120fps/test/gate.sh npm'"
         if: ${{ matrix.image }}

@@ -14,6 +14,7 @@ import {
   PHASE_LIMIT_MS,
   ROUNDS,
   STEADY,
+  TOO_LONG,
   WARMUP_ROUNDS,
 } from "./limits.js";
 import { locateStack } from "./locate.js";
@@ -23,6 +24,7 @@ import {
   ENDLESS_LOOP,
   type Budgets,
   type Location,
+  type Metric,
   type MetricKind,
   type Overlay,
   type Report,
@@ -59,6 +61,8 @@ export class Versions {
     readonly budgets: Partial<Budgets>,
     readonly report: Report,
     private readonly changes?: Overlay,
+    /** Both build to the same code: next to each other they would only show how much the machine varies. */
+    readonly isUnchanged = false,
   ) {}
 
   /** Controls that only the old version has. */
@@ -68,6 +72,14 @@ export class Versions {
   readonly budgetOf = (kind: MetricKind) => this.budgets[kind] ?? DEFAULT_BUDGETS[kind];
   /** Where the old version had a file that is somewhere else by now. */
   readonly origin = (file: string) => this.changes?.origin(file) ?? file;
+
+  get isCompared(): boolean {
+    return !!this.before || this.isUnchanged;
+  }
+
+  metricOf(one: Measured): Metric {
+    return toMetric(this.isUnchanged ? { ...one, before: one.after } : one, this.budgets);
+  }
 
   /** Both in turns, so that a busy moment of the machine hits both. */
   sides(round = 0): Stage[] {
@@ -102,6 +114,7 @@ export class Versions {
   /** So far from its budget, or so close to the old version, that another round would change nothing. */
   isClear({ kind, after, before }: Measured): boolean {
     if (this.before) return isDecided(after, before);
+    if (this.isUnchanged && !this.budgets[kind]) return isDecided(after, after);
     if (after.length < MIN_ROUNDS.alone) return after.some(({ total }) => total > FAR_TOO_SLOW);
     const budget = this.budgetOf(kind);
     // The first interaction runs cold.
@@ -139,7 +152,7 @@ export class Versions {
     // A busy moment of the machine only ever adds time, so of several numbers over the limit the lowest is the best one.
     for (const one of measured.filter((one) => !suspects.includes(one)))
       for (const times of RETRIED) {
-        const { total, budget, fails, change } = toMetric(one, this.budgets);
+        const { total, budget, fails, change } = this.metricOf(one);
         if (!fails || change === "slower" || total > budget * times) break;
         const again = await this.resample(one);
         if (again.after.length && summarize(again.after).total < total) Object.assign(one, again);
@@ -148,6 +161,7 @@ export class Versions {
 
   /** Errors the old version throws as well are not the change's fault. */
   async reportErrors(metric: string): Promise<void> {
+    if (this.isUnchanged) return void (await this.current.takeErrors(metric));
     const { notes, findings } = this.report;
     const thrownBy = async (stage: Stage) =>
       (await stage.takeErrors(metric)).map(({ message, stack }) => ({ message, at: locateStack(stage, stack) }));
@@ -182,17 +196,19 @@ export class Versions {
 
   /** The page is stuck, so it is replaced; a second try under the debugger shows where it loops. */
   async reportHang({ name, prepare, work }: Measured, old: Stage | null = this.before ?? null): Promise<void> {
+    const title = `${name} ${TOO_LONG} or never ends`;
+    const inBoth = `${title}, in the old version too.`;
     const attempt = async (stage: Stage) => {
       if ((await prepare(stage)) !== false) await work(stage);
     };
     await this.replace(this.current);
+    if (this.isUnchanged) return void this.report.notes.push(inBoth);
     const thrown = old && (await attempt(old).catch((error: unknown) => error));
     if (old && thrown instanceof HangError) {
       await this.replace(old);
-      return void this.report.notes.push(`${name} takes over 15 s or never ends, in the old version too.`);
+      return void this.report.notes.push(inBoth);
     }
     const at = await this.current.stuckAt(() => attempt(this.current));
-    const title = `${name} takes over 15 s or never ends`;
     this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix: ENDLESS_LOOP, at });
     await this.replace(this.current);
   }
