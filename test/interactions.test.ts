@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { react, VUE } from "./apps.js";
-import { commitAll, FIXTURES, lineOf, measure, reasons, tempDir, write } from "./files.js";
+import { commitAll, FIXTURES, installed, lineOf, measure, reasons, tempDir, write } from "./files.js";
 import type { Report } from "../src/types.js";
 
 const REACT = path.join(FIXTURES, "react");
@@ -617,6 +617,32 @@ export default function Page() {
         "onClick={add}",
         "Wifi",
       ),
+      "Hidden.tsx": element(
+        "hidden-120",
+        `<button tabindex="-1" aria-hidden="true" style="${box}"></button>`,
+        `role="switch" onClick={add} aria-label="Dark"`,
+      ),
+      "Drawn.tsx": element(
+        "drawn-120",
+        `<canvas></canvas><button style="${box}">Draw</button>`,
+        `onClick={({ currentTarget }) => currentTarget.shadowRoot.querySelector("canvas").getContext("2d").fillRect(0, 0, 9, 9)}`,
+      ),
+      // The handler of the library says nothing about the one that the project gives it.
+      ...installed(
+        "lib",
+        `import { createElement } from "react";
+customElements.define("lib-120", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = '<button style="${box}"><slot></slot></button>';
+  }
+});
+export const Button = ({ onPress, children }) => createElement("lib-120", { onClick: () => onPress() }, children);
+`,
+      ),
+      "Wrapped.tsx": `import { Button } from "lib";
+export default () => <Button onPress={() => { let sum = 0; for (let i = 0; i < 4e6; i++) sum += Math.sqrt((i * sum) % 7); globalThis.sum = sum; }}>Compute</Button>;
+`,
       "Send.tsx": element(
         "send-120",
         `<button style="${box}"><slot></slot></button>`,
@@ -628,10 +654,13 @@ export default function Page() {
     const only = (name: string) => [[`click "${name}"`], []];
     expect(stepsOf(reports), output).toEqual({
       "Card.tsx": [['click "Romex"', 'click "x"'], []],
+      "Drawn.tsx": only("Draw"),
+      "Hidden.tsx": only("Dark"),
       "Labelled.tsx": only("Wifi"),
       "Send.tsx": only("Send"),
       "Slotted.tsx": only("Save"),
       "Transparent.tsx": only("Agree"),
+      "Wrapped.tsx": only("Compute"),
     });
   });
 

@@ -127,12 +127,15 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
   return [`type ${letter}`, ...arrows, ...opens, ...(hasEnter ? ["press Enter"] : [])];
 }
 
+const HIDDEN = "[aria-hidden=true],[inert]";
+
 /** Of a custom element it is the button inside that gets clicked, and tells its host; of a select in there it is the field, which tells its box. */
 function isShell(element: Element): boolean {
   const { shadowRoot } = element;
   const css = shadowRoot ? "button,a[href],input,select,textarea,summary,label" : "[role=combobox]";
   const inner = shadowRoot || hostOf(element) ? elementsIn(shadowRoot ?? element, css) : [];
-  const isControl = (one: Element) => isVisible(one) && (!(one instanceof HTMLLabelElement) || !!one.control);
+  const isControl = (one: Element) =>
+    isVisible(one) && !closestTo(one, HIDDEN) && (!(one instanceof HTMLLabelElement) || !!one.control);
   const boxOf = (one: Element) => (one.matches("[role=combobox]") && boxAround(one)) || one;
   // A label above and a hint below take up to two thirds.
   return inner.some((one) => isControl(one) && sizeOf(boxOf(one)) > sizeOf(element) / 3);
@@ -246,7 +249,7 @@ export async function findControls() {
   const boxes = boxesOfSelects();
   const found = new Map<string, Found>();
   for (const element of elementsIn(document.body)) {
-    if (closestTo(element, "[aria-hidden=true],[inert]") || isOfSubmit(element)) continue;
+    if (closestTo(element, HIDDEN) || isOfSubmit(element)) continue;
     // Behind a styled checkbox is often a hidden one, and the label is what gets clicked.
     const control = element instanceof HTMLLabelElement ? element.control : null;
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;

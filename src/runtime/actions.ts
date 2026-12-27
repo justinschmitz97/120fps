@@ -5,6 +5,7 @@ import {
   closestTo,
   elementsIn,
   focused,
+  hostOf,
   isWithin,
   observeAll,
   outsideOf,
@@ -184,7 +185,7 @@ export async function watch({ kind, path }: Pick<Target, "kind" | "path">): Prom
     const isEffect = ([one, state]: [Node, string]) =>
       before.has(one) && state !== before.get(one) && first.get(one) === before.get(one);
     // What is drawn there, or on top of what moves by itself, nobody can tell apart.
-    const isBlind = !!document.body.querySelector("canvas") || restless.size > 0 || [...before].some(isRestless);
+    const isBlind = elementsIn(document.body, "canvas").length > 0 || restless.size > 0 || [...before].some(isRestless);
     const hasChanged = drawn.size > restless.size || [...look()].some(isEffect);
     const control = kind === "click" && elementAt(path);
     return { hasChanged, isWide: !!control && isWide(control), isBlind, codes: isHeard ? handlers : [] };
@@ -195,7 +196,10 @@ function handlersAround(control: Element | undefined, kind: string): string[] {
   const handlers = [];
   for (let at: Element | null | undefined = control; at; at = outsideOf(at)) handlers.push(...handlersOf(at));
   // The button of a library calls what the project gave it.
-  let fiber = Object.entries(control ?? {}).find(([name]) => name.startsWith("__reactFiber$"))?.[1];
+  let known = control;
+  // React knows nothing of what a web component holds.
+  for (let host = known && hostOf(known); host; host = hostOf(host)) known = host;
+  let fiber = Object.entries(known ?? {}).find(([name]) => name.startsWith("__reactFiber$"))?.[1];
   for (; fiber; fiber = fiber.return) handlers.push(...handlersOf({ __reactProps$: fiber.memoizedProps }));
   const names = EVENTS.get(kind) ?? /^(click|press|select|change|input|submit|drag|drop|(mouse|pointer)(down|up))/;
   const sends = kind === "press" || (control as HTMLButtonElement | undefined)?.type === "submit";
