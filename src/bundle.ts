@@ -17,7 +17,7 @@ import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import { noteProgress } from "./progress.js";
 import { setupName } from "./project.js";
-import { partsOf, sheetsOnce } from "./sheets.js";
+import { sheetsOnce } from "./sheets.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
 import { whileBuilding } from "./stale.js";
 import { unwrittenPlugin } from "./unwritten.js";
@@ -103,10 +103,13 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
         name: "120fps:unread-files",
         enforce: "post" as const,
         transform: onlyFor({ id: [OWN, UNREAD] }, refuseUnread),
-        generateBundle() {
-          for (const id of this.getModuleIds())
-            for (const file of [id, ...(partsOf.get(id)?.keys() ?? [])])
+        // Without what was dropped again, like the CSS module of a component that nothing uses.
+        renderChunk(_code, { moduleIds }) {
+          for (const id of moduleIds) {
+            const { parts = [], imported = [] } = this.getModuleInfo(id)?.meta ?? {};
+            for (const file of [id, ...parts, ...imported])
               if (STYLES.test(file) && !packageOf(file)) sheets.add(path.normalize(pathOf(file)));
+          }
         },
       },
       "nuxt" in project.dependencies && nuxtPlugins(project),

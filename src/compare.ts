@@ -53,7 +53,7 @@ export function noteStyles(notes: string[], measured: Sides[], { files, sheets }
   const styles = sheets.filter(isChanged);
   if (!styles.length || !measured.some(isByStyle)) return;
   const own = files.filter((file) => isChanged(file) && !STYLES.test(file));
-  const all = [...own, ...styles].map((file) => pathIn(process.cwd(), file));
+  const all = [...new Set([...own, ...styles])].map((file) => pathIn(process.cwd(), file));
   const names = all.slice(0, 3).join(", ") + (all.length > 3 ? ` and ${all.length - 3} more` : "");
   const hint = own.length ? "" : " The time went into style and layout, so look there first.";
   notes.push(`Changed since then and loaded here: ${names}.${hint}`);

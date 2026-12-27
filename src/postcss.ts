@@ -82,12 +82,12 @@ async function tailwind3Config(
 const SHEET = /\.css(\?(?!.*\b(raw|url)\b).*)?$/;
 const TAILWIND = /@import\s+["']tailwindcss|@(tailwind|theme|apply|utility|reference)\b/;
 /** Each takes a search through the whole project. By the object of the project, which every measurement has of its own. */
-const compiled = new WeakMap<Project, Map<string, Promise<string | undefined>>>();
+const compiled = new WeakMap<Project, Map<string, ReturnType<typeof compileSheet>>>();
 
 /** Tailwind 4, wherever the project sets it up. As a PostCSS plugin it would come after Vite's import step, which drops every `@import` below other rules. */
 export function tailwindPlugin({ project, overlay }: BundleInput, notes: string[]): Plugin | undefined {
   const { root } = project;
-  const sheets = compiled.get(project) ?? new Map<string, Promise<string | undefined>>();
+  const sheets = compiled.get(project) ?? new Map<string, ReturnType<typeof compileSheet>>();
   compiled.set(project, sheets);
   const tailwind = packageDirectory("tailwindcss", root);
   if (!tailwind || Number.parseInt(readPackage(tailwind).version) < 4) return;
@@ -103,8 +103,8 @@ export function tailwindPlugin({ project, overlay }: BundleInput, notes: string[
       const key = [!!overlay, id, css].join("\0");
       const sheet = sheets.get(key) ?? compileSheet(css, id, root, host, overlay, (...asked) => this.resolve(...asked));
       sheets.set(key, sheet);
-      const code = await sheet;
-      if (code !== undefined) return { code, map: null };
+      const compiled = await sheet;
+      if (compiled) return { ...compiled, map: null };
       notes.push(
         "Measured without Tailwind's utilities: none of its build packages, like @tailwindcss/postcss, is installed.",
       );
@@ -122,11 +122,12 @@ async function compileSheet(
 ) {
   const [node, oxide] = await Promise.all(["node", "oxide"].map((name) => importPackage(`@tailwindcss/${name}`, host)));
   if (!node || !oxide) return;
+  const imported: string[] = [];
   const compiler = await node.compile(css, {
     base: path.dirname(id),
     from: id,
     shouldRewriteUrls: true,
-    onDependency() {},
+    onDependency: (file: string) => imported.push(file),
     // It knows no aliases, and what it leaves out it cannot compile either.
     customCssResolver: async (sheet: string, base: string) => {
       // Packages that export nothing but a stylesheet make it throw.
@@ -147,5 +148,6 @@ async function compileSheet(
   }));
   const scanner = new oxide.Scanner({ sources });
   // The old version has the classes of its own files, not those of today's.
-  return compiler.build([...scanner.scan(), ...(overlay ? scanner.scanFiles(overlay.scripts()) : [])]) as string;
+  const classes = [...scanner.scan(), ...(overlay ? scanner.scanFiles(overlay.scripts()) : [])];
+  return { code: compiler.build(classes) as string, meta: { imported } };
 }

@@ -9,8 +9,9 @@ interface Sheet {
 
 const timeOf = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 const sheets = new Map<string, Sheet>();
-/** By the module that it is: what the last build made a sheet of, such as partials, which are no modules. */
-export const partsOf = new Map<string, Sheet["files"]>();
+/** With the names of partials, which are no modules, for whoever asks what is on the page. */
+const withParts = (result: Rollup.TransformResult, { files }: Pick<Sheet, "files">) =>
+  result && typeof result === "object" ? { ...result, meta: { parts: [...files.keys()] } } : result;
 
 /** For a process that stays open: a sheet with the classes that Tailwind found in the project lacks those of a file that is new. */
 export function forgetSearched(): void {
@@ -27,7 +28,6 @@ export const sheetsOnce: Plugin = {
     const { handler } = transform;
     transform.handler = async function (code, id, ...rest) {
       const files: Sheet["files"] = new Map();
-      partsOf.set(id, files);
       // Tailwind searches the project for classes, and the names of a CSS module are kept elsewhere.
       const isKept = /(?<!\.module)\.(s[ac]ss|less)$/.test(id) && !/@(tailwind|apply|theme)\b/.test(code);
       const context = new Proxy(this, {
@@ -37,13 +37,11 @@ export const sheetsOnce: Plugin = {
           return typeof value === "function" ? value.bind(target) : value;
         },
       });
-      if (!isKept) return handler.call(context, code, id, ...rest);
+      if (!isKept) return withParts(await handler.call(context, code, id, ...rest), { files });
       const key = JSON.stringify([root, id, code, css.preprocessorOptions]);
       const known = sheets.get(key);
-      if (known && [...known.files].every(([file, time]) => timeOf(file) === time)) {
-        partsOf.set(id, known.files);
-        return known.result;
-      }
+      if (known && [...known.files].every(([file, time]) => timeOf(file) === time))
+        return withParts(known.result, known);
       const start = Date.now();
       const result = await handler.call(context, code, id, ...rest);
       // Edited since then, and nobody knows whether before or after it was read.
@@ -51,7 +49,7 @@ export const sheetsOnce: Plugin = {
       // The files that it links to belong to this one build.
       if (typeof result === "object" && !isEdited && !/__VITE_/.test(String(result?.code)))
         sheets.set(key, { result, files });
-      return result;
+      return withParts(result, { files });
     };
   },
 };
