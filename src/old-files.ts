@@ -24,10 +24,12 @@ export function oldAnswer(name: string, file: string, [options, ...rest]: unknow
 }
 
 /** Modules that the bundler itself would read, past `node:fs`. */
-export const oldSource = (id: string, overlay?: Overlay) =>
-  isMarkup(id) || /\.([mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id)
-    ? overlay?.read(path.normalize(id))?.toString()
-    : undefined;
+export function oldSource(id: string, overlay?: Overlay): string | undefined {
+  // As text it is still loaded as a stylesheet.
+  const file = id.replace(/\?inline$/, "");
+  if (!isMarkup(file) && !/\.([mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(file)) return;
+  return overlay?.read(path.normalize(file))?.toString();
+}
 
 /** For the bundle of a worker, which has no other plugin of ours. */
 export const oldWorkerFiles = (overlay: Overlay): Plugin => ({
@@ -90,7 +92,8 @@ export function deletedSheets({ changed, read }: Overlay): Alias[] {
 type Hook = (this: object | undefined, ...args: unknown[]) => unknown;
 
 function followed(plugin: Plugin, seen: Set<string>, overlay: Overlay): Plugin {
-  const copy: Record<string, unknown> = { ...plugin };
+  // The bundler knows its own ones by their class.
+  const copy: Record<string, unknown> = Object.assign(Object.create(Object.getPrototypeOf(plugin)), plugin);
   for (const name of ["load", "transform"]) {
     const hook = copy[name] as Hook | { handler: Hook } | undefined;
     if (typeof hook === "function") copy[name] = follow(hook, seen, overlay);
