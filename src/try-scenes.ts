@@ -70,7 +70,7 @@ const lookAt = (stage: Stage, isPatient: boolean) =>
     // A select of a library keeps a field for forms that nobody sees.
     const others =
       "img,svg,canvas,input:not([aria-hidden=true]),button,select:not([aria-hidden=true]),textarea,a,[role=button]";
-    const isBare = document.body.innerText.trim() === "Text" && !document.querySelector(`body :is(${others})`);
+    const isBare = /^(Text)?$/.test(document.body.innerText.trim()) && !document.querySelector(`body :is(${others})`);
     const missing = { lacks: lacks(), still: stillShows(), ...window.__fps.adapter.gaps() };
     return { nodes: domNodes(), isBare, unknown: unknownTags(), ...missing };
   }, isPatient);

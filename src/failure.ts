@@ -110,12 +110,17 @@ const outerHooks = ({ input, at }: Attempt) => {
   return [...new Set(hooks)].slice(0, 3).join(", ");
 };
 
+/** Whether these are meant to go into each other. */
+export const hasSlots = (parts: string[]) =>
+  parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
+
 function explainEmpty(attempt: Attempt): UserError {
   const { input, stage, made, report } = attempt;
   if (input.sidecar)
     return new UserError(`It renders nothing with the props in ${path.basename(input.sidecar)}.`, { kind: "render" });
   const { parts = [] } = made;
-  if (parts.length > 1 && made.props.some(([name]) => /^(children|v-slots)$/.test(name))) {
+  const isFilled = isMarkup(input.file) || made.props.some(([name]) => name === "children");
+  if (isFilled && (parts.length > 1 || hasSlots(parts))) {
     const { name, ext } = path.parse(input.file);
     const { component } = report;
     const scene = `<${component}>…</${component}>`;

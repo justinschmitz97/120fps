@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { react } from "./apps.js";
+import { react, VUE } from "./apps.js";
 import {
   at,
   byName,
@@ -65,6 +65,10 @@ export default () => <ul>{([] as string[]).map((name) => <li key={name}>{name}</
       "Frame.tsx": `export const Frame = ({ children }: { children?: import("react").ReactNode }) => <div>{children}</div>;
 export const FrameTitle = () => <b>Title</b>;
 export const FrameBody = () => <p>Body</p>;
+`,
+      "Choice.tsx": `import type { ReactNode } from "react";
+export const Choice = ({ children }: { children?: ReactNode }) => <p>{children}<input aria-hidden="true" /></p>;
+export const ChoiceItem = () => <b>One</b>;
 `,
       "Meter.tsx": `import { useEffect, useLayoutEffect, useRef } from "react";
 export default function Meter() {
@@ -172,6 +176,7 @@ export default function Tasks() {
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
       ["Broken.tsx error 0", '"no rows" 3'],
+      ["Choice.tsx skip 0", "Choice alone is an empty frame for its parts ChoiceItem."],
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
@@ -498,6 +503,22 @@ const page = computed(() => store.clients.slice(0, 5));
         "Table.vue pass",
         "A list in it has no rows here, so none was measured. To measure the rest, stub what it waits for or reads in 120fps.setup.ts.",
       ],
+    ]);
+  });
+
+  it("asks for a scene of a part that has a file of its own and nothing in it", async () => {
+    const root = tempDir({
+      ...VUE,
+      "tabs/Tabs.vue": "<template><section><slot /></section></template>\n",
+      "tabs/Tabs.120fps.vue": `<script setup>\nimport Tabs from "./Tabs.vue";\n</script>\n<template><Tabs><b>One</b></Tabs></template>\n`,
+      "tabs/TabsList.vue": `<template><div style="background: tan"><slot /></div></template>\n`,
+      "tabs/TabsTrigger.vue": "<template><button><slot /></button></template>\n",
+    });
+    const { reports, output } = await measure(root, "tabs");
+    expect(reports.map(shown), output).toEqual([
+      ["tabs/Tabs.vue pass"],
+      ["tabs/TabsList.vue skip", "TabsList alone is an empty part that belongs to Tabs, TabsTrigger."],
+      ["tabs/TabsTrigger.vue pass"],
     ]);
   });
 

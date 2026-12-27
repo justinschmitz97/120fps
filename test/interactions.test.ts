@@ -359,13 +359,7 @@ export default function Tabs() {
         ],
       ],
       "Login.tsx": [
-        [
-          'click "Sign in"',
-          'type "email"',
-          'type "password"',
-          'press Enter in "email"',
-          'press Enter in "password"',
-        ],
+        ['click "Sign in"', 'type "email"', 'type "password"', 'press Enter in "email"', 'press Enter in "password"'],
         [`click "Sign in" → click "Sending": ${NO_CHANGE}`],
       ],
       "Tabs.tsx": [
