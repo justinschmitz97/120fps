@@ -1,4 +1,3 @@
-import { nameOf } from "./fibers.js";
 import type { Adapter, Any, Scene } from "./state.js";
 import { anyValue } from "./values.js";
 
@@ -72,7 +71,7 @@ function gaps() {
     found.hasOthers ||= isInside && typeof type === "string";
     const shown = children.filter((child) => visit(child, isInside || [type, type?.render].includes(measured)));
     if (shown.length || typeof type === "string" || tag === 6) return true;
-    if (tag !== undefined && type) found.empty.push(nameOf(node));
+    if (tag !== undefined && type) found.empty.push(String(type.render?.name ?? type.name).replace(/\$\d+$/, ""));
     return false;
   };
   const root = document.getElementById("root") as Node;
