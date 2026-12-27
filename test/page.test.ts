@@ -106,6 +106,7 @@ export function Marquee({ children }: { children: ReactNode }) {
   return <div style={{ background: "tomato" }}>{children}</div>;
 }
 export const MarqueeItem = () => <b>Item</b>;
+export const MarqueeContent = () => <p>Content</p>;
 `,
       "Spinner.tsx": `export default () => <div aria-busy="true"><b>…</b></div>;\n`,
       "News.tsx":
