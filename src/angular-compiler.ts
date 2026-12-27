@@ -1,14 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type tsc from "typescript";
 import type { Plugin, ResolvedConfig } from "vite";
 import { appOf, polyfillsOf, usesZone, withoutPages, type AngularApp } from "./angular-app.js";
 import { componentIn } from "./angular-props.js";
 import { nearest, onlyFor, packageOf, posix } from "./files.js";
 import { hashOf, Kept } from "./kept.js";
-import { importFile, installing, packageDirectory, readPackage } from "./packages.js";
+import { importFile, installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
+import { VERSION } from "./report.js";
 import { syntaxError } from "./syntax.js";
 import { UserError, type BundleInput } from "./types.js";
 
@@ -24,8 +25,18 @@ interface Compiled {
   compiler: any;
   transformers: tsc.CustomTransformers;
   isDeferring: boolean;
+  needs: Set<string>;
 }
 
+interface Emitted {
+  code: string;
+  map: any;
+  moduleType: "js";
+  /** The templates and stylesheets in it, with what they contained. */
+  needs: [file: string, hash: string][];
+}
+
+const emitted = new Kept<Emitted>("angular-files", 50_000_000);
 const linked = new Kept<{ code: string; map: any }>("angular", 200_000_000);
 
 /** Compiles with the project's Angular. A file alone takes a few milliseconds; what that cannot do, like a template with a mistake or `@defer`, takes the whole program. */
@@ -77,14 +88,18 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     return text && file.endsWith(".ts") && !packageOf(file) ? withoutPages(text) : text;
   };
   let config: ResolvedConfig;
-  const toCss = async (css: string, file: string) => {
+  const toCss = async (css: string, file: string, needs: Set<string>) => {
+    if (!css.trim()) return "";
     const { preprocessCSS } = await import("vite");
-    return css.trim() ? (await preprocessCSS(css, file, config)).code : "";
+    const { code, deps } = await preprocessCSS(css, file, config);
+    for (const one of deps ?? []) needs.add(one);
+    return code;
   };
 
   async function compile(roots: string[], options: tsc.CompilerOptions): Promise<Compiled> {
     const host: any = ts.createCompilerHost(options, true);
     let isDeferring = false;
+    const needs = new Set<string>();
     host.jsDocParsingMode = ts.JSDocParsingMode?.ParseForTypeErrors;
     host.readFile = read;
     host.resourceNameToFileName = (name: string, from: string) => {
@@ -92,6 +107,7 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       return host.fileExists(file) ? file : null;
     };
     host.readResource = (file: string) => {
+      needs.add(file);
       const text = (/\.(html?|svg)$/i.test(file) && read(file)) || "";
       isDeferring ||= /@defer\b/.test(text);
       return text;
@@ -99,17 +115,23 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     host.transformResource = async (text: string, { type, containingFile, resourceFile }: Record<string, string>) => {
       if (type !== "style") return null;
       const inline = `${containingFile}.inline.${app?.options.inlineStyleLanguage ?? "css"}`;
-      return { content: await toCss(resourceFile ? (read(resourceFile) ?? "") : text, resourceFile ?? inline) };
+      const css = resourceFile ? (read(resourceFile) ?? "") : text;
+      return { content: await toCss(css, resourceFile ?? inline, needs) };
     };
     const built = new angular.NgtscProgram(roots.map(posix), options, host);
     const { compiler } = built;
     await compiler.analyzeAsync();
-    return { compiler, program: built.getTsProgram(), transformers: compiler.prepareEmit().transformers, isDeferring };
+    const { transformers } = compiler.prepareEmit();
+    return { compiler, program: built.getTsProgram(), transformers, isDeferring, needs };
   }
 
+  const setting = [VERSION, cli, version, JSON.stringify(alone), JSON.stringify(app?.options)].join("\0");
   let whole: Promise<Compiled> | undefined;
   async function emit(file: string) {
     const sourceIn = ({ program }: Compiled) => program.getSourceFile(posix(file));
+    const key = hashOf([setting, file, read(file)].join("\0"));
+    const known = emitted.get(key);
+    if (known?.needs.every(([one, hash]) => hashOf(read(one) ?? "") === hash)) return known;
     const single = await compile([file], alone);
     const [broken] = single.program.getSyntacticDiagnostics(sourceIn(single));
     if (broken) throw syntaxError(file, broken);
@@ -132,7 +154,7 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     const resources: string[] = used.compiler.getResourceDependencies(source);
     const parsed = JSON.parse(map);
     const sources = parsed.sources.map((name: string) => posix(path.resolve(path.dirname(file), name)));
-    return {
+    const result: Emitted = {
       code: [
         code
           .replace(/\/\/# sourceMappingURL=.*$/m, "")
@@ -141,8 +163,11 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
         ...resources.map((one) => `import ${JSON.stringify(`${posix(one)}?120fps`)};`),
       ].join("\n"),
       map: { ...parsed, sources },
-      moduleType: "js" as const,
+      moduleType: "js",
+      needs: [...single.needs].map((one) => [one, hashOf(read(one) ?? "")]),
     };
+    if (!isWhole) emitted.set(key, result);
+    return result;
   }
 
   /** A file alone does not say that its template has a mistake, and shows what is left of it. */
@@ -192,7 +217,8 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       resolve: { conditions: ["es2022", "es2020", "module", "browser", "production"] },
       css: {
         preprocessorOptions: {
-          scss: { loadPaths: loadPathsOf(app) },
+          scss: { loadPaths: loadPathsOf(app), importers: [{ findFileUrl: inPackage(project.root) }] },
+          sass: { loadPaths: loadPathsOf(app), importers: [{ findFileUrl: inPackage(project.root) }] },
           less: { paths: loadPathsOf(app) },
         },
       },
@@ -244,6 +270,16 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
 
 const loadPathsOf = (app?: AngularApp): string[] =>
   (app?.options.stylePreprocessorOptions?.includePaths ?? []).map((one: string) => path.join(app?.base ?? "", one));
+
+/** Angular takes a stylesheet from a package that does not export it, too. */
+const inPackage =
+  (root: string) =>
+  (url: string, { containingUrl }: { containingUrl: URL | null }) => {
+    const address = url.replace(/^~/, "");
+    const from = containingUrl?.protocol === "file:" ? path.dirname(fileURLToPath(containingUrl)) : root;
+    const folder = /^[@\w]/.test(address) && packageDirectory(packageNameOf(address), from);
+    return folder ? pathToFileURL(path.join(folder, address.slice(packageNameOf(address).length))) : null;
+  };
 
 /** The function of a template has no place in the source itself, so a profile would show it in the file before. */
 const placed =

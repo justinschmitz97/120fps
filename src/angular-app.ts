@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
-import { captured, contentOf, filesIn, nearest, posix, sourceFiles } from "./files.js";
+import { captured, contentOf, nearest, posix, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project } from "./types.js";
@@ -18,25 +18,43 @@ export interface AngularApp {
 
 const readJson = (file: string) => ts.readConfigFile(posix(file), ts.sys.readFile).config ?? {};
 
-/** The app around this folder. A library has none of its own, so it gets the first one of the workspace. */
+/** The app around this folder; for a library the one that uses it, or else the first of the workspace. */
 export function angularApp(folder: string, workspace: string): AngularApp | undefined {
   const config = nearest(folder, ["angular.json"], { workspace });
   const base = config ? path.dirname(config) : workspace;
   const projects: [folder: string, project: any][] = config
     ? Object.values<any>(readJson(config).projects ?? {}).map((one) => [path.join(base, one.root ?? ""), one])
-    : filesIn(workspace, "{,*/,*/*/,*/*/*/}project.json", (one) => /node_modules|^\../.test(one)).map((file) => [
-        path.dirname(file),
-        readJson(file),
-      ]);
-  const isAround = ([root]: (typeof projects)[0]) => !path.relative(root, folder).startsWith("..");
+    : sourceFiles("**/project.json", workspace).map((file) => [path.dirname(file), readJson(file)]);
+  const isAround = ([root]: (typeof projects)[0]) => isInside(root, folder);
   const apps = projects.flatMap(([root, { projectType, architect, targets }]) => {
     const { options, configurations, defaultConfiguration = "production" } = (architect ?? targets)?.build ?? {};
     const isApp = projectType === "application" && options?.tsConfig;
     return isApp ? [{ base, folder: root, options: { ...options, ...configurations?.[defaultConfiguration] } }] : [];
   });
   const [own] = projects.filter(isAround).sort(([a], [b]) => b.length - a.length);
-  return apps.find(({ folder }) => folder === own?.[0]) ?? apps[0];
+  const around = apps.find(({ folder }) => folder === own?.[0]);
+  if (around || apps.length < 2 || !own) return around ?? apps[0];
+  const folders = projects.map(([root]) => root).sort((a, b) => b.length - a.length);
+  const user = userOf(own[0], folders, base, (folder) => apps.some((app) => app.folder === folder));
+  return apps.find(({ folder }) => folder === user) ?? apps[0];
 }
+
+/** From library to library, by the names that the workspace gives them, until an app imports one. */
+function userOf(library: string, folders: string[], base: string, isApp: (folder: string) => boolean) {
+  const config = [".base", ""].map((name) => path.join(base, `tsconfig${name}.json`)).find(existsSync);
+  const names = Object.entries<string[]>((config && readJson(config).compilerOptions?.paths) || {});
+  const folderOf = (file: string) => folders.find((folder) => isInside(folder, file));
+  const sources = sourceFiles("**/*.ts", base).map((file) => ({ file, text: readFileSync(file, "utf8") }));
+  const reached = new Set([library]);
+  for (const folder of reached) {
+    if (isApp(folder)) return folder;
+    const own = names.filter(([, [target = ""]]) => folderOf(path.join(base, target)) === folder);
+    const isUsedIn = (text: string) => own.some(([name]) => text.includes(`"${name}"`) || text.includes(`'${name}'`));
+    for (const { file, text } of sources) if (isUsedIn(text)) reached.add(folderOf(file) ?? folder);
+  }
+}
+
+const isInside = (folder: string, file: string) => !path.relative(folder, file).startsWith("..");
 
 /** A path from the workspace, or the name of a package. */
 export function filesNamed({ base, options }: AngularApp, field: "styles" | "polyfills"): string[] {
