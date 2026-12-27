@@ -15,6 +15,7 @@ import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
 import { noteProgress } from "./progress.js";
 import { setupName } from "./project.js";
+import { sheetsOnce } from "./sheets.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
 import {
   NothingToMeasure,
@@ -83,6 +84,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       tailwind,
       compilers,
       jsonAsCode,
+      !overlay && sheetsOnce,
       {
         name: "120fps:unread-files",
         enforce: "post" as const,

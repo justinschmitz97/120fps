@@ -84,6 +84,8 @@
   - map is no valid JSON: ignored
 - Tailwind 4: compiled by 120fps, also in place of `@tailwindcss/vite`
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
+  - Sass + Less file: compiled once per run, again when it or a file it uses
+    changed; not for CSS modules, Tailwind directives, links to files
 - `@svgr/webpack` | `react-scripts`: `.svg` imports as component
 - Prisma client not generated: message says to run `npx prisma generate`
 

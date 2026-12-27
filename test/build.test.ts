@@ -304,6 +304,31 @@ export default { plugins: [{ name: "routes", resolveId(id) {
       ],
     }));
 
+  it("compiles a Sass file once for all components of a run, unless what it uses has changed", async () => {
+    const uses = (times: number) => card(styled("--times"), String(times), `import "./theme.scss";`);
+    const root = tempDir({
+      ...react(),
+      ...installed(
+        "sass",
+        `import { pathToFileURL } from "node:url"; let times = 0;
+const compileStringAsync = async () => ({ css: ".card { --times: " + ++times + " }", loadedUrls: [pathToFileURL("_vars.scss")] });
+export const initAsyncCompiler = async () => ({ compileStringAsync, dispose() {} });`,
+      ),
+      "vite.config.js": `const { utimesSync } = require("node:fs");
+module.exports = { plugins: [{ name: "touch", transform: (code, id) => void (id.endsWith("Third.jsx") && utimesSync("_vars.scss", 1, 1)) }] };`,
+      "theme.scss": `@use "./vars";\n`,
+      "_vars.scss": "$gap: 1px;\n",
+      "First.jsx": uses(1),
+      "Second.jsx": uses(1),
+      "Third.jsx": uses(2),
+    });
+    const { reports, output } = await measure(root, "First.jsx", "Second.jsx", "Third.jsx");
+    expect(
+      reports.map(({ verdict }) => verdict),
+      output,
+    ).toEqual(["pass", "pass", "pass"]);
+  });
+
   it("compiles stylesheets like the project, and fails at the line of one that is broken", () =>
     expectAll({
       sass: [

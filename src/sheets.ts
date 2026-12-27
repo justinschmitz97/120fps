@@ -1,0 +1,41 @@
+import { statSync } from "node:fs";
+import type { Plugin, Rollup } from "vite";
+
+interface Sheet {
+  result: Rollup.TransformResult;
+  /** What it was made of, and when each of it last changed. */
+  files: Map<string, number | undefined>;
+}
+
+const timeOf = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+const sheets = new Map<string, Sheet>();
+
+/** Sass needs seconds for the stylesheets of a design system, which are the same for each component of an app. */
+export const sheetsOnce: Plugin = {
+  name: "120fps:sheets",
+  configResolved({ plugins, root, css }) {
+    const transform = plugins.find(({ name }) => name === "vite:css")?.transform;
+    if (typeof transform !== "object") return;
+    const { handler } = transform;
+    transform.handler = async function (code, id, ...rest) {
+      // Tailwind searches the project for classes, and the names of a CSS module are kept elsewhere.
+      if (!/(?<!\.module)\.(s[ac]ss|less)$/.test(id) || /@(tailwind|apply|theme)\b/.test(code))
+        return handler.call(this, code, id, ...rest);
+      const key = JSON.stringify([root, id, code, css.preprocessorOptions]);
+      const known = sheets.get(key);
+      if (known && [...known.files].every(([file, time]) => timeOf(file) === time)) return known.result;
+      const files: Sheet["files"] = new Map();
+      const context = new Proxy(this, {
+        get(target, name) {
+          if (name === "addWatchFile") return (file: string) => files.set(file, timeOf(file));
+          const value: unknown = Reflect.get(target, name, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const result = await handler.call(context, code, id, ...rest);
+      // The files that it links to belong to this one build.
+      if (typeof result === "object" && !/__VITE_/.test(String(result?.code))) sheets.set(key, { result, files });
+      return result;
+    };
+  },
+};
