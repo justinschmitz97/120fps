@@ -1,6 +1,13 @@
 import { adviseOn } from "./advice.js";
 import type { Stage } from "./browser.js";
-import { FLAT_GROWTH, STEEP_GROWTH, EXPLAINED_GROWTH, SCALING_COUNTS, SCALING_STOP_MS } from "./limits.js";
+import {
+  FLAT_GROWTH,
+  STEEP_GROWTH,
+  EXPLAINED_GROWTH,
+  SCALING_COUNTS,
+  SCALING_ROUNDS,
+  SCALING_STOP_MS,
+} from "./limits.js";
 import { profile } from "./profile.js";
 import { median } from "./samples.js";
 import type { Finding, Sample, Scaling } from "./types.js";
@@ -40,7 +47,11 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
 async function sample(stage: Stage, work: () => Promise<void>): Promise<Sample[]> {
   const costs: Sample[] = [];
   // One long render says enough.
-  for (let spent = 0; costs.length < 3 && spent < 300; spent += costs.at(-1)?.total ?? 0) {
+  for (
+    let spent = 0;
+    costs.length < SCALING_ROUNDS.most && spent < SCALING_ROUNDS.spentMs;
+    spent += costs.at(-1)?.total ?? 0
+  ) {
     await stage.step("unmount");
     costs.push(await stage.cost(work));
   }

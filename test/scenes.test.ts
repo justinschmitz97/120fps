@@ -1,7 +1,7 @@
 import path from "node:path";
 import { cpSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { react } from "./apps.js";
+import { react, working } from "./apps.js";
 import {
   byName,
   commitAll,
@@ -16,7 +16,7 @@ import {
   type Files,
 } from "./files.js";
 
-const BUSY = "for (const end = performance.now() + 10; performance.now() < end; );";
+const BUSY = working(10);
 /** The component throws unless `check` holds for what it was given. */
 const check = (params: string, holds: string, shows = "") =>
   `export default function Card(${params}) {\n  if (!(${holds})) throw new Error(JSON.stringify([${/^\{ (.*) \}/.exec(params)?.[1]?.replace(/ = [^,]+|: \w+/g, "") ?? "props"}]));\n  return <p>Card${shows}</p>;\n}\n`;

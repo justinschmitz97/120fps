@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import fs, { existsSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { whileLoading } from "./stale.js";
 
 const roots: string[] = [];
@@ -89,6 +91,31 @@ export function queue(): <Result>(work: () => Promise<Result>) => Promise<Result
     before = result.catch(() => {});
     return result;
   };
+}
+
+const builds: [start: number, end: number][] = [];
+/** A program may go on for a moment when the plugin that started it is done. */
+const LATER_MS = 500;
+
+export async function duringBuild<Result>(work: () => Promise<Result>): Promise<Result> {
+  const build: (typeof builds)[0] = [Date.now(), Infinity];
+  builds.push(build);
+  return work().finally(() => (build[1] = Date.now() + LATER_MS));
+}
+
+/** Files below this folder that somebody else has written while a build ran, as far as git tells them from the rest. */
+export async function writtenByBuilds(): Promise<string[]> {
+  removeCreated();
+  const changed = ["ls-files", "-z", "--modified", "--others", "--exclude-standard"];
+  // Nobody should wait for it in a huge repository.
+  const { stdout } = await promisify(execFile)("git", changed, { timeout: 1000, maxBuffer: 1 << 28 }).catch(() => ({
+    stdout: "",
+  }));
+  const written = [...new Set(stdout.split("\0"))].filter((file) => {
+    const time = file && fs.lstatSync(file, { throwIfNoEntry: false })?.ctimeMs;
+    return time && builds.some(([start, end]) => time >= start && time <= end);
+  });
+  return written.sort();
 }
 
 // The process has only one `exit` to take away.

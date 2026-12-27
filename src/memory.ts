@@ -6,7 +6,8 @@ import { runInNewContext } from "node:vm";
 import type { Browser, CDPSession, Page } from "playwright-core";
 import { UserError } from "./types.js";
 
-export const GROWS = "Look for a list, buffer or cache that grows with every render or timer.";
+export const GROWS =
+  "Render fewer elements at once, or look for a list, buffer or cache that grows with every render or timer.";
 
 /** Gives back what the last component took. Of what a small object holds on to outside the heap Node.js knows nothing, and a finished build is hundreds of megabytes. */
 export function collectGarbage(): void {

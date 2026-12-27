@@ -5,7 +5,7 @@ import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.j
 import { findEntry, localImports } from "./entry.js";
 import { packageOf, posix } from "./files.js";
 import { FRAMEWORKS, type Framework } from "./frameworks/index.js";
-import { attempt, baseOf, contentsAt, git, linesOf } from "./git.js";
+import { attempt, baseOf, bytesAt, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./find-project.js";
 import { UserError, type Overlay } from "./types.js";
@@ -84,6 +84,7 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
     return name;
   };
   const contents = new Map<string, string>();
+  const bytes = new Map<string, Buffer>();
   return {
     base,
     changed: [...oldNames.keys()].map((name) => path.join(top, name)),
@@ -99,6 +100,13 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
       if (name && !contents.has(name)) contents.set(name, git("-C", top, "show", `${base}:${name}`));
       return name && contents.get(name);
     },
+    read(file) {
+      const name = oldNames.get(nameOf(file));
+      if (!name) return;
+      const content = bytes.get(name) ?? bytesAt(top, base, name);
+      bytes.set(name, content);
+      return content.toString("latin1", 0, LFS.length) === LFS ? undefined : content;
+    },
     origin(file) {
       const oldName = oldNames.get(nameOf(file));
       return oldName && oldName !== nameOf(file) ? path.join(top, oldName) : file;
@@ -110,6 +118,9 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
     },
   };
 }
+
+/** Git has only a pointer to the file then. */
+const LFS = "version https://git-lfs";
 
 /** Changes to these may slow down any component. */
 const FOR_EVERYTHING =

@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
-import { CLEAR_SHARE, LARGE_DOM, LONG_LIST, NOTABLE_SHARE } from "./limits.js";
+import { CLEAR_SHARE, LARGE_DOM, LONG_LIST, MOST, NOTABLE_SHARE } from "./limits.js";
 import { attributesOf, findCode, findImport, findTags, lineIn } from "./locate.js";
 import { findOwnOption } from "./own-options.js";
 import { isCore, placeOf, type Profiled } from "./profile.js";
@@ -13,7 +13,7 @@ import type { Candidate, Location, Sample } from "./types.js";
 /** What the framework, the browser and packages spend on the longest list, when that is most of the page; what a function of the project takes for its items is a cause of its own. */
 function costOfList(stage: Stage, list: Overview, { shares, rendering }: Profiled, cost: Sample): number {
   const { count, weight, size, codes, isClosed } = list;
-  if (count <= LONG_LIST || weight < size / 2) return 0;
+  if (count <= LONG_LIST || weight < size * MOST) return 0;
   const inItems = codes.reduce((sum, { name, code }) => {
     const found = findCode(stage, code, name);
     const isOwn = found?.at && !found.at.external;

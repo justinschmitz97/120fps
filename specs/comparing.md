@@ -6,8 +6,9 @@
 - new side: working tree, uncommitted and untracked files included
 - changed files read from git while building; no checkout, no baseline file
 - both versions built at the same time; nothing is timed meanwhile
-  - one after the other in Vue projects and with Vite plugins other than React's,
-    Tailwind's and `vite-tsconfig-paths`: they may keep files by name
+  - one after the other in Vue projects, with Sass installed and with Vite
+    plugins other than React's, Tailwind's and `vite-tsconfig-paths`: they may
+    mix up files
 - types that `defineProps<Props>()` imports: each side its own
 - build of the old side kept for the next run, built anew when one differs:
   - base commit, versions of 120fps, Node and Vite, variables, `.env*`, config
@@ -20,6 +21,12 @@
     `node_modules`, `.next`, `.turbo`, `.output`, `coverage`
   - over 2,000 ignored files and folders: not kept
 - both sides use today's installed packages and build config
+- old side reads every changed file as in the old commit: modules, Sass and Less
+  partials, CSS `@import`, `?raw`, images, workers, `public`, what plugins read
+  through `node:fs`
+  - sheet that is gone or renamed: found under its old name
+  - not possible, as for Git LFS or a program that reads by itself: note names
+    the file; never `same code`
 - Tailwind: old side has the classes of the old files, not those of today's;
   Tailwind 3: today's too
 - both sides get same stories, sidecar and made up props
@@ -65,10 +72,14 @@
 
 ## slower or faster
 
+- both build to the same code, as after an edit of comments, types or file names:
+  only the new one measured, all findings `remaining`, note
+  - scope ids of Vue aside, which change with any text of their file
 - both sides measured in turns
 - no more rounds
   - after 3: all of both sides < 1.5 ms
   - after 5: medians < 5 % or < 1 ms apart
+  - after 3: control without effect, < 100 ms and not likely slower
 - change counts when ≥ 2.5 ms, ≥ 10 % and outside noise (rank test)
   - ≥ 1.5 ms if one side takes 2.5 times as long as the other
   - with ≥ 8 rounds also without slowest quarter of each side, test 1.17 times
@@ -107,6 +118,8 @@
   - `large-dom` only when nodes grew by > 10 %
   - `leak`: counted, one more of its kind than before: `new`
 - checks: old version asked again when one with a cost looks `new`
+  - asked again: only kinds that look `new` or `fixed`
+  - same packages in the same size on both sides: `heavy-import` looked for once
 - `fixed`: gone; text and Markdown show title only, JSON its old location
   - cause: only if metric got faster
 - run fails on: failing metric; `new` leak, idle work, heavy import,

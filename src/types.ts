@@ -139,6 +139,8 @@ export interface OtherFiles {
 export interface Overlay extends OtherFiles {
   /** The commit. */
   base: string;
+  /** The same as bytes; nothing for a file that is new, not changed, or in Git LFS. */
+  read(file: string): Buffer | undefined;
   /** The files that are different by now, also new ones. */
   changed: string[];
   /** The old code among them, for tools that search a whole project. */
@@ -199,9 +201,13 @@ export interface Provider {
 export interface Bundle {
   assets: Map<string, string | Uint8Array>;
   html: string;
-  publicDir: string;
-  /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
-  packages: Map<string, { bytes: number; through: string }>;
+  publicFile(name: string): Uint8Array | undefined;
+  /** What the component itself pulls in: bytes per npm package or project file, what the project imports to get it, and whether it waits for that. */
+  packages: Map<string, { bytes: number; through: string; isFirst: boolean }>;
+  /** The same for two versions of which the browser gets the same. */
+  fingerprint: string;
+  /** Changed files that this build of the old version could only take as they are now. */
+  missed: string[];
   /** The project's files among it, the measured one first. */
   files: string[];
   notes: string[];
