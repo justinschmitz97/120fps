@@ -168,7 +168,7 @@ function parentOf(message: string, input: BundleInput, at?: Location): Provider 
   return own ? wrapIn(own, input) : undefined;
 }
 
-type Parent = NonNullable<ReturnType<typeof parentInReach>>;
+type Parent = NonNullable<ReturnType<typeof parentInReach>> & { isDefault?: boolean; isBare?: boolean };
 
 export function wrapIn(own: Parent, { project, providers }: BundleInput): Provider | undefined {
   const present = providers.find(({ from }) => from === own.name);
@@ -178,14 +178,15 @@ export function wrapIn(own: Parent, { project, providers }: BundleInput): Provid
     return isMissing ? { ...present, again: true } : undefined;
   }
   const [exported, part] = own.name.split(".");
-  const props = (part ? [] : synthesizeProps(own.file, own.name, project).props)
+  const made = part ? undefined : synthesizeProps(own.file, own.isDefault ? "default" : own.name, project);
+  const props = ((own.isBare ? made?.required : made?.props) ?? [])
     .filter(([key, value]) => key !== "children" && !librariesOf(value).length)
     .map(([key, value]) => `${JSON.stringify(key)}: ${value}`);
   // A closed menu or dialog would leave its parts out.
   if (!isProvider(own.name)) props.unshift('"open": true');
   return {
     from: own.name,
-    imports: `import { ${exported} as __${exported} } from ${JSON.stringify(own.from)};`,
+    imports: `import { ${own.isDefault ? "default" : exported} as __${exported} } from ${JSON.stringify(own.from)};`,
     wrap: `(node) => React.createElement(__${own.name}, { ${props.join(", ")} }, node)`,
   };
 }

@@ -17,6 +17,8 @@ export interface Synthesized {
   source: string;
   /** JS source of the first scene's props. */
   props: Given[];
+  /** Those of them that it cannot do without. */
+  required?: Given[];
   fallbacks: number;
   parts?: string[];
 }
@@ -119,7 +121,7 @@ class SceneWriter {
       const rest = full.filter(([key]) => key !== name);
       scenes.push(scene(`${name}=${label.replaceAll('"', "")}`, [...rest, [name, value]]));
     }
-    return { source: `[${scenes.join(",\n")}]`, props: full, fallbacks };
+    return { source: `[${scenes.join(",\n")}]`, props: full, required: best?.required, fallbacks };
   }
 
   private propSet(type: ts.Type) {
