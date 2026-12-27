@@ -106,9 +106,12 @@
 - choice depends on page only: same page → same controls, every run
 - open shadow roots: what is inside counts, gets named, watched, clicked like
   rest of page; closed root: unseen
-- web component filled by its own button: button clicked, once
-- select in one: opened by its field, once; not again by its label, the box
-  around the field or the component
+- web component and button in it: only the button, when a click on it is one on
+  the component, too: it says all that the component says, or takes up > 1/3 of
+  one without words, and does not always stop its clicks
+- select in a web component: opened by its field, once; not again by its label,
+  a component that starts with its name, or a box around it, unless the field
+  has a handler of its own
 - order: clicks that open a popup, submit, typing, other clicks,
   `<select>`, arrow keys, drag, Enter and Escape, scrolling, late ones, hovers
   - late: every button after the 5th, not submit, not the last one

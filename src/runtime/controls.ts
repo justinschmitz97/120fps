@@ -1,6 +1,6 @@
 import { finishAnimations } from "./clock.js";
 import { handlersOf } from "./listeners.js";
-import { labelOf } from "./look.js";
+import { labelOf, textIn } from "./look.js";
 import { closestTo, elementsIn, hostOf, outsideOf, parentOf, partsOf } from "./shadow.js";
 
 const POINTER = /^(click|(pointer|mouse)(down|up)|touchstart)$/;
@@ -129,22 +129,44 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
 
 const HIDDEN = "[aria-hidden=true],[inert]";
 
-/** Of a custom element it is the button inside that gets clicked, and tells its host; of a select in there it is the field, which tells its box. */
-function isShell(element: Element): boolean {
-  const { shadowRoot } = element;
-  const css = shadowRoot ? "button,a[href],input,select,textarea,summary,label" : "[role=combobox]";
-  const inner = shadowRoot || hostOf(element) ? elementsIn(shadowRoot ?? element, css) : [];
-  const isControl = (one: Element) =>
-    isVisible(one) && !closestTo(one, HIDDEN) && (!(one instanceof HTMLLabelElement) || !!one.control);
-  const boxOf = (one: Element) => (one.matches("[role=combobox]") && boxAround(one)) || one;
-  // A label above and a hint below take up to two thirds.
-  return inner.some((one) => isControl(one) && sizeOf(boxOf(one)) > sizeOf(element) / 3);
-}
+/** Keeps every click to itself, not only those on a disabled one. */
+const STOPS = /^((?!\bif\b|\?|&&|\|\|)[^])*\bstop(Immediate)?Propagation\(/;
+const isKept = (inner: Element | null, outer: Element): boolean =>
+  !!inner &&
+  inner !== outer &&
+  (handlersOf(inner).some(([name, handler]) => POINTER.test(name) && STOPS.test(String(handler))) ||
+    isKept(outsideOf(inner), outer));
 
-/** `clientWidth` is 0 for inline elements, and that is what custom elements are unless they say otherwise. */
+const plain = (text?: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
+
 function sizeOf(element: Element): number {
   const { width, height } = element.getBoundingClientRect();
   return width * height;
+}
+
+/** Whether a control says all that the web component around it says; below one that opens, a hint or what it opened may follow. */
+function saysAll(control: Element, element: Element): boolean {
+  const said = plain(textIn(element));
+  // A picture has no words either, so the button of an icon has to take up some of it.
+  if (!said) return sizeOf(control) > sizeOf(element) / 3;
+  const names = [labelOf(control), plain(textIn(control))].filter(Boolean);
+  const opens = control.matches("[role=combobox],[aria-expanded=true],details[open]>summary");
+  return names.some((name) => (opens ? said.startsWith(name) : said === name));
+}
+
+/** Whether something inside of a web component gets the same click: the button that says all it says and lets it hear of the click, or the field of a select whose clicks it answers. */
+function isShell(element: Element): boolean {
+  const isClickable = (one: Element) => isVisible(one) && !closestTo(one, HIDDEN);
+  const { shadowRoot } = element;
+  if (!shadowRoot) {
+    const fields = hostOf(element) ? elementsIn(element, "[role=combobox]") : [];
+    return fields.some((field) => isClickable(field) && boxAround(field) === element);
+  }
+  const boxes = "input:is([type=checkbox],[type=radio])";
+  const inner = elementsIn(shadowRoot, `button,a[href],summary,[role=combobox],${boxes},label`).filter(
+    (one) => isClickable(one) && (!(one instanceof HTMLLabelElement) || !!one.control?.matches(boxes)),
+  );
+  return inner.some((one) => saysAll(one, element) && !isKept(one, element));
 }
 
 /** A label in a web component that no `for` ties to its field, so that it sets the focus itself. */
