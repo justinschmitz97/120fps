@@ -77,9 +77,6 @@ export function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): P
   );
 }
 
-/** True or not, it says nothing about the component, and the tests keep the machine busy by themselves. */
-const IS_ABOUT_MACHINE = /^The processor was over 90 % in use/;
-
 export function reportsOf({ code, stdout, output }: Result) {
   let reports: Report[];
   try {
@@ -87,7 +84,6 @@ export function reportsOf({ code, stdout, output }: Result) {
   } catch {
     throw new Error(`no report, ${output}`);
   }
-  for (const report of reports) report.notes = report.notes.filter((note) => !IS_ABOUT_MACHINE.test(note));
   return { code, output, reports };
 }
 

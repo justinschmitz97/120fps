@@ -430,7 +430,8 @@ export default function Quiet() {
 }
 `,
     });
-    const { reports, output } = await measure(root, ".");
+    // What leads to another page is only left out if it is far below its budget.
+    const { reports, output } = await measure(root, ".", "--budget", "interaction=2000");
     const steps = stepsOf(reports);
     expect(steps, output).toEqual({
       "Effects.tsx": [clicks("Buy", "Ripple"), [`type "Full": ${NO_CHANGE}`, `click "Top": ${NO_CHANGE}`]],

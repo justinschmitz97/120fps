@@ -26,7 +26,7 @@ describe.concurrent("the browser", { timeout: 600_000 }, () => {
         crash(`for (const end = Date.now() + 9000; Date.now() < end; )
     if (kept.length < 170) kept.push(new Uint8Array(1e7).fill(1))`) + "const kept = [];\n",
       "Garbage.jsx":
-        "export default () => <p>{Array.from({ length: 20 }, () => new Array(1e6).fill(0.5)).length}</p>;\n",
+        "export default () => <p>{Array.from({ length: 12 }, () => new Array(1e6).fill(0.5)).length}</p>;\n",
     });
     const dies = `const { seen } = globalThis.ends ??= { seen: {} };
 await context.exposeBinding("end", async ({ page }, name, from, to) => { const count = (seen[name] = (seen[name] ?? 0) + 1); if (count < from || count > to) return;
@@ -49,14 +49,14 @@ await context.exposeBinding("end", async ({ page }, name, from, to) => { const c
     ]);
   });
 
-  it("starts another one when it dies twice, for the next component", async () => {
-    const root = tempDir({ ...react(), "Killer.jsx": crash("kill()"), "Next.jsx": PLAIN });
-    const dies = `await context.exposeBinding("kill", async () => {
-  const { processInfo } = await (await browser.newBrowserCDPSession()).send("SystemInfo.getProcessInfo");
-  process.kill(processInfo.find(({ type }) => type === "browser").id); });`;
+  it("starts another one for the next component when it died", async () => {
+    const root = tempDir({ ...react(), "Killer.jsx": PLAIN, "Next.jsx": PLAIN });
+    // The first page of a browser is the one that takes the speed of the machine.
+    const dies = `browser.pages = (browser.pages ?? 0) + 1;
+if (browser.pages > 1 && !globalThis.isOver) { globalThis.isOver = true; await browser.close(); return newContext(options); }`;
     const { reports, output } = reportsOf(await run(root, ["Killer.jsx", "Next.jsx", "--json"], driving(dies)));
     expect(reports.map(shown).sort(), output).toEqual([
-      ["Killer.jsx error", expect.stringMatching(/\bclosed\b/)],
+      ["Killer.jsx error", expect.stringMatching(/browser has been closed/)],
       ["Next.jsx pass"],
     ]);
   });

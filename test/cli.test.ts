@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURES, manifest, measure, OUTSIDE, preload, run, tempDir, write } from "./files.js";
+import { FIXTURES, manifest, measure, OUTSIDE, preload, run, shown, tempDir, write } from "./files.js";
 
 const SHOP = path.join(FIXTURES, "cli/shop");
 const VERSION = JSON.parse(readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8")).version;
@@ -56,6 +56,13 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
   ])("corrects %s, in JSON too", async (_, args, file, fix) => {
     const { code, reports, output } = await measure(SHOP, ...args);
     expect(reports, output).toMatchObject([{ verdict: "error", file, metrics: [], error: { kind: "usage", fix } }]);
+    expect(code, output).toBe(2);
+  });
+
+  it("ends with exit code 2 for a folder in which nothing is a component", async () => {
+    const root = tempDir({ "package.json": manifest({ react: "*" }), "lib/format.tsx": "export const format = 1;\n" });
+    const { code, reports, output } = await measure(root, "lib");
+    expect(reports.map(shown), output).toEqual([["lib/format.tsx skip", expect.stringMatching(/component/)]]);
     expect(code, output).toBe(2);
   });
 
@@ -114,17 +121,24 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       "docs/package.json": manifest({ react: "*", "@docusaurus/core": "3" }),
       "docs/Go.tsx": COMPONENT,
       "docs/pnpm-lock.yaml": "",
+      "both/package.json": manifest({ react: "*", preact: "*" }),
+      "both/Hook.tsx": `import { useState } from "preact/hooks";\n${COMPONENT}`,
+      "both/Pragma.tsx": `/** @jsxImportSource preact */\n${COMPONENT}`,
+      "small/package.json": manifest({ preact: "*" }),
+      "small/Alias.tsx": `import { useState } from "react";\n${COMPONENT}`,
     });
+    const forPreact = ["both/Hook.tsx", "both/Pragma.tsx", "small/Alias.tsx"];
     const [without, archived, { reports, output }] = await Promise.all([
       measure(outside, "Card.vue"),
       measure(tempDir({ "package.json": "{}", ".pnp.cjs": "", "Card.vue": "" }, OUTSIDE), "Card.vue"),
-      measure(root, "old/Card.vue", "docs/Go.tsx"),
+      measure(root, "old/Card.vue", "docs/Go.tsx", ...forPreact),
     ]);
     const said = [without, archived].map(({ reports: [report] }) => report!.error!.message);
     expect(said).toEqual([expect.stringMatching("vue is not installed"), expect.stringMatching("Yarn Plug'n'Play")]);
     expect(reports, output).toMatchObject([
       { error: { message: expect.stringContaining("has Vue 2.7.16") } },
       { error: { kind: "setup", message: "@docusaurus/core is not installed in this project." } },
+      ...forPreact.map((file) => ({ file, error: { message: "preact is not installed in this project." } })),
     ]);
     expect(reports[1]!.error!.fix).toMatch(/^Run: pnpm install\nThis is about this machine/);
   });

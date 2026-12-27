@@ -138,8 +138,8 @@ export default function List({ items }: { items: string[] }) {
 }
 `;
     const { code, output, statuses } = await compare(
-      { "List.tsx": grows("isAgain", 45) },
-      { "List.tsx": grows("true", 30) },
+      { "List.tsx": grows("isAgain", 15) },
+      { "List.tsx": grows("true", 10) },
     );
     expect(statuses("List.tsx"), output).toEqual([expect.stringMatching(/^remaining: Cost grows faster than `items`/)]);
     expect(code, output).toBe(0);

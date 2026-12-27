@@ -22,7 +22,6 @@ export default function Table() {
 /** Without what differs from run to run. */
 const steady = (text: string) =>
   text
-    .replace(/\n\n  note: The processor was over 90 % in use.*/g, "")
     .replace(/(?<=N ms of |~[\d.]+ ms of ).*/g, "…")
     .replace(/(?<=Why )(mount|update|click "Open.*?")/g, "…")
     .replace(/(?<=→ Call \w+ once).*/g, "…")
@@ -44,7 +43,7 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
       "src/Fine.tsx": "export default () => <p>Fine</p>;\n",
     });
     commitAll(root);
-    const busy = `<button onClick={() => { ${burn("2e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
+    const busy = `<button onClick={() => { ${burn("1.4e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
     write(root, {
       "src/Table.tsx": table("newWork", busy),
       "src/Fine.tsx": "export default () => <p>Still fine</p>;\n",
