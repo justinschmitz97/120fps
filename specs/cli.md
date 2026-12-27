@@ -15,6 +15,7 @@
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
 - `.js` counts as component only when it contains JSX
+- no git, component or `package.json` here: says to run in the project folder
 - missing file or folder: error names the closest existing one
   - same path in several folders: names up to 5
 - folder or glob without component: error names a component that exists
