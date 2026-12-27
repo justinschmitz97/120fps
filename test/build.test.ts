@@ -228,6 +228,54 @@ export default (phase, { defaultConfig }) => ({
         "Built without babel.plugins of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
       ],
+      workerOfMonaco: [
+        {
+          ...react({ "monaco-editor": "*" }),
+          ...installed(
+            "monaco-editor",
+            `import "./other.js";\nexport const worker = {\n  esmModuleLocationBundler: () => new URL('./main.js', import.meta.url),\n};\n`,
+          ),
+          "node_modules/monaco-editor/main.js": `import { answer } from "./other.js";\nif (!globalThis.document) postMessage(answer);\n`,
+          "node_modules/monaco-editor/other.js": "export const answer = 42;\n",
+          "Card.jsx": `import { useEffect, useState } from "react";
+import { worker } from "monaco-editor";
+export default function Card() {
+  const [answer, setAnswer] = useState(0);
+  useEffect(() => {
+    const started = new Worker(worker.esmModuleLocationBundler(), { type: "module" });
+    started.onmessage = ({ data }) => setAnswer(data);
+    started.onerror = () => { throw new Error("no worker"); };
+    return () => started.terminate();
+  }, []);
+  return <p>{answer}</p>;
+}
+`,
+        },
+        "pass",
+      ],
+      webpackThatEnds: [
+        {
+          ...react({}, { scripts: { build: "webpack --config prod.js" } }),
+          "prod.js": "process.exit(1);",
+          "Card.jsx": PLAIN,
+        },
+        "pass",
+        "prod.js could not be loaded, built without it: It calls process.exit(1).",
+      ],
+      webpackInParts: [
+        {
+          ...react(
+            {},
+            { scripts: { dev: "webpack serve --config dev.js", build: "webpack --config build/webpack.prod.js" } },
+          ),
+          "build/webpack.common.js": `exports.module = { rules: [{ use: "./build/token-loader.js" }] };`,
+          "build/webpack.prod.js": `module.exports = { ...require("./webpack.common.js"), resolve: { alias: { target: "./src/exact.js" } } };`,
+          "src/exact.js": `export default "by exact name";`,
+          "src/Card.jsx": card("a", "by exact name", `import a from "target";`),
+        },
+        "pass",
+        "Built without build/token-loader.js of build/webpack.prod.js.",
+      ],
       moduleFolders: [
         {
           ...react(),
@@ -967,6 +1015,42 @@ export default () => <p>{get(code)}</p>;
       ],
     },
     "what is not built, not listed or not there": {
+      ungenerated: [
+        {
+          ...react(),
+          ".gitignore": "*.log\n/src/routes\nsrc/gen/\n",
+          "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+          "src/enums.js": `import { Kind } from "./gen/role.js"; export const kind = Kind.NOT_NEW;`,
+          "src/Card.jsx": card(
+            "[`${home()}`, posts.map(({ title }) => title).length, typeof Page.edit.form(), kind, new Client.Prisma() instanceof Object]",
+            ["home 1", 20, "object", "NOT_NEW", true],
+            `import Page, { home, rows as posts } from "@/routes/web"; import * as Client from ".prisma/client"; import { kind } from "./enums";`,
+          ),
+        },
+        "pass",
+        expect.stringMatching(/^Not generated yet, so .*: Prisma's client\. Run: npx prisma generate$/),
+        expect.stringMatching(/^Not generated yet, so .*: (src\/(routes\/web|gen\/role\.js)(, |\. )){2}Run the script/),
+      ],
+      typoInGenerated: [
+        {
+          ...react(),
+          ".gitignore": "/src/gen\n",
+          "src/gen/client.jsx": "export const Client = 1;",
+          "src/Card.jsx": `import { Client } from "./gen/cleint";\nexport default () => <p>{Client}</p>;\n`,
+        },
+        "error",
+        expect.stringContaining("→ src/gen has no such file, but client.jsx."),
+      ],
+      ungeneratedAndMissing: [
+        {
+          ...react(),
+          ".gitignore": "/src/gen\n",
+          "src/Card.jsx": `import { Role } from "./gen/users";\nimport format from "date-fnz";\nexport default () => <p>{format(Role.ADMIN)}</p>;\n`,
+        },
+        "error",
+        expect.stringMatching(/^"date-fnz" does not resolve.* → (?!Run the script)/),
+        expect.stringMatching(/^Not generated yet, .*: src\/gen\/users\./),
+      ],
       unbuilt: [
         {
           ...react({ "@acme/ui": "*" }),

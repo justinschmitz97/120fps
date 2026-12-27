@@ -2,7 +2,15 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { changesSince } from "./changes.js";
 import { argument, COMMAND } from "./command.js";
-import { componentEndings, isBeside, isComponent, markupEndings } from "./component-files.js";
+import {
+  componentEndings,
+  isBeside,
+  isComponent,
+  isMeasurable,
+  isSelfContained,
+  markupEndings,
+  showsMarkup,
+} from "./component-files.js";
 import { captured, filesIn, isFile, posix } from "./files.js";
 import { mainBranch } from "./git.js";
 import { UserError, type Overlay } from "./types.js";
@@ -89,27 +97,34 @@ export function whatElse(ref?: string): string {
 
 function exampleFile(): string | undefined {
   const files = sourcesIn(".").filter((file) => isComponent(file, ""));
-  const file = files.find((file) => /components[\\/]/.test(file)) ?? files[0];
+  const inside = files.filter((file) => /components[\\/]/.test(file));
+  const isSure = (file: string) => isSelfContained(file, readFileSync(file, "utf8"));
+  const file = inside.find(isSure) ?? files.find(isSure) ?? inside[0] ?? files[0];
   return file && argument(file);
 }
 
-/** What starts the app exports nothing, and an async server component cannot be measured. */
-const isMeasurable = (file: string, text: string) =>
-  isComponent(file, "") &&
-  (!/\.[jt]sx?$/.test(file) ||
-    (/^export\b/m.test(text) && !/^export (default )?async\b(?! function [a-z])/m.test(text)));
+const readAll = () => sourcesIn(".").map((file): [string, string] => [file, readFileSync(file, "utf8")]);
 
-/** For a file without a component: one that imports it. */
+/** For a file without a component: one that imports it, best one that needs nothing else. */
 export function componentUsing(helper: string): string | undefined {
   const { base, name } = path.parse(helper);
   const endings = [name, base].map((end) => `/${end}`);
-  return sourcesIn(".").find((file) => {
-    const text = readFileSync(file, "utf8");
+  const users = readAll().filter(([file, text]) => {
     // A link to a route of the same name is no use of it, and it is no user of itself.
     const imported = captured(text, /(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g);
     const isUser = imported.some((one) => endings.some((end) => one.endsWith(end)));
     return isUser && path.resolve(file) !== path.resolve(helper) && isMeasurable(file, text);
   });
+  return (users.find((user) => isSelfContained(...user)) ?? users.find(([, text]) => showsMarkup(text)))?.[0];
+}
+
+/** For one that cannot be measured: the nearest that surely can. */
+export function componentNear(file: string): string | undefined {
+  const stepsTo = (other: string) => path.relative(path.dirname(file), other).split(path.sep).length;
+  const others = readAll().filter(
+    (other) => isSelfContained(...other) && path.resolve(other[0]) !== path.resolve(file),
+  );
+  return others.sort(([a], [b]) => stepsTo(path.resolve(a)) - stepsTo(path.resolve(b)))[0]?.[0];
 }
 
 function expand(target: string): Target[] {
