@@ -201,7 +201,20 @@ export function startRecording(): void {
   fps.commits = [];
   before = longestList();
   elementBefore = listElement;
-  for (const element of document.querySelectorAll("#root *")) Reflect.set(element, "__fpsOld", true);
+  for (const element of document.querySelectorAll("#root, #root *"))
+    Reflect.set(element, "__fpsOld", element.childElementCount);
+}
+
+/** Elements that took the place of others, not what was only added, like a panel that opened. */
+function countRebuilt(): number {
+  const count = (parent: Element): number => {
+    const children = [...parent.children];
+    const [old, made] = [true, false].map((isOld) => children.filter((one) => Reflect.has(one, "__fpsOld") === isOld));
+    const isRebuilt = Reflect.get(parent, "__fpsOld") > old!.length;
+    const own = isRebuilt ? made!.reduce((sum, one) => sum + 1 + one.querySelectorAll("*").length, 0) : 0;
+    return old!.reduce((sum, one) => sum + count(one), own);
+  };
+  return count(document.querySelector("#root")!);
 }
 
 export function stopRecording(scene: number) {
@@ -213,7 +226,7 @@ export function stopRecording(scene: number) {
   const rendered = commits?.reduce((sum, { weight }) => sum + weight, 0) ?? 0;
   const isDrawn = rendered >= page.weight || listElement !== elementBefore;
   return {
-    rebuilt: elements.filter((element) => !Reflect.has(element, "__fpsOld")).length / Math.max(1, elements.length),
+    rebuilt: countRebuilt() / Math.max(1, elements.length),
     commits: commits ?? [],
     types: types.map((type) => ({ name: type.name, code: String(type) })),
     // The scene of a story or sidecar may hand it new props each time.

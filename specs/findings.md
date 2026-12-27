@@ -95,6 +95,8 @@
   - new key each time, like `Math.random()`: share of elements built anew × metric
   - place: element in the loop (React), `:key` in the template (Vue)
   - `id ?? Math.random()` in React: not reported by its text
+  - keys made only once, like in a `useMemo`: an update builds nothing anew, not
+    reported
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
   - several elements could be the item: the one whose attributes it has, else

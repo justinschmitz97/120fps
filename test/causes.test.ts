@@ -877,6 +877,11 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
           [["remount", "<li key", /→ Use a key that belongs to the item/]],
           ["wasted-renders "],
         ],
+        KeptKeys: [
+          `import { useMemo } from "react";\nlet last = 0;\nconst uniqueId = () => ++last;\nexport default function List() {\n  const rows = useMemo(() => [1, 2, 3].map((n) => <li key={uniqueId()}>{n}</li>), []);\n  return <ul>{rows}</ul>;\n}\n`,
+          [],
+          ["remount "],
+        ],
         MissingId: [
           `${LIST}export default function List() {\n  return <ul>{ids.map((id) => <li key={id ?? Math.random()}>{id}</li>)}</ul>;\n}\n`,
           [],
