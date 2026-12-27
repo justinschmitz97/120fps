@@ -107,7 +107,10 @@ const patternOf = (props: Prop[]) =>
 function typeOf(props: Prop[], markup: string, route?: string): string {
   const fields = props.map(({ name, local, value, type }) => {
     const isRendered = new RegExp(`\\{@render\\s+${local.replace("$", "\\$")}\\b`).test(markup);
-    const known = type ?? typeInRoute(name, route) ?? (isRendered ? SNIPPET : value && /^(\[|["'\`]|-?\d|true\b|false\b)/.test(value) ? widened(value) : "any");
+    const known =
+      type ??
+      typeInRoute(name, route) ??
+      (isRendered ? SNIPPET : value && /^(\[|["'\`]|-?\d|true\b|false\b)/.test(value) ? widened(value) : "any");
     return `${name}${value !== undefined || isRendered ? "?" : ""}: ${known};`;
   });
   return `{ ${fields.join(" ")} }`;
@@ -119,7 +122,8 @@ const widened = (value: string) =>
 
 /** Undefined without one. `$bindable("")` has it as its argument. */
 function defaultOf(node: ts.Expression | undefined): string | undefined {
-  if (node && ts.isCallExpression(node) && node.expression.getText() === "$bindable") return defaultOf(node.arguments[0]);
+  if (node && ts.isCallExpression(node) && node.expression.getText() === "$bindable")
+    return defaultOf(node.arguments[0]);
   return node?.getText();
 }
 

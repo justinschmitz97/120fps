@@ -1,11 +1,11 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { onlyFor, posix, RUNTIME } from "../files.js";
+import { silent } from "../made-up-data.js";
 import { importPackage, installing } from "../packages.js";
-import { kitPlugin } from "../svelte-kit.js";
-import { virtualScript } from "../svelte-props.js";
-import { svelteWrapper } from "../svelte-shell.js";
+import { kitPlugin, layoutsOf } from "../svelte-kit.js";
+import { SCRIPT, virtualScript } from "../svelte-props.js";
+import { parentOf, svelteWrapper } from "../svelte-shell.js";
 import { UserError, type BundleInput } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { SVELTE } from "./facts.js";
@@ -14,13 +14,13 @@ import type { Framework, KnownProvider } from "./index.js";
 const COMPILER = "@sveltejs/vite-plugin-svelte";
 const FRAME = posix(path.join(RUNTIME, "120fps-frame.svelte"));
 
-/** Compiled by the project's Svelte: `signal` is a field that is read and written like a variable of a parent, and the component puts what surrounds the measured one around its place. */
+/** Compiled by the project's Svelte: `signal` is a field that is read and written like a variable of a parent, announced as new even when it is the same, and the component puts what surrounds the measured one around its place. */
 const FRAME_SOURCE = `<svelte:options runes={true} />
 <script module>
   import { getAllContexts } from "svelte";
   export const signal = (first) => {
-    let value = $state.raw(first);
-    return { enumerable: true, get: () => value, set: (next) => void (value = next) };
+    let box = $state.raw({ value: first });
+    return { enumerable: true, get: () => box.value, set: (value) => void (box = { value }) };
   };
 </script>
 <script>
@@ -48,6 +48,9 @@ const KNOWN: KnownProvider[] = [
   },
 ];
 
+/** Lets the page make up what the context lacks, see `withContexts`. */
+const FILLS = "() => void (window.__fps.fills = true)";
+
 export const svelte: Framework = {
   ...SVELTE,
   id: "svelte",
@@ -66,13 +69,59 @@ export const svelte: Framework = {
   arrange({ shells, providers, data }) {
     return [...shells, ...providers, ...data];
   },
-  shell: ({ file }) => (/(\+layout|App)\.svelte$/.test(file) ? svelteWrapper(readFileSync(file, "utf8")) : undefined),
+  // Not at once: an error may ask for a provider that is known, and a context may be missing on purpose.
+  parentOf: (_, input, at) =>
+    parentOf(input, at) ?? (input.providers.some(({ wrap }) => wrap === FILLS) ? undefined : silent("", FILLS)),
+  layoutsOf,
+  shell: ({ file }, project) => (/(\+layout|App)\.svelte$/.test(file) ? svelteWrapper(file, project) : undefined),
+  findRow({ files, sourceOf }, tag) {
+    const parts = files.filter((file) => file.endsWith(".svelte")).map((file) => ({ file, source: sourceOf(file) }));
+    // A row may be a component of its own.
+    const rows = parts.filter(({ source }) => /<(\w+)/.exec(markupOf(source))?.[1] === tag);
+    const names = [tag, ...rows.map(({ file }) => path.parse(file).name)].join("|");
+    const found = parts.flatMap(({ file, source }) =>
+      firstPerLoop(markupOf(source), names).map((index) => ({
+        at: { file, line: source.slice(0, index).split("\n").length },
+      })),
+    );
+    // Which of several loops is the long one, the code does not tell.
+    return found.length === 1 ? found[0] : undefined;
+  },
+  // What answers for a field of deep `$state`.
+  reads: /[\\/]svelte[\\/]src[\\/]internal[\\/]client[\\/]proxy\.js$/,
   kinds: [
-    [/^derived$|^by$/, "computed"],
+    [/^(derived|by)$/, "$derived"],
     [/^(effect|pre|root|onMount|beforeUpdate|afterUpdate)$/, "effect"],
   ],
+  describe(name, at, { sourceOf }) {
+    if (!at.file.endsWith(".svelte")) return;
+    const { base, name: own } = path.parse(at.file);
+    const source = sourceOf(at.file);
+    const start = source.split("\n", at.line - 1).join("\n").length + 1;
+    const line = source.slice(start).split("\n", 1)[0] ?? "";
+    // The compiler makes one function of all that is not in one of the project's own.
+    if (name === own.replace(/\W/g, "_") && !new RegExp(`\\bfunction ${name}\\b`).test(source))
+      return { name: `The script of ${base}`, at, kind: "setup" };
+    const isScript = [...source.matchAll(SCRIPT)].some(
+      ({ index, 0: text }) => start >= index && start < index + text.length,
+    );
+    if (!name && isReactive(source.slice(0, start) + line))
+      return { name: `A reactive statement in ${base}`, at, kind: "reactive statement" };
+    if (name || isScript) return;
+    if (/\bon:?\w+=\{[^}]*=>/.test(line)) return { name: `A handler in the markup of ${base}`, at, kind: "callback" };
+    return { name: `The markup of ${base}`, at };
+  },
+  advise(_, { name, hook, via }) {
+    if (via === "svelte")
+      return "Svelte watches every field it reads here: hold large data in $state.raw() and replace it as a whole to change it.";
+    if (name.startsWith("The markup"))
+      return "Compute this once in a $derived, for all rows of a list: the markup runs it again for every change of what it reads.";
+    if (hook === "setup")
+      return "It runs before the component shows: move what is the same for every instance to a <script module>, and what can wait into onMount.";
+  },
   words: {
     provide: (key, value) => `const context = new Map([[${key}, ${value}]])`,
+    update: "changed data",
     memo: "$derived",
     cleanup: "In the function that the effect or onMount returns,",
     lazy: "{#await import(…) then { default: Part }}",
@@ -80,26 +129,86 @@ export const svelte: Framework = {
   },
 };
 
-async function sveltePlugins(input: BundleInput, { plugins: own }: OwnConfig, notes: string[]): Promise<Plugin[]> {
-  const { file, project } = input;
-  const isThere = own?.some(({ name }) => name.startsWith("vite-plugin-svelte"));
-  const compiler = isThere ? undefined : await importPackage(COMPILER, project.root);
-  if (!isThere && !compiler) {
-    const message = `${COMPILER} is not installed; 120fps compiles ${path.basename(file)} with it.`;
-    throw new UserError(message, installing(COMPILER, project));
-  }
-  const kit = "@sveltejs/kit" in project.dependencies ? [kitPlugin(input, notes)] : [];
-  return [frame, ...kit, ...(compiler ? [compiler.svelte()].flat() : [])];
+/** Whether its last line begins with `$:`, or stands in a `$: { … }` that is still open. */
+function isReactive(text: string): boolean {
+  const [statement] = /^[ \t]*\$:(?![^]*\n[ \t]*\$:)[^]*/m.exec(text) ?? [];
+  if (!statement) return false;
+  const count = (bracket: RegExp) => statement.match(bracket)?.length ?? 0;
+  return !statement.includes("\n") || count(/[({]/g) > count(/[)}]/g);
 }
 
-const frame: Plugin = {
+/** With scripts and styles as blanks, so that places stay the same. */
+const markupOf = (source: string) =>
+  source.replace(/<(script|style)\b[^]*?<\/\1>|<!--[^]*?-->/g, (text) => text.replace(/[^\n]/g, " "));
+
+/** Where the first of these tags stands in each `{#each}` that has one directly in it. */
+function firstPerLoop(markup: string, names: string): number[] {
+  const found = new Map<number, number>();
+  const open: number[] = [];
+  for (const { 0: text, index } of markup.matchAll(
+    new RegExp(`\\{#each\\b|\\{/each\\}|<(?:${names})(?=[\\s/>])`, "g"),
+  )) {
+    if (text === "{/each}") open.pop();
+    else if (text === "{#each") open.push(index);
+    else if (open.length && !found.has(open.at(-1)!)) found.set(open.at(-1)!, index);
+  }
+  return [...found.values()];
+}
+
+async function sveltePlugins(input: BundleInput, own: OwnConfig, notes: string[]): Promise<Plugin[]> {
+  const { file, project } = input;
+  const isThere = own.plugins?.some(({ name }) => name.startsWith("vite-plugin-svelte"));
+  const vite = isThere ? undefined : await importPackage(COMPILER, project.root);
+  const isKit = "@sveltejs/kit" in project.dependencies;
+  const kit = isKit ? [kitPlugin(input, notes)] : [];
+  if (isKit) own.publicDir ??= "static";
+  if (isThere || vite) return [frame(), ...kit, ...(vite ? [vite.svelte()].flat() : [])];
+  const compiler = await importPackage("svelte/compiler", project.root);
+  if (!compiler)
+    throw new UserError(`svelte is not installed; ${path.basename(file)} needs it.`, installing("svelte", project));
+  return [frame(), ...kit, compiling(compiler)];
+}
+
+type Compile = (code: string, options: object) => { js: { code: string; map: string } };
+
+/** For a project that builds with something else than Vite. */
+const compiling = ({ compile, compileModule }: Record<string, Compile>): Plugin => ({
+  name: "120fps:svelte-compiler",
+  config: ({ resolve }) => {
+    const usual = resolve?.conditions ? [] : ["module", "browser", "development|production"];
+    return {
+      resolve: {
+        conditions: ["svelte", ...usual],
+        mainFields: ["svelte", "browser", "module", "jsnext:main", "jsnext"],
+      },
+    };
+  },
+  transform: onlyFor({ id: /\.svelte(\.[jt]s)?$/ }, (code: string, filename: string) => {
+    const isModule = !filename.endsWith(".svelte");
+    return (isModule ? compileModule : compile)!(code, {
+      filename,
+      generate: "client",
+      ...(!isModule && { css: "injected" }),
+    }).js;
+  }),
+});
+
+// Made anew each time, since two versions of Vite refuse to share a hook.
+const frame = (): Plugin => ({
   name: "120fps:svelte",
   enforce: "pre",
   resolveId: onlyFor({ id: /120fps-frame\.svelte$/ }, () => FRAME),
   load: onlyFor({ id: /120fps-frame\.svelte$/ }, () => FRAME_SOURCE),
   // What it adds to an element is a function of its own around the one in the markup, which findings are about.
-  transform: onlyFor({ id: /svelte\/src\/internal\/client\/dom\/elements\/events\.js/ }, (code: string) => ({
-    code: code.replace("function target_handler(", "target_handler.value = handler; $&"),
-    map: null,
-  })),
-};
+  // A made-up value is a list as well as a text, and `{#each}` would take it for the text.
+  transform: onlyFor(
+    { id: /svelte\/src\/internal\/client\/(dom\/elements\/events|dom\/blocks\/each|context)\.js/ },
+    (code: string) => ({
+      code: code
+        .replace("function target_handler(", "target_handler.value = handler; $&")
+        .replace("array_from(collection)", '("at120fps" in Object(collection) ? collection.map((one) => one) : $&)')
+        .replace(/context_map\.(get|has)\(key\)/g, "(context_map.has(key) || window.__fps.missing?.add(key), $&)"),
+      map: null,
+    }),
+  ),
+});

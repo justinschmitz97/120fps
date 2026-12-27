@@ -1,11 +1,12 @@
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Alias, Plugin } from "vite";
 import { markupEndings } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
-import { captured, OWN, pathIn, posix, RUNTIME, source, sourceFiles } from "./files.js";
+import { captured, contentOf, foldersUpTo, isFile, OWN, pathIn, posix, RUNTIME, source, sourceFiles } from "./files.js";
+import { readImports } from "./import-graph.js";
 import { parseTsconfig } from "./project.js";
-import { NothingToMeasure, type BundleInput } from "./types.js";
+import { NothingToMeasure, UserError, type BundleInput, type Project } from "./types.js";
 
 const PUBLIC_ENV = /^\$(env\/(static|dynamic)\/public|app\/env\/public)$/;
 const SERVER_ONLY =
@@ -39,6 +40,7 @@ export const enhance = (form, submit = () => {}) => {
 /** Its aliases, and stand-ins for the modules that need its server or its router. */
 export function kitPlugin({ file, project }: BundleInput, notes: string[]): Plugin {
   const { root } = project;
+  checkSynced(root, notes);
   const [, folder = ""] = pathIn(root, file).match(/^src\/routes\/(.*?)[^/]*$/) ?? [];
   const names = globSync("src/routes/**/[[]*", { cwd: root }).flatMap((route) =>
     captured(path.basename(route), /\[(?:\.{3})?([\w-]+)/g),
@@ -71,12 +73,40 @@ const page = { url: new URL(${JSON.stringify(address || "/")}, location.origin),
     },
     transform(code, id) {
       if (!OWN.test(id)) return null;
-      const [secret] = captured(code, /^\s*import\s(?!type\b)[^;"']*["']([^"']+)["']/gm).filter((from) => SERVER_ONLY.test(from));
+      const [secret] = captured(code, /^\s*import\s(?!type\b)[^;"']*["']([^"']+)["']/gm).filter((from) =>
+        SERVER_ONLY.test(from),
+      );
       if (!secret) return null;
       const why = `${pathIn(root, id)} imports ${secret}, which only runs on the server`;
-      throw new NothingToMeasure(`${why}, so this component cannot run in a browser. ${adviseAlternative(file, project)}`);
+      throw new NothingToMeasure(
+        `${why}, so this component cannot run in a browser. ${adviseAlternative(file, project)}`,
+      );
     },
   };
+}
+
+/** Its types and a part of the tsconfig come from a command that a fresh checkout has not run yet. */
+function checkSynced(root: string, notes: string[]): void {
+  const [base] = captured(contentOf(path.join(root, "tsconfig.json")) ?? "", /"extends"\s*:\s*"([^"]+)"/g);
+  const written = base?.startsWith("$app/") ? "node_modules/$app" : ".svelte-kit";
+  if (!base || existsSync(path.join(root, written))) return;
+  const fix = "Run: npx svelte-kit sync";
+  if (base.startsWith("$app/")) throw new UserError("SvelteKit has not written its tsconfig.json yet.", { fix });
+  if (base.includes(".svelte-kit"))
+    notes.push(`SvelteKit has not written its types yet, so data is made up by its names. ${fix}`);
+}
+
+/** The layouts around a page, or around the closest page or layout that uses a component. */
+export function layoutsOf(file: string, { root }: Project): string[] {
+  const routes = path.join(root, "src", "routes");
+  // The root one is the app's entry already.
+  if (globSync("**/+layout.svelte", { cwd: routes }).length < 2) return [];
+  const { importersOf } = readImports(root);
+  const users = new Set([path.normalize(file)]);
+  for (const one of users) if (!one.startsWith(routes)) for (const user of importersOf(one)) users.add(user);
+  const place = [...users].find((one) => one.startsWith(routes));
+  const folders = place ? foldersUpTo(routes, path.dirname(place)).toSorted((a, b) => a.length - b.length) : [];
+  return folders.map((folder) => path.join(folder, "+layout.svelte")).filter(isFile);
 }
 
 /** From the tsconfig that `svelte-kit sync` writes, since the plugin that knows them also starts all of SvelteKit. */
@@ -101,6 +131,12 @@ function publicEnv(env: Record<string, string>, root: string, notes: string[]): 
   const missing = [...new Set(names)].filter((name) => !(name in env));
   if (missing.length) notes.push(`No .env file sets ${missing.slice(0, 3).join(", ")}, so values were made up.`);
   const made = missing.map((name) => [name, /UR[LI]|HOST|ENDPOINT/.test(name) ? "https://example.invalid" : "made-up"]);
-  const all = { ...Object.fromEntries(Object.entries(env).filter(([name]) => /^PUBLIC_\w+$/.test(name))), ...Object.fromEntries(made) };
-  return [`export const env = ${JSON.stringify(all)};`, ...Object.keys(all).map((name) => `export const ${name} = env.${name};`)].join("\n");
+  const all = {
+    ...Object.fromEntries(Object.entries(env).filter(([name]) => /^PUBLIC_\w+$/.test(name))),
+    ...Object.fromEntries(made),
+  };
+  return [
+    `export const env = ${JSON.stringify(all)};`,
+    ...Object.keys(all).map((name) => `export const ${name} = env.${name};`),
+  ].join("\n");
 }
