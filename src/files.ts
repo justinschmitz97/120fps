@@ -30,6 +30,15 @@ export const source = (file: string) => JSON.stringify(posix(file));
 /** Without what a bundler puts behind it. */
 export const pathOf = (id: string) => id.replace(/\?.*/s, "");
 
+/** Ids of all but the files of packages. */
+export const OWN = /^(?!.*[\\/]node_modules[\\/])/;
+
+/** A hook that the bundler calls only where it has something to do: thousands of calls for nothing are a fifth of the work of a build. */
+export const onlyFor = <Handler>(filter: { id?: RegExp | RegExp[]; code?: string }, handler: Handler) => ({
+  filter,
+  handler,
+});
+
 export const packageOf = (id: string) => posix(id).match(/.*\/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
 
 export const captured = (text: string, pattern: RegExp) =>

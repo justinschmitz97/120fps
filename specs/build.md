@@ -268,6 +268,9 @@
   - Quasar CLI: Quasar with all its components, `quasar.css`
 - lazily loaded pages of route tables: left out
   - component shows `RouterView`: kept
+- TanStack Router: providers of the app that need its router get it without pages,
+  only with `__root`
+  - component, or what it imports, names a route: with all pages
 - left out: providers with values from function parameters or `await`
 - mounted once and kept; provider cost not measured
 - note names additions and what they lack

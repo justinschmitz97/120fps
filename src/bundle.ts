@@ -3,7 +3,7 @@ import type { InlineConfig, Plugin, Rollup } from "vite";
 import { explain, failOnMissingSheet, plainText, reasonOf } from "./build-error.js";
 import { findDocumentAttributes } from "./document.js";
 import { environment } from "./env.js";
-import { contentOf, pathOf, posix } from "./files.js";
+import { contentOf, onlyFor, OWN, pathOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { findGlobalImports } from "./global-styles.js";
 import { keepFiles, queue } from "./guard.js";
@@ -83,7 +83,11 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       tailwind,
       compilers,
       jsonAsCode,
-      { name: "120fps:unread-files", enforce: "post" as const, transform: refuseUnread },
+      {
+        name: "120fps:unread-files",
+        enforce: "post" as const,
+        transform: onlyFor({ id: [OWN, UNREAD] }, refuseUnread),
+      },
       "nuxt" in project.dependencies && nuxtPlugins(project),
     ],
   };
@@ -206,15 +210,16 @@ function noteMissingStyles({ project, file, setup }: BundleInput, styles: Import
 const jsonAsCode: Plugin = {
   name: "120fps:json-as-code",
   enforce: "pre",
-  transform: (code, id) =>
-    /\.json$/.test(pathOf(id)) && /^\s*(export|import|const|var|let)\b/m.test(code)
-      ? { code, map: null, moduleType: "js" }
-      : null,
+  transform: onlyFor({ id: /\.json(\?|$)/ }, (code: string) =>
+    /^\s*(export|import|const|var|let)\b/m.test(code) ? { code, map: null, moduleType: "js" as const } : null,
+  ),
 };
+
+const UNREAD = /\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)(\?|$)/;
 
 /** A file that no plugin turned into code would be read as JavaScript, and import as nothing. */
 function refuseUnread(code: string, id: string): void {
   noteProgress();
-  if (/\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)$/.test(pathOf(id)) && !/\bexport[\s{*]|\bmodule\.exports\b/.test(code))
+  if (UNREAD.test(id) && !/\bexport[\s{*]|\bmodule\.exports\b/.test(code))
     throw new UserError(`No plugin of this build reads ${pathOf(id)}. Add one to vite.config, or use .json or .ts.`);
 }

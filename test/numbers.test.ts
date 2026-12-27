@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { limitOf } from "../src/limits.js";
-import { bytesOf } from "../src/memory.js";
+import { bytesOf, collectGarbage } from "../src/memory.js";
 import { shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
 import type { Finding } from "../src/types.js";
@@ -130,6 +130,16 @@ it.each([
   ],
 ])("reads the memory of one process from %s", (_, rows) => {
   expect(bytesOf(123, rows)).toBe(1368 * 1024);
+});
+
+it("frees at once what nobody holds any more", async () => {
+  const kept = [new Array(1000), new Array(1000)];
+  const [first, second] = kept.map((one) => new WeakRef(one));
+  kept.pop();
+  // A new weak reference holds on until the task is over.
+  await new Promise((done) => setTimeout(done));
+  collectGarbage();
+  expect([first!.deref(), second!.deref()]).toEqual([kept[0], undefined]);
 });
 
 it.each([
