@@ -108,6 +108,40 @@ describe("the old version gets as it was", { timeout: 600_000 }, () => {
     ).toEqual(["slower", "slower"]);
   });
 
+  it("but both versions get today's props and scenes", async () => {
+    const list = `export default ({ size }: { size: number }) => <ul>{Array.from({ length: size }, (_, id) => <li key={id}>{id}</li>)}</ul>;\n`;
+    const props = (size: number) => `export default { size: ${size} };\n`;
+    const story = (size: number) =>
+      `import List from "./Told";\nexport default { component: List };\nexport const All = { args: { size: ${size} } };\n`;
+    const files = (size: number) => ({ "Given.120fps.tsx": props(size), "Told.stories.tsx": story(size) });
+    const root = commitAll(tempDir({ ...react(), "Given.tsx": list, "Told.tsx": list, ...files(20) }));
+    write(root, {
+      "Given.tsx": list.replace("<ul", '<ul title="all"'),
+      "Told.tsx": list.replace("<ul", '<ul title="all"'),
+      ...files(3000),
+    });
+    const { reports, output } = await measure(root, "Given.tsx", "Told.tsx", "--vs", "HEAD");
+    expect(
+      reports.map(({ metrics }) => metrics[0]!.change),
+      output,
+    ).toEqual(["same", "same"]);
+  });
+
+  it("nor does a sheet that is gone turn off the project's aliases", async () => {
+    const root = tempDir({
+      ...react(),
+      "vite.config.js": 'export default { resolve: { alias: { kit: "/lib/kit" } } };\n',
+      "lib/kit/label.js": 'export const label = "fast";\n',
+      "Card.tsx": reads("label", '// @ts-expect-error\nimport { label } from "kit/label";'),
+      "gone.css": sheet("fast"),
+    });
+    commitAll(root);
+    rmSync(path.join(root, "gone.css"));
+    write(root, { "lib/kit/label.js": 'export const label = "slow";\n' });
+    const { reports, output } = await measure(root, "Card.tsx", "--vs", "HEAD");
+    expect(reports[0]!.metrics[0]!.change, output).toBe("slower");
+  });
+
   it("what a plugin reads, and the new version still gets today's from the same plugin", async () => {
     const plugin = `import { readFileSync } from "node:fs";
 export default {
