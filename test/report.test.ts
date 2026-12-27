@@ -137,9 +137,10 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
       ...react(),
       [`${folder}/Broken.tsx`]: "export default () => <p>{rows.a}</p>;\n",
       [`${folder}/Fine.tsx`]: "export default () => <p>Fine</p>;\n",
+      [`${folder}/Gone.tsx`]: 'import "./absent.js";\nexport default () => <p>Gone</p>;\n',
     });
     const terminal = `Object.assign(process.stdout, { isTTY: true, columns: 48 }); process.stdout.hasColors = () => true;`;
-    const { stdout } = await run(root, ["src"], { ...preload(terminal), FORCE_COLOR: "1" });
+    const { stdout } = await run(root, ["src"], { ...preload(terminal), FORCE_COLOR: "1", CI: "" });
     const [broken] = stdout.split("\n\n");
     expect(broken).toMatchInlineSnapshot(`
       "[1m[91mERROR[39m[22m [1msrc/components/tables/overview/monthly/Broken.tsx[22m
@@ -151,6 +152,8 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
           120fps.setup.tsx next to your package.json
           with globalThis.rows = FILL_IN;"
     `);
+    // Vite clears a line of the terminal when a build fails, and would replace the error with one of its own.
+    expect(stdout).toContain('"./absent.js" does not resolve');
     expect(stripVTControlCharacters(stdout)).toMatch(/^PASS src\/components\/tables\/overview\/monthly\/Fine\.tsx$/m);
   });
 
