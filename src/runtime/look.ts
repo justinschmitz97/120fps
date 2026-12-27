@@ -6,23 +6,32 @@ export function domNodes(): number {
   return elements || Number(!!document.body.innerText.trim());
 }
 
+const WAITS = `[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])`;
+// Vuetify keeps one in every field that has no height until something loads.
+const has = (css: string, minWidth = 0) =>
+  [...document.querySelectorAll(css)].some((it) => {
+    const { width, height } = it.getBoundingClientRect();
+    return it.checkVisibility({ checkOpacity: true }) && height > 0 && width > minWidth;
+  });
+
+/** What says next to the rest of the component that something is yet to come. */
+export function stillShows(): string | undefined {
+  const lines = document.body.innerText.split("\n").map((line) => line.trim());
+  const line = lines.find((line) => /^(loading|please wait)\b([\w ]{0,30}(…|\.{3})|)$/i.test(line));
+  return line ? `"${line}"` : has(WAITS) ? "a spinner or skeleton" : undefined;
+}
+
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
 export function lacks(): string | undefined {
   const text = document.body.innerText.trim();
-  // Vuetify keeps one in every field that has no height until something loads.
-  const has = (css: string, minWidth = 0) =>
-    [...document.querySelectorAll(css)].some((it) => {
-      const { width, height } = it.getBoundingClientRect();
-      return it.checkVisibility({ checkOpacity: true }) && height > 0 && width > minWidth;
-    });
-  const signs = `[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])`;
   // A single small one is the light next to something that is live.
   const isPulsing =
     has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
     has('[class*="animate-pulse"]', 60);
-  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(signs) || (!text && isPulsing)))
+  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
     return "a loading state";
-  if (!text && ![...document.querySelectorAll("body *")].some(isPainted)) return "nothing";
+  // A frame around the root is the app's.
+  if (!text && ![...document.querySelectorAll("body :not(#root)")].some(isPainted)) return "nothing";
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;

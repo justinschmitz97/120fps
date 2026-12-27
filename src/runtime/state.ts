@@ -69,7 +69,7 @@ export interface Adapter {
   addScenes(source: string, fallbacks: number): void;
   scaleKey(scene: number): string | undefined;
   given(scene: number): Record<string, unknown> | undefined;
-  gaps(): { waitsFor: string[]; awaits: string[]; hasOthers: boolean };
+  gaps(): { waitsFor: string[]; awaits: string[]; hasOthers: boolean; lists: { empty: number; filled: number } };
   /** Whether nothing shows until something in it that awaits is done. */
   isHeld?(): boolean;
   /** What is on the page, for the largest parts and the longest list. Of React and of what keeps its vnode on the root that is known. */

@@ -275,8 +275,11 @@
 
 ## made-up data
 
-- when: nothing or only a loading state shows, or a part awaits, and component made a GET, uses
-  TanStack Query or `react-redux`, or reads a React context
+- when: component made a GET, uses TanStack Query or `react-redux`, or reads a
+  React context, and one of these is on the page
+  - nothing or a loading state, also beside the rest
+  - part that awaits
+  - list without rows, see measuring
   - not with setup file, sidecar or story, nor for `Skeleton.tsx` and the like
   - kept only if data was read and nothing is missing then; else first try
     stays, with its notes and its reason
@@ -296,6 +299,9 @@
 - `--vs`: old version gets the same; contexts it does not have are left out
 - data of a route's `loader` | `clientLoader`: by its return type, in
   `useLoaderData` and prop `loaderData`
+- file of a TanStack route: `Route.useLoaderData()` by the return type of its
+  `loader`; `useRouteContext`, `useParams`, `useSearch`, `useLoaderDeps` by theirs
+  - note names them
 
 ## errors
 

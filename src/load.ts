@@ -3,7 +3,7 @@ import path from "node:path";
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import { isMarkup } from "./component-files.js";
-import { describeScene, isMeant } from "./describe-scene.js";
+import { describeScene, needsData } from "./describe-scene.js";
 import { madeUpEnv } from "./env.js";
 import { ACTS, explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
 import { locateStack } from "./locate.js";
@@ -12,7 +12,7 @@ import { isProvider } from "./missing-provider.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
-import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
+import { emptyNodes, nodesOf, tryScenes, type Tried } from "./try-scenes.js";
 import { NothingToMeasure, UserError, type BundleInput, type Location, type Overlay, type Report } from "./types.js";
 
 export interface Mounted {
@@ -54,9 +54,8 @@ export class Loader {
       if (input.development) return this.load({ ...input, development: false });
       const chosen = this.choose(healthy, input);
       if (chosen) {
-        const isWaiting =
-          chosen.waitsFor.length || chosen.awaits.length || /^(nothing|a loading state)$/.test(chosen.lacks ?? "");
-        const better = isWaiting && !isMeant(input) && (await this.loadWithData(input, stage));
+        const isWaiting = needsData(chosen, input, stage);
+        const better = isWaiting && (await this.loadWithData(input, stage));
         if (better) {
           await stage.close();
           return better;
@@ -66,7 +65,7 @@ export class Loader {
           ...{ input, made, report },
           ...{ themes: this.themes, isEmptyInApp: !!this.emptyInApp },
         });
-        return { stage, nodes: chosen.nodes, input, lacks: chosen.lacks };
+        return { stage, nodes: chosen.nodes, input, lacks: chosen.lacks ?? (isWaiting ? "data" : undefined) };
       }
     }
     await stage.close();
@@ -213,10 +212,7 @@ export class Loader {
       const empty = await emptyNodes(stage);
       await stage.takeErrors();
       stage.scene = names.indexOf(this.report.scene);
-      const count = () => stage.step("render", stage.scene).then(() => stage.run(() => window.__fps.domNodes()));
-      let nodes = await count();
-      // The first time, what never comes may have kept everything from showing.
-      if (nodes <= empty) nodes = await stage.step("unmount").then(count);
+      const nodes = await nodesOf(stage, stage.scene, empty);
       const [error] = await stage.takeErrors();
       const isEmpty = nodes <= empty && nodes <= (await emptyNodes(stage));
       return { stage, nodes, input, problem: error?.message ?? (isEmpty ? "it renders nothing." : "") };

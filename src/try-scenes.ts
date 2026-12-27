@@ -63,14 +63,23 @@ async function mountScene(page: { stage: Stage; empty: number }, index: number, 
 /** What is on the page, as soon as there is something to see. */
 const lookAt = (stage: Stage, isPatient: boolean) =>
   stage.run(async (isPatient) => {
-    const { domNodes, unknownTags, lacks, adapter } = window.__fps;
+    const { domNodes, unknownTags, lacks, stillShows, adapter } = window.__fps;
     // The code of a lazy part comes soon even when a request stays open.
     const deadline = performance.now() + (isPatient ? 1500 : adapter.isHeld?.() ? 300 : 0);
-    while (/^(nothing|a loading state)$/.test(lacks() ?? "") && performance.now() < deadline)
+    while ((/^(nothing|a loading state)$/.test(lacks() ?? "") || stillShows()) && performance.now() < deadline)
       await new Promise((done) => setTimeout(done, 50));
-    const isBare = document.body.textContent === "Text" && !document.querySelector("body :is(img,svg,canvas,input)");
-    return { nodes: domNodes(), isBare, unknown: unknownTags(), lacks: lacks(), ...adapter.gaps() };
+    const others = "img,svg,canvas,input,button,select,textarea,a,[role=button]";
+    const isBare = document.body.innerText.trim() === "Text" && !document.querySelector(`body :is(${others})`);
+    const missing = { lacks: lacks(), still: stillShows(), ...adapter.gaps() };
+    return { nodes: domNodes(), isBare, unknown: unknownTags(), ...missing };
   }, isPatient);
+
+/** Mounts it once more when nothing shows: what never comes may have kept everything back. */
+export async function nodesOf(stage: Stage, scene: number, empty: number): Promise<number> {
+  const count = () => stage.step("render", scene).then(() => stage.run(() => window.__fps.domNodes()));
+  const nodes = await count();
+  return nodes > empty ? nodes : stage.step("unmount").then(count);
+}
 
 /** The providers' own markup is not the component's. */
 export async function emptyNodes(stage: Stage): Promise<number> {
