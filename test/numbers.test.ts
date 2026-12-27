@@ -1,4 +1,6 @@
+import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
+import type * as Browser from "../src/browser.js";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
@@ -7,6 +9,7 @@ import { closeCalls, metricText } from "../src/report.js";
 import type { Finding } from "../src/types.js";
 import { mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
+import { CLI } from "./files.js";
 
 // The rules that no run shows for certain, since its numbers differ from those of the next one.
 
@@ -142,6 +145,24 @@ it.each([
   ],
 ])("reads the memory of one process from %s", (_, rows) => {
   expect(bytesOf(123, rows)).toBe(1368 * 1024);
+});
+
+it("runs the workload in a process that starts with the one of the page", async () => {
+  // The scripts of the page only exist once they are compiled.
+  const { Device, Stage }: typeof Browser = await import(new URL("browser.js", pathToFileURL(CLI)).href);
+  const device = await Device.start();
+  const system = await device.browser.newBrowserCDPSession();
+  const renderersOf = async (stage: Browser.Stage) => {
+    await device.isWarm;
+    const { processInfo } = await system.send("SystemInfo.getProcessInfo");
+    await stage.close();
+    return processInfo.filter(({ type }) => type === "renderer").map(({ id }) => id);
+  };
+  const first = await renderersOf(await Stage.open(device, { html: "" } as never));
+  const second = await renderersOf(await Stage.open(device, { html: "" } as never));
+  await device.browser.close();
+  expect(first.length).toBeGreaterThan(1);
+  expect(second.filter((id) => first.includes(id))).toEqual([]);
 });
 
 it("frees at once what nobody holds any more", async () => {
