@@ -21,7 +21,7 @@ export function managerIn(directory: string): string | undefined {
 }
 
 /** How to start 120fps here: `npx` cannot start on Windows what pnpm installed. */
-export function commandIn(directory: string, isInstalled = false): string {
+function commandIn(directory: string, isInstalled = false): string {
   const isHere = isInstalled || existsSync(path.join(directory, "node_modules/120fps"));
   const manager = managerIn(directory);
   const parent = path.dirname(directory);

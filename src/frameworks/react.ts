@@ -136,7 +136,7 @@ const h = React.createElement;`,
     provide: (key, value) => `default ({ children }) => <${key}.Provider value={${value}}>{children}</${key}.Provider>`,
     memo: MEMO,
     cleanup: "Return a function from the effect to",
-    lazy: "lazy(() => import(…))",
+    lazy: "lazy(() => import(…)) inside a <Suspense>, which shows a placeholder first",
     once: (name) =>
       `Call ${name} once: at the top level of the module if its input never changes, else in a ${MEMO}, for a list one for all rows.`,
     skip: (name) => `Wrap ${name} in memo(), which skips it as long as its props stay the same. ${IN_PLACE}`,

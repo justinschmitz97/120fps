@@ -25,7 +25,7 @@ export interface Interaction {
 /** What opens a popup draws more than the rest. */
 const ORDER = "click opens|click submit|type|click|choose|press Arrow|drag|press|scroll|late|hover".split("|");
 /** The main one first. What looks like an earlier one comes late, and so do all but 5 buttons and the last, often the main one: others get their turn. */
-export function inOrder<T extends { look: string }>(controls: T[]): T[] {
+function inOrder<T extends { look: string }>(controls: T[]): T[] {
   const rankOf = (look: string) => ORDER.findIndex((start) => look.startsWith(start));
   const seen = new Set<string>();
   let buttons = 0;

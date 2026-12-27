@@ -117,7 +117,8 @@
   - existing files stay unchanged, new ones deleted at exit
   - also in Node programs they start; not in workers or other programs
   - `node_modules` exempt
-- import that does not resolve: message names importer, line and next step
+- import that does not resolve: message names importer, line and next step,
+  also for `import()` that fails only on the page
   - `install` | `add` with the lockfile's package manager
   - unbuilt workspace package: its `build`, `generate`, `ready`, `prepare`,
     `build:*`, `compile*` or `bundle*` script
@@ -300,16 +301,20 @@
 
 - `file:line` in project and next step, where known
 - broken JSON, also `package.json`: line of the mistake
-- `undefined` that is an import the module does not export: names both
+- `undefined` that is an import the module does not export: names both,
+  also in the script of a `.vue` file
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
   - `useLoaderData`: setup with a router whose loader returns real data
 - error thrown by the setup file: says so
+- error in a file that imports `*.macro` | `*/macro`, project's Babel plugins
+  not run: names the macro
 - nothing shows
   - `<NuxtPage>`, `<RouterView>`, `<Outlet>`: `skip`, names a page to measure
   - `<Navigate>`, `redirect()`, `navigate()`, `router.push()`: `skip`, names
     line + condition, says to set that state in the setup file
     - only if called while mounting, not by a handler
+    - no condition, path with a page file below `app/` | `pages/`: names it
 - component Nuxt does not know: `npx nuxi prepare`
 - `X is not defined`: set `globalThis.X` in the setup file
 - `cookies()`, `headers()`, `__dirname`: `skip`, runs on the server

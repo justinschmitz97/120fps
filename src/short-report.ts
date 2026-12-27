@@ -36,6 +36,8 @@ export class ShortText {
     const [first, ...rest] = [
       ...(error ? errorLines(error) : [numbersOf(report), ...causeLines(report)]),
       ...newLimits,
+      // How to check a change of what fails.
+      ...(verdict === "fail" ? report.next : []),
     ].map((line) => line.trim());
     const isNews = metrics.some((metric) => isFaster(metric) || metric.total > metric.budget);
     if (/pass|skip/.test(verdict) && !rest.length && !isNews && !this.isOnly) return;
@@ -47,8 +49,11 @@ export class ShortText {
   summary(reports: Report[], base?: string): string {
     const skipped = reports.filter((report) => report.verdict === "skip" && !this.told.has(report));
     const repeated = [...this.limits].filter(([, count]) => count > 1).sort(([, a], [, b]) => b - a);
+    const failing = rowsOf(reports).filter(({ report }) => report.verdict === "fail");
+    const worst = failing.slice(0, 10).map(({ report }) => nameOf(report));
     return [
       countsOf(reports, base),
+      ...(failing.length > 1 ? [`Worst first: ${worst.join(", ")}`] : []),
       ...rowsOf(skipped).map(({ report, names }) => `SKIP ${names}  ${report.error?.message}`),
       ...repeated.map(([limit, count]) => `${count} × ${limit}`),
     ].join("\n");
@@ -82,7 +87,7 @@ function numbersOf(report: Report): string {
   return [
     ...texts.slice(0, MAX_METRICS),
     ...(left > 0 ? [`${left} more`] : []),
-    ...(props.startsWith("made up") ? ["props made up"] : []),
+    ...(props.startsWith("made up") ? ["props made up"] : /^(none)?$/.test(props) ? [] : [`props from ${props}`]),
   ].join("; ");
 }
 

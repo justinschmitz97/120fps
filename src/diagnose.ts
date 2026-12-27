@@ -98,7 +98,7 @@ function breakDown({ total, script, layout }: Sample): string {
   return `${parts.map(([ms, what]) => `${Math.round(ms)} ms ${what}`).join(", ")}. ${parts[0]?.[2]}`;
 }
 
-export function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: Sample, metric: string): Candidate[] {
+function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: Sample, metric: string): Candidate[] {
   const thrashes = cost.layouts > THRASHING.layouts && cost.layout > cost.total * THRASHING.share;
   return functions.map((hot) => {
     const { name, share, via } = hot;

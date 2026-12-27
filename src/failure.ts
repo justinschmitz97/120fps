@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
+import { unresolvedImport } from "./build-error.js";
 import type { Stage } from "./browser.js";
 import { argument, COMMAND } from "./command.js";
 import { markupEndings } from "./component-files.js";
@@ -23,7 +24,7 @@ import {
 
 export type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 
-export interface Attempt {
+interface Attempt {
   input: BundleInput;
   stage: Stage;
   made: Synthesized;
@@ -66,13 +67,27 @@ export function explainFailure(attempt: Attempt, emptyInApp?: NothingToMeasure):
   const { input, error, at } = attempt;
   if (!error) return explainEmpty(attempt);
   if (emptyInApp) return emptyInApp;
-  const missing = importError(error.message, input, at);
+  // A package behind import() is only missed once the page asks for it.
+  const [, wanted] = /resolve module specifier ['"]([^'"]+)['"]/.exec(error.message) ?? [];
+  const missing = wanted
+    ? unresolvedImport(wanted, [at?.file ?? input.file], input.project)
+    : importError(error.message, input, at);
   if (missing) return missing;
   const isOfSetup = at && input.setup && path.resolve(at.file) === path.resolve(input.setup);
+  const macro = unrunMacro(attempt);
   const fix = isOfSetup
     ? `${path.basename(at.file)} itself throws this: fix line ${at.line} there.`
-    : (explainError(error.message, input, at) ?? adviseProps(attempt, error.message));
+    : macro
+      ? `"${macro}" is a Babel macro, and this build runs no Babel plugins of the project. Write out what it makes, or measure a component without it.`
+      : (explainError(error.message, input, at) ?? adviseProps(attempt, error.message));
   return new UserError(error.message, { kind: "render", at, fix });
+}
+
+/** A macro is nothing without Babel, which the bundle notes say did not run. */
+function unrunMacro({ input, stage, at }: Attempt): string | undefined {
+  if (!stage.bundle.notes.some((note) => /^Built without (babel\.)?plugins/.test(note))) return;
+  const sources = [at?.file, input.file].map((file) => (file && contentOf(file)) || "");
+  return captured(sources.join("\n"), /from\s+["']([^"']+[./]macro)["']/g)[0];
 }
 
 const madeUpNames = ({ made }: Pick<Attempt, "made">) => made.props.slice(0, 6).map(([name]) => name);
@@ -115,7 +130,9 @@ function explainEmpty(attempt: Attempt): UserError {
     ? `with what ${source} gives it here. ${elsewhere(input.project)}`
     : `${values ? `with ${values}` : "on its own"}.`;
   const better = values ? `, or give it props that show something: ${initOf(attempt)}` : ".";
-  return new NothingToMeasure(`It renders nothing ${why} Measure a component that uses it${better}`);
+  // A component that uses it gets no more from outside than it does.
+  const next = source ? "" : ` Measure a component that uses it${better}`;
+  return new NothingToMeasure(`It renders nothing ${why}${next}`);
 }
 
 function adviseProps(attempt: Attempt, message: string): string {
@@ -180,6 +197,10 @@ function emptyBecause(file: string, project: Project): string | undefined {
   const isUnder = (node: ts.Node): node is ts.IfStatement =>
     ts.isIfStatement(node) && away.pos < node.thenStatement.end;
   const condition = ts.findAncestor(away, isUnder)?.expression.getText();
+  const [, route] = (!condition && /["'`]\/([\w/-]+)["'`]/.exec(away.getText())) || [];
+  const [page] = route ? sourceFiles(`{src/,}{app,pages}/${route}{/page,/index,}.{tsx,jsx,js}`, project.root) : [];
+  if (page)
+    return `It renders nothing, and line ${lineOf(away)} leads to /${route}. Measure that page: ${COMMAND} ${argument(page)}`;
   const when = condition ? ` if ${condition}` : "";
   return `It renders nothing, and line ${lineOf(away)} leads to another page${when}. Set the state it checks, like a signed-in user, in ${setupPlace(project)}.`;
 }

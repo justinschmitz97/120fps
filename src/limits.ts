@@ -41,7 +41,7 @@ export const MORE_NODES = 1.1;
 export const FAR_FEWER = { times: 0.7, nodes: 10 };
 
 /** What a cause has to cost: nobody goes after less than 5 ms in a metric that passes. */
-export const CAUSE = { share: 0.05, failing: 1, passing: 5 };
+const CAUSE = { share: 0.05, failing: 1, passing: 5 };
 /** What a fix has to save to be worth it, in a metric that passes. */
 export const relevantMs = (budget: number) => Math.min(10, budget / 4);
 /** Causes this close to the dearest one are as good a place to start. */
