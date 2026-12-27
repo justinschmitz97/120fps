@@ -111,7 +111,7 @@ export function componentUsing(helper: string): string | undefined {
 
 function expand(target: string): Target[] {
   // A file that exists may have a `#` in its own name or in a folder's.
-  const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$]+)$/.exec(target)) || [];
+  const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$-]+)$/.exec(target)) || [];
   if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
   const isFolder = existsSync(name);
   const isPattern = isFolder || /[*?{]/.test(name);

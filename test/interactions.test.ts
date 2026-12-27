@@ -518,6 +518,42 @@ export default function Quiet() {
     });
   });
 
+  it("reach, name and watch what is in open shadow roots", async () => {
+    const root = tempDir({
+      ...react(),
+      "Panel.tsx": `import { useEffect, useRef, useState } from "react";
+class Button120 extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = "<style>b { color: red }</style><button><b>!</b><slot></slot></button>";
+  }
+}
+class List120 extends HTMLElement {
+  connectedCallback() {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    root.innerHTML = "<label for=q>Find</label><input id=q><ul>" + "<li><i>row</i></li>".repeat(30) + "</ul><p hidden>Loading…</p>";
+    root.querySelector("input")!.addEventListener("input", { handleEvent: () => (root.querySelector("ul")!.textContent = "none") });
+  }
+}
+customElements.define("button-120", Button120);
+customElements.define("list-120", List120);
+export default function Panel() {
+  const [count, setCount] = useState(0);
+  const button = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const add = () => setCount((old) => old + 1);
+    button.current!.addEventListener("click", add);
+    return () => button.current?.removeEventListener("click", add);
+  }, []);
+  return <><list-120 /><button-120 ref={button}>Save</button-120>{count > 0 && <p>Saved</p>}</>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports), output).toEqual({ "Panel.tsx": [['type "Find"', 'click "!Save"'], []] });
+    expect(reports[0], output).toMatchObject({ verdict: "pass", domNodes: 69, notes: [] });
+  });
+
   it("count a control in thousands of rows once and still reach what comes after them", async () => {
     const root = tempDir({
       ...react(),
