@@ -16,6 +16,11 @@ const PLAIN = "export default () => <p>Card</p>;\n";
 
 describe.concurrent("the browser", { timeout: 600_000 }, () => {
   it("goes on when a page dies, and blames the component only the second time", async () => {
+    // macOS would compress memory that is the same all over.
+    const GREED = `const kept = [];
+const noise = new Uint8Array(655360);
+for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.subarray(at, at + 65536));
+`;
     const root = tempDir({
       ...react(),
       "Once.jsx": crash('end("Once", 1, 1)'),
@@ -24,7 +29,7 @@ describe.concurrent("the browser", { timeout: 600_000 }, () => {
       "Clicked.jsx": `export default () => <button onClick={() => { end("Clicked", 1, 99); for (const end = Date.now() + 1000; Date.now() < end; ); }}>Go</button>;\n`,
       "Greedy.jsx":
         crash(`for (const end = Date.now() + 9000; Date.now() < end; )
-    if (kept.length < 170) kept.push(new Uint8Array(1e7).fill(1))`) + "const kept = [];\n",
+    if (kept.length < 2600) kept.push(noise.slice())`) + GREED,
       "Garbage.jsx":
         "export default () => <p>{Array.from({ length: 12 }, () => new Array(1e6).fill(0.5)).length}</p>;\n",
     });
@@ -87,8 +92,9 @@ export default function List() {
     const [list, plain] = ["List", "Plain"].map(
       (name) => reports.find(({ component }) => component === name || component === "")!.metrics[0]!.total,
     );
-    expect(list! - plain!, output).toBeGreaterThan(9);
-    expect(list! - plain!, output).toBeLessThan(18);
+    // 8 to 13 on all machines so far; half or twice the factor for a phone lies outside.
+    expect(list! - plain!, output).toBeGreaterThan(7);
+    expect(list! - plain!, output).toBeLessThan(15.5);
     expect(plain, output).toBeLessThan(4);
   });
 
