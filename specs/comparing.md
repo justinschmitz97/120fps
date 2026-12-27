@@ -5,6 +5,12 @@
 - old side: merge base of ref and `HEAD`; `origin/<ref>` when `<ref>` unknown
 - new side: working tree, uncommitted and untracked files included
 - changed files read from git while building; no checkout, no baseline file
+- both versions built at the same time; nothing is timed meanwhile
+- build of the old side kept for the next run, built anew when one differs:
+  - base commit, versions of 120fps, Node and Vite, variables, `.env*`, config
+  - component, scenes, props' libraries, providers
+  - a file that went into it: as the old side sees it; packages by size and time
+  - a file read from disk meanwhile, or changed since the base without being part
 - both sides use today's installed packages and build config
 - Tailwind: old side has the classes of the old files, not those of today's;
   Tailwind 3: today's too

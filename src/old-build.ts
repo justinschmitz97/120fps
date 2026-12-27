@@ -1,0 +1,122 @@
+import fs, { readdirSync, readFileSync, statSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Rollup } from "vite";
+import { filesIn, foldersUpTo, packageOf, pathOf } from "./files.js";
+import type { Reachable } from "./harness.js";
+import { hashOf, Kept } from "./kept.js";
+import { VERSION } from "./report.js";
+import type { BundleInput, Overlay } from "./types.js";
+import type { OwnConfig } from "./user-config.js";
+
+type Output = Rollup.RollupOutput["output"];
+
+/** What the build of an old version gave, and what it has seen. */
+interface Built {
+  output: Output;
+  reachable: Reachable;
+  notes: string[];
+  /** Modules, with their content as the old version has it. */
+  modules: Map<string, string>;
+  /** What plugins read from the disk, and changed files that they may have looked for. */
+  others: Map<string, string>;
+}
+
+type OldInput = BundleInput & { overlay: Overlay };
+/** What the build made of the project's config. */
+type Setting = object & { own: OwnConfig };
+
+const builds = new Kept<Built>("old-builds", 200 * 2 ** 20);
+
+/** Between two edits the old version stays the same, and so does its build. */
+export async function buildOld(
+  input: OldInput,
+  setting: Setting,
+  reachable: Reachable,
+  notes: string[],
+  build: () => Promise<Output>,
+): Promise<Output> {
+  const { overlay } = input;
+  const key = keyOf(input, setting);
+  const kept = key && builds.get(key);
+  if (kept && isCurrent(kept, overlay)) {
+    for (const [id, origin] of kept.reachable) reachable.set(id, origin);
+    notes.push(...kept.notes);
+    return kept.output;
+  }
+  const noted = notes.length;
+  read.clear();
+  const output = await build();
+  const ids = output.flatMap((item) => (item.type === "chunk" ? item.moduleIds : []));
+  const files = [...ids, ...reachable.keys()].map((id) => path.normalize(pathOf(id))).filter(path.isAbsolute);
+  const modules = new Map(files.map((file) => [file, moduleState(file, overlay)]));
+  const seen = [...overlay.changed, ...read].filter((file) => !modules.has(file));
+  const others = new Map(seen.map((file) => [file, stateOf(file)]));
+  if (key) builds.set(key, { output: plain(output), reachable, notes: notes.slice(noted), modules, others });
+  return output;
+}
+
+const isCurrent = ({ modules, others }: Built, overlay: Overlay) =>
+  overlay.changed.every((file) => modules.has(file) || others.has(file)) &&
+  [...modules].every(([file, state]) => moduleState(file, overlay) === state) &&
+  [...others].every(([file, state]) => stateOf(file) === state);
+
+function moduleState(file: string, overlay: Overlay): string {
+  const old = overlay.get(file);
+  return typeof old === "string" ? hashOf(old) : stateOf(file);
+}
+
+/** Packages are too many to read all of them, and their time of change cannot be set by hand. */
+function stateOf(file: string): string {
+  try {
+    if (!packageOf(file)) return hashOf(readFileSync(file));
+    const { size, ctimeMs } = statSync(file);
+    return `${size} ${ctimeMs}`;
+  } catch {
+    return "none";
+  }
+}
+
+function keyOf({ overlay, ...input }: OldInput, setting: Setting): string | undefined {
+  // For whoever works on 120fps itself.
+  const own = readdirSync(import.meta.dirname).map((name) => statSync(path.join(import.meta.dirname, name)).mtimeMs);
+  // A run has a temp folder of its own.
+  const env = Object.entries(process.env).filter(([name]) => !/^(TE?MP|TMPDIR|KEPT_BY_120FPS)$/i.test(name));
+  const { root, appRoot, workspace } = input.project;
+  const folders = [...foldersUpTo(workspace, root), path.resolve(appRoot, setting.own.envDir || ".")];
+  const files = folders.flatMap((folder) => filesIn(folder, ".env*"));
+  const variables = files.map((file) => [file, stateOf(file)]);
+  const plain = (_name: string, value: unknown) =>
+    value instanceof Map ? [...value] : typeof value === "function" || value instanceof RegExp ? String(value) : value;
+  try {
+    return hashOf(JSON.stringify([VERSION, process.version, own, env, variables, overlay.base, input, setting], plain));
+  } catch {
+    // A config with circles in it.
+    return;
+  }
+}
+
+/** Without what cannot be written down. */
+const plain = (output: Output) =>
+  output.map((item) => {
+    if (item.type === "asset") return { type: item.type, fileName: item.fileName, source: item.source };
+    const { type, fileName, code, map, imports, moduleIds } = item;
+    const sizes = Object.entries(item.modules).map(([id, { renderedLength }]) => [id, { renderedLength }]);
+    const modules = Object.fromEntries(sizes);
+    return { type, fileName, code, map: JSON.parse(JSON.stringify(map)), imports, moduleIds, modules };
+  }) as unknown as Output;
+
+const read = new Set<string>();
+const recorded = (owner: object, name: string) => {
+  const original: (...args: unknown[]) => unknown = Reflect.get(owner, name);
+  const recording = function (this: unknown, file: unknown, ...rest: unknown[]) {
+    if (typeof file === "string" || file instanceof URL)
+      read.add(path.resolve(file instanceof URL ? fileURLToPath(file) : file));
+    return original.call(this, file, ...rest);
+  };
+  Reflect.set(owner, name, recording);
+};
+for (const name of ["readFile", "readFileSync"]) recorded(fs, name);
+recorded(fs.promises, "readFile");
+syncBuiltinESMExports();

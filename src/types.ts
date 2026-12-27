@@ -127,6 +127,8 @@ export interface Import {
 
 /** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
 export interface Overlay {
+  /** The commit. */
+  base: string;
   /** The files that are different by now, also new ones. */
   changed: string[];
   /** The old code among them, for tools that search a whole project. */

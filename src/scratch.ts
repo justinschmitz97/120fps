@@ -2,6 +2,9 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+/** Where results stay for the next run. Taken before a run moves the temp folder. */
+export const KEPT = path.join(tmpdir(), "120fps-kept");
+
 export function remove(folder: string): void {
   try {
     rmSync(folder, { recursive: true, force: true });

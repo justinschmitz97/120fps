@@ -8,6 +8,7 @@ import { findGlobalImports } from "./global-styles.js";
 import { keepFiles } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
+import { buildOld } from "./old-build.js";
 import { assemble } from "./output.js";
 import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
@@ -33,7 +34,7 @@ export const bundle = (input: BundleInput, notes: string[] = []) =>
   });
 
 async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
-  const { project } = input;
+  const { project, overlay } = input;
   keepFiles(project.workspace);
   // Vite goes by it, too, and the shell may have another one.
   process.env.NODE_ENV = "production";
@@ -80,7 +81,9 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   const noted = notes.length;
   try {
     // Files load side by side, so what is noted about them comes in another order each time.
-    const building = runBuild(vite, config, ownPlugins, project, notes);
+    const setting = { vite: vite.version, own, styles, env, frame };
+    const run = () => runBuild(vite, config, ownPlugins, project, notes);
+    const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
     const output = await building.finally(() => notes.push(...notes.splice(noted).sort()));
     return assemble(output, input, reachable, notes, path.resolve(project.appRoot, own.publicDir || "public"));
   } catch (error) {

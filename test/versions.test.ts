@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { react } from "./apps.js";
+import { PLAIN, react } from "./apps.js";
 import {
   byName,
   causes,
@@ -13,6 +13,7 @@ import {
   installed,
   manifest,
   measure,
+  OUTSIDE,
   preload,
   reportsOf,
   run,
@@ -232,6 +233,66 @@ for (const text of ${JSON.stringify(["", card("second")])}) {
 console.log(JSON.stringify(said)); await (await device).browser.close(); process.exit();`;
     const said = execFileSync(process.execPath, ["--input-type=module", "-e", code], { cwd: root, encoding: "utf8" });
     expect(JSON.parse(said)).toEqual(Array(2).fill(["pass", null]));
+  });
+
+  it("builds the old version again only when something that went into it has changed", async () => {
+    const card = (text: string) =>
+      `import "./card.css";\nexport default function Card({ size }: { size: number }) {\n  return <p title={String(size)}>${text}</p>;\n}\n`;
+    const temp = tempDir({}, OUTSIDE);
+    const root = commitAll(
+      tempDir({
+        ...react(),
+        ...installed("tool", "export const tool = 1;"),
+        ".gitignore": "made.css\nnode_modules\n.env.local\n",
+        "package-lock.json": "{}",
+        "made.css": "p { margin: 1px }",
+        "card.css": `@import "./made.css";`,
+        "vite.config.js": `import { appendFileSync } from "node:fs"; const builds = ${JSON.stringify(path.join(temp, "builds"))};
+export default { plugins: [{ name: "count", buildStart() { appendFileSync(builds, "+"); } }] };`,
+        "Card.tsx": card("Card").replace("import", `import "tool";\nimport`),
+        "Other.tsx": PLAIN,
+      }),
+    );
+    const buildsAfter = async (files: Files) => {
+      write(root, files);
+      writeFileSync(path.join(temp, "builds"), "");
+      const env = { TEMP: temp, TMP: temp, TMPDIR: temp };
+      const { output, reports } = reportsOf(await run(root, ["Card.tsx", "--vs", "HEAD", "--json"], env));
+      expect(reports.find(({ file }) => file === "Card.tsx")?.metrics[0]?.change, output).toBeDefined();
+      return readFileSync(path.join(temp, "builds"), "utf8").length;
+    };
+    const kept = path.join(temp, "120fps-kept/old-builds");
+    const cutOff = () => readdirSync(kept).forEach((name) => truncateSync(path.join(kept, name), 1000));
+    const changes: [what: string, change: () => Files][] = [
+      ["another file", () => ({ "Other.tsx": "export default () => <p>Other</p>;\n" })],
+      ["a new file", () => ({ "New.tsx": PLAIN })],
+      ["a sheet that Git ignores", () => ({ "made.css": "p { margin: 2px }" })],
+      ["a package", () => ({ "node_modules/tool/index.js": "export const tool = 2;" })],
+      ["the lockfile", () => ({ "package-lock.json": "{ }" })],
+      ["a variable", () => ({ ".env.local": "VITE_NAME=1" })],
+      ["the scenes", () => ({ "Card.120fps.tsx": "export default [{ size: 2 }];\n" })],
+      ["the config", () => ({ "vite.config.js": `${readFileSync(path.join(root, "vite.config.js"), "utf8")}// new` })],
+      ["the commit", () => (git(root, "commit", "-qam", "next"), {})],
+      ["the kept build itself", () => (cutOff(), {})],
+    ];
+    const builds: Record<string, number> = { first: await buildsAfter({ "Card.tsx": card("one") }) };
+    builds.edit = await buildsAfter({ "Card.tsx": card("two") });
+    for (const [what, change] of changes) builds[what] = await buildsAfter({ "Card.tsx": card(what), ...change() });
+    expect(builds).toEqual({ first: 2, edit: 1, ...Object.fromEntries(changes.map(([what]) => [what, 2])) });
+  });
+
+  it("keeps the newest results for the next run, up to a limit", () => {
+    const temp = tempDir({}, OUTSIDE);
+    const code = `const { Kept } = await import(new URL("kept.js", ${JSON.stringify(pathToFileURL(CLI))}));
+for (const name of ["first", "second", "third"]) {
+  new Kept("numbers", 250).set(name, new Uint8Array(100));
+  await new Promise((done) => setTimeout(done, 50));
+}
+const kept = new Kept("numbers", 250);
+console.log(["first", "second", "third"].filter((name) => kept.get(name)?.length === 100).join());`;
+    const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp };
+    const kept = execFileSync(process.execPath, ["--input-type=module", "-e", code], { env, encoding: "utf8" });
+    expect(kept.trim()).toBe("second,third");
   });
 
   it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {

@@ -77,6 +77,7 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
   };
   const contents = new Map<string, string>();
   return {
+    base,
     changed: [...oldNames.keys()].map((name) => path.join(top, name)),
     scripts() {
       const names = new Set([...oldNames.values()].filter((name) => name !== null));
