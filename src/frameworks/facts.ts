@@ -22,4 +22,6 @@ export const LIT = {
   core: /^(lit|lit-html|lit-element|@lit\/.*)$/,
 } satisfies Facts;
 
-export const FACTS: Facts[] = [REACT, VUE, LIT];
+export const SOLID = { core: /^(solid-js|@solidjs\/(web|signals))$/ } satisfies Facts;
+
+export const FACTS: Facts[] = [REACT, VUE, LIT, SOLID];

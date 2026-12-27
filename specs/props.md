@@ -72,7 +72,7 @@ First match wins:
 - Sanity `_ref`: an image reference
 - `open`, `visible`, `show`, `expanded`, `openPopover`, `is…Open`: `true`
 - optional booleans and literal unions: not set, see variants
-- never set if optional: `ref`, `key`, `as`, `className`, `style`, `error`,
+- never set if optional: `ref`, `key`, `as`, `className`, `class` that takes text, `style`, `error`,
   `*Error`, `*ErrorMessage`, `aria-*`, `data-*`
 - optional props declared by package: left out, except `children`
 - optional prop with default in code: default stays

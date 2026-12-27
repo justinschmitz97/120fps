@@ -53,6 +53,17 @@ describe("--init writes props that make the component show something", () => {
         link: { to: "#" },
       },
     ],
+    // Neither a node of the page nor a class for the styles.
+    Pods: [
+      "data whose fields are called like those of the page",
+      component(
+        '{ pod: { nodeName: string; status: "Running" | "Failed"; restarts: number }; class?: { pupils: string[] } }',
+      ),
+      {
+        pod: { nodeName: text, status: "Running", restarts: expect.any(Number) },
+        class: { pupils: expect.arrayContaining([text]) },
+      },
+    ],
     Snakes: [
       "snake_case like camelCase, and nothing that would hide or spoil the content",
       component(

@@ -8,9 +8,9 @@ import { syntaxError } from "./syntax.js";
 import { type OtherFiles, type Project } from "./types.js";
 
 /** Megabytes of declarations to parse that decide no prop, apart from a few names. */
-const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]index)\.d\.ts$/;
+export const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]index)\.d\.ts$/;
 const BROWSER = `interface File { name: string } interface Blob { size: number } interface URL { href: string }
-interface Element { id: string } interface HTMLElement extends Element {} interface Event { type: string }
+interface Node { nodeName: string } interface Element { id: string } interface HTMLElement extends Element {} interface Event { type: string }
 declare namespace JSX { interface Element { props: object } }`;
 
 /** Reads each file and package.json only once, and documentation only in JavaScript, where it may hold the types. */

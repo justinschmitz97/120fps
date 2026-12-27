@@ -138,6 +138,7 @@ function explainSource(error: unknown, errors: BuildError[], project: Project): 
     ...(at && { at }),
     ...(sheet && { fix: variable ? DEFINE : "Correct the stylesheet, then measure again." }),
     ...(wanted && installing(wanted, project)),
+    ...(/sass\.initAsyncCompiler/.test(reason) && { fix: "Update sass in this project to 1.70 or later." }),
   });
 }
 

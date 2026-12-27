@@ -15,7 +15,7 @@ FAIL src/InvoiceTable.tsx
      → Create the Intl.DateTimeFormat at the top level of the module, ...
 ```
 
-React, Preact, Vue and Lit, in Vite, Next.js, Nuxt, Astro or webpack. Needs
+React, Preact, Vue, Lit and Solid, in Vite, Next.js, Nuxt, Astro or webpack. Needs
 Node ≥ 22.12 and installed dependencies.
 
 ## use
@@ -133,12 +133,14 @@ Skipped changes are listed and leave the exit code.
 
 ## limits
 
-- Skipped: Svelte, Solid, Angular, Node.js code, async server components,
+- Skipped: Svelte, Angular, Node.js code, async server components,
   components that show nothing with made-up props (`--init` helps).
 - Run code generators like `prisma generate` first.
 - Yarn Plug'n'Play: install it, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
 - `CHROME_PATH`: browser to use offline.
+- Solid: `update` changes the data of the props, since nothing renders a
+  component again; memos and effects that run for nothing are not found.
 - Times: scaled to a mid-range phone, runs differ by 5 to 15 %.
 
 More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),

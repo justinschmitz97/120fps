@@ -47,6 +47,7 @@ jobs:
           - preact-vite
           - lit
           - webpack-react
+          - solid
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -68,6 +69,11 @@ jobs:
           pnpm exec vitest run test/lit.test.ts
         env:
           PROJECT: lit
+      # The tests of a framework take its packages from its project.
+      - run: npm ci --prefix test/frameworks/$PROJECT && pnpm exec vitest run $PROJECT
+        if: matrix.project == 'solid'
+        env:
+          PROJECT: ${{ matrix.project }}
 
   # The CI job of the README, on the images people run it in, as root and as another user.
   gate:

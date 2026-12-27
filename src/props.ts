@@ -9,7 +9,7 @@ import { createProgram } from "./program.js";
 import { syntaxError } from "./syntax.js";
 import { PropCode, SKIPPED } from "./prop-code.js";
 import { UserError, type Overlay, type Project } from "./types.js";
-import { isFromPackage, isOptional, listsIn, OPEN, rangeName, ValueWriter } from "./value-writer.js";
+import { isFromPackage, isOptional, listsIn, OPEN, rangeName, TEXT_ELEMENT, ValueWriter } from "./value-writer.js";
 
 export interface Synthesized {
   exportName: string;
@@ -17,6 +17,8 @@ export interface Synthesized {
   source: string;
   /** JS source of the first scene's props. */
   props: Given[];
+  /** Those of them that it cannot do without. */
+  required?: Given[];
   fallbacks: number;
   parts?: string[];
 }
@@ -57,8 +59,19 @@ export function synthesizeProps(
   const propCode = new PropCode(type, code);
   const values = new ValueWriter(checker, path.dirname(file), propCode, () => loaderData(file, project));
   const writer = new SceneWriter(checker, propCode, values, known);
-  const others = isMarkup(file) ? partsBeside(file) : parts;
-  return { exportName: declared?.exportName ?? name, parts: others, ...writer.scenes(propsType(type, checker)) };
+  return {
+    exportName: declared?.exportName ?? name,
+    parts: isMarkup(file) ? partsBeside(file) : parts,
+    ...writer.scenes(propsType(type, checker), isForAnyTag(type)),
+  };
+}
+
+/** `<T extends ValidComponent = "p">(props: …<T>)`: what the tag adds to the props stays open in Solid's types. */
+function isForAnyTag(component: ts.Type): boolean {
+  const [tag] = component.getCallSignatures()[0]?.getTypeParameters() ?? [];
+  const byDefault = tag?.getDefault();
+  const isVoid = byDefault?.isStringLiteral() && /^(input|img|hr|br)$/.test(byDefault.value);
+  return tag?.getConstraint()?.aliasSymbol?.name === "ValidComponent" && !isVoid;
 }
 
 /** Where a file holds only one component, a set of parts has a folder: `tabs/TabsList.vue` next to `TabsTrigger.vue`. */
@@ -90,7 +103,7 @@ class SceneWriter {
     private readonly known?: string[],
   ) {}
 
-  scenes(props?: ts.Type): Omit<Synthesized, "exportName"> {
+  scenes(props?: ts.Type, isForAnyTag?: boolean): Omit<Synthesized, "exportName"> {
     // Every member of a union is a complete set of props; the one with the most lists shows the most.
     const members = props?.isUnion() ? props.types : props ? [props] : [];
     const [best, ...others] = members
@@ -103,6 +116,7 @@ class SceneWriter {
     );
     const read = this.code.readNames().filter((name) => !typed.has(name));
     const full = [...(best?.full ?? []), ...read.map((name): Given => [name, this.values.untyped(name)])];
+    if (isForAnyTag && !typed.has("children")) full.push(["children", TEXT_ELEMENT]);
     const variants = best?.variants ?? [];
     const scenes = [scene("default", full)];
     if (best && best.required.length < full.length) scenes.push(scene("required props only", best.required));
@@ -117,7 +131,7 @@ class SceneWriter {
       const rest = full.filter(([key]) => key !== name);
       scenes.push(scene(`${name}=${label.replaceAll('"', "")}`, [...rest, [name, value]]));
     }
-    return { source: `[${scenes.join(",\n")}]`, props: full, fallbacks };
+    return { source: `[${scenes.join(",\n")}]`, props: full, required: best?.required, fallbacks };
   }
 
   private propSet(type: ts.Type) {
@@ -135,6 +149,9 @@ class SceneWriter {
       const isError = /error(s|_?message)?$/i.test(name);
       if (canMiss && ((SKIPPED.test(name) && !isError) || !isOwn)) continue;
       const type = this.checker.getNonNullableType(this.checker.getTypeOfSymbol(property));
+      // Text in it is for the styles, a list of pupils is data.
+      if (canMiss && name === "class" && [type, ...choicesOf(type)].some(({ flags }) => flags & ts.TypeFlags.String))
+        continue;
       const value =
         type.flags & ts.TypeFlags.Never
           ? this.values.untyped(name)

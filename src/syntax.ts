@@ -48,7 +48,7 @@ export function functionNode(bundle: Bundle, { file, line }: Location, name = ""
   return found.find((node) => node.name?.getText() === name.split(".").at(-1)) ?? found[0];
 }
 
-const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())?.[0] ?? "";
+export const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())?.[0] ?? "";
 
 /** What a function is kept under or handed to, itself first: `total` and `computed` for a computed property. */
 export function rolesOf(node: ts.Node): string[] {
@@ -66,11 +66,18 @@ export function runsAlways(bundle: Bundle, at: Location): boolean {
 
 const LOOPS = /^(map|filter|forEach|reduce|some|every|find|findIndex|flatMap|from|repeat)$/;
 
+/** `<For each={rows}>{(row) => …}</For>`, as Solid writes a loop. */
+export const isList = (node: ts.Node): node is ts.JsxElement =>
+  ts.isJsxElement(node) && /^(For|Index|Repeat)$/.test(node.openingElement.tagName.getText());
+
 /** What runs a node again for every item, the innermost first; nobody knows who calls a function with a name. */
 export function loopsAround(node: ts.Node): ts.Node[] {
   const { parent } = node;
   if (!parent) return [];
   const isCallback = ts.isCallExpression(parent) && LOOPS.test(callee(parent));
+  // The parent of a file's own statements has none.
+  const list: ts.Node | undefined = parent.parent;
+  if (isFunction(node) && list && isList(list)) return [list, ...loopsAround(list)];
   if (isFunction(node)) return isCallback ? [parent, ...loopsAround(parent)] : [];
   const isBody = ts.isIterationStatement(parent, false) && node === parent.statement;
   return [...(isBody ? [parent] : []), ...loopsAround(parent)];

@@ -6,11 +6,16 @@
 - workspace root: topmost `package.json`, no higher than repo's `.git`
 - framework, first match:
   - extension `.vue`, `.svelte`, `.astro`
-  - `@jsxImportSource` | first import from `react`, `preact`, `vue`,
-    `solid-js`, `lit`, `@angular/core`; not in strings and comments
-  - dependencies: `react`, then `vue` | `nuxt`, then `preact`, then others
+  - `@jsxImportSource` in the file
+  - import from `react`, `preact`, `vue`, `solid-js`, `lit`, `@angular/core`; not
+    in strings and comments
+    - only for types: as if not imported, but before the other dependencies
+  - several imported, or none imported and several in dependencies:
+    `jsxImportSource` of nearest tsconfig | jsconfig, or of one it references;
+    else first of the list below, whatever the order of the imports
+  - dependencies: `react`, then `vue` | `nuxt`, then `preact`, `solid-js`, others
   - none: React
-- Solid, Svelte, Astro, Angular, Lit: `skip`, names library
+- Svelte, Astro, Angular, Lit: `skip`, names library
 - Vue 2: refused before build, names version
 - Yarn PnP: packages found through `pnpapi`; `.pnp.cjs`, but not started by
   Yarn: refused before build, names command
@@ -81,6 +86,7 @@
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
+  - `generateBundle` that throws, like for an entry it misses: note
 - between components of a run: hooks of plugins and `process.env` as before
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
@@ -248,6 +254,8 @@
 ## providers
 
 - `120fps.setup.tsx`, nearest to component, up to workspace root
+  - loaded before the component's module, so it can set what that reads while
+    it loads
   - messages name `120fps.setup.ts` in Vue projects
 - providers around root in app's entry file, with values
   - `NextIntlClientProvider` without `locale`: left out, made-up one if needed

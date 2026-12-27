@@ -194,6 +194,8 @@ export interface Provider {
   wrap: string;
   /** What it imports of a file that does not export it. */
   exposes?: { file: string; name: string };
+  /** It has gone around the others a second time. */
+  again?: boolean;
 }
 
 export interface Bundle {

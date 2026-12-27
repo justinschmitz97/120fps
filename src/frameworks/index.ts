@@ -9,6 +9,7 @@ import type { Facts } from "./facts.js";
 import { lit } from "./lit.js";
 import { preact } from "./preact.js";
 import { react } from "./react.js";
+import { solid } from "./solid.js";
 import { vue } from "./vue.js";
 
 /** All that 120fps knows of one framework; the browser's half is in `runtime/<id>.ts`. */
@@ -54,6 +55,8 @@ export interface Framework extends Facts {
   styles?(project: Project): Import[];
   /** Where the loop is that draws the rows `<tag>`, for a page that only has elements and no components. */
   findRow?(bundle: Bundle, tag: string): { at: Location } | undefined;
+  /** Its files that answer when code reads a reactive value: their time counts for the function that reads. */
+  reads?: RegExp;
   /** What a function is, by the name of the call or option that holds it: effect, computed, setup, watcher, callback. */
   kinds?: [holder: RegExp, kind: string][];
   /** The methods of a component's class that an update calls beside `render()`. */
@@ -74,7 +77,9 @@ export interface Framework extends Facts {
   /** Parts of messages. */
   words: {
     /** What a setup file exports to give a value to a context or an injection key. */
-    provide(key: string, value: string): string;
+    provide(key: string, value: string, project: Project): string;
+    /** What it exports to put a provider around the children, where they are more than a parameter. */
+    around?(provider: string): string;
     /** What it exports to add something to the app, where a component around the children cannot do that. */
     install?: string;
     /** What it exports to make a tag known, where that takes more than an import. */
@@ -97,4 +102,4 @@ export interface Framework extends Facts {
 export type KnownProvider = Omit<Provider, "from"> & { when: RegExp };
 
 /** The first one that a project depends on counts for a file that says nothing itself. */
-export const FRAMEWORKS: Framework[] = [react, vue, preact, lit];
+export const FRAMEWORKS: Framework[] = [react, vue, preact, lit, solid];

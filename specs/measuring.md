@@ -191,7 +191,8 @@ In this order, until one works:
 2. empty or minified error: development build, then production again
 3. provider named by error message (router, query, …)
    - router: made up loader data, again after each navigation
-4. React: provider or parent component named by error message
+4. React, Solid: provider or parent component named by error message
+   - one that is there already, needed by one added after it: goes around it
 5. made up props instead of stories
 6. made-up data, see build
 

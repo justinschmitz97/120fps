@@ -135,7 +135,7 @@ const h = React.createElement;`,
     ...data,
   ],
   parentOf,
-  shell,
+  shell: (file) => shellOf(file, SHELL),
   advise,
   words: {
     provide: (key, value) => `default ({ children }) => <${key}.Provider value={${value}}>{children}</${key}.Provider>`,
@@ -156,7 +156,8 @@ const nextI18next = (root: string) =>
   );
 
 /** The app has that parent at hand, and its props can be made up like any others. */
-function parentOf(message: string, { file, project, providers }: BundleInput, at?: Location): Provider | undefined {
+function parentOf(message: string, input: BundleInput, at?: Location): Provider | undefined {
+  const { file, project } = input;
   // The hook that finds its context empty usually shares a module with the component that fills it.
   const from = at && contextAt(message, at, project) ? at : undefined;
   const { name = from && "Provider", asking = from && hookAt(from) } = missingParent(message);
@@ -164,21 +165,33 @@ function parentOf(message: string, { file, project, providers }: BundleInput, at
   const own =
     (asking && parentInReach(name, asking, from?.file ?? file, project)) ||
     (name !== "Provider" && exportedParent(name, project));
-  if (!own || providers.some((present) => present.from === own.name)) return;
+  return own ? wrapIn(own, input) : undefined;
+}
+
+type Parent = NonNullable<ReturnType<typeof parentInReach>> & { isDefault?: boolean; isBare?: boolean };
+
+export function wrapIn(own: Parent, { project, providers }: BundleInput): Provider | undefined {
+  const present = providers.find(({ from }) => from === own.name);
+  if (present) {
+    // One that was added after it may need it, too.
+    const isMissing = isProvider(own.name) && present !== providers[0] && !present.again;
+    return isMissing ? { ...present, again: true } : undefined;
+  }
   const [exported, part] = own.name.split(".");
-  const props = (part ? [] : synthesizeProps(own.file, own.name, project).props)
+  const made = part ? undefined : synthesizeProps(own.file, own.isDefault ? "default" : own.name, project);
+  const props = ((own.isBare ? made?.required : made?.props) ?? [])
     .filter(([key, value]) => key !== "children" && !librariesOf(value).length)
     .map(([key, value]) => `${JSON.stringify(key)}: ${value}`);
   // A closed menu or dialog would leave its parts out.
   if (!isProvider(own.name)) props.unshift('"open": true');
   return {
     from: own.name,
-    imports: `import { ${exported} as __${exported} } from ${JSON.stringify(own.from)};`,
+    imports: `import { ${own.isDefault ? "default" : exported} as __${exported} } from ${JSON.stringify(own.from)};`,
     wrap: `(node) => React.createElement(__${own.name}, { ${props.join(", ")} }, node)`,
   };
 }
 
-function exportedParent(name: string, project: Project) {
+function exportedParent(name: string, project: Project): Parent | undefined {
   // `Aside.Provider = function …` is how Shopify's Hydrogen has it.
   const part = name.replace("Provider", ".Provider");
   const written = `(export\\s+(?:function|const|class)\\s+${name}\\b|export\\s*\\{[^}]*\\b${name}\\b)`;
@@ -192,9 +205,19 @@ const PROVIDER = /(Providers?|Router|Theme|Store|Context)$/;
 /** Styles for the whole page that libraries like styled-components and MUI render as an element. */
 const GLOBAL_STYLES = /^(CssBaseline|\w*(Global|Base|Normalize|Reset)(Styles?|Css|CSS))$/;
 
-function shell({ tree, checker, present, themes }: AppFile): string | undefined {
+/** How a framework writes a component that puts the app's providers around what it is given. */
+interface Shell {
+  wrap: string;
+  props: string;
+  children: string;
+  /** Tags that give a context its value, besides those with the name of a provider. */
+  isContext?(tag: ts.JsxOpeningElement): boolean;
+}
+const SHELL: Shell = { wrap: "(node) => <AppShell>{node}</AppShell>", props: "{ children }", children: "{children}" };
+
+export function shellOf({ tree, checker, present, themes }: AppFile, written: Shell): string | undefined {
   if (!tree) return;
-  const chain = nestedProviders(tree)
+  const chain = nestedProviders(tree, written.isContext)
     .map(({ openingElement }) => openingElement)
     // On the server it finds out the locale itself; here a made-up one takes its place.
     .filter((element) => !/^<NextIntlClientProvider(?![^]*\slocale=)/.test(element.getText()))
@@ -215,7 +238,7 @@ function shell({ tree, checker, present, themes }: AppFile): string | undefined 
   const all = [...usable, ...usableSheets];
   for (const element of all) present.add(element.tagName.getText());
   const included = declarationsFor(all, scope, checker) ?? [];
-  const content = `${usableSheets.map((element) => element.getText()).join("")}{children}`;
+  const content = `${usableSheets.map((element) => element.getText()).join("")}${written.children}`;
   const textOf = (isTop: boolean) =>
     included
       .filter((statement) => (statement.parent === tree) === isTop)
@@ -225,7 +248,7 @@ function shell({ tree, checker, present, themes }: AppFile): string | undefined 
     (inner, element) => `${element.getText()}${inner}</${element.tagName.getText()}>`,
     content,
   );
-  return `${textOf(true)}\nexport const __wrap = (node) => <AppShell>{node}</AppShell>;\nfunction AppShell({ children }) {\n${textOf(false)}\nreturn <>${wrapped}</>;\n}`;
+  return `${textOf(true)}\nexport const __wrap = ${written.wrap};\nfunction AppShell(${written.props}) {\n${textOf(false)}\nreturn <>${wrapped}</>;\n}`;
 }
 
 function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
@@ -238,10 +261,11 @@ function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
 }
 
 /** The outermost provider element and the providers nested in it. Of `isRtl ? <RtlTheme>… : <Theme>…` the last branch that has any: the usual case. */
-function nestedProviders(node: ts.Node): ts.JsxElement[] {
-  const isProvider = ts.isJsxElement(node) && PROVIDER.test(node.openingElement.tagName.getText());
+function nestedProviders(node: ts.Node, isContext: Shell["isContext"] = () => false): ts.JsxElement[] {
+  const tag = ts.isJsxElement(node) && node.openingElement;
+  const isProvider = tag && (PROVIDER.test(tag.tagName.getText()) || isContext(tag));
   const branches = ts.isConditionalExpression(node) ? [node.whenFalse, node.whenTrue] : node.getChildren();
-  const inner = branches.map(nestedProviders).find((chain) => chain.length) ?? [];
+  const inner = branches.map((one) => nestedProviders(one, isContext)).find((chain) => chain.length) ?? [];
   return isProvider ? [node, ...inner] : inner;
 }
 

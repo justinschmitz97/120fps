@@ -133,7 +133,7 @@ function findListWork({ bundle }: Stage, { at, name, hook = "" }: HotFunction) {
     const isSort = /^(sort|toSorted)$/.test(method);
     if (!isSort && !(isShared && canLookUp(call, list, method, loops.length > 0, bundle.sourceOf(at.file)))) return [];
     const fix = isSort
-      ? `Sort ${list || "it"} once: ${isShared && loops.length ? "before the loop, " : ""}${/useMemo|computed/.test(hook) ? "outside of the component, " : `in a ${MEMO}, or `}where the data is loaded.`
+      ? `Sort ${list || "it"} once: ${isShared && loops.length ? "before the loop, " : ""}${/memo|computed|derived/i.test(hook) ? "outside of the component, " : `in a ${MEMO}, or `}where the data is loaded.`
       : adviseLookUp(call, list, method, loops, name, declares(scope, root));
     // Going through the items costs next to nothing, so what Chrome counts there belongs to what is called for each.
     return [{ line: lineOf(call), text: call.getText(), fix, loop: loops[0] && lineOf(loops[0]) }];
