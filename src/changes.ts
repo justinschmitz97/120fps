@@ -23,9 +23,14 @@ interface Changes {
 
 export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {
   const [top] = attempt("rev-parse", "--show-toplevel", "HEAD")?.split("\n") ?? [];
+  const file = top ? undefined : example();
+  if (!top && !file && !existsSync("package.json"))
+    throw new UserError("There is nothing to measure here.", {
+      fix: "Run 120fps in the folder of your project, the one with package.json.",
+    });
   if (!top)
     throw new UserError("To compare, 120fps needs git and a repository with a commit.", {
-      fix: `See what is missing with: git log -1\nTo measure without comparing: ${COMMAND} ${example() ?? "<file>"}`,
+      fix: `See what is missing with: git log -1\nTo measure without comparing: ${COMMAND} ${file ?? "<file>"}`,
     });
   const base = baseOf(ref);
   if (!base)

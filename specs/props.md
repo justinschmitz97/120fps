@@ -30,7 +30,8 @@ First match wins:
 
 ## made up values
 
-- strings and numbers follow prop name: `email`, `year`, `createdAt`, …
+- strings and numbers follow prop name: `email`, `year`, `createdAt`, `uuid`,
+  `zipCode`, `ipAddress`, `version`, …
   - snake_case reads like camelCase
   - `query`, `search`, `filter`, `keyword` text: empty, so rows stay
   - `amount`, `price`, `total`, `cost`, `balance`, `qty`, `min`, `max` as

@@ -4,8 +4,8 @@ import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
-import type { Finding } from "../src/types.js";
-import { mergeFindings, toMetric } from "../src/verdict.js";
+import type { Finding, Report } from "../src/types.js";
+import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
 
 // The rules that no run shows for certain, since its numbers differ from those of the next one.
@@ -100,6 +100,12 @@ it.each([
   ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
   ["the same package on a busy machine", "remaining", { ...heavy("antd"), ms: 95 }, heavy("antd")],
   ["the same function on a busy machine", "new", { ...wasted("Row"), ms: 95 }, wasted("Row")],
+  [
+    "the same package imported from another file",
+    "remaining",
+    { ...heavy("moment"), at: { file: "Box.tsx", line: 3 } },
+    heavy("moment"),
+  ],
   ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
   [
     "a package of some megabytes",
@@ -114,6 +120,17 @@ it.each([
   const found = withStatus([after], [before], origin).map(({ status, title }) => [status, title]);
   const isGone = status === "new" && after.ms === before.ms;
   expect(found).toEqual([[status, after.title], ...(isGone ? [["fixed", before.title]] : [])]);
+});
+
+it.each([
+  ["is told when nothing else is found", ["moment"], [heavy("moment")]],
+  ["is left out next to another cause", ["row"], [heavy("moment"), cause("wasted-renders", "row")]],
+  ["is told when a change adds it", ["row", "moment"], [{ ...heavy("moment"), status: "new" }, wasted("row", 1)]],
+  ["is told when a change removes it", ["row", "moment"], [{ ...heavy("moment"), status: "fixed" }, wasted("row", 1)]],
+] satisfies [string, string[], Finding[]][])("load time %s", (_, told, findings) => {
+  const report = { metrics: [], notes: [], findings } as unknown as Report;
+  conclude(report, []);
+  expect(report.findings.map(({ title }) => told.find((name) => title.includes(name)))).toEqual(told);
 });
 
 it("lists a function once, with the metric it costs the most, or the first one when they are close", () => {

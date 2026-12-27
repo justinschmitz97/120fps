@@ -10,7 +10,7 @@ import { captured, contentOf, pathIn, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
 import { elsewhere, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
-import { explainError, importError } from "./provider-advice.js";
+import { adviseEmptyContext, explainError, importError } from "./provider-advice.js";
 import { lineOf, nodesIn, parseText } from "./syntax.js";
 import {
   ENDLESS_LOOP,
@@ -125,7 +125,10 @@ function explainEmpty(attempt: Attempt): UserError {
   if (reason) return new NothingToMeasure(reason);
   const values = valuesOf(attempt);
   const [host] = /(?<=^Only the real app has ).+(?=\. Here)/m.exec(stage.bundle.notes.join("\n")) ?? [];
-  const source = host ?? (stage.network.requests.size ? "an unanswered request" : !values && outerHooks(attempt));
+  const outside = host ?? (stage.network.requests.size ? "an unanswered request" : undefined);
+  const context = !outside && !values ? adviseEmptyContext(input) : undefined;
+  if (context) return new NothingToMeasure(`It renders nothing with what ${context.key} gives it here.`, context);
+  const source = outside ?? (!values && outerHooks(attempt));
   const why = source
     ? `with what ${source} gives it here. ${elsewhere(input.project)}`
     : `${values ? `with ${values}` : "on its own"}.`;

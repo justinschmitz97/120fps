@@ -57,7 +57,7 @@ export class Interactions {
     this.nodes = this.nodesAtStart = await this.countAnew();
     const { controls, untried } = await discover(versions.current);
     const firsts = controls.slice(0, MAX_CONTROLS);
-    this.leaveOut(controls.slice(MAX_CONTROLS), `beyond the first ${MAX_CONTROLS}`);
+    this.leaveOut(controls.slice(MAX_CONTROLS), `only the first ${MAX_CONTROLS} are tried`);
     this.untried.push(...untried);
     this.atStart = [...controls.map(({ name }) => name), ...untried.map(({ control }) => control)];
     for (const key of controls.flatMap(keysOf)) known.add(key);
@@ -70,7 +70,7 @@ export class Interactions {
     const revealed = await this.tryEach(firsts);
     const seconds = this.pick(revealed, MAX_TRIED - firsts.length);
     const rest = revealed.filter((one) => !this.isKnown(one));
-    this.leaveOut(rest, `beyond ${MAX_REVEALED} per action and ${MAX_TRIED} in all`);
+    this.leaveOut(rest, `only ${MAX_REVEALED} per action and ${MAX_TRIED} in all are tried`);
     await this.tryEach(seconds);
     versions.report.untried = [...new Map(this.untried.map((one) => [`${one.control} ${one.reason}`, one])).values()];
     await versions.current.takeErrors();

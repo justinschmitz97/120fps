@@ -777,7 +777,18 @@ import css from "data-text:./card.css";`,
           "src/Card.jsx": `export { default } from "./[id]";`,
         },
         "skip",
-        expect.stringMatching(/^\[id\]\.js uses React Native/),
+        expect.stringMatching(/^\[id\]\.js uses React Native.* → To measure it .*, install react-native-web/),
+      ],
+      nowhere: [
+        {
+          ...react(),
+          "vite.config.js": `export default { plugins: [{ name: "stops", enforce: "pre", transform(code, id) { if (id.endsWith("Card.jsx")) throw new Error("boom"); } }] };`,
+          "src/Card.jsx": PLAIN,
+        },
+        "error",
+        expect.stringMatching(
+          /^Build failed: .*boom.* → Run the own build of .+: if that works, report this to 120fps\./,
+        ),
       ],
       syntax: [
         { ...react({}, { babel: { plugins: ["macros"] } }), "Card.jsx": "export default () => <p>{</p>;\n" },
