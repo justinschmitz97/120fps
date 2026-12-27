@@ -62,7 +62,9 @@ const CONTEXT_READ =
 
 /** The context or injection key without a value that this error comes from; `field` is what the code reads from it. */
 export function contextAt(message: string, { file, line }: Location, project: Project) {
-  const source = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf8");
+  const [, alias] = /\buseContext as (\w+)/.exec(text) ?? [];
+  const source = alias ? text.replace(new RegExp(`\\b${alias}(?=[(<])`, "g"), "useContext") : text;
   const lines = source.split("\n");
   const failing = lines[line - 1] ?? "";
   const [, field, subject = ""] =
