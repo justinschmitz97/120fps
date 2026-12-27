@@ -228,6 +228,31 @@ export default (phase, { defaultConfig }) => ({
         "Built without plugins macros of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
       ],
+      workerOfMonaco: [
+        {
+          ...react({ "monaco-editor": "*" }),
+          ...installed(
+            "monaco-editor",
+            `import "./other.js";\nexport const worker = {\n  esmModuleLocationBundler: () => new URL('./main.js', import.meta.url),\n};\n`,
+          ),
+          "node_modules/monaco-editor/main.js": `import { answer } from "./other.js";\nif (!globalThis.document) postMessage(answer);\n`,
+          "node_modules/monaco-editor/other.js": "export const answer = 42;\n",
+          "Card.jsx": `import { useEffect, useState } from "react";
+import { worker } from "monaco-editor";
+export default function Card() {
+  const [answer, setAnswer] = useState(0);
+  useEffect(() => {
+    const started = new Worker(worker.esmModuleLocationBundler(), { type: "module" });
+    started.onmessage = ({ data }) => setAnswer(data);
+    started.onerror = () => { throw new Error("no worker"); };
+    return () => started.terminate();
+  }, []);
+  return <p>{answer}</p>;
+}
+`,
+        },
+        "pass",
+      ],
       webpackInParts: [
         {
           ...react(

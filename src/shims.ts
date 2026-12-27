@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import type { Alias, Plugin, PluginOption, Rollup } from "vite";
-import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin } from "./asset-plugins.js";
+import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin, workerPlugin } from "./asset-plugins.js";
 import { isMarkup } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { extensionPlugins } from "./extensions.js";
@@ -21,6 +21,7 @@ export const shimPlugins = (project: Project, notes: string[], file: string): Pl
   svgPlugin(project),
   imagePlugin(project, notes),
   fontPlugin(notes),
+  workerPlugin(),
   serverActionPlugin(notes),
   hostPlugin(project, notes),
   extensionPlugins(project),

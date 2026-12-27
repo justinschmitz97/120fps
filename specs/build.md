@@ -193,6 +193,7 @@
 - Next static image import: `src`, `width`, `height`, `blurDataURL`
 - Astro image import: the same object, without a size
   - size cannot be read, like pointer of Git LFS: without it, note names file
+- Monaco's editor worker: bundled with what it imports
 - `next/font`, also from packages like `geist`: `className`, `variable`, `style`
   - local: project's files loaded
   - Google: family `__Name` then `fallback` | generic family; note names fonts
