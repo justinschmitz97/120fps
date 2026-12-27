@@ -116,6 +116,12 @@ export class Field {
   label = input.required<string>({ alias: "heading" });`,
         },
       ),
+      "src/app/Defaults.ts": sees(`[!!this.link(), !!this.hint(), this.done()(), this.left()]`, [true, true, 7, 3], {
+        members: `link = input<string | undefined>(undefined);
+  hint = input("");
+  done = input(() => 7);
+  left = input(3);`,
+      }),
       "src/app/Decorated.ts": sees(`[typeof this.user.name, this.rows.length > 1, this.size]`, ["string", true, "m"], {
         members: `@Input({ required: true }) user!: { name: string };
   @Input() rows: string[] = [];

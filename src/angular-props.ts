@@ -115,7 +115,9 @@ export function inputsAsProps(file: string, source: string, { name, node, templa
   const bound = inputs.map(({ alias, name, fallback }) => {
     const key = /^\w+$/.test(alias) ? alias : JSON.stringify(alias);
     const local = key === name ? name : `${key}: ${name.replace(/\W/g, "_")}`;
-    return fallback === undefined ? local : `${local} = (${fallback}) as any`;
+    // An arrow function takes no `as` behind it.
+    const value = fallback?.includes("=>") ? `(${fallback})` : fallback;
+    return value === undefined ? local : `${local} = ${value} as any`;
   });
   const types = inputs.map(({ alias, name: input, isRequired, isSignal }) => {
     const type = `${name}${parameters}["${input}"]`;
