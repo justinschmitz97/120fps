@@ -89,29 +89,58 @@ function membersOf(node: ts.ClassDeclaration, file: string): ts.ClassElement[] {
   return [...node.members, ...inherited];
 }
 
+const itemsOf = (list?: ts.Expression): ts.Expression[] =>
+  list && ts.isArrayLiteralExpression(list) ? [...list.elements] : [];
+
+/** `inputs: ["size", "tone: color", { name: "size", alias: "width" }]` */
+const listedIn = (options?: ts.Expression) =>
+  itemsOf(field(options, "inputs")).map((one) => {
+    const [name = "", alias = name] = (textOf(one) ?? "").split(":").map((part) => part.trim());
+    return {
+      name: textOf(field(one, "name")) ?? name,
+      alias: textOf(field(one, "alias")) ?? textOf(field(one, "name")) ?? alias,
+    };
+  });
+
 /** Its inputs as the props of a function, whose body says what the class and the template do with them. */
 export function inputsAsProps(file: string, source: string, { name, node, template }: AngularComponent): string {
-  const parameters = node.typeParameters ? `<${node.typeParameters.map(() => "any").join()}>` : "";
+  const component = `${name}${node.typeParameters ? `<${node.typeParameters.map(() => "any").join()}>` : ""}`;
   const members = membersOf(node, file);
-  const inputs = members.flatMap((member) => {
+  const options = decoratorOf(node, "Component")?.arguments[0];
+  const listed = new Map(listedIn(options).map((one) => [one.name, one]));
+  const own = members.flatMap((member) => {
     const name = textOf(member.name) ?? member.name?.getText();
     if (!name || !ts.canHaveDecorators(member)) return [];
     const decorator = decoratorOf(member, "Input");
     const value = ts.isPropertyDeclaration(member) ? member.initializer : undefined;
     const [, kind, required] =
       /^(input|model)\b(\.required)?/.exec(value && ts.isCallExpression(value) ? value.getText() : "") ?? [];
-    if (!decorator && !kind) return [];
+    const known = listed.get(name);
+    if (!decorator && !kind && !known) return [];
     const call = kind ? (value as ts.CallExpression) : decorator;
     const options = call?.arguments[kind && !required ? 1 : 0];
-    const alias = textOf(field(options, "alias")) ?? (kind ? undefined : textOf(options)) ?? name;
+    const alias = known?.alias ?? textOf(field(options, "alias")) ?? (kind ? undefined : textOf(options)) ?? name;
     const fallback = kind ? (required ? undefined : call?.arguments[0]) : value;
     // `@Input() user!: User` is what everybody writes for one that has to be there.
     const isRequired = kind
       ? !!required
       : field(options, "required")?.getText() === "true" ||
         (ts.isPropertyDeclaration(member) && !!member.exclamationToken);
-    return [{ name, alias, fallback: fallback?.getText(), isRequired, isSignal: !!kind }];
+    const type = `${component}["${name}"]`;
+    return [{ name, alias, fallback: fallback?.getText(), isRequired, type: kind ? `__fps.In<${type}>` : type }];
   });
+  // What it passes on to the directives on its own element.
+  const passedOn = itemsOf(field(options, "hostDirectives")).flatMap((one) => {
+    const type = (name: string) => `__fps.In<${field(one, "directive")?.getText()}["${name}"]>`;
+    return listedIn(one).map(({ name, alias }) => ({
+      name: alias,
+      alias,
+      fallback: undefined,
+      isRequired: true,
+      type: type(name),
+    }));
+  });
+  const inputs = [...own, ...passedOn];
   const slot = /<ng-content\s*\/?>/.test(template.text);
   const bound = inputs.map(({ alias, name, fallback }) => {
     const key = /^\w+$/.test(alias) ? alias : JSON.stringify(alias);
@@ -120,10 +149,9 @@ export function inputsAsProps(file: string, source: string, { name, node, templa
     const value = fallback?.includes("=>") ? `(${fallback})` : fallback;
     return value === undefined ? local : `${local} = ${value} as any`;
   });
-  const types = inputs.map(({ alias, name: input, isRequired, isSignal }) => {
-    const type = `${name}${parameters}["${input}"]`;
-    return `${JSON.stringify(alias)}${isRequired ? "" : "?"}: ${isSignal ? `__fps.In<${type}>` : type};`;
-  });
+  const types = inputs.map(
+    ({ alias, isRequired, type }) => `${JSON.stringify(alias)}${isRequired ? "" : "?"}: ${type};`,
+  );
   const names = inputs.map(({ name }) => name).join("|");
   const body = `${members.map((one) => one.getText()).join("\n")}\n${template.text}`
     .replaceAll("*/", "* /")

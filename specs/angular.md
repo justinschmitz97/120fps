@@ -16,12 +16,16 @@
 - packages: Angular's linker, result kept on disk
 - `angular.json` | Nx `project.json`: configuration `production`, whatever its
   `defaultConfiguration` says
-  - entry: `browser` | `main`
+  - entry: `browser` | `main`; missing file: as without setting
+  - `{projectRoot}`, `{workspaceRoot}` of Nx replaced
   - `fileReplacements`, `styles`, `polyfills`, `stylePreprocessorOptions`,
     `inlineStyleLanguage`, `tsConfig`
   - component of another framework in the workspace: none of these
   - `assets`: served at their addresses
   - library: app that imports it, also through other libraries; none: first one
+- `--vs`: templates, stylesheets from `includePaths`, children of the version
+  before, also renamed or deleted ones; its results are not kept when one of its
+  stylesheets or templates changed
 - Sass from packages: also files that `exports` does not name
 - helpers of decorators: in each file, whatever `noEmitHelpers` says
 - `async` and object spread lowered with project's esbuild; `async` only with
@@ -34,13 +38,14 @@
 - exported class with `@Component`: name of file, else first one
 - inputs: `@Input`, `input()`, `input.required()`, `model()`, with alias, also
   those of a class it extends in the project
+  - named in `inputs: […]` of the decorator, passed on by `hostDirectives`
   - `Observable`, `Subject`, `BehaviorSubject`, `FormControl`, `FormGroup`:
     real ones
   - `TemplateRef`, `ViewContainerRef`: `null`
   - default `<ng-content>`: text
 - component of a module: its module, nearest first in the workspace, is loaded
   for what the template uses
-  - `--vs`: version before with its own module
+  - `--vs`: version before with its own module, also a deleted one
 - sidecar `Card.120fps.ts`: inputs, or component around it
 
 ## measuring
@@ -64,7 +69,7 @@
 - `…Ref`, `…ActiveModal`, `…ActiveOffcanvas` of a package: stand-in; token of a
   package: made up; note names both
 - setup file: `providers`, `setup()`
-- else `error` with line for the setup file
+- else `error` with line for the setup file; token that is a text: in quotes
 
 ## findings
 

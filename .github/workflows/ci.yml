@@ -47,6 +47,7 @@ jobs:
           - preact-vite
           - webpack-react
           - angular
+          - angular-17
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

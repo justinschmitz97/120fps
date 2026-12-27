@@ -7,6 +7,14 @@ import { at, type Files, installed, manifest, measure, OUTSIDE, reportsOf, run, 
 
 const MISSING = { "pnpm-lock.yaml": "", ...react({ "@acme/listed": "*" }) };
 
+/** In the folder of pnpm, where the project does not find it, with an entry that is no `index.js`. */
+const hidden = (name: string, type: string, code: string): Files =>
+  at(`node_modules/.pnpm/node_modules/${name}`, {
+    "package.json": `{ "types": "./index.d.ts", "exports": { ".": { "default": "./dist/main.mjs" } } }`,
+    "index.d.ts": `export declare class ${type} { last: T; from: string }`,
+    "dist/main.mjs": code,
+  });
+
 /** Projects that only a repository with links shows. */
 function linkedRepository(): string {
   const root = tempDir({});
@@ -715,6 +723,28 @@ export const compile = async (css, { base, customCssResolver }) => {
       ],
       noCompiler: [
         { ...COMPILER, ...isCompiled(false), "babel.config.js": "module.exports = { presets: [] };" },
+        "pass",
+      ],
+    },
+    "values of a library that pnpm hides, because only another package lists it": {
+      hiddenLibrary: [
+        {
+          ...react(),
+          ...installed("feeds", "", { types: "index.d.ts" }),
+          "node_modules/feeds/index.d.ts": `import type { Observable } from "../.pnpm/node_modules/rxjs/index";
+import type { FormControl } from "../.pnpm/node_modules/@angular/forms/index";
+export interface Feed { entries: Observable<string>; search: FormControl<string> }
+`,
+          ...hidden("rxjs", "Observable<T>", "export const of = (last) => ({ last, from: 'rxjs' });"),
+          ...hidden("@angular/forms", "FormControl<T>", "export class FormControl { from = 'forms' }"),
+          "src/Card.tsx": `import type { Feed } from "feeds";
+export default function Card({ feed }: { feed: Feed }) {
+  const from = [feed.entries.from, feed.search.from].join();
+  if (from !== "rxjs,forms") throw new Error(from);
+  return <p>Feed</p>;
+}
+`,
+        },
         "pass",
       ],
     },

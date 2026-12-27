@@ -102,6 +102,12 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     const needs = new Set<string>();
     host.jsDocParsingMode = ts.JSDocParsingMode?.ParseForTypeErrors;
     host.readFile = read;
+    host.fileExists = (name: string) => {
+      const old = overlay?.get(path.normalize(name));
+      return old === undefined ? ts.sys.fileExists(name) : old !== null;
+    };
+    // A folder of the old version may be gone.
+    if (overlay) host.directoryExists = undefined;
     host.resourceNameToFileName = (name: string, from: string) => {
       const file = path.resolve(path.dirname(from), name);
       return read(file) === undefined ? null : file;
@@ -169,7 +175,9 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       moduleType: "js",
       needs: [...single.needs].map((one) => [one, hashOf(read(one) ?? "")]),
     };
-    if (!isWhole) emitted.set(key, result);
+    // A tool that reads the disk past `read` would keep the new stylesheet as the old one.
+    const isMixed = overlay && [...single.needs].some((one) => overlay.get(one) !== undefined);
+    if (!isWhole && !isMixed) emitted.set(key, result);
     return result;
   }
 
@@ -223,8 +231,8 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       },
       css: {
         preprocessorOptions: {
-          scss: { loadPaths: loadPathsOf(app), importers: [{ findFileUrl: inPackage(project.root) }] },
-          sass: { loadPaths: loadPathsOf(app), importers: [{ findFileUrl: inPackage(project.root) }] },
+          scss: { importers: [sheetsIn(loadPathsOf(app), read), { findFileUrl: inPackage(project.root) }] },
+          sass: { importers: [sheetsIn(loadPathsOf(app), read), { findFileUrl: inPackage(project.root) }] },
           less: { paths: loadPathsOf(app) },
         },
       },
@@ -275,6 +283,32 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     },
   };
   return esbuild ? [compiling, lowering] : [compiling];
+}
+
+/** Finds what Sass imports by a name in these folders. Given only the folders, it reads the disk itself, also for the old version. */
+function sheetsIn(folders: string[], read: (file: string) => string | undefined) {
+  const filesOf = (place: string) => {
+    const { dir, base } = path.parse(place);
+    // In the order of Sass: what it built itself, a `tone.css` beside `_tone.scss`, comes last.
+    const named = (names: string[]) =>
+      ["", ".scss", ".sass", ".css"].flatMap((ending) => names.map((name) => path.join(dir, name + ending)));
+    return [...named([base, `_${base}`]), ...named([`${base}/_index`, `${base}/index`])];
+  };
+  return {
+    canonicalize(url: string) {
+      const places = url.startsWith("file:") ? [fileURLToPath(url)] : folders.map((folder) => path.join(folder, url));
+      const found = places.flatMap(filesOf).find((file) => /\.(s[ac]ss|css)$/.test(file) && read(file) !== undefined);
+      return found ? pathToFileURL(found) : null;
+    },
+    load(url: URL) {
+      const syntax: "indented" | "css" | "scss" = /\.sass$/.test(url.pathname)
+        ? "indented"
+        : /\.css$/.test(url.pathname)
+          ? "css"
+          : "scss";
+      return { contents: read(fileURLToPath(url)) ?? "", syntax };
+    },
+  };
 }
 
 const loadPathsOf = (app?: AngularApp): string[] =>

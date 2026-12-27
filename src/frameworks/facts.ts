@@ -17,7 +17,7 @@ export const REACT = { core: /^(react|react-dom|scheduler)$/ } satisfies Facts;
 export const VUE = { ending: "vue", entries: ["{,app/}app.vue"], core: /^(vue|@vue(\/.*)?)$/ } satisfies Facts;
 
 export const ANGULAR = {
-  marks: /@Component\(/,
+  marks: /@angular\/core[^]*@Component\(/,
   core: /^(@angular\/(animations|common|compiler|core|forms|platform-browser(-dynamic)?|router)|zone\.js)$/,
 } satisfies Facts;
 

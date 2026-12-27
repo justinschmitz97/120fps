@@ -56,11 +56,11 @@ export async function start(harness: AngularHarness): Promise<void> {
   const handleError = (error: unknown) => window.dispatchEvent(new ErrorEvent("error", { error }));
   providers.push(...(setup?.providers ?? []), { provide: core.ErrorHandler, useValue: { handleError } });
   // Requests stay open here, and an app that waits for one would never start.
-  const goOn = () => {
-    const status = core.inject(core.ApplicationInitStatus);
+  const goOn = (injector: Any) => () => {
+    const status = injector.get(core.ApplicationInitStatus);
     setTimeout(() => status.resolve(Object.assign(status, { done: true })), STARTED_AFTER_MS);
   };
-  providers.push({ provide: core.APP_INITIALIZER, multi: true, useValue: goOn });
+  providers.push({ provide: core.APP_INITIALIZER, multi: true, useFactory: goOn, deps: [core.Injector] });
   const app = await harness.browser.createApplication({ providers });
   for (const use of late) use(app);
   const zone = app.injector.get(core.NgZone);
@@ -85,7 +85,9 @@ export async function start(harness: AngularHarness): Promise<void> {
         children && selector === "*" ? [(children as Node).cloneNode(true)] : [],
       );
       const ref = core.createComponent(view, { environmentInjector: app.injector, projectableNodes: content });
-      const known = Object.entries(props).filter(([name]) => inputs.some((one: Any) => one.templateName === name));
+      const passedOn = (view.ɵcmp.hostDirectives ?? []).flatMap((one: Any) => Object.values(one.inputs ?? {}));
+      const names = [...inputs.map((one: Any) => one.templateName), ...passedOn];
+      const known = Object.entries(props).filter(([name]) => names.includes(name));
       for (const [name, value] of known) {
         ref.setInput(name, value);
         // The parent holds the state of `[(value)]`.

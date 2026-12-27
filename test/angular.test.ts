@@ -93,6 +93,12 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "angular")("Angular", ()
       {
         "node_modules/topics/package.json": `{ "name": "topics", "types": "index.d.ts" }`,
         "node_modules/topics/index.d.ts": "export interface Subject { title: string }\n",
+        "src/app/tone.ts": `import { Directive, input } from "@angular/core";
+@Directive({ selector: "[appTone]" })
+export class Tone {
+  color = input.required<string>();
+}
+`,
         "src/app/field.ts": `import { Directive, input, Input } from "@angular/core";
 @Directive()
 export class Field {
@@ -114,6 +120,15 @@ export class Field {
   size = input<"s" | "m">("m");
   open = model(false);
   label = input.required<string>({ alias: "heading" });`,
+        },
+      ),
+      "src/app/Listed.ts": sees(
+        `[typeof this.title, typeof this.size, typeof this.tone.color()]`,
+        ["string", "number", "string"],
+        {
+          imports: `import { Tone } from "./tone";`,
+          options: `inputs: ["title", "size: width"], hostDirectives: [{ directive: Tone, inputs: ["color: shade"] }],`,
+          members: `title!: string;\n  size!: number;\n  tone = inject(Tone);`,
         },
       ),
       "src/app/Defaults.ts": sees(`[!!this.link(), !!this.hint(), this.done()(), this.left()]`, [true, true, 7, 3], {
@@ -189,7 +204,7 @@ export const orders: Routes = [{ path: "orders/:id", component: Card }];
   it("starts from the file that angular.json names, with its production settings", { timeout: 300_000 }, async () => {
     const config = JSON.parse(readFileSync(path.join(PROJECT, "angular.json"), "utf8"));
     const { build } = config.projects.shop.architect;
-    build.options.browser = "src/main.browser.ts";
+    build.options.browser = "{projectRoot}/src/main.browser.ts";
     build.defaultConfiguration = "";
     build.options.assets = ["src/assets", { glob: "**/*", input: "pictures", output: "/img/" }];
     const root = project({
@@ -233,14 +248,17 @@ bootstrapApplication(App, { providers: [{ provide: "shop", useValue: "corner" }]
       ),
       "tsconfig.json": "{}",
       "src/styles.scss": "",
+      "libs/docs.ts": `export const example = "@Component({ selector: 'x-card' })";\n`,
       "libs/Card.tsx": `export default function Card() {
   if ("Zone" in globalThis) throw new Error("patched");
   return <p>Card</p>;
 }
 `,
     });
-    const { reports } = await measure(root, "libs/Card.tsx", ...PATIENT);
-    expect(reports.map(({ verdict, error }) => [verdict, error])).toEqual([["pass", null]]);
+    const { reports } = await measure(root, "libs", ...PATIENT);
+    expect(reports.map(({ file, verdict, error }) => [file, verdict, error])).toEqual([
+      ["libs/Card.tsx", "pass", null],
+    ]);
   });
 
   it("measures a component of a module, and what changes after a wait with Zone.js", { timeout: 300_000 }, async () => {
@@ -480,7 +498,9 @@ export class Old {}
     };
     const says = (name: string) => found[name]!.findings.map(({ title, fix }) => `${title} → ${fix}`).join("\n");
     expect(causes(found["Setup"]!), output).toContain(`hot-function ${placeOf("Setup", "performance.now()")}`);
-    expect(says("Setup")).toMatch(/The constructor of Card is slow → It runs before the component shows/);
+    expect(says("Setup")).toMatch(
+      /The constructor of Card is slow(, mostly in now)? → It runs before the component shows/,
+    );
     expect(causes(found["Computed"]!), output).toContain(`hot-function ${placeOf("Computed", "performance.now()")}`);
     expect(causes(found["Handler"]!), output).toContain(`hot-function ${placeOf("Handler", "performance.now()")}`);
     expect(causes(found["Called"]!), output).toContain(`hot-function ${placeOf("Called", "performance.now()")}`);
@@ -520,6 +540,7 @@ export class Old {}
         imports: `export const API_URL = new core.InjectionToken<string>("address of the api");`,
         members: "url = inject(API_URL);",
       }),
+      "src/app/Text.ts": card({ members: `url = inject("BASE_URL" as never);` }),
       "src/app/Broken.html": "<ul>\n  <li>{{ name }}</b></li>\n</ul>\n",
       "src/app/Broken.ts": `import { Component } from "@angular/core";\n@Component({ selector: "app-b", templateUrl: "./Broken.html" })\nexport class Broken { name = 1 }\n`,
       "src/app/Parent.ts": card({
@@ -536,6 +557,9 @@ export class Old {}
     const errors = Object.fromEntries(reports.map(({ file, error }) => [path.basename(file, ".ts"), error]));
     expect(errors["Token"], output).toMatchObject({
       fix: expect.stringMatching(/provide: API_URL, useValue/),
+    });
+    expect(errors["Text"], output).toMatchObject({
+      fix: expect.stringMatching(/provide: "BASE_URL", useValue/),
     });
     expect(errors["Broken"], output).toMatchObject({ at: { file: "src/app/Broken.html", line: 2 } });
     expect(errors["Parent"], output).toMatchObject({ at: { file: "src/app/Broken.html", line: 2 } });
@@ -645,4 +669,81 @@ export class Old {}
     ).toEqual(["number", "number"]);
     expect(reports[0]!.notes.join(), output).not.toMatch(/old version|before/i);
   });
+
+  it(
+    "compares with the children and stylesheets of before, also when they are gone by now",
+    { timeout: 300_000 },
+    async () => {
+      const parent = (
+        uses: string,
+        from: string,
+        template: string,
+        options = "",
+      ) => `import { Component, ElementRef, inject } from "@angular/core";
+${uses && `import { Row } from "${from}";`}
+@Component({ selector: "app-parent", ${options} template: \`${template}\` })
+export class Parent {
+  host = inject(ElementRef);
+  ngAfterViewInit() {
+    setTimeout(() => {
+      if (!this.host.nativeElement.querySelector("i")) throw new Error("no row");
+    });
+  }
+}
+`;
+      const row = card({ template: "<i>1</i>" }).replace("class Card", "class Row");
+      const toned = (color: string) =>
+        sees(`getComputedStyle(this.host.nativeElement).color`, color, {
+          options: `styles: \`@use "tone"; :host { color: tone.$tone; }\`,`,
+          members: "host = inject(core.ElementRef);",
+        });
+      const late = (from: string) =>
+        card({
+          imports: `import { Row } from "${from}";`,
+          uses: "Row",
+          template: "<p>Late</p>@defer (on immediate) {<app-card />}",
+        });
+      const before = {
+        "src/styles/_tone.scss": "$tone: rgb(1, 1, 1);\n",
+        "src/styles/tone.css": "p { color: red }\n",
+        "src/app/Toned.ts": toned("rgb(1, 1, 1)"),
+        "src/app/Moved.ts": parent("Row", "./row", "<app-card />", "standalone: false,").replace(
+          /import . Row .*\n/,
+          "",
+        ),
+        "src/app/moved.module.ts": `import { NgModule } from "@angular/core";
+import { Moved } from "./Moved";
+import { Row } from "./row";
+@NgModule({ imports: [Row], declarations: [Moved] })
+export class MovedModule {}
+`,
+        "src/app/Late.ts": late("./kid"),
+        "src/app/kid.ts": row,
+      };
+      before["src/app/Moved.ts"] = before["src/app/Moved.ts"].replace("class Parent", "class Moved");
+      const root = project({ ".gitignore": "node_modules\n", "src/app/row.ts": row, ...before });
+      commitAll(root);
+      rmSync(path.join(root, "src/app/moved.module.ts"));
+      rmSync(path.join(root, "src/app/kid.ts"));
+      write(root, {
+        "src/styles/_tone.scss": "$tone: rgb(2, 2, 2);\n",
+        "src/app/Toned.ts": toned("rgb(2, 2, 2)"),
+        "src/app/Moved.ts": parent("Row", "./row", "<app-card />", "imports: [Row],").replace(
+          "class Parent",
+          "class Moved",
+        ),
+        "src/app/Late.ts": late("./child"),
+        "src/app/child.ts": row,
+      });
+      const names = ["src/app/Toned.ts", "src/app/Moved.ts", "src/app/Late.ts"];
+      const { reports, output } = await measure(root, ...names, "--vs", "HEAD");
+      for (const { file, verdict, metrics, notes } of reports) {
+        expect([file, verdict, typeof metrics[0]?.before], output).toEqual([file, "pass", "number"]);
+        expect(notes.join(), output).not.toMatch(/old version|before|Syntax/i);
+      }
+      // What the old version was built from is not kept for the new one.
+      write(root, before);
+      await passAll(root, { "src/app/Toned.ts": before["src/app/Toned.ts"] });
+    },
+  );
 });

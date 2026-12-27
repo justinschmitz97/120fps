@@ -173,11 +173,14 @@ function router({ file, project }: BundleInput, name: string): Provider {
 
 /** A component without `imports` of its own gets what its template uses from the module that declares it, most often in a folder around it. */
 function declaring(input: BundleInput, { name, node }: AngularComponent): Provider[] {
-  const { file, project } = input;
+  const { file, project, overlay } = input;
   if (/\bstandalone\s*:\s*true|\bimports\s*:/.test(node.getText())) return [];
   const around = foldersUpTo(project.workspace, path.dirname(file)).flatMap((folder) => filesIn(folder, "*.ts"));
   const read = readIn(input);
-  const module = moduleOf(name, around, read) ?? moduleOf(name, sourceFiles("**/*.ts", project.workspace), read);
+  // Also one that is gone by now.
+  const old = overlay?.changed.filter((one) => one.endsWith(".ts")) ?? [];
+  const module =
+    moduleOf(name, [...old, ...around], read) ?? moduleOf(name, sourceFiles("**/*.ts", project.workspace), read);
   return module && path.resolve(module) !== path.resolve(file)
     ? [silent(`import ${JSON.stringify(posix(module))};`, "() => {}")]
     : [];

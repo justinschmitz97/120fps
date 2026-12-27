@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
 import { field } from "./angular-props.js";
-import { captured, contentOf, nearest, posix, sourceFiles } from "./files.js";
+import { captured, contentOf, firstExisting, isFile, nearest, posix, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project } from "./types.js";
@@ -30,8 +30,12 @@ export function angularApp(folder: string, workspace: string): AngularApp | unde
   const apps = projects.flatMap(
     ([root, { projectType, architect, targets, sourceRoot = path.join(path.relative(base, root), "src") }]) => {
       const { options, configurations } = (architect ?? targets)?.build ?? {};
-      const isApp = projectType === "application" && options?.tsConfig;
-      return isApp ? [{ base, folder: root, sourceRoot, options: { ...options, ...configurations?.production } }] : [];
+      if (projectType !== "application" || !options?.tsConfig) return [];
+      // As Nx writes it.
+      const text = JSON.stringify({ ...options, ...configurations?.production })
+        .replaceAll("{projectRoot}", posix(path.relative(base, root)) || ".")
+        .replaceAll("{workspaceRoot}/", "");
+      return [{ base, folder: root, sourceRoot, options: JSON.parse(text) }];
     },
   );
   const folders = projects.map(([root]) => root).sort((a, b) => b.length - a.length);
@@ -166,7 +170,10 @@ export function missingIn(message: string, { file: measured, project }: BundleIn
     }
   }
   // A token may be described in words, which are no code.
-  if (/^\w+$/.test(token || name)) return { key: token || name };
+  if (!/^\w+$/.test(token || name)) return;
+  // `inject("BASE_URL")`
+  const isText = new RegExp(`["'\`]${name}["'\`]`).test(readFileSync(measured, "utf8"));
+  return { key: !token && isText ? `"${name}"` : token || name };
 }
 
 /** The addresses that the app's routes give a component, and every parameter that any of them has. */
@@ -200,6 +207,5 @@ export const appOf = ({ appRoot, workspace }: Project) => angularApp(appRoot, wo
 /** What `main.ts` is called here. */
 export const entryOf = (project: Project): string | undefined => {
   const { base = "", options } = appOf(project) ?? {};
-  const name = options?.browser ?? options?.main;
-  return name && path.join(base, name);
+  return firstExisting(base, [options?.browser ?? options?.main ?? []].flat(), isFile);
 };

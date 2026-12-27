@@ -193,8 +193,9 @@ export class ValueWriter {
     if (/^(ReadonlySet|Set|Iterable)$/.test(text)) return `new Set(${this.list(within, () => entry(first, "id"))})`;
     if (/^(ReactElement|Element|VNode|ReactPortal)$/.test(text) && type.getProperty("props")) return TEXT_ELEMENT;
     if (/^(RefObject|MutableRefObject)$/.test(text)) return "{ current: null }";
-    const [from, make] = CLASSES[text] ?? [];
-    if (from && make && type.symbol.declarations?.some((one) => packageOf(one.getSourceFile().fileName) === from))
+    const [from = "", make] = CLASSES[type.symbol?.name ?? ""] ?? [];
+    const isDeclaredIn = (one: ts.Declaration) => packageOf(one.getSourceFile().fileName) === from;
+    if (make && type.symbol.declarations?.some(isDeclaredIn) && packageDirectory(from, this.directory))
       return make(`lib("${from}")`, (first && next(first)) ?? "undefined");
     return this.libraryObject(type);
   }

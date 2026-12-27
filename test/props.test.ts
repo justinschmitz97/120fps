@@ -87,6 +87,16 @@ describe("--init writes props that make the component show something", () => {
       `interface Snippet { id: string; code: string }\n${component("{ snippet: Snippet }")}`,
       { snippet: { id: "id-0", code: text } },
     ],
+    Streams: [
+      "an object of the project that only shares the name of a class of RxJS",
+      `type Observable = { id: string } & { code: string }\n${component("{ stream: Observable }")}`,
+      { stream: { id: "id-0", code: text } },
+    ],
+    Feeds: [
+      "an object in place of a class of RxJS that only another package can load",
+      `import type { Feed } from "feeds";\n${component("{ feed: Feed }")}`,
+      { feed: { id: "id-0", entries: expect.any(Object) } },
+    ],
     Shared: [
       "values to types that a file with markup exports",
       `import type { RowProps } from "./Row.vue";\n${component("RowProps")}`,
@@ -152,6 +162,11 @@ function Home(props: { title: string }) { return null; }`;
       ...Object.fromEntries(files),
       ...installed("chart", "", { types: "index.d.ts" }),
       "node_modules/chart/index.d.ts": chart,
+      ...installed("feeds", "", { types: "index.d.ts" }),
+      "node_modules/feeds/index.d.ts": `import type { Observable } from "rxjs";\nexport interface Feed { id: string; entries: Observable<string> }\n`,
+      ...installed("feeds/node_modules/rxjs", "", { types: "index.d.ts" }),
+      "node_modules/feeds/node_modules/rxjs/index.d.ts":
+        "export declare class Observable<T> { last: T; subscribe(next: (value: T) => void): void }\n",
       "Elements.tsx": `import type { ComponentType, ReactNode } from "react";\n${component(
         "{ trigger: JSX.Element; other: React.ReactElement; children: ReactNode; icon: ComponentType<{ className?: string }> }",
       )}`,
