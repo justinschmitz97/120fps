@@ -85,9 +85,9 @@ export class Loader {
     // Whoever writes a setup file, a story or a scene of their own decides what is there.
     if (input.data || input.setup || input.sidecar || input.stories) return;
     const { report } = this;
-    const { notes } = report;
+    const first = { ...report };
     // What it asked for without an answer is what it now gets.
-    report.notes = notes.filter((note) => !gaps.includes(note));
+    report.notes = first.notes.filter((note) => !gaps.includes(note));
     try {
       const data = madeUpData(input, network.requests);
       const mounted = data.length ? await this.load({ ...input, data }) : undefined;
@@ -97,7 +97,7 @@ export class Loader {
       // However it fails, the first try has said what the component does by itself.
       device.failure = undefined;
     }
-    report.notes = notes;
+    Object.assign(report, first);
   }
 
   /** The first scene is the typical one; a clearly slower one is where the problem is, a much larger one what matters. */
