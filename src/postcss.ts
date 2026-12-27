@@ -94,7 +94,8 @@ export function tailwindPlugin(
   const find = (name: string) => packageDirectory(name, root) ?? packageDirectory(name, app);
   const tailwind = find("tailwindcss");
   if (!tailwind || Number.parseInt(readPackage(tailwind).version) < 4) return;
-  const host = find("@tailwindcss/postcss") ?? find("@tailwindcss/vite") ?? root;
+  const hosts = ["postcss", "vite", "turbopack", "webpack"].map((name) => find(`@tailwindcss/${name}`));
+  const host = hosts.find(Boolean) ?? root;
   return {
     name: "120fps:tailwind",
     enforce: "pre",

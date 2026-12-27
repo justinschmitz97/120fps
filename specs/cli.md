@@ -167,7 +167,7 @@
   `packageManager`, if 120fps is installed there
 - browser files go to `TEMP/120f<pid>-…`; removed at end, after a hard kill
   by the next run
-- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied at 2,000 files
+- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied at 10,000 files, about 90 MB
 - `TEMP/120fps-kept`: results for the next run; over the limit the oldest go
   - `old-builds`, 20 MB: see comparing
   - `react-compiler`, 10 MB: one per file content, path, options and versions of

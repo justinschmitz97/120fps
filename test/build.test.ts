@@ -24,7 +24,10 @@ export default (phase, { defaultConfig }) => ({
   env: { FROM_CONFIG: phase + " " + process.env.ONLY_IN_DOTENV },
   basePath: "/docs",
   compiler: { define: { DEFINED: "by the compiler" } },
-  turbopack: { resolveAlias: { "turbo-alias": "./src/turbo.js" } },
+  turbopack: {
+    resolveAlias: { "turbo-alias": "./src/turbo.js" },
+    rules: { "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" } },
+  },
   webpack(config) {
     new webpack.Compiler().run();
     config.resolve.alias["webpack-alias"] = "./src/webpack.js";

@@ -33,7 +33,7 @@ export function useScratch(): string {
   // Each run adds the project's config, which Vite gives another name every time.
   const cache = path.join(temp, "120fps-compile-cache");
   for (const version of existsSync(cache) ? readdirSync(cache) : [])
-    if (readdirSync(path.join(cache, version)).length > 2000) remove(path.join(cache, version));
+    if (readdirSync(path.join(cache, version)).length > 10_000) remove(path.join(cache, version));
   const own = mkdtempSync(path.join(temp, `120f${process.pid}-`));
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = own;
   return own;

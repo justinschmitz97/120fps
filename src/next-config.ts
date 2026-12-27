@@ -32,7 +32,7 @@ export const moduleAliases = (folders: string[] = [], root: string): Alias[] =>
   });
 
 const DONE_BY_VITE =
-  /^((builtin:)?((next-.*|babel|ts|swc|esbuild|css|style|sass|less|postcss|file|url|vue|lightningcss|thread|cache|source-map)-loader)|next|mini-css-extract-plugin|@rspack\/core|@(svgr|tailwindcss)\/webpack)$/;
+  /^((builtin:)?((next-.*|babel|ts|swc|esbuild|css|style|sass|less|postcss|file|url|vue|lightningcss|thread|cache|source-map)-loader)|next|mini-css-extract-plugin|@rspack\/core|@svgr\/webpack|@tailwindcss\/(webpack|turbopack))$/;
 
 /** The loaders that rules of webpack, Rspack or Turbopack name, as package or as file of the project. */
 export function otherLoaders(rules: unknown, root: string): string[] {
