@@ -34,22 +34,28 @@ const steady = (text: string) =>
     .map((line) => line.trimEnd())
     .join("\n");
 
+/** One component got slower, one is broken, one is as before, and four files belong to none. */
+function changedProject(): string {
+  const root = tempDir({
+    ...react(),
+    "src/rows.ts": `export function sortRows() {\n  ${burn("1e6")}\n  return sum;\n}\n`,
+    "src/Table.tsx": table("oldWork"),
+    "src/Fine.tsx": "export default () => <p>Fine</p>;\n",
+  });
+  commitAll(root);
+  const busy = `<button onClick={() => { ${burn("1.4e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
+  write(root, {
+    "src/Table.tsx": table("newWork", busy),
+    "src/Fine.tsx": "export default () => <p>Still fine</p>;\n",
+    "src/Broken.tsx": "export default () => <p>{rows.a}</p>;\n",
+    ...Object.fromEntries(["a", "b", "c", "d"].map((name) => [`src/${name}.ts`, "export const one = 1;\n"])),
+  });
+  return root;
+}
+
 describe.concurrent("the report", { timeout: 600_000 }, () => {
   it("shows numbers, causes and what did not pass, next to those of the last commit", async ({ expect }) => {
-    const root = tempDir({
-      ...react(),
-      "src/rows.ts": `export function sortRows() {\n  ${burn("1e6")}\n  return sum;\n}\n`,
-      "src/Table.tsx": table("oldWork"),
-      "src/Fine.tsx": "export default () => <p>Fine</p>;\n",
-    });
-    commitAll(root);
-    const busy = `<button onClick={() => { ${burn("1.4e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
-    write(root, {
-      "src/Table.tsx": table("newWork", busy),
-      "src/Fine.tsx": "export default () => <p>Still fine</p>;\n",
-      "src/Broken.tsx": "export default () => <p>{rows.a}</p>;\n",
-      ...Object.fromEntries(["a", "b", "c", "d"].map((name) => [`src/${name}.ts`, "export const one = 1;\n"])),
-    });
+    const root = changedProject();
     const summary = path.join(root, "summary.md");
     const { code, stdout, output } = await run(root, [], { GITHUB_STEP_SUMMARY: summary });
     expect(steady(stdout), output).toMatchInlineSnapshot(`
@@ -108,6 +114,21 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
       "
     `);
     expect(code).toBe(1);
+  });
+
+  it("tells a coding agent only what fails, what limits the result, and where the rest is", async ({ expect }) => {
+    const root = changedProject();
+    const [all, one] = await Promise.all([run(root, [], { CI: "" }), run(root, ["src/Fine.tsx"], { CI: "" })]);
+    const [failed = "", ...lines] = all.stdout.split("\n").filter((line) => /^\S/.test(line));
+    expect(failed).toMatch(/^FAIL src\/Table\.tsx {2}.*\bmount [\d.]+ ms [\d.]+[×%] slower than before \([\d.]+ ms\)/);
+    expect(all.stdout).toMatch(/^ {2}line 5 {2}~[\d.]+ ms of /m);
+    expect(lines, all.output).toEqual([
+      'ERROR src/Broken.tsx  "rows is not defined"',
+      "3 components compared with the last commit: 1 fail, 1 error, 1 pass; 4 skipped",
+      expect.stringMatching(/^SKIP src\/a\.ts, src\/b\.ts, src\/c\.ts and 1 more {2}Changed, but no component/),
+      "All details: --json",
+    ]);
+    expect(one.stdout).toMatch(/^PASS src\/Fine\.tsx {2}mount [\d.]+ ms\nAll details: --json\n$/);
   });
 
   it("fits a narrow terminal: goes on below the start of a text and keeps places in one piece", async ({ expect }) => {

@@ -11,6 +11,9 @@ export function show(text: string): void {
   print(isTTY ? wrap(text, Math.max(40, columns)) : text);
 }
 
+/** Neither a person nor a build log: most likely a coding agent, which reads all of it when the run is over. */
+export const isForAgent = !process.stdout.isTTY && !process.env.CI;
+
 export const hasColor = () => styleText("bold", "", { stream: process.stdout }) !== "";
 
 /** The project's own config files and plugins print what they like, Sass for example its deprecations. */
@@ -23,7 +26,7 @@ export function silenceOthers(): void {
 
 let step = "";
 // Without a terminal, a long step is named again, so that the run does not look stuck.
-const beat = setInterval(() => step && toStderr(`${step}\n`), 4500).unref();
+const beat = setInterval(() => step && toStderr(`${step}\n`), isForAgent ? 20_000 : 4500).unref();
 
 /** `isNews`: worth a line of its own where lines cannot be replaced. */
 export function status(text: string, isNews = false): void {

@@ -111,6 +111,23 @@ export default function Example() {
         [["idle-work", "const turn"]],
         [["leak", "tasks.add"]],
       ],
+      Poll: [
+        `import { useEffect, useRef } from "react";
+export default function Example() {
+  const box = useRef(null);
+  useEffect(() => {
+    const look = () => {
+      const start = performance.now();
+      while (performance.now() - start < 60) box.current.title = start;
+    };
+    const id = setInterval(look, 120);
+    return () => clearInterval(id);
+  }, []);
+  return <p ref={box}>Poll</p>;
+}
+`,
+        [["idle-work", "setInterval(look"]],
+      ],
     }));
 
   it("names what stays behind or starts itself again", () =>

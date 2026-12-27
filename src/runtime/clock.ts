@@ -5,8 +5,17 @@ import { fps } from "./state.js";
 const timers = new Map<number, { at: number; run: () => void }>();
 /** Instead of waiting for them, the page's clock jumps ahead. A debounce looks at it to see whether its time is up. */
 let skipped = 0;
-const { setTimeout: startTimer, clearTimeout: stopTimer, setInterval: startInterval } = window;
+export const { setTimeout: startTimer, clearTimeout: stopTimer, setInterval: startInterval } = window;
 const now = performance.now.bind(performance);
+/** All that are due, whatever the page is doing. */
+const pending = new Set<unknown>();
+/** What draws or tells the time by itself. */
+const PLAYING = "video, audio, animate, animateMotion, animateTransform, set";
+/** Whether the page has something left to do without being touched. */
+export const isWaiting = () =>
+  pending.size > 0 ||
+  document.getAnimations().some(({ playState }) => playState === "running") ||
+  !!document.querySelector(PLAYING);
 performance.now = () => now() + skipped;
 // Of one clock with it, or rounding would leave a debounce a millisecond to wait for.
 Date.now = () => Math.round(performance.timeOrigin + performance.now());
@@ -14,14 +23,17 @@ Date.now = () => Math.round(performance.timeOrigin + performance.now());
 window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
   const run = () => {
     timers.delete(id);
+    pending.delete(id);
     callback(...rest);
   };
   const id = startTimer(run, delay);
+  pending.add(id);
   if (!fps.isLive && delay <= 500) timers.set(id, { at: performance.now() + delay, run });
   return id;
 }) as typeof setTimeout;
 window.setInterval = ((...args: Parameters<typeof setInterval>) => {
   const id = startInterval(...args);
+  pending.add(id);
   fps.handles?.set(id, `setInterval ${new Error().stack}`);
   return id;
 }) as typeof setInterval;
@@ -29,6 +41,7 @@ window.setInterval = ((...args: Parameters<typeof setInterval>) => {
 window.clearInterval = window.clearTimeout = (id) => {
   fps.handles?.delete(id);
   timers.delete(id as number);
+  pending.delete(id);
   stopTimer(id);
 };
 

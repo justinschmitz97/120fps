@@ -82,7 +82,8 @@ export class Loader {
     const onServer = forServer(attempt, !!scenes);
     if (onServer) throw onServer;
     const changes = this.nextAttempt(input, !!scenes, error, at);
-    if (changes) return this.load({ ...input, ...changes });
+    // Development mode has done its work once its message is known; a later one may need it again.
+    if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
     const withData = scenes && (await this.loadWithData(input, stage));
     if (withData) return withData;
     throw explainFailure(attempt, this.emptyInApp);

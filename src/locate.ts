@@ -2,13 +2,16 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { packageDirectory } from "./packages.js";
-import { elementsOf, functionNode, isItem, lineOf } from "./syntax.js";
+import { elementsOf, functionNode, isItem, lineOf, once } from "./syntax.js";
 import type { Bundle, Location } from "./types.js";
 
 type On = { bundle: Bundle };
 
 /** Functions carry their exact source, which places them in the output, with lines from zero, and so in the sources. */
-export function findCode({ bundle }: On, code: string, name?: string) {
+export const findCode = ({ bundle }: On, code: string, name?: string) =>
+  once(bundle, `code of ${name}: ${code}`, () => searchCode(bundle, code, name));
+
+function searchCode(bundle: Bundle, code: string, name?: string) {
   const scripts = [...bundle.assets].filter(([asset]) => asset.endsWith(".js"));
   const found = scripts.flatMap(([asset, text]) => {
     const parts = code ? text.toString().split(code).slice(0, -1) : [];

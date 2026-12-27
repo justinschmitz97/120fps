@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import type { Device } from "./browser.js";
 import { argument, COMMAND, relative } from "./command.js";
@@ -6,8 +6,9 @@ import { secretsAbove } from "./env.js";
 import { HELP, parseCommand } from "./options.js";
 import * as format from "./report.js";
 import { remove, useScratch } from "./scratch.js";
+import { ShortText } from "./short-report.js";
 import type { Selection, Target } from "./targets.js";
-import { hasColor, print, show, silenceOthers, status, toStderr, toStdout } from "./terminal.js";
+import { hasColor, isForAgent, print, show, silenceOthers, status, toStderr, toStdout } from "./terminal.js";
 import { UserError, type Budgets, type Report } from "./types.js";
 
 let device: Promise<Device> | undefined;
@@ -16,7 +17,8 @@ async function main(): Promise<number> {
   const { help, version, json, vs, init, budgets, positionals } = parseCommand();
   if (help) return print(HELP.replaceAll("npx 120fps", COMMAND));
   if (version) return print(format.VERSION);
-  // Loads the compiler, which the texts above should not wait for.
+  // Its start takes as long as loading the compiler, which the texts above should not wait for.
+  if (!init && positionals.some((name) => existsSync(name.replace(/#[\w$]+$/, "")))) await startBrowser(true);
   const { measureOne, selectTargets, whatElse } = await import("./targets.js");
   const selection = selectTargets(positionals, vs);
   const { targets, skipped, base } = selection;
@@ -28,14 +30,19 @@ async function main(): Promise<number> {
   if (init) return writeSidecars(targets);
 
   silenceOthers();
-  await startBrowser(targets.length > 0);
+  if (!device) await startBrowser(targets.length > 0);
+  const short = isForAgent && new ShortText(targets.length === 1);
   const reports = await measureAll(selection, budgets, (report) => {
-    if (!json) show(`${format.formatReport(report, hasColor())}\n`);
+    if (json) return;
+    const text = short ? short.add(report) : `${format.formatReport(report, hasColor())}\n`;
+    if (text) show(text);
   });
   if (json) print(format.toJson(reports, base));
   else {
-    if (reports.length > 1 || !positionals.length) show(format.formatSummary(reports, base, hasColor()));
-    show(targets.length ? format.environmentLine(reports) : measureOne());
+    if (reports.length > 1 || !positionals.length)
+      show(short ? short.summary(reports, base) : format.formatSummary(reports, base, hasColor()));
+    const details = short ? "All details: --json" : format.environmentLine(reports);
+    show(targets.length ? details : measureOne());
   }
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, format.formatMarkdown(reports, base));
@@ -66,7 +73,6 @@ async function writeSidecars(targets: Target[]): Promise<number> {
   return code;
 }
 
-/** While the compiler and the bundler still load. */
 async function startBrowser(isNeeded: boolean): Promise<void> {
   const browser = await import("./browser.js");
   const scratch = useScratch();

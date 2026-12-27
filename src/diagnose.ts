@@ -26,7 +26,9 @@ export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "
 export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const { name, cost: measured, fails, prepare, work } = subject;
   const needed = limitOf(subject) * strictness;
-  const profiled = await profile(stage, work, prepare, needed / (measured.total - measured.layout));
+  // Packages are only looked at in a metric that fails, and their share takes several rounds to be the same each time.
+  const limit = needed / (measured.total - measured.layout);
+  const profiled = await profile(stage, work, prepare, limit, fails ? undefined : 1);
   // Chrome does not count promise callbacks as script, and Vue renders in one.
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
   const cost = { ...measured, script };

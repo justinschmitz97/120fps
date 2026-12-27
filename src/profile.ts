@@ -44,6 +44,7 @@ export interface Profiled {
 
 export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
 export const REACTIVITY = "@vue/reactivity";
+const USUAL_ROUNDS = 3;
 const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
@@ -56,8 +57,14 @@ type CpuProfile = Awaited<ReturnType<typeof runProfiler>>;
 type Node = CpuProfile["nodes"][number];
 type Entry = Culprit & { time: number; calls: Map<string, number>; lines: Map<number, number> };
 
-/** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. `limit`: the share from which on a function counts. */
-export async function profile(stage: Stage, work: Step, prepare: Step = async () => {}, limit = 0): Promise<Profiled> {
+/** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. `limit`: the share from which on a function counts; after the `least` rounds others only follow when one comes near it. */
+export async function profile(
+  stage: Stage,
+  work: Step,
+  prepare: Step = async () => {},
+  limit = 0,
+  least = USUAL_ROUNDS,
+): Promise<Profiled> {
   const { cdp } = stage;
   const { factor } = stage.device;
   const seen = new Seen(stage.bundle, limit);
@@ -69,7 +76,8 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
     seen.add(await runProfiler(stage, () => work(stage)));
   }
   function patience() {
-    return rounds < 3 || seen.isUnclear ? 4 : Number(seen.hasSlow);
+    const isOpen = rounds < least || (rounds < USUAL_ROUNDS && seen.hasSlow(limit / 2));
+    return isOpen || seen.isUnclear ? 4 : Number(seen.hasSlow(limit));
   }
   await cdp.send("Profiler.disable");
   return seen.result((time) => (time / rounds / 1000) * factor);
@@ -101,11 +109,13 @@ class Seen {
   get isUnclear(): boolean {
     const limit = this.total * this.limit;
     const isClose = ({ time }: Entry) => Math.abs(time - limit) < 3 * Math.sqrt(limit * SAMPLE_MICROSECONDS);
-    return (this.limit > 0 && this.samples < FEW_SAMPLES) || [...this.hot.values()].some(isClose);
+    // Nine of a function at the limit are expected by then, so it cannot have been missed.
+    const enough = this.limit && Math.min(FEW_SAMPLES, 9 / this.limit);
+    return this.samples < enough || [...this.hot.values()].some(isClose);
   }
 
-  get hasSlow(): boolean {
-    return [...this.hot.values()].some(({ time }) => time >= this.total * this.limit);
+  hasSlow(limit: number): boolean {
+    return [...this.hot.values()].some(({ time }) => time >= this.total * limit);
   }
 
   add({ nodes, samples = [], timeDeltas = [] }: CpuProfile): void {
@@ -150,7 +160,9 @@ class Seen {
   }
 
   private locate = (url: string, line: number, column?: number) =>
-    URL.canParse(url) ? this.bundle.locate(new URL(url).pathname, line, column) : undefined;
+    once(this.bundle, `${url}:${line}:${column}`, () =>
+      URL.canParse(url) ? this.bundle.locate(new URL(url).pathname, line, column) : undefined,
+    );
 
   private frameOf({ callFrame: { functionName, url, lineNumber, columnNumber } }: Node): Frame {
     const place = URL.canParse(url) ? placeOf(new URL(url).pathname, lineNumber) : "";

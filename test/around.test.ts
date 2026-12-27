@@ -51,6 +51,24 @@ export const useCart = () => { const limit = useContext(Cart); if (!limit) throw
         "pass",
         from("CartProvider"),
       ],
+      // Three builds: the last one does not only leave development mode.
+      unreadable: [
+        {
+          ...react(),
+          "vite.config.js": `globalThis.builds = (globalThis.builds ?? 0) + 1;\nexport default { define: { BUILDS: String(globalThis.builds) } };\n`,
+          "Card.jsx": `${context}const Theme = createContext(0);
+export const ThemeProvider = ({ children }) => <Theme.Provider value={3}>{children}</Theme.Provider>;
+export default function Card() {
+  const builds = useContext(Theme);
+  if (!builds) throw new Error(process.env.NODE_ENV === "development" ? "useTheme must be used within ThemeProvider" : 27);
+  if (builds !== BUILDS) throw new Error(\`build \${BUILDS}\`);
+  return <p>Card</p>;
+}
+`,
+        },
+        "pass",
+        from("ThemeProvider"),
+      ],
       aside: [
         {
           ...react(),
