@@ -36,6 +36,14 @@ function wrappedFunction(symbol: ts.Symbol | undefined, checker: ts.TypeChecker,
   return isWrapped && node && ts.isFunctionLike(node) ? node : undefined;
 }
 
+/** What `hookForDev(Card)` gets, for a helper that only says that it returns a `Function`. */
+function handedOver(symbol: ts.Symbol, checker: ts.TypeChecker): ts.Type | undefined {
+  const [declaration] = symbol.declarations ?? [];
+  const call = declaration && ts.isExportAssignment(declaration) && declaration.expression;
+  const [component] = call && ts.isCallExpression(call) ? call.arguments : [];
+  return component && checker.getTypeAtLocation(component);
+}
+
 function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.TypeChecker): ts.Type | undefined {
   const target = targetOf(symbol, checker);
   if (!(target.flags & ts.SymbolFlags.Value)) return;
@@ -46,7 +54,8 @@ function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.Typ
     return component && checker.getTypeAtLocation(component);
   }
   // Asked for even when the name says no: a union lists its members in the order TypeScript first sees them.
-  const type = checker.getTypeOfSymbol(target);
+  const own = checker.getTypeOfSymbol(target);
+  const type = (own.symbol?.name === "Function" && handedOver(target, checker)) || own;
   if (symbol.name !== "default" && !isComponentName(symbol.name)) return;
   const isCallable = type.getCallSignatures().length + type.getConstructSignatures().length > 0 && !returnsData(type);
   return isCallable || type.getProperty("$$typeof") || type.flags & ts.TypeFlags.Any ? type : undefined;
