@@ -112,7 +112,7 @@ class SceneWriter {
   private propSet(type: ts.Type) {
     const properties = this.checker.getPropertiesOfType(type);
     // `<input>` and `<img>` refuse children, although their types allow them.
-    const isVoid = properties.some(({ name }) => /^(maxLength|srcSet)$/.test(name));
+    const isVoid = properties.some(({ name }) => /^(maxLength|srcSet)$/i.test(name));
     const required: Given[] = [];
     const full: Given[] = [];
     const variants: Variant[] = [];

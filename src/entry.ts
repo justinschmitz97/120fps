@@ -28,7 +28,7 @@ export const firstMatch = (directory: string, patterns: string[]): string | unde
 
 /** Next.js has none, though one may be left from before. */
 export const findPage = ({ appRoot, dependencies }: Project) =>
-  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html"]);
+  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html", "src/app.html"]);
 
 export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);
 

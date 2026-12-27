@@ -50,6 +50,8 @@ export interface Framework extends Facts {
   shell?(file: AppFile, project: Project): string | undefined;
   /** Global styles that no import names. */
   styles?(project: Project): Import[];
+  /** Where the loop is that draws the rows `<tag>`, for a page that only has elements and no components. */
+  findRow?(bundle: Bundle, tag: string): { at: Location } | undefined;
   /** What a function is, by the name of the call or option that holds it: effect, computed, setup, watcher, callback. */
   kinds?: [holder: RegExp, kind: string][];
   /** For a function in a profile that only the compiler's output has. */
