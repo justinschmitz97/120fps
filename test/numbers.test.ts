@@ -2,12 +2,13 @@ import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import type * as Browser from "../src/browser.js";
 import type { Stage } from "../src/browser.js";
+import { askedFor } from "../src/causes.js";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
-import type { Finding, Report } from "../src/types.js";
+import type { Finding, Metric, Report } from "../src/types.js";
 import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
 import { CLI } from "./files.js";
@@ -151,6 +152,45 @@ it("lists a function once, with the metric it costs the most, or the first one w
     "mount 40 also update",
   ]);
   expect(listed(found("mount", 20, "a"), found("update", 90, "a"))).toEqual(["update 90 also mount"]);
+});
+
+it.each([
+  ["what one line ends before the nodes it draws again", ["large-dom 60", "remount 45", "hot-function 4"], [1, 0, 2]],
+  ["the nodes first where little else costs much", ["hot-function 55", "large-dom 200"], [1, 0]],
+  ["two functions that cost almost the same by their lines", ["hot-function 35", "hot-function 38"], [0, 1]],
+  ["the clearly dearer one first", ["hot-function 33", "hot-function 38"], [1, 0]],
+  ["what a package takes to load last", ["heavy-import 38", "wasted-renders 4"], [1, 0]],
+])("lists %s", (_, costs, order) => {
+  const found = costs.map((cost, line): Finding => {
+    const [id, ms] = cost.split(" ");
+    return { ...cause(id as Finding["id"], cost, Number(ms)), at: { file: "Table.tsx", line } };
+  });
+  expect(mergeFindings(found, []).map(({ title }) => title)).toEqual(order.map((index) => costs[index]));
+});
+
+it("explains the same two of several interactions that take almost as long", () => {
+  const asked = (...totals: number[]) => {
+    const metrics = totals.map((total) => ({ kind: "interaction", total, budget: 100, fails: false }) as Metric);
+    return metrics.flatMap((metric, index) => (askedFor({ isCompared: false }, metrics)(metric) ? index : []));
+  };
+  expect([asked(50, 40, 96, 52), asked(50, 40, 96, 48), asked(40, 50, 96, 52)]).toEqual([
+    [0, 2],
+    [0, 2],
+    [1, 2],
+  ]);
+});
+
+it("puts a cause of what is just within its budget next to one of what fails", () => {
+  const metric = (name: string, total: number, fails: boolean) => ({ name, total, budget: 100, fails });
+  const metrics = [metric("mount", 160, true), metric("click", 104, false), metric("type", 60, false)];
+  const costs = { mount: 5, click: 36, type: 20 };
+  const findings = Object.entries(costs).map(([name, ms]) => ({
+    ...cause("hot-function", name, ms, name),
+    metric: name,
+  }));
+  const report = { metrics, notes: [], findings } as unknown as Report;
+  conclude(report, []);
+  expect(report.findings.map(({ title }) => title)).toEqual(["click", "mount", "type"]);
 });
 
 it.each([

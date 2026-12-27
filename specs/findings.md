@@ -12,13 +12,20 @@
     shares its time
   - framework's share: without the round where it is highest, if several
 - causes searched for: every failing metric, mount, update, 2 slowest
-  interactions
+  interactions; of those within 10 % of the slowest left, the one tried first
   - with old version: see comparing
   - share of a function near that limit, or < 30 samples: up to 4× the samples
 - same cause in several metrics: one finding, its metric is the one it costs
   the most
   - function: same file and name, whatever its slowest line, one advice
   - several cost almost the same there: metric in which causes cost most
+- order: errors and hangs; certain bugs, causes of failing metrics and, next to
+  one, of those with ≥ 80 % of their budget; others; `heavy-import`
+  - in there by cost, `large-dom` at half of its own: a mistake that costs half
+    as much comes first
+  - within 10 % of the dearest left: what one line ends first (styles, layout
+    in a loop, `remount`, `cascade`, `wasted-renders`), then functions, nodes;
+    same kind: by file and line
 - cost of a slow function: charged to components calling it, never to others
   - time on a line that calls another slow function by name: that function's
   that render beside it
@@ -51,6 +58,8 @@
   - every package with ≥ 25 % of the unexplained time
     - place: its element the page has most of, in the measured file | in
       another one, else its import
+      - several files wrap parts of it, also `<X.Root>`: the one with most of
+        the page; never a provider
     - element inside a shared wrapper: the wrapper in the measured file
     - interaction: give it less to show, not "only once it is open"
     - element that is all its component shows: never "render once in view",

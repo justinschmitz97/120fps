@@ -70,7 +70,16 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
     },
   );
 
-  describeCauses(PACKAGES, EVERY_CAUSE, "never says to render later what is all of a component", {
+  const WRAPPERS = {
+    ...PACKAGES,
+    ...installed(
+      "chart",
+      `${drawing("Chart")}export const Mark = () => createElement("i");\nexport const Parts = { Root: Chart };\n`,
+    ),
+    "Icon.tsx": 'import { Mark } from "chart";\nexport const Icon = () => <Mark />;\n',
+    "Plot.tsx": 'import { Parts as Drawn } from "chart";\nexport const Plot = () => <p><Drawn.Root /></p>;\n',
+  };
+  describeCauses(WRAPPERS, EVERY_CAUSE, "never says to render later what is all of a component", {
     "an element with and without something next to it": {
       Alone: [
         `import { Chart } from "chart";\nexport default function Alone() {\n  return (\n    <div>\n      <Chart />\n    </div>\n  );\n}\n`,
@@ -79,6 +88,12 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
       Beside: [
         `import { Chart } from "chart";\nexport default ({ rows = [1] }) => (\n  <div>\n    <p>{rows.length}</p>\n    <Chart data={rows} />\n  </div>\n);\n`,
         [["hot-function", "<Chart", /→ Render <Chart> only once it is in view or open, or pass it less in data\./]],
+      ],
+    },
+    "the one of several files around it that the page shows the most of": {
+      Wrapped: [
+        `import { Icon } from "./Icon";\nimport { Plot } from "./Plot";\nexport default () => (\n  <div>\n    <Icon />\n    <Plot />\n  </div>\n);\n`,
+        [["hot-function", "<Plot", /→ Render <Plot> only once it is in view or open/]],
       ],
     },
   });

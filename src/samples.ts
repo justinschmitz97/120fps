@@ -1,4 +1,4 @@
-import { CLEARLY_SLOWER } from "./limits.js";
+import { ALMOST_AS_MUCH, CLEARLY_SLOWER } from "./limits.js";
 import type { Sample } from "./types.js";
 
 export function median(values: number[]): number {
@@ -23,3 +23,15 @@ export function spreadOf(samples: Sample[]): number {
 }
 
 export const isClearlySlower = (ms: number, than: number) => ms > than * CLEARLY_SLOWER.times + CLEARLY_SLOWER.ms;
+
+/** What costs almost the same comes in a fixed order, or noise would swap it from run to run. */
+export function dearestFirst<T>(all: T[], msOf: (one: T) => number, inOrder: (a: T, b: T) => number): T[] {
+  const left = all.toSorted(inOrder);
+  return all.flatMap(() => {
+    const most = Math.max(...left.map(msOf));
+    return left.splice(
+      left.findIndex((one) => msOf(one) >= most * ALMOST_AS_MUCH),
+      1,
+    );
+  });
+}
