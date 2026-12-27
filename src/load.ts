@@ -1,11 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import { isMarkup } from "./component-files.js";
 import { describeScene, needsData } from "./describe-scene.js";
 import { madeUpEnv } from "./env.js";
-import { ACTS, explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
+import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
 import { locateStack } from "./locate.js";
 import { madeUpData } from "./made-up-data.js";
 import { isProvider } from "./missing-provider.js";
@@ -52,7 +52,7 @@ export class Loader {
       : { stage: opened, healthy: [], error: (await opened.takeErrors())[0] };
     if (scenes && healthy[0]) {
       if (input.development) return this.load({ ...input, development: false });
-      const chosen = this.choose(healthy, input);
+      const chosen = this.choose(healthy);
       if (chosen) {
         const isWaiting = needsData(chosen, input, stage);
         const better = isWaiting && (await this.loadWithData(input, stage));
@@ -121,19 +121,12 @@ export class Loader {
   }
 
   /** The first scene is the typical one; a clearly slower one is where the problem is, a much larger one what matters. */
-  private choose(healthy: Tried[], input: BundleInput): Tried | undefined {
+  private choose(healthy: Tried[]): Tried | undefined {
     const [typical] = healthy;
     const slowest = healthy.reduce((a, b) => (b.cost > a.cost ? b : a));
     const largest = healthy.reduce((a, b) => (b.nodes > a.nodes ? b : a));
     const usual = typical && largest.nodes > typical.nodes * MUCH_LARGER ? largest : typical;
-    const chosen = usual && !isClearlySlower(slowest.cost, usual.cost) ? usual : slowest;
-    // `<Card>` or `<Tabs>` around nothing but a made-up text is no scene of its parts.
-    const { parts = [], props } = this.made;
-    const hasSlots =
-      parts.length > 1 && parts.some((part) => /(Content|Item|Header|Title|Trigger|Fallback)$/.test(part));
-    const isText = chosen.isBare && props.every(([name, value]) => name === "children" && value === '"Text"');
-    const isMadeUp = !input.sidecar && !input.stories;
-    return hasSlots && isText && isMadeUp && !ACTS.test(readFileSync(input.file, "utf8")) ? undefined : chosen;
+    return usual && !isClearlySlower(slowest.cost, usual.cost) ? usual : slowest;
   }
 
   private nextAttempt(input: BundleInput, hasLoaded: boolean, error?: Thrown, at?: Location) {
