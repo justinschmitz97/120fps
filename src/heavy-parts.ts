@@ -22,8 +22,7 @@ function costOfList(stage: Stage, list: Overview, { shares, rendering }: Profile
   }, 0);
   // What is not displayed only has to be built.
   const drawing = (isClosed ? 0 : cost.total - cost.script) + cost.script * rendering;
-  const ms = drawing * Math.min(weight / size, list.share) + cost.script * Math.min(inItems, 1 - rendering);
-  return ms < cost.total * NOTABLE_SHARE ? 0 : ms;
+  return drawing * Math.min(weight / size, list.share) + cost.script * Math.min(inItems, 1 - rendering);
 }
 
 /** The causes together with the longest list, when that costs enough to explain what they do not. */
@@ -33,10 +32,11 @@ export function withLongList(
   list: Overview,
   profiled: Profiled,
   cost: Sample,
+  least: number,
   owners: (Component | undefined)[],
 ): Candidate[] {
   const ms = costOfList(stage, list, profiled, cost);
-  if (!ms) return causes;
+  if (ms < least) return causes;
   const cause = describeLargeDom(stage, cost, list, owners);
   const isAlone = !causes.some(({ id }) => id === "hot-function");
   const title = isAlone ? cause.title : cause.title.replace(", not a function of yours", "");

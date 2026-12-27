@@ -1,8 +1,8 @@
 import { compareSamples } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
-import { ALMOST_AS_MUCH, ALWAYS_FAILS, DEFAULT_BUDGETS, MIN_ROUNDS, OVER_BUDGET } from "./limits.js";
+import { ALMOST_AS_MUCH, ALWAYS_FAILS, CLOSE_CALL, DEFAULT_BUDGETS, MIN_ROUNDS, OVER_BUDGET } from "./limits.js";
 import { hasBudget } from "./report.js";
-import { spreadOf, summarize } from "./samples.js";
+import { dearestFirst, spreadOf, summarize } from "./samples.js";
 import type { Budgets, Finding, Metric, MetricKind, Overlay, Report, Sample } from "./types.js";
 
 export interface Sampled {
@@ -24,12 +24,25 @@ export function toMetric({ name, kind, after, before }: Sampled, budgets: Partia
 }
 
 const STATUS: Finding["status"][] = [undefined, "new", "remaining", "fixed"];
+/** What a change of one line ends comes first. */
+const KINDS: Finding["id"][] = [
+  ...(["style-injection", "layout-thrash", "remount", "cascade", "wasted-renders"] as const),
+  ...(["hot-function", "superlinear", "idle-work", "large-dom", "heavy-import"] as const),
+];
+/** Work done twice draws the same nodes twice, so half of their price may be gone with another cause. */
+const weightOf = ({ id, ms }: Finding) => (id === "large-dom" ? ms / 2 : ms);
+const byKindAndPlace = (a: Finding, b: Finding) =>
+  KINDS.indexOf(a.id) - KINDS.indexOf(b.id) ||
+  (a.at?.file ?? "").localeCompare(b.at?.file ?? "") ||
+  (a.at?.line ?? 0) - (b.at?.line ?? 0);
 
 /** The same cause shows up in several metrics; it is one thing to fix. What makes the component fail comes first. */
-export function mergeFindings(findings: Finding[], failing: string[]): Finding[] {
+export function mergeFindings(findings: Finding[], urgent: string[]): Finding[] {
   const rank = ({ id, metric }: Finding) => {
     if (id === "error" || id === "hang") return 2;
-    return Number(ALWAYS_FAILS.includes(id) || failing.includes(metric));
+    // It is part of no step, so whether one of them fails must not move it.
+    if (id === "heavy-import") return -1;
+    return Number(ALWAYS_FAILS.includes(id) || urgent.includes(metric));
   };
   // Which line of a function is the slowest may change from one metric to the next.
   const about = ({ at, title, subject }: Finding) => subject ?? (at ? `${at.file}:${at.line}` : title);
@@ -38,15 +51,22 @@ export function mergeFindings(findings: Finding[], failing: string[]): Finding[]
   // Only numbers of one metric can be compared, so an almost equal one from where the most is lost comes first.
   const lost = (metric: string) => findings.reduce((sum, one) => sum + (one.metric === metric ? one.ms : 0), 0);
   const place = ({ finding }: { finding: Finding }) => STATUS.indexOf(finding.status);
-  return [...groups.values()]
+  const merged = [...groups.values()]
     .map((group) => {
       const near = group.filter(({ ms }) => ms >= Math.max(...group.map((one) => one.ms)) * ALMOST_AS_MUCH);
       const { subject, ...worst } = near.reduce((a, b) => (lost(b.metric) > lost(a.metric) ? b : a));
       const also = [...new Set(group.map(({ metric }) => metric))].filter((metric) => metric !== worst.metric);
       return { finding: { ...worst, also }, rank: Math.max(...group.map(rank)) };
     })
-    .sort((a, b) => place(a) - place(b) || b.rank - a.rank || b.finding.ms - a.finding.ms)
-    .map(({ finding }) => finding);
+    .sort((a, b) => place(a) - place(b) || b.rank - a.rank);
+  const alike = Map.groupBy(merged, (one) => `${place(one)} ${one.rank}`);
+  return [...alike.values()].flatMap((level) =>
+    dearestFirst(
+      level.map(({ finding }) => finding),
+      weightOf,
+      byKindAndPlace,
+    ),
+  );
 }
 
 /** Merges the findings of a report, sets its verdict and tells, next to an old version, what its changed files made worse. */
@@ -60,7 +80,10 @@ export function conclude(report: Report, files: string[], changes?: Overlay): vo
   const hasOther = failing.length > 0 || found.some(({ id }) => id !== "heavy-import");
   const isTold = ({ id, status }: Finding) =>
     id !== "heavy-import" || !hasOther || status === "new" || status === "fixed";
-  report.findings = mergeFindings(found.filter(isTold), failing);
+  // Next to a metric that fails, one just within its budget counts as much: the next run may be over it.
+  const isUrgent = ({ total, budget, fails }: Metric) => fails || (!changes && total > budget / CLOSE_CALL);
+  const urgent = failing.length ? metrics.filter(isUrgent).map(({ name }) => name) : [];
+  report.findings = mergeFindings(found.filter(isTold), urgent);
   const isBug = ({ id, at, ms }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at && ms);
   // Next to an older version the causes of a metric fail through its number, the rest when it is new.
   const isAdded = ({ id, metric, ms, status }: Finding) =>

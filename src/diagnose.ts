@@ -5,6 +5,8 @@ import {
   ALWAYS_FAILS,
   LARGE_DOM,
   limitOf,
+  listedFrom,
+  MOST,
   NOTABLE_SHARE,
   STYLES_SHARE,
   THRASHING,
@@ -24,16 +26,16 @@ export interface Work {
 }
 
 /** `isClose`: within its budget, but the next run may be over it. */
-type Subject = Work & Costly & { isClose: boolean };
+type Subject = Work & Costly & { isClose: boolean; budget: number };
 
 export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
-  const { name, cost: measured, fails, isClose, prepare, work } = subject;
+  const { name, cost: measured, fails, isClose, budget, prepare, work } = subject;
   const needed = limitOf(subject) * strictness;
-  // Names what a run over the budget would name, as far as it is seen without looking longer.
-  const listed = isClose ? limitOf({ ...subject, fails: true, relevantMs: 1 }) : needed;
-  // Packages are only looked at in a metric that fails, and their share takes several rounds to be the same each time.
+  const listed = isClose ? listedFrom(subject) : needed;
+  const isAsked = fails || isClose;
+  // Packages are only looked at in a metric that fails or nearly does, and their share takes several rounds to be the same each time.
   const limit = needed / (measured.total - measured.layout);
-  const profiled = await profile(stage, work, prepare, limit, fails ? undefined : 1);
+  const profiled = await profile(stage, work, prepare, limit, isAsked ? undefined : 1);
   // Chrome does not count promise callbacks as script, and Vue renders in one.
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
   const cost = { ...measured, script };
@@ -68,10 +70,10 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   // What fails a run by itself has to be as much as in any other metric that passes.
   let causes = candidates.filter(({ id, ms }) => ms >= (ALWAYS_FAILS.includes(id) ? needed : listed));
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
-  const isUnexplained = (found = causes) => (fails || isClose) && unexplained(found) > cost.total * UNEXPLAINED;
+  const isUnexplained = (found = causes) => unexplained(found) > cost.total * UNEXPLAINED;
   // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
   const isRendered = renders.some(({ type, isMemo }) => type === self && !isMemo);
-  if (name === "update" && isRendered && isUnexplained()) {
+  if (name === "update" && isAsked && isRendered && isUnexplained()) {
     const shown = new Map(renders.map(({ type }) => [components[type]?.place, components[type]?.scriptShare ?? 0]));
     const share = [...shown.values()].reduce((sum, one) => sum + one, 0);
     const same = findSameProps(components[self], reactMs + share * script, cost);
@@ -80,9 +82,12 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
       causes = causes.filter(({ id, ms }) => id !== "wasted-renders" || ms >= cost.total * NOTABLE_SHARE);
     causes.push(...same);
   }
-  if (isUnexplained() && list)
-    causes = withLongList(stage, causes, list, profiled, cost, [components[list.type], components[self]]);
-  if (isUnexplained()) causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }, name));
+  // A long list is no mistake by itself, so in a metric that passes it has to take much of what there is.
+  const least = Math.max(cost.total * NOTABLE_SHARE, fails ? 0 : budget * MOST * strictness);
+  if (list && isUnexplained())
+    causes = withLongList(stage, causes, list, profiled, cost, least, [components[list.type], components[self]]);
+  if (isAsked && isUnexplained())
+    causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }, name));
   const split = `${causes.length ? "All of" : "No single cause for"} ${name}: ${breakDown(cost)}`;
   return {
     // One function may call another, so what both take can add up to more than there is.

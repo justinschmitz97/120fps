@@ -7,18 +7,25 @@
     in its fastest round too
   - metric fails, or, without old version, passes with ≥ 80 % of its budget:
     ≥ 1 ms, or ≥ half of it
-    - passes: listed only, `style-injection` as in any metric that passes
+    - passes: ≥ 5 ms, update ≥ 2 ms; listed only, `style-injection` as in any metric that passes
   - never more than the metric; what one function made (`styled()`, factories)
     shares its time
   - framework's share: without the round where it is highest, if several
 - causes searched for: every failing metric, mount, update, 2 slowest
-  interactions
+  interactions; of those within 25 % of the slowest left, the one tried first
   - with old version: see comparing
   - share of a function near that limit, or < 30 samples: up to 4× the samples
 - same cause in several metrics: one finding, its metric is the one it costs
   the most
   - function: same file and name, whatever its slowest line, one advice
   - several cost almost the same there: metric in which causes cost most
+- order: errors and hangs; certain bugs, causes of failing metrics and, next to
+  one, of those with ≥ 80 % of their budget; others; `heavy-import`
+  - in there by cost, `large-dom` at half of its own: a bug that draws the
+    nodes again is part of it
+  - within 25 % of the dearest left: what one line ends first (styles, layout
+    in a loop, `remount`, `cascade`, `wasted-renders`), then functions, nodes;
+    same kind: by file and line
 - cost of a slow function: charged to components calling it, never to others
   - time on a line that calls another slow function by name: that function's
   that render beside it
@@ -41,16 +48,20 @@
 - callback without name: charged to named function, effect or `useMemo`
   around it; one kept in a variable, also inside `memo()`: that name
 - function has no pattern in > 20 % of its time: general advice
-- failing metric, causes explain less than half
+- causes explain less than half of a metric
   - first, longest list with > 100 items and ≥ half of what is rendered, drawn
     or removed in that step, ≥ 25 % of metric: `large-dom`, however few nodes
+    - metric passes: also ≥ half of its budget
     - cost: its part of framework, layout and painting, plus its items' code
       in packages; not displayed: no layout or painting
     - its part: smaller one of its share of components and of elements on the
       page, 80 characters of text counting as one element
-  - every package with ≥ 25 % of the unexplained time
+  - failing metric, or ≥ 80 % of its budget: every package with ≥ 25 % of the
+    unexplained time
     - place: its element the page has most of, in the measured file | in
       another one, else its import
+      - several files wrap parts of it, also `<X.Root>`: the one with most of
+        the page; never a provider
     - element inside a shared wrapper: the wrapper in the measured file
     - interaction: give it less to show, not "only once it is open"
     - element that is all its component shows: never "render once in view",

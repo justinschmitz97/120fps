@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type * as Browser from "../src/browser.js";
 import type { Stage } from "../src/browser.js";
 import { looksChanged, withStatus } from "../src/compare.js";
-import { limitOf } from "../src/limits.js";
+import { limitOf, listedFrom } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
@@ -154,6 +154,33 @@ it("lists a function once, with the metric it costs the most, or the first one w
 });
 
 it.each([
+  ["what one line ends before the nodes it draws again", ["large-dom 48", "remount 36", "hot-function 4"], [1, 0, 2]],
+  ["the nodes first where little else costs much", ["hot-function 10", "large-dom 40"], [1, 0]],
+  ["two functions that cost almost the same by their lines", ["hot-function 34", "hot-function 38"], [0, 1]],
+  ["the clearly dearer one first", ["hot-function 20", "hot-function 38"], [1, 0]],
+  ["what a package takes to load last", ["heavy-import 38", "wasted-renders 4"], [1, 0]],
+])("lists %s", (_, costs, order) => {
+  const found = costs.map((cost, line): Finding => {
+    const [id, ms] = cost.split(" ");
+    return { ...cause(id as Finding["id"], cost, Number(ms)), at: { file: "Table.tsx", line } };
+  });
+  expect(mergeFindings(found, []).map(({ title }) => title)).toEqual(order.map((index) => costs[index]));
+});
+
+it("puts a cause of what is just within its budget next to one of what fails", () => {
+  const metric = (name: string, total: number, fails: boolean) => ({ name, total, budget: 100, fails });
+  const metrics = [metric("mount", 160, true), metric("click", 104, false), metric("type", 60, false)];
+  const costs = { mount: 5, click: 36, type: 20 };
+  const findings = Object.entries(costs).map(([name, ms]) => ({
+    ...cause("hot-function", name, ms, name),
+    metric: name,
+  }));
+  const report = { metrics, notes: [], findings } as unknown as Report;
+  conclude(report, []);
+  expect(report.findings.map(({ title }) => title)).toEqual(["click", "mount", "type"]);
+});
+
+it.each([
   ["ps on Linux", "    1  688\n  123  1368\n  124  4212\n"],
   ["ps on macOS", "    1  22336\n  123   1368\n12345 432912\n"],
   ["tasklist in English", '"chrome.exe","1123","Console","1","5 K"\r\n"chrome.exe","123","Console","1","1,368 K"\r\n'],
@@ -211,6 +238,13 @@ it.each([
 ])("wants a cause to cost %s", (_, total, fails, limit) => {
   const [cost] = samples(total);
   expect(limitOf({ cost: cost!, fails, relevantMs: 1, fastest: (total * 2) / 3 })).toBeCloseTo(limit);
+});
+
+it.each([
+  ["5 ms", 48, 10, 5],
+  ["what a fix has to save, where that is less", 8, 2, 2],
+])("wants a cause to cost %s in what is just within its budget", (_, total, relevantMs, limit) => {
+  expect(listedFrom({ cost: samples(total)[0]!, fails: false, relevantMs, fastest: total })).toBe(limit);
 });
 
 it.each([

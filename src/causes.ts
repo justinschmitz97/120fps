@@ -5,7 +5,7 @@ import { findHeavyImports, runChecks } from "./checks.js";
 import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
 import { ASKED_CLOSER, CLOSE_CALL, DIAGNOSED_INTERACTIONS, limitOf, MORE_NODES, relevantMs } from "./limits.js";
-import { fastestOf, summarize } from "./samples.js";
+import { dearestFirst, fastestOf, summarize } from "./samples.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
@@ -58,8 +58,8 @@ function acrossMetrics(findings: Finding[], { origin }: Versions): Finding[] {
 
 function askedFor({ isCompared }: Versions, metrics: Report["metrics"]) {
   const worst = ({ total, before = 0 }: Metric) => Math.max(total, before);
-  const interactions = metrics.filter(({ kind }) => kind === "interaction").sort((a, b) => worst(b) - worst(a));
-  const slowest = interactions.slice(0, DIAGNOSED_INTERACTIONS);
+  const interactions = metrics.filter(({ kind }) => kind === "interaction");
+  const slowest = dearestFirst(interactions, worst, () => 0).slice(0, DIAGNOSED_INTERACTIONS);
   const rendersFaster = metrics.some(({ kind, change }) => kind !== "interaction" && change === "faster");
   return (metric: Metric): boolean => {
     const { kind, total, budget, fails, change } = metric;
@@ -89,7 +89,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   if ((await measured.prepare(versions.current)) === false) await versions.replace(versions.current);
   // Next to an old version its number decides, not the budget.
   const isClose = !versions.isCompared && !fails && total > budget / CLOSE_CALL;
-  const subject = { ...measured, fails, isClose, relevantMs: fails ? 1 : relevantMs(budget) };
+  const subject = { ...measured, fails, isClose, budget, relevantMs: fails ? 1 : relevantMs(budget) };
   const askCloser = async (stage: Stage, samples: Sample[]) =>
     (await diagnose(stage, { ...subject, cost: summarize(samples), fastest: fastestOf(samples) }, ASKED_CLOSER)).causes;
   const old = versions.before;

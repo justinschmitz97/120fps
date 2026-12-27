@@ -57,7 +57,7 @@ export const ALMOST_AS_MUCH = 0.75;
 export const CLEAR_SHARE = 0.4;
 /** Of a metric, when a package or a render has to explain what no function does. */
 export const NOTABLE_SHARE = 0.25;
-/** From this share on, a list is what the page shows, or a change what its rows show. */
+/** From this share on, a list is what the page shows, or what a budget is spent on, or a change what its rows show. */
 export const MOST = 0.5;
 /** Of a metric that no cause explains. */
 export const UNEXPLAINED = 0.5;
@@ -134,3 +134,7 @@ export function limitOf({ cost: { total }, fails, relevantMs, fastest }: Costly)
   // In one that passes, a busy moment must not lift a cause over a limit that it never reaches in a quiet one.
   return (least * total) / fastest;
 }
+
+/** Just within its budget, a metric names what the next run may name over it, but none of the small change that no one goes after in a metric that passes. */
+export const listedFrom = (costly: Costly) =>
+  limitOf({ ...costly, fails: true, relevantMs: Math.min(CAUSE.passing, costly.relevantMs) });
