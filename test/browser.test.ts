@@ -1,0 +1,143 @@
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { react } from "./apps.js";
+import { causes, CLI, measure, preload, reasons, reportsOf, run, shown, tempDir } from "./files.js";
+
+/** Changes the driver of the browser before 120fps gets it; `context` is a new page's. */
+const driving = (change: string) =>
+  preload(
+    `import { createRequire } from "node:module"; const { chromium } = createRequire(${JSON.stringify(CLI)})("playwright-core");
+const launch = chromium.launch; chromium.launch = async function (options) {
+  const browser = await launch.call(this, options); const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (options) => { const context = await newContext(options); ${change} return context; }; return browser; };`,
+  );
+const crash = (call: string) => `export default () => {\n  ${call};\n  return <p>Card</p>;\n};\n`;
+const PLAIN = "export default () => <p>Card</p>;\n";
+
+describe.concurrent("the browser", { timeout: 600_000 }, () => {
+  it("goes on when a page dies, and blames the component only the second time", async () => {
+    const root = tempDir({
+      ...react(),
+      "Once.jsx": crash('end("Once", 1, 1)'),
+      "Timed.jsx": crash('end("Timed", 9, 9)'),
+      "Twice.jsx": crash('end("Twice", 1, 9)'),
+      "Clicked.jsx": `export default () => <button onClick={() => { end("Clicked", 1, 99); for (const end = Date.now() + 1000; Date.now() < end; ); }}>Go</button>;\n`,
+      "Greedy.jsx":
+        crash(`for (const end = Date.now() + 9000; Date.now() < end; )
+    if (kept.length < 170) kept.push(new Uint8Array(1e7).fill(1))`) + "const kept = [];\n",
+      "Garbage.jsx":
+        "export default () => <p>{Array.from({ length: 20 }, () => new Array(1e6).fill(0.5)).length}</p>;\n",
+    });
+    const dies = `const { seen } = globalThis.ends ??= { seen: {} };
+await context.exposeBinding("end", async ({ page }, name, from, to) => { const count = (seen[name] = (seen[name] ?? 0) + 1); if (count < from || count > to) return;
+  await (await context.newCDPSession(page)).send("Page.crash"); });`;
+    const result = await run(
+      root,
+      ["*.jsx", "--json", "--budget", "mount=9999,update=9999,interaction=9999"],
+      driving(dies),
+    );
+    const { reports, output } = reportsOf(result);
+    const said = reports.map((report) => shown(report)).sort();
+    const CRASHED = expect.stringMatching(/^The page crashed twice\. Most likely the component needs more memory/);
+    expect(said, output).toEqual([
+      ["Clicked.jsx error", CRASHED],
+      ["Garbage.jsx pass"],
+      ["Greedy.jsx error", expect.stringMatching(/^It takes more than 1\.5 GB of memory\. → /)],
+      ["Once.jsx pass"],
+      ["Timed.jsx pass"],
+      ["Twice.jsx error", CRASHED],
+    ]);
+  });
+
+  it("starts another one when it dies twice, for the next component", async () => {
+    const root = tempDir({ ...react(), "Killer.jsx": crash("kill()"), "Next.jsx": PLAIN });
+    const dies = `await context.exposeBinding("kill", async () => {
+  const { processInfo } = await (await browser.newBrowserCDPSession()).send("SystemInfo.getProcessInfo");
+  process.kill(processInfo.find(({ type }) => type === "browser").id); });`;
+    const { reports, output } = reportsOf(await run(root, ["Killer.jsx", "Next.jsx", "--json"], driving(dies)));
+    expect(reports.map(shown).sort(), output).toEqual([
+      ["Killer.jsx error", expect.stringMatching(/\bclosed\b/)],
+      ["Next.jsx pass"],
+    ]);
+  });
+
+  /** The work that stands for the speed of a machine; a mid-range phone takes 13 ms for it. */
+  const LIST = `import { useLayoutEffect } from "react";
+export default function List() {
+  useLayoutEffect(() => {
+    const list = document.createElement("div");
+    for (let index = 0; index < 270; index++) {
+      const row = document.createElement("p");
+      const name = document.createElement("b");
+      row.style.color = \`rgb(\${index % 255} 0 0)\`;
+      name.textContent = \`row \${index}\`;
+      row.append(name, \` value \${index * 1.7}\`);
+      list.append(row);
+    }
+    document.body.append(list);
+    list.getBoundingClientRect();
+    list.remove();
+  }, []);
+  return <p>List</p>;
+}
+`;
+  it("gives times of a mid-range phone, without those of the measuring", async () => {
+    const root = tempDir({ ...react(), "List.jsx": LIST, "Plain.jsx": PLAIN });
+    const { reports, output } = await measure(root, "List.jsx", "Plain.jsx");
+    const [list, plain] = ["List", "Plain"].map(
+      (name) => reports.find(({ component }) => component === name || component === "")!.metrics[0]!.total,
+    );
+    expect(list! - plain!, output).toBeGreaterThan(9);
+    expect(list! - plain!, output).toBeLessThan(18);
+    expect(plain, output).toBeLessThan(4);
+  });
+
+  it("names no cause when it takes no samples, and does not wait for them for ever", async () => {
+    const root = tempDir({
+      ...react(),
+      "Card.jsx": `function toRows() {\n  let sum = 0;\n  for (let i = 0; i < 5e6; i++) sum += Math.sqrt((i * sum) % 7);\n  return sum;\n}\nexport default () => <p>{toRows()}</p>;\n`,
+    });
+    const blind = `const open = context.newCDPSession.bind(context); context.newCDPSession = async (page) => { const session = await open(page); const send = session.send.bind(session);
+session.send = async (method, ...rest) => { const answer = await send(method, ...rest); return method === "Profiler.stop" ? { profile: { nodes: [], timeDeltas: [], samples: [] } } : answer; }; return session; };`;
+    const { reports, output } = reportsOf(await run(root, ["Card.jsx", "--json"], driving(blind)));
+    expect(
+      causes(reports[0]!).filter((cause) => cause.startsWith("hot-function")),
+      output,
+    ).toEqual([]);
+    expect(reports[0]!.notes).toContainEqual(expect.stringMatching(/^No single cause for mount: \d+ ms JavaScript/));
+  });
+
+  it("is named when it is not the one that was asked for, and so are fallback fonts", async () => {
+    const root = tempDir({
+      ...react(),
+      "Card.jsx": `Object.defineProperty(document.fonts, "ready", { get: () => new Promise(() => {}) });\n${PLAIN}`,
+    });
+    const { reports } = reportsOf(
+      await run(root, ["Card.jsx", "--json"], { CHROME_PATH: path.join(root, "no-chrome") }),
+    );
+    expect(reports[0]!.environment, reasons(reports[0]!)).toMatchObject({
+      browserVersion: expect.stringMatching(/^\d+\./),
+      build: "production",
+    });
+    expect(shown(reports[0]!)).toEqual([
+      "Card.jsx pass",
+      expect.stringMatching(/^CHROME_PATH .*no-chrome did not start \(.+\), so [\w ]+ [\d.]+ measured\.$/),
+      "Fonts did not load within 2 s, so the numbers were taken with fallback fonts.",
+    ]);
+  });
+
+  // Elsewhere it is found at a fixed path.
+  it.runIf(process.platform === "win32")("that cannot be had is one short error with a way out", async () => {
+    const root = tempDir({ ...react(), "Card.jsx": PLAIN });
+    // Windows sets PROGRAMFILES anew from PROGRAMW6432 for every process.
+    const programs = ["PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"];
+    const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", ...programs];
+    const env = { ...Object.fromEntries(places.map((name) => [name, root])), HTTPS_PROXY: "http://127.0.0.1:9" };
+    const { code, stdout, stderr } = await run(root, ["Card.jsx"], { ...env, CHROME_PATH: "C:/none.exe" });
+    const said = `${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "");
+    expect(said.replace(/(?<=start )\(.+?\)(?=\. connect)|\(120fps .*\)/g, "(…)")).toBe(
+      "Could not start a browser: CHROME_PATH C:/none.exe did not start (…). connect ECONNREFUSED 127.0.0.1:9\n→ Set CHROME_PATH to a Chrome or Chromium you have, or HTTPS_PROXY to download one through your proxy.\nThis is about this machine or installation, not your component. If 120fps is wrong, report it: https://github.com/justinschmitz97/120fps/issues (…)\n",
+    );
+    expect(code).toBe(2);
+  });
+});
