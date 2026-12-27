@@ -63,10 +63,7 @@
   file that mounts the app and that no component imports
 - global stylesheet loaded by one of these, `app.vue`, config or `index.html`:
   pages below it, shortest address first, then components the entry renders
-  - up to 3 before them: components of a package that loads the sheet, with a
-    class of the changed lines, or of the rule around them
-  - sheet itself, or partial of one: `skip`, says that only those stand for all
-    pages
+  - sheet itself: `skip`, says that only those stand for all pages
 - repository read once per run; not at all when a target is named
 - changed `.tsx`, `.jsx`, `.vue` left out as build output, not ignored: `skip`
 - changed file only the entry, a layout, `_app` or a root file uses: `skip`,
