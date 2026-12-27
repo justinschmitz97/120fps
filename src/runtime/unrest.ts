@@ -1,3 +1,4 @@
+import { isWaiting, startTimer } from "./clock.js";
 import { fps } from "./state.js";
 
 /** Keeps what is due and counts how often it runs, by the stack that started it first, and can stop it. */
@@ -57,12 +58,16 @@ export async function watchChanges(duration: number, loopShare: number) {
   });
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   const from = performance.now();
-  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const pause = (ms: number) => new Promise((done) => startTimer(done, ms));
   const drawFrames = async () => {
     for (let frame = 0; frame < 3; frame++) await new Promise((done) => frames.start.call(window, done));
   };
-  await Promise.all([pause(duration), Promise.race([drawFrames(), pause(duration * 10)])]);
-  const seconds = (performance.now() - from) / 1000;
+  const drawn = drawFrames();
+  await pause(duration / 5);
+  // With nothing due, the rest of the time would bring nothing.
+  if (isWaiting() || seen.changes || frames.asked > frames.drawn) await pause((duration * 4) / 5);
+  await Promise.race([drawn, pause(duration * 10)]);
+  const seconds = Math.max(duration, performance.now() - from) / 1000;
   observer.disconnect();
   window.requestAnimationFrame = frames.start;
   // A loop that changes every frame it gets: a starved machine draws few, any other one 60 per second.
