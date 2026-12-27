@@ -69,7 +69,7 @@ export const angular: Framework = {
     if (!key || !module || (file && !isService) || input.providers.some(({ from }) => from === key)) return;
     // Whoever opens a dialog gives it these.
     const isGiven = /(Ref|ActiveModal|ActiveOffcanvas)$/.test(key);
-    const given = isGiven ? "standIn()" : isService ? "" : `any("data")`;
+    const given = isGiven ? "standIn()" : isService ? "" : `any("data", 0, false)`;
     return {
       from: key,
       imports: `import { ${key} as __${key} } from ${JSON.stringify(module)};`,
@@ -107,6 +107,7 @@ export const angular: Framework = {
     install: "const providers = [ … ]",
     memo: "computed()",
     cleanup: "In ngOnDestroy,",
+    fewer: (names) => `Show fewer parts of ${names.join(", ")} at once, or only once they are in view or open.`,
     lazy: "@defer { … }",
     once: (name) =>
       `The template calls ${name} on every change detection: keep the result in a computed() or a field, for a list one for all rows.`,

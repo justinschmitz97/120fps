@@ -214,7 +214,10 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
         ...(!development && { ngDevMode: "false" }),
         ...{ ngJitMode: "false", ngI18nClosureMode: "false", ngHmrMode: "false" },
       },
-      resolve: { conditions: ["es2022", "es2020", "module", "browser", "production"] },
+      resolve: {
+        conditions: ["es2022", "es2020", "module", "browser", "production"],
+        alias: aliasesOf(given.paths, given.pathsBasePath),
+      },
       css: {
         preprocessorOptions: {
           scss: { loadPaths: loadPathsOf(app), importers: [{ findFileUrl: inPackage(project.root) }] },
@@ -270,6 +273,16 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
 
 const loadPathsOf = (app?: AngularApp): string[] =>
   (app?.options.stylePreprocessorOptions?.includePaths ?? []).map((one: string) => path.join(app?.base ?? "", one));
+
+/** Of a tsconfig.app.json, which nothing else reads. */
+const aliasesOf = (paths: Record<string, string[]> = {}, base = "") =>
+  Object.entries(paths).flatMap(([name, targets]) => {
+    const target = targets.map((one) => path.resolve(base, one)).find((one) => existsSync(one.split("*")[0] ?? ""));
+    const [start = "", end] = name.split("*").map((part) => part.replace(/\W/g, "\\$&"));
+    if (!target || !start) return [];
+    const find = new RegExp(end === undefined ? `^${start}$` : `^${start}(.*)${end}$`);
+    return [{ find, replacement: posix(target).replace("*", "$1") }];
+  });
 
 /** Angular takes a stylesheet from a package that does not export it, too. */
 const inPackage =

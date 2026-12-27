@@ -1,0 +1,476 @@
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  byName,
+  causes,
+  commitAll,
+  lineOf,
+  manifest,
+  measure,
+  run,
+  shown,
+  tempDir,
+  write,
+  type Files,
+} from "./files.js";
+import type { Report } from "../src/types.js";
+
+const PROJECT = path.join(import.meta.dirname, "frameworks/angular");
+const PACKAGES = path.join(PROJECT, "node_modules");
+const isInstalled = existsSync(path.join(PACKAGES, "@angular/core"));
+
+/** The project next to this file with other files in it; `left`: packages it does not have. */
+function project(files: Files, left: string[] = [], dependencies: Files = {}): string {
+  const { dependencies: own, devDependencies } = JSON.parse(readFileSync(path.join(PROJECT, "package.json"), "utf8"));
+  const all = Object.entries<string>({ ...own, ...devDependencies, ...dependencies });
+  const kept = Object.fromEntries(all.filter(([name]) => !left.includes(name)));
+  const root = tempDir({ "package.json": manifest(kept) });
+  for (const name of ["angular.json", "tsconfig.json", "src"])
+    cpSync(path.join(PROJECT, name), path.join(root, name), { recursive: true });
+  mkdirSync(path.join(root, "node_modules/@angular"), { recursive: true });
+  const names = readdirSync(PACKAGES).filter((name) => !/^(\.|@angular$)/.test(name));
+  for (const name of [...names, ...readdirSync(path.join(PACKAGES, "@angular")).map((one) => `@angular/${one}`)])
+    if (!left.includes(name)) symlinkSync(path.join(PACKAGES, name), path.join(root, "node_modules", name), "junction");
+  return write(root, files);
+}
+
+interface Card {
+  imports?: string;
+  uses?: string;
+  members?: string;
+  template?: string;
+  options?: string;
+}
+
+const card = ({ imports = "", uses = "", members = "", template = "<p>Card</p>", options = "" }: Card) =>
+  `import * as core from "@angular/core";
+import { Component, computed, inject, input, Input, model, output, signal } from "@angular/core";
+${imports}
+
+@Component({ selector: "app-card", imports: [${uses}], ${options} template: \`${template}\` })
+export class Card {
+  ${members}
+}
+`;
+
+/** Shows its JSON when that is what the test expects, else throws it. */
+const sees = (seen: string, expected: unknown, { members = "", template = "", ...rest }: Card = {}) =>
+  card({
+    ...rest,
+    template: `<p>{{ text }}</p>${template}`,
+    members: `${members}
+  text = "";
+  ngAfterContentInit() {
+    this.text = JSON.stringify(${seen});
+    if (this.text !== ${JSON.stringify(JSON.stringify(expected))}) throw new Error(this.text);
+  }`,
+  });
+
+/** Longer than any budget. */
+const busy = (ms = 60) => `for (const end = performance.now() + ${ms}; performance.now() < end; );`;
+
+/** Not about speed, whatever else the machine does. */
+const PATIENT = ["--budget", "mount=999,update=999,interaction=999"];
+const EVERY_CAUSE = ["--budget", "mount=1,update=1,interaction=1"];
+
+async function passAll(root: string, components: Files): Promise<Record<string, Report>> {
+  write(root, components);
+  const { reports } = await measure(root, ...Object.keys(components), ...PATIENT);
+  const failed = reports.filter(({ verdict }) => verdict !== "pass");
+  expect(failed.map((one) => [one.file, one.error])).toEqual([]);
+  expect(reports).toHaveLength(Object.keys(components).length);
+  return Object.fromEntries(reports.map((one) => [one.file, one]));
+}
+
+const namesOf = ({ metrics }: Report) => metrics.map(({ name }) => name);
+
+// CI sets PROJECT in the job that installs the packages.
+describe.skipIf(!isInstalled && process.env.PROJECT !== "angular")("Angular", () => {
+  it("makes up inputs of every kind", { timeout: 300_000 }, async () => {
+    await passAll(project({}), {
+      "src/app/Signals.ts": sees(
+        `[typeof this.count(), this.rows().length > 1, typeof this.rows()[0].name, this.size(), this.open(), typeof this.label()]`,
+        ["number", true, "string", "m", false, "string"],
+        {
+          members: `count = input.required<number>();
+  rows = input.required<{ name: string }[]>();
+  size = input<"s" | "m">("m");
+  open = model(false);
+  label = input.required<string>({ alias: "heading" });`,
+        },
+      ),
+      "src/app/Decorated.ts": sees(`[typeof this.user.name, this.rows.length > 1, this.size]`, ["string", true, "m"], {
+        members: `@Input({ required: true }) user!: { name: string };
+  @Input() rows: string[] = [];
+  @Input("width") size = "m";`,
+      }),
+      "src/app/Objects.ts": sees(
+        `[typeof this.name().value, this.form().valid, this.seen]`,
+        ["string", true, ["string"]],
+        {
+          imports: `import { FormControl, FormGroup } from "@angular/forms";\nimport { Observable } from "rxjs";`,
+          members: `name = input.required<FormControl<string>>();
+  form = input.required<FormGroup>();
+  words = input.required<Observable<string>>();
+  seen: string[] = [];
+  ngOnInit() {
+    this.words().subscribe((word) => this.seen.push(typeof word));
+  }`,
+        },
+      ),
+      "src/app/Filled.ts": sees(`this.host.nativeElement.querySelector("b").textContent !== ""`, true, {
+        members: `host = inject(core.ElementRef);`,
+        template: "<b><ng-content /></b>",
+      }),
+    });
+  });
+
+  it("gives a component what the app has", { timeout: 300_000 }, async () => {
+    const routes = `import type { Routes } from "@angular/router";
+import { Card } from "./Page";
+export const orders: Routes = [{ path: "orders/:id", component: Card }];
+`;
+    const reports = await passAll(project({ "src/app/orders.routes.ts": routes }), {
+      "src/app/Shop.ts": sees(
+        `[this.currency, environment.name, getComputedStyle(this.host.nativeElement).color]`,
+        ["EUR", "production", "rgb(1, 2, 3)"],
+        {
+          imports: `import { CURRENCY } from "./app.config";\nimport { environment } from "../environment";`,
+          members: `currency = inject(CURRENCY);\n  host = inject(core.ElementRef);`,
+        },
+      ),
+      "src/app/Page.ts": sees(
+        `[this.route.snapshot.params["id"], this.route.snapshot.url.map((one) => one.path)]`,
+        ["1", ["orders", "1"]],
+        {
+          imports: `import { ActivatedRoute, RouterLink } from "@angular/router";`,
+          uses: "RouterLink",
+          members: `route = inject(ActivatedRoute);`,
+          template: `<a routerLink="/orders/2">Next</a>`,
+        },
+      ),
+    });
+    expect(reports["src/app/Shop.ts"]!.notes).toEqual(["Wrapped in providers from src/main.ts."]);
+  });
+
+  it("measures a component of a module, and what changes after a wait with Zone.js", { timeout: 300_000 }, async () => {
+    const config = JSON.parse(readFileSync(path.join(PROJECT, "angular.json"), "utf8"));
+    config.projects.shop.architect.build.options.polyfills = ["zone.js"];
+    const root = project({
+      "angular.json": JSON.stringify(config),
+      "src/main.ts": `import { platformBrowser } from "@angular/platform-browser";
+import { AppModule } from "./app/app.module";
+
+platformBrowser().bootstrapModule(AppModule);
+`,
+      "src/app/app.module.ts": `import { Component, NgModule, Pipe } from "@angular/core";
+import { BrowserModule } from "@angular/platform-browser";
+import { List } from "./List";
+
+@Pipe({ name: "loud", standalone: false })
+export class Loud {
+  transform = (text: string) => text.toUpperCase();
+}
+
+@Component({ selector: "app-row", standalone: false, template: "<i>row</i>" })
+export class Row {}
+
+@NgModule({ imports: [BrowserModule], declarations: [List, Row, Loud], providers: [{ provide: "shop", useValue: "corner" }] })
+export class AppModule {}
+`,
+      "src/app/List.ts": `import { ChangeDetectionStrategy, Component, Inject } from "@angular/core";
+
+@Component({
+  selector: "app-list",
+  standalone: false,
+  changeDetection: ChangeDetectionStrategy.Eager,
+  template: \`<h2>{{ shop | loud }}</h2><app-row *ngFor="let one of rows" />\`,
+})
+export class List {
+  rows: number[] = [];
+  constructor(@Inject("shop") readonly shop: string) {}
+  async ngOnInit() {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await null;
+    this.rows = [1, 2, 3];
+  }
+}
+`,
+    });
+    const { reports, output } = await measure(root, "src/app/List.ts", ...PATIENT);
+    expect(reports.map(shown), output).toEqual([["src/app/List.ts pass", "Wrapped in providers from src/main.ts."]]);
+    // It, its heading, and three rows with an <i> each.
+    expect(reports[0]!.domNodes, output).toBe(8);
+  });
+
+  it(
+    "stands in for what only an open dialog gets, and for a service nobody provides",
+    { timeout: 300_000 },
+    async () => {
+      const root = project(
+        {
+          "node_modules/dialogs/package.json": `{ "name": "dialogs", "type": "module", "exports": "./index.js" }`,
+          "node_modules/dialogs/index.js": `import { InjectionToken } from "@angular/core";
+export class DialogRef {}
+export const DIALOG_DATA = new InjectionToken("DialogData");
+`,
+          "node_modules/dialogs/index.d.ts": `export declare class DialogRef { close(): void }
+export declare const DIALOG_DATA: import("@angular/core").InjectionToken<{ title: string }>;
+`,
+        },
+        [],
+        { dialogs: "*" },
+      );
+      const reports = await passAll(root, {
+        "src/app/Confirm.ts": sees(
+          `[typeof this.dialog.close, typeof this.data.title, this.cart.items]`,
+          ["function", "string", [1]],
+          {
+            imports: `import { Injectable } from "@angular/core";
+import { DialogRef, DIALOG_DATA } from "dialogs";
+
+@Injectable()
+export class Cart {
+  items = [1];
+}`,
+            members: `dialog = inject(DialogRef);\n  data = inject(DIALOG_DATA);\n  cart = inject(Cart);`,
+            template: `<button type="button" (click)="dialog.close()">Close</button>`,
+          },
+        ),
+      });
+      expect(reports["src/app/Confirm.ts"]!.notes).toEqual(
+        expect.arrayContaining([
+          "Wrapped in providers from DialogRef, without what whoever opens it passes.",
+          "Wrapped in providers from DIALOG_DATA, without what whoever opens it passes.",
+          "Wrapped in providers from Cart.",
+        ]),
+      );
+    },
+  );
+
+  it("starts an app that waits for a server", { timeout: 300_000 }, async () => {
+    const root = project({
+      "src/app/app.config.ts": `import { provideAppInitializer, type ApplicationConfig } from "@angular/core";
+export const config: ApplicationConfig = { providers: [provideAppInitializer(async () => void (await fetch("/api/user")))] };
+`,
+    });
+    const reports = await passAll(root, { "src/app/Card.ts": card({}) });
+    expect(reports["src/app/Card.ts"]!.notes).toContain(
+      "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /api/user.",
+    );
+  });
+
+  it("compiles what needs the whole program", { timeout: 300_000 }, async () => {
+    const reports = await passAll(project({ "src/app/Late.ts": card({ template: "<i>1</i><i>2</i>" }) }), {
+      "src/app/Whole.ts": card({
+        imports: `import { Card as Late } from "./Late";`,
+        uses: "Late",
+        template: "<p>Now</p>@defer (on immediate) {<app-card />}",
+      }),
+    });
+    // It, its text, the other component and what is in that.
+    expect(reports["src/app/Whole.ts"]!.domNodes).toBe(5);
+  });
+
+  it("compiles a file again when its template or a stylesheet in it changes", { timeout: 300_000 }, async () => {
+    const root = project({
+      "src/app/Card.html": "<p>1</p>",
+      "src/app/Card.scss": `@use "sizes";\n:host { display: block; width: sizes.$width }\n`,
+      "src/styles/_sizes.scss": "$width: 100px;\n",
+      "src/app/Card.ts": `import { Component, ElementRef, inject, signal } from "@angular/core";
+@Component({ selector: "app-card", templateUrl: "./Card.html", styleUrl: "./Card.scss" })
+export class Card {
+  host = inject(ElementRef).nativeElement;
+  wide = signal(false);
+  ngAfterViewInit() {
+    this.wide.set(this.host.offsetWidth === 200);
+  }
+}
+`,
+    });
+    const nodes = async () => (await measure(root, "src/app/Card.ts", ...PATIENT)).reports[0]!.domNodes;
+    expect(await nodes()).toBe(2);
+    write(root, { "src/app/Card.html": "<p>1</p>@if (wide()) {<p>2</p>}" });
+    expect(await nodes()).toBe(2);
+    write(root, { "src/styles/_sizes.scss": "$width: 200px;\n" });
+    expect(await nodes()).toBe(3);
+  });
+
+  it("takes the app that uses a library", { timeout: 300_000 }, async () => {
+    const app = (name: string) => ({
+      [`apps/${name}/project.json`]: JSON.stringify({
+        projectType: "application",
+        targets: { build: { options: { tsConfig: `apps/${name}/tsconfig.json` } } },
+      }),
+      [`apps/${name}/tsconfig.json`]: readFileSync(path.join(PROJECT, "tsconfig.json"), "utf8"),
+      [`apps/${name}/src/main.ts`]: `import { bootstrapApplication } from "@angular/platform-browser";
+import { App } from "./app";
+bootstrapApplication(App, { providers: [{ provide: "name", useValue: "${name}" }] });
+`,
+    });
+    const root = project({
+      ...app("first"),
+      "apps/first/src/app.ts": card({}).replace("class Card", "class App"),
+      ...app("second"),
+      "apps/second/src/app.ts": card({ imports: `import { Page } from "@shop/page";`, uses: "Page" }).replace(
+        "class Card",
+        "class App",
+      ),
+      "libs/page/project.json": `{ "projectType": "library" }`,
+      "libs/page/src/index.ts": `import { Card } from "@shop/ui";\nexport const Page = Card;\n`,
+      "libs/ui/project.json": `{ "projectType": "library" }`,
+      "libs/ui/src/index.ts": `export * from "./Card";\n`,
+      "tsconfig.base.json": JSON.stringify({
+        compilerOptions: { paths: { "@shop/page": ["libs/page/src/index.ts"], "@shop/ui": ["libs/ui/src/index.ts"] } },
+      }),
+    });
+    for (const name of ["angular.json", "src"]) rmSync(path.join(root, name), { recursive: true });
+    const members = `name = inject("name" as never);`;
+    await passAll(root, { "libs/ui/src/Card.ts": sees("this.name", "second", { members }) });
+  });
+
+  it("names the cause with file and line, and what helps in Angular", { timeout: 300_000 }, async () => {
+    const files = {
+      "src/app/Setup.ts": card({ members: `constructor() {\n    ${busy()}\n  }` }),
+      "src/app/Computed.ts": card({
+        members: `sum = computed(() => {\n    ${busy()}\n    return 1;\n  });`,
+        template: "<p>{{ sum() }}</p>",
+      }),
+      "src/app/Handler.ts": card({
+        members: `n = signal(0);\n  add() {\n    ${busy()}\n    this.n.set(this.n() + 1);\n  }`,
+        template: `<button type="button" (click)="add()">Add {{ n() }}</button>`,
+      }),
+      "src/app/Called.ts": card({
+        members: `n = 0;\n  price() {\n    ${busy(20)}\n    return ++this.n;\n  }`,
+        template: "<p>{{ price() }}</p>",
+      }),
+      "src/app/Leak.ts": card({
+        members: `ngOnInit() {\n    window.addEventListener("resize", () => this.toString());\n  }`,
+      }),
+    };
+    const { reports, output } = await measure(project(files), ...Object.keys(files), ...EVERY_CAUSE);
+    const found = Object.fromEntries(reports.map((one) => [path.basename(one.file, ".ts"), one]));
+    const placeOf = (name: string, text: string) => {
+      const file = `src/app/${name}.ts`;
+      return `${file}:${files[file as keyof typeof files].split("\n").findIndex((line) => line.includes(text)) + 1}`;
+    };
+    const says = (name: string) => found[name]!.findings.map(({ title, fix }) => `${title} → ${fix}`).join("\n");
+    expect(causes(found["Setup"]!), output).toContain(`hot-function ${placeOf("Setup", "performance.now()")}`);
+    expect(says("Setup")).toMatch(/The constructor of Card is slow → It runs before the component shows/);
+    expect(causes(found["Computed"]!), output).toContain(`hot-function ${placeOf("Computed", "performance.now()")}`);
+    expect(causes(found["Handler"]!), output).toContain(`hot-function ${placeOf("Handler", "performance.now()")}`);
+    expect(causes(found["Called"]!), output).toContain(`hot-function ${placeOf("Called", "performance.now()")}`);
+    expect(says("Called")).toMatch(/on every change detection: keep the result in a computed\(\)/);
+    expect(causes(found["Leak"]!), output).toContain(`leak ${placeOf("Leak", "addEventListener")}`);
+    expect(says("Leak")).toMatch(/In ngOnDestroy, /);
+  });
+
+  it("points at the loop of a list that is too long", { timeout: 300_000 }, async () => {
+    const template = "\n    @for (row of rows; track row) {\n      <p>{{ row }}</p>\n    }\n  ";
+    const root = project({
+      "src/app/Card.ts": card({ members: "rows = Array.from({ length: 3000 }, (_, i) => i);", template }),
+    });
+    const { reports, output } = await measure(root, "src/app/Card.ts", ...EVERY_CAUSE);
+    expect(causes(reports[0]!), output).toContain(
+      `large-dom src/app/Card.ts:${lineOf(path.join(root, "src/app/Card.ts"), "@for")}`,
+    );
+  });
+
+  it("writes back what a two-way input gets", { timeout: 300_000 }, async () => {
+    const root = project({
+      "src/app/Card.ts": card({
+        members: "open = input(false);\n  openChange = output<boolean>();",
+        template: `<button type="button" (click)="openChange.emit(!open())">Toggle</button>@if (open()) {<p>Open</p>}`,
+      }),
+    });
+    const { reports, output } = await measure(root, "src/app/Card.ts", ...PATIENT);
+    expect(namesOf(reports[0]!), output).toEqual(["mount", "update", `click "Toggle"`]);
+  });
+
+  it("says what is wrong and where, and what to do", { timeout: 300_000 }, async () => {
+    const files = {
+      "src/app/Token.ts": card({
+        imports: `export const API_URL = new core.InjectionToken<string>("address of the api");`,
+        members: "url = inject(API_URL);",
+      }),
+      "src/app/Broken.html": "<ul>\n  <li>{{ name }}</b></li>\n</ul>\n",
+      "src/app/Broken.ts": `import { Component } from "@angular/core";\n@Component({ selector: "app-b", templateUrl: "./Broken.html" })\nexport class Broken { name = 1 }\n`,
+      "src/app/Syntax.ts": card({ members: "name = ;" }),
+      "src/app/Hidden.ts": card({}).replace("export class", "class"),
+    };
+    const root = project(files);
+    const names = Object.keys(files).filter((name) => name.endsWith(".ts"));
+    const { reports, output } = await measure(root, ...names, ...PATIENT);
+    const errors = Object.fromEntries(reports.map(({ file, error }) => [path.basename(file, ".ts"), error]));
+    expect(errors["Token"], output).toMatchObject({
+      fix: expect.stringMatching(/provide: API_URL, useValue/),
+    });
+    expect(errors["Broken"], output).toMatchObject({ at: { file: "src/app/Broken.html", line: 2 } });
+    expect(errors["Syntax"], output).toMatchObject({
+      at: { file: "src/app/Syntax.ts", line: lineOf(path.join(root, "src/app/Syntax.ts"), "name = ;") },
+    });
+    expect(errors["Hidden"]!.message, output).toMatch(/^Hidden\.ts does not export its component/);
+
+    const bare = project({ "src/app/Card.ts": card({}) }, ["@angular/compiler-cli", "@angular/build"]);
+    const { reports: missing } = await measure(bare, "src/app/Card.ts");
+    expect(shown(missing[0]!).join("\n")).toMatch(
+      /@angular\/compiler-cli is not installed.*→ .*@angular\/compiler-cli/s,
+    );
+  });
+
+  it("takes values, a setup file and scenes, and writes a file with values", { timeout: 300_000 }, async () => {
+    const title = { members: `title = input("none");` };
+    const root = project({
+      "120fps.setup.ts": `export const providers = [{ provide: "shop", useValue: "Corner" }];\n`,
+      "src/app/Mine.ts": sees(`[this.title(), inject("shop" as never)]`, ["Mine", "Corner"], {
+        members: `title = input("none");\n  shop = inject("shop" as never);`,
+      }).replace(`inject("shop" as never)]`, "this.shop]"),
+      "src/app/Mine.120fps.ts": `export default { title: "Mine" };\n`,
+      "src/app/Fresh.ts": card({ ...title, template: "<p>{{ title() }}</p>" }),
+      "src/app/Around.ts": sees("this.title()", "From outside", title),
+      "src/app/Around.120fps.ts": `import { Component } from "@angular/core";
+import { Card } from "./Around";
+@Component({ selector: "app-around", imports: [Card], template: \`<section><app-card title="From outside" /></section>\` })
+export default class Around {}
+`,
+    });
+    const written = await run(root, ["src/app/Fresh.ts", "--init"]);
+    expect(written.output).toMatch(/Fresh\.120fps\.ts/);
+    const { reports, output } = await measure(
+      root,
+      "src/app/Mine.ts",
+      "src/app/Fresh.ts",
+      "src/app/Around.ts",
+      ...PATIENT,
+    );
+    expect(
+      byName(reports).map(({ file, verdict, props }) => [path.basename(file), verdict, props]),
+      output,
+    ).toEqual([
+      ["Around.ts", "pass", "Around.120fps.ts"],
+      ["Fresh.ts", "pass", "Fresh.120fps.ts"],
+      ["Mine.ts", "pass", "Mine.120fps.ts"],
+    ]);
+  });
+
+  it("compares with the version before", { timeout: 300_000 }, async () => {
+    const slow = card({ members: `constructor() {\n    ${busy(30)}\n  }` });
+    const root = project({ "src/app/Worse.ts": card({}), "src/app/Same.ts": card({ template: "<p>{{ 1 }}</p>" }) });
+    write(root, { ".gitignore": "node_modules\n" });
+    commitAll(root);
+    write(root, { "src/app/Worse.ts": slow, "src/app/Same.ts": card({ template: "<p>{{ 2 }}</p>" }) });
+    const { reports, code, output } = await measure(root, "--vs", "HEAD");
+    expect(
+      byName(reports).map(({ file, verdict }) => [path.basename(file), verdict]),
+      output,
+    ).toEqual([
+      ["Same.ts", "pass"],
+      ["Worse.ts", "fail"],
+    ]);
+    expect(code).toBe(1);
+    expect(causes(reports.find(({ file }) => file.endsWith("Worse.ts"))!), output).toContain(
+      `hot-function src/app/Worse.ts:${lineOf(path.join(root, "src/app/Worse.ts"), "performance.now()")}`,
+    );
+  });
+});

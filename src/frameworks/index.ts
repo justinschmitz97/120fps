@@ -75,6 +75,8 @@ export interface Framework extends Facts {
     memo: string;
     /** Where to end what a component starts, before "call …" or "remove …". */
     cleanup: string;
+    /** For parts of a package that take the time and are not found in the markup by their names. */
+    fewer?(names: string[]): string;
     /** What loads a component late, after "load that with". */
     lazy: string;
     /** For a function that rendering calls every time. */

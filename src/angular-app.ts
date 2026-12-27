@@ -138,7 +138,7 @@ export function missingIn(message: string, { file: measured, project }: BundleIn
   const text = token.trim().replace(/\W/g, "\\$&");
   const declared = new RegExp(
     token
-      ? `(\\w+)\\s*(?::[^=;]*)?=\\s*new InjectionToken\\b[^(]*\\(\\s*["'\`]${text}["'\`]`
+      ? `(\\w+)\\s*(?::[^=;]*)?=\\s*new (?:\\w+\\.)?InjectionToken\\b[^(]*\\(\\s*["'\`]${text}["'\`]`
       : `\\bexport (?:abstract )?class (${name})\\b`,
   );
   // A token of a package is called MAT_DIALOG_DATA and says MatMdcDialogData.
@@ -156,7 +156,8 @@ export function missingIn(message: string, { file: measured, project }: BundleIn
       if (key && packageDirectory(packageNameOf(from), project.root)) return { key, from, isService: !token };
     }
   }
-  return { key: token || name };
+  // A token may be described in words, which are no code.
+  if (/^\w+$/.test(token || name)) return { key: token || name };
 }
 
 /** The addresses that the app's routes give a component, and every parameter that any of them has. */

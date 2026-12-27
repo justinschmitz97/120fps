@@ -15,8 +15,8 @@ FAIL src/InvoiceTable.tsx
      → Create the Intl.DateTimeFormat at the top level of the module, ...
 ```
 
-React, Preact and Vue, in Vite, Next.js, Nuxt, Astro or webpack. Needs
-Node ≥ 22.12 and installed dependencies.
+React, Preact, Vue and Angular (17 and newer), in Vite, Next.js, Nuxt, Astro,
+webpack or the Angular CLI. Needs Node ≥ 22.12 and installed dependencies.
 
 ## use
 
@@ -112,6 +112,12 @@ import { createPinia } from "pinia";
 export const install = (app) => app.use(createPinia());
 ```
 
+Angular providers in `120fps.setup.ts`:
+
+```ts
+export const providers = [{ provide: API_URL, useValue: "/api" }];
+```
+
 ## exit codes
 
 - `0`: fine
@@ -123,8 +129,10 @@ Skipped changes are listed and leave the exit code.
 
 ## limits
 
-- Skipped: Svelte, Solid, Angular, Node.js code, async server components,
+- Skipped: Svelte, Solid, Node.js code, async server components,
   components that show nothing with made-up props (`--init` helps).
+- Angular: a page inside `<router-outlet>` is not shown, `scripts` of
+  `angular.json` are not loaded, needless change detection is not reported.
 - Run code generators like `prisma generate` first.
 - Yarn Plug'n'Play: install it, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
