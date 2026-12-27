@@ -107,8 +107,9 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
   // Of `z.object` the bundler already keeps only `object`.
   const whole = new RegExp(`(?<!as |[.\\w])${names[0]}\\b(?!\\.)`);
   const source = bundle.sourceOf(at.file);
-  if (source.includes(`${names[0]}[`))
-    return `If you only ever show a few from "${from}", import those by name into an object of your own and look them up in that; if any may show up, move that part into a file of its own and load it with ${bundle.framework.words.lazy}.`;
+  const [, alias] = new RegExp(`\\b(\\w+) = ${names[0]}\\b`).exec(source) ?? [];
+  if ([names[0], alias].some((name) => name && source.includes(`${name}[`)))
+    return `If you can list every name that is looked up in "${from}", import those into an object of your own and look them up there: a name left out shows nothing. Else move that part into a file of its own and load it with ${bundle.framework.words.lazy}.`;
   if (takesAll && whole.test(source))
     return `Import what you use from "${from}" by name: ${names[0]} holds the whole package.`;
   const used = names.join(", ") || `"${from}"`;
@@ -117,8 +118,11 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
   const lazily = `into a file of its own and load that with ${bundle.framework.words.lazy}`;
   // No component is used by calling a method of it, as `toast.success()` does.
   const isShown = (name: string) => /^(use)?[A-Z]/.test(name) && !RegExp(`\\b${name}\\.\\w+\\(`).test(source);
-  // A component, a hook, or what is called while the file loads.
-  if (names.some((name) => isShown(name) || new RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
+  const isAtOnce = (name: string) => new RegExp(`^\\S.*= ${name}\\b`, "m").test(source);
+  // What makes something while the file loads, like tv(), is needed by whatever takes the file.
+  if (names.every((name) => !isShown(name)) && names.some(isAtOnce))
+    return `${path.basename(at.file)} calls ${used} as it loads, so it cannot load later: keep it, unless a smaller package can do the same.`;
+  if (names.some((name) => isShown(name) || isAtOnce(name)))
     return `This ${/^use[A-Z]/.test(used) ? `calls ${used} while rendering` : `needs ${used} to show up`}, so move the part with it ${lazily}.`;
   return `Load ${used} once it is needed: with await import("${from}") in a handler or an async function; if rendering needs it, move that part ${lazily}.`;
 }

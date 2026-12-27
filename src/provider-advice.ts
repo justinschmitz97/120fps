@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { pathIn, posix } from "./files.js";
-import { contextAt, hookAt, missingParent, parentInReach } from "./missing-provider.js";
+import { contextAt, contextRead, hookAt, hookProvider, missingParent, parentInReach } from "./missing-provider.js";
 import { checkedProgram, compilerOptions } from "./program.js";
 import { setupPlace } from "./project.js";
 import { UserError, type BundleInput, type Location, type Project } from "./types.js";
@@ -37,11 +37,20 @@ export function importError(message: string, { file, project }: BundleInput, at?
 const MISSING_PROVIDER =
   /must be used (with)?in|Provider|context|No QueryClient|No intl|reading 'theme'|injection|use[A-Z]\w*\(\.\.\.\)' as it is (null|undefined)|\$\w+ is not a function/i;
 
+const whereToSet = ({ project, setup }: BundleInput) =>
+  setup ? `In ${path.basename(setup)}` : `Create ${setupPlace(project)}`;
+
+/** For one that renders nothing: the context it reads, and how to fill it. */
+export function adviseEmptyContext(input: BundleInput) {
+  const context = contextRead(input.file, input.project);
+  return context && { key: context.key, fix: provideContext(context, whereToSet(input), input.project, "") };
+}
+
 export function explainError(message: string, input: BundleInput, at?: Location): string | undefined {
-  const { project, setup } = input;
+  const { project } = input;
   if (/Too many re-renders/.test(message))
     return "It sets state while rendering, which starts the next render. Set it in an event handler, or compute the value.";
-  const where = setup ? `In ${path.basename(setup)}` : `Create ${setupPlace(project)}`;
+  const where = whereToSet(input);
   if (/data is undefined"?$/.test(message))
     return `Its query got no data, because no server answers here. ${where} with a QueryClientProvider, and put data into its client with setQueryData.`;
   if (/\buseLoaderData\b/.test(message + (at && readFileSync(at.file, "utf8").split("\n")[at.line - 1])))
@@ -55,6 +64,8 @@ export function explainError(message: string, input: BundleInput, at?: Location)
   }
   const context = at && contextAt(message, at, project);
   if (context) return provideContext(context, where, project);
+  const given = at && hookProvider(message, at, project);
+  if (given) return wrapIn(given, where, project);
   return MISSING_PROVIDER.test(message) ? adviseProvider(message, where, project, at) : undefined;
 }
 
@@ -62,15 +73,30 @@ const snippet = (where: string, name: string, from: string, code: string) =>
   `${where} and replace FILL_IN:${from && `\n    import { ${name} } from ${JSON.stringify(from)};`}
     export ${code};`;
 
-type Context = NonNullable<ReturnType<typeof contextAt>>;
+type Context = { key: string; field?: string; fields?: string[]; file?: string };
 
-function provideContext({ key, field, file }: Context, where: string, { framework, root }: Project): string {
-  const value = field ? `{ ${field}: FILL_IN }` : "FILL_IN";
+/** As the setup file writes it. */
+const specifierOf = (root: string, file: string) => `./${pathIn(root, file).replace(/\.[jt]sx?$/, "")}`;
+
+function provideContext(
+  { key, field, fields = [], file }: Context,
+  where: string,
+  { framework, root }: Project,
+  lead = "Nothing here provides",
+): string {
+  const names = field ? [field] : fields;
+  const value = names.length ? `{ ${names.map((name) => `${name}: FILL_IN`).join(", ")} }` : "FILL_IN";
   const place = file && pathIn(root, file);
   const isExported = !file || new RegExp(`export\\b[^;=]*\\b${key}\\b`).test(readFileSync(file, "utf8"));
-  const needs = `Nothing here provides ${key}${place ? ` of ${place}` : ""}.${isExported ? "" : " Export it there."}`;
+  const needs = [lead && `${lead} ${key}${place ? ` of ${place}` : ""}.`, isExported ? "" : `Export ${key} there.`];
   const code = framework.words.provide(key, value);
-  return `${needs} ${snippet(where, key, place ? `./${place.replace(/\.[jt]sx?$/, "")}` : "", code)}`;
+  return [...needs, snippet(where, key, file ? specifierOf(root, file) : "", code)].filter(Boolean).join(" ");
+}
+
+function wrapIn({ name, from }: { name: string; from: string }, where: string, { root }: Project): string {
+  const code = `default ({ children }) => <${name} {...FILL_IN}>{children}</${name}>`;
+  const specifier = path.isAbsolute(from) ? specifierOf(root, from) : from;
+  return `It needs ${name}. ${snippet(where, name, specifier, code)}`;
 }
 
 function adviseProvider(message: string, where: string, project: Project, at?: Location): string {
@@ -81,6 +107,5 @@ function adviseProvider(message: string, where: string, project: Project, at?: L
   const name = library?.name ?? missingParent(message).name;
   if (!name)
     return `It needs a provider that your app has around it. ${where} whose default export puts it around its children.`;
-  const code = `default ({ children }) => <${name} {...FILL_IN}>{children}</${name}>`;
-  return `It needs ${name}. ${snippet(where, name, library?.from ?? "FILL_IN", code)}`;
+  return wrapIn({ name, from: library?.from ?? "FILL_IN" }, where, project);
 }

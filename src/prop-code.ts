@@ -20,7 +20,7 @@ export class PropCode {
     const declared = code?.parameters[0] ?? parameter?.valueDeclaration;
     const name = declared && ts.isParameter(declared) ? declared.name : undefined;
     this.body = (name ? declared?.parent : component.symbol?.valueDeclaration)?.getText() ?? "";
-    this.receiver = name?.getText() ?? "props";
+    this.receiver = name && ts.isIdentifier(name) ? name.text : "props";
     this.compared = comparedLiterals(this.body);
     const binding = name && ts.isObjectBindingPattern(name) ? name.elements : [];
     this.bound = new Map(binding.map((element) => [(element.propertyName ?? element.name).getText(), element]));

@@ -106,6 +106,8 @@ export class ValueWriter {
     if (type.getProperty("$$typeof")) return ICON;
     if (type.getProperty("_$litType$")) return TEXT_ELEMENT;
     const [signature] = type.getCallSignatures();
+    // Svelte's, which only its compiler may call.
+    if (signature && nameOf(type) === "Snippet") return TEXT_ELEMENT;
     if (signature)
       return this.callback(signature.getReturnType(), name, within.length < MAX_DEPTH ? next : () => undefined);
     return this.knownObject(type, within, next) ?? this.objectValue(type, within, next);

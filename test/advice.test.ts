@@ -196,16 +196,26 @@ export default function Card() {
           `import type { Row } from "big";\nimport * as z from "big";\nconst pick = (all) => Object.keys(all);\nexport const all = pick(z);\nexport default () => <p>{all}</p>;\n`,
           [["heavy-import", "import * as z", /→ Import what you use from "big" by name/]],
         ],
+        Aliased: [
+          `import * as z from "big";\nexport default ({ name = "object" }) => {\n  const byName = z as Record<string, unknown>;\n  return <p>{String(byName[name])}</p>;\n};\n`,
+          [["heavy-import", 'from "big"', /→ If you can list every name that is looked up in "big"/]],
+        ],
+        Made: [
+          `import { object } from "big";\nexport const width = object();\nexport default () => <p>{width}</p>;\n`,
+          [["heavy-import", 'from "big"', /→ Made\.tsx calls object as it loads, so it cannot load later/]],
+        ],
         Lookup: [
           `import * as z from "big";\nexport default ({ name = "object" }) => <p>{String(z[name])}</p>;\n`,
           [
             [
               "heavy-import",
               'from "big"',
-              /→ If you only ever show a few from "big", import those by name into an object/,
+              /→ If you can list every name that is looked up in "big", import those into an object/,
             ],
           ],
         ],
       },
+      // Within its budgets: next to a failing number load time is not told.
+      "mount=1000,update=1000,interaction=1000",
     ));
 });

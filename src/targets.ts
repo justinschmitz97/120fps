@@ -3,7 +3,7 @@ import path from "node:path";
 import { changesSince } from "./changes.js";
 import { argument, COMMAND } from "./command.js";
 import { componentEndings, isBeside, isComponent, markupEndings } from "./component-files.js";
-import { filesIn, isFile, posix } from "./files.js";
+import { captured, filesIn, isFile, posix } from "./files.js";
 import { mainBranch } from "./git.js";
 import { UserError, type Overlay } from "./types.js";
 import { closest } from "./typos.js";
@@ -102,10 +102,13 @@ const isMeasurable = (file: string, text: string) =>
 /** For a file without a component: one that imports it. */
 export function componentUsing(helper: string): string | undefined {
   const { base, name } = path.parse(helper);
-  const endings = [name, base].flatMap((end) => [`/${end}"`, `/${end}'`]);
+  const endings = [name, base].map((end) => `/${end}`);
   return sourcesIn(".").find((file) => {
     const text = readFileSync(file, "utf8");
-    return endings.some((end) => text.includes(end)) && isMeasurable(file, text);
+    // A link to a route of the same name is no use of it, and it is no user of itself.
+    const imported = captured(text, /(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g);
+    const isUser = imported.some((one) => endings.some((end) => one.endsWith(end)));
+    return isUser && path.resolve(file) !== path.resolve(helper) && isMeasurable(file, text);
   });
 }
 

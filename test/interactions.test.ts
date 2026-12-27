@@ -7,7 +7,7 @@ import type { Report } from "../src/types.js";
 const REACT = path.join(FIXTURES, "react");
 const NO_CHANGE = "nothing in the document changed, so there is nothing to time";
 const again = (count: number) => `the same in another row (${count} alike)`;
-const BEYOND = "beyond the first 8";
+const BEYOND = "only the first 8 are tried";
 const clicks = (...names: string[]) => names.map((name) => `click "${name}"`);
 
 /** By file: what was timed after mount and update, and what was not tried with the reason. */
@@ -359,15 +359,8 @@ export default function Tabs() {
         ],
       ],
       "Login.tsx": [
-        [
-          'click "Sign in"',
-          'type "email"',
-          'type "password"',
-          'press Enter in "email"',
-          'press Enter in "password"',
-          'click "Sign in" → click "Sending"',
-        ],
-        [],
+        ['click "Sign in"', 'type "email"', 'type "password"', 'press Enter in "email"', 'press Enter in "password"'],
+        [`click "Sign in" → click "Sending": ${NO_CHANGE}`],
       ],
       "Tabs.tsx": [
         ['press ArrowRight in "Views"'],
@@ -382,9 +375,24 @@ export default function Tabs() {
     expect(metrics.filter(({ total }) => total > 30).map(({ name }) => name)).toEqual(['click "Send"']);
   });
 
-  it("count only what took effect or ran code, and only list what leads to another page", async () => {
+  it("count only what took effect or much time, and only list what leads to another page", async () => {
     const root = tempDir({
       ...react(),
+      "Dead.tsx": `import { useState } from "react";
+export default function Dead() {
+  const [count, setCount] = useState(0);
+  return (
+    <div onClick={({ target }) => (target as HTMLElement).dataset.add && setCount(count + 1)}>
+      <p>{count}</p>
+      <button data-add="1">Add</button>
+      <button onClick={() => { if (count > 99) setCount(0); }}>Reset</button>
+      <button onClick={() => localStorage.setItem("draft", "kept")}>Keep</button>
+      <button onClick={() => void fetch("/send", { method: "POST" })}>Send</button>
+      <input aria-label="Frozen" value="fixed" onChange={() => console.log("typed")} />
+    </div>
+  );
+}
+`,
       "Drawer.tsx": `import { useState } from "react";
 export default function Drawer() {
   const [isOpen, setOpen] = useState(true);
@@ -498,6 +506,10 @@ export default function Quiet() {
     const { reports, output } = await measure(root, ".", "--budget", "interaction=2000");
     const steps = stepsOf(reports);
     expect(steps, output).toEqual({
+      "Dead.tsx": [
+        clicks("Add", "Keep", "Send"),
+        [`type "Frozen": ${NO_CHANGE}`, `click "0 AddResetKeepSend": ${NO_CHANGE}`, `click "Reset": ${NO_CHANGE}`],
+      ],
       "Drawer.tsx": [clicks("Panel", 'Panel" → click "Open'), []],
       "Effects.tsx": [clicks("Buy", "Ripple"), [`type "Full": ${NO_CHANGE}`, `click "Top": ${NO_CHANGE}`]],
       "Heard.tsx": [
@@ -627,7 +639,7 @@ export const Tip = () => createElement("i", { onMouseEnter: () => console.log("n
     expect(stepsOf(reports)).toEqual({
       "List.tsx": [
         [...clicks("Bob", "D"), 'click "Bob" (2)', ...clicks("E", "F", "G", "H"), 'hover "Ada"'],
-        ['hover "Tip": only a library listens to it', `click "Ada": ${again(2)}`, `hover "Bob": ${again(2)}`],
+        ['hover "Tip": no code of yours listens to it', `click "Ada": ${again(2)}`, `hover "Bob": ${again(2)}`],
       ],
     });
     const { metrics } = reports[0]!;
