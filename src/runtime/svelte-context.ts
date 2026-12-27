@@ -14,6 +14,8 @@ const made = (key: unknown) => {
   const name = nameOf(key).replace(/.*\W(?=\w)/, "");
   return anyData(name.replace(/^./, (letter) => letter.toLowerCase()));
 };
+/** A component that fails late would take too long. */
+const MAX_RUNS = 24;
 const messageOf = (error: unknown) => String((error as Error)?.message);
 
 /** Runs it again with made-up values for what is missing, first one at a time, and keeps those only when it works in the end. */
@@ -24,7 +26,10 @@ export function withContexts(contexts: Contexts, run: () => void): void {
     return run();
   } catch (first) {
     if (!fps.fills) throw first;
+    let runs = 0;
+    /** Undefined when it works with them. */
     const errorWith = (keys: unknown[]) => {
+      runs++;
       for (const key of keys) contexts.set(key, made(key));
       try {
         run();
@@ -36,20 +41,19 @@ export function withContexts(contexts: Contexts, run: () => void): void {
         return messageOf(error);
       }
     };
-    // The one asked for last is most likely the one.
-    const asked = () =>
-      [...missing]
-        .filter((key) => !contexts.has(key))
-        .slice(-12)
-        .reverse();
-    const useless = new Set<unknown>();
-    for (const key of asked()) {
-      const error = errorWith([key]);
-      if (error === undefined) return;
-      if (error === messageOf(first)) useless.add(key);
-    }
-    // One of them may be asked for only once another one is there.
-    const helping = asked().filter((key) => !useless.has(key));
-    if (helping.length < 2 || errorWith(helping) !== undefined) throw first;
+    /** Whether it works with one more, or with one more after each that brings another error or another question. */
+    const worksAfter = (keys: unknown[], error: string): boolean => {
+      const further: [unknown[], string][] = [];
+      // The one asked for last is most likely the one.
+      for (const key of [...missing].filter((key) => !contexts.has(key) && !keys.includes(key)).reverse()) {
+        if (runs >= MAX_RUNS) return false;
+        const { size } = missing;
+        const next = errorWith([...keys, key]);
+        if (next === undefined) return true;
+        if (next !== error || missing.size > size) further.push([[...keys, key], next]);
+      }
+      return further.some(([keys, error]) => worksAfter(keys, error));
+    };
+    if (!worksAfter([], messageOf(first))) throw first;
   }
 }

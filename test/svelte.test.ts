@@ -301,8 +301,8 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
       const [, place, title, fix] = parts[report.file]!;
       const line = lineOf(path.join(root, report.file), place);
       const found = report.findings.find(({ at }) => at?.file === report.file && Math.abs(at.line - line) <= 2);
-      expect(found?.title, reasons(report)).toMatch(title);
-      expect(found?.fix, reasons(report)).toMatch(fix);
+      expect.soft(found?.title, reasons(report)).toMatch(title);
+      expect.soft(found?.fix, reasons(report)).toMatch(fix);
     }
   });
 
@@ -398,6 +398,8 @@ export const useCart = () => getContext<{ name: string }>("cart");
   let { children } = $props();
 </script>
 
+<svelte:head>{@html \`<script type="application/ld+json">\${JSON.stringify({ a: 1 })}</script>\`}</svelte:head>
+
 <ThemeProvider name="dark"><nav>Menu</nav>{@render children()}</ThemeProvider>
 `,
       "src/routes/shop/+layout.server.ts": `export const load = () => ({ cart: { name: "" as "Basket" } });\n`,
@@ -407,7 +409,6 @@ export const useCart = () => getContext<{ name: string }>("cart");
   createCart(data.cart.name);
 </script>
 
-<svelte:head>{@html \`<script type="application/ld+json">\${JSON.stringify({ a: 1 })}</script>\`}</svelte:head>
 
 {@render children()}
 `,
@@ -481,6 +482,21 @@ export const createQuery = () => {
 `,
           "Provider.svelte": `<script>\n  import { setContext } from "svelte";\n  let { client, children } = $props();\n  setContext("client", client);\n</script>\n\n{@render children()}\n`,
         }),
+        "Chain.svelte": `<script lang="ts">
+  import { getContext } from "svelte";
+  const nameOf = (key: string) => getContext<{ name: string }>(key).name.toUpperCase();
+  const names = [nameOf("first"), nameOf("second"), nameOf("third")];
+</script>
+
+<p>{names.join()}</p>
+`,
+        "Both.svelte": `<script lang="ts">
+  import { getContext } from "svelte";
+  const [left, right] = [getContext<{ name: string }>("left"), getContext<{ title: string }>("right")];
+</script>
+
+<p>{left.name.toUpperCase()} {right.title.toUpperCase()}</p>
+`,
         "Users.svelte": `<script lang="ts">\n  import { createQuery } from "@tanstack/svelte-query";\n  const users = createQuery();\n</script>\n\n<p>{users.data}</p>\n`,
         "Broken.svelte": `<script lang="ts">
   import { getContext } from "svelte";
@@ -494,6 +510,8 @@ export const createQuery = () => {
         root,
         "Tab.svelte",
         "Field.svelte",
+        "Chain.svelte",
+        "Both.svelte",
         "Users.svelte",
         "Broken.svelte",
         ...PATIENT,
@@ -504,6 +522,11 @@ export const createQuery = () => {
         "Field.svelte pass",
         "What the context has for form-field is made up, since nothing sets it here.",
       ]);
+      expect(said["Chain.svelte"], output).toEqual([
+        "Chain.svelte pass",
+        "What the context has for first, second, third is made up, since nothing sets it here.",
+      ]);
+      expect(said["Both.svelte"]![0], output).toBe("Both.svelte pass");
       expect(said["Users.svelte"]![0], output).toBe("Users.svelte pass");
       expect(said["Broken.svelte"]!.slice(0, 2), output).toEqual([
         "Broken.svelte error",
