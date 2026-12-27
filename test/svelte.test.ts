@@ -456,17 +456,27 @@ export const useTabs = () => getContext<{ active: string }>(KEY);
         "Mine.120fps.ts": `export default { title: "Mine" };\n`,
         "Told.svelte": card,
         "Told.stories.ts": `import Told from "./Told.svelte";\nexport default { component: Told };\nexport const First = { args: { title: "Told" } };\n`,
+        "Drawn.svelte": "<p>Drawn</p>\n",
+        "Drawn.stories.svelte": `<script module>\n  import { defineMeta } from "@storybook/addon-svelte-csf";\n  const { Story } = defineMeta({});\n</script>\n\n<Story name="First" />\n`,
         "Fresh.svelte": `<script lang="ts">\n  import type { Snippet } from "svelte";\n  let { title, icon }: { title: string; icon: Snippet } = $props();\n</script>\n\n<h2>{title} {@render icon()}</h2>\n`,
       });
       const written = await run(root, ["Fresh.svelte", "--init"]);
       expect(written.code, written.output).toBe(0);
-      const { reports, output } = await measure(root, "Mine.svelte", "Told.svelte", "Fresh.svelte", ...PATIENT);
+      const { reports, output } = await measure(
+        root,
+        "Mine.svelte",
+        "Told.svelte",
+        "Drawn.svelte",
+        "Fresh.svelte",
+        ...PATIENT,
+      );
       const seen = Object.fromEntries(
         reports.map(({ file, verdict, props, scene }) => [file, [verdict, props, scene]]),
       );
       expect(seen, output).toEqual({
         "Mine.svelte": ["pass", "Mine.120fps.ts", "sidecar"],
         "Told.svelte": ["pass", "Told.stories.ts", "First"],
+        "Drawn.svelte": ["pass", "none", "default"],
         "Fresh.svelte": ["pass", "Fresh.120fps.ts", "sidecar"],
       });
     },

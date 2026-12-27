@@ -45,6 +45,9 @@
   - `data` in it: by `LayoutData`, else by names
   - line that fails with made-up data: left out, note names it
 - known: `@tanstack/svelte-query`, `svelte-i18n`
+- context set by a function of the project, like `setTabs()` beside `useTabs()`:
+  component that calls it and shows its children, when the measured one itself
+  reads it
 - context nothing sets: when all else failed, value made up by the text of its
   key, only while component then renders; note names key; else first error stands
 - list made up: `{#each}` goes through its items
@@ -64,7 +67,7 @@
 ## findings
 
 - names: function, else `The script of`, `The markup of`, `A handler in the
-  markup of`, `A reactive statement in` + file
+markup of`, `A reactive statement in` + file
 - kinds: `$derived`, `$derived.by` → $derived; `$effect`, `$effect.pre`,
   `$effect.root`, `onMount`, `beforeUpdate`, `afterUpdate` → effect
 - read of a `$state` field: time counts for the function that reads;
@@ -77,5 +80,7 @@
 - none about effects and derived values that ran for nothing: production build
   of Svelte doesn't tell
 - none about components by their share: Svelte leaves no component in the page
-- no data of `load`, no remote functions, no form results
+- no data of `load`, no form results; `*.remote.ts` counts as server-only
+- `Card.stories.svelte`: not read, `Card.stories.ts` is
+- layouts below the root one: only in a git repository
 - part of a library without its parent: made-up context, not the parent
