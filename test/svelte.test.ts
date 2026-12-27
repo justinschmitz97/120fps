@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "n
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  at,
   byName,
   causes,
   commitAll,
@@ -83,6 +84,7 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
   it("makes up props from runes, from `export let`, and from what the markup does", { timeout: 300_000 }, async () => {
     await passAll(
       project({
+        "Shown.svelte": "<script>\n  let { children } = $props();\n</script>\n\n{@render children()}\n",
         "Types.svelte": `<script module lang="ts">\n  export interface Shared { label: string }\n</script>\n\n<script lang="ts">\n  let { label }: Shared = $props();\n</script>\n\n<p>{label}</p>\n`,
       }),
       {
@@ -105,6 +107,39 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
           null,
           "<input bind:this={ref} />",
         ),
+        "Whole.svelte": sees(
+          "let props = $props();",
+          "[props.people.length, typeof props.people[0].name, typeof props.children, props.missing]",
+          [20, "string", "function", undefined],
+          "{#each props.people as person}<li>{person.name}</li>{/each}{@render props.children()}",
+          "",
+        ).replace(", props.missing", ", props['missing']"),
+        "Cast.svelte": sees(
+          `interface Props { title: string; rows: number[] }\n  let { title, rows } = $props() as Props;`,
+          "[title, rows.length]",
+          ["Title", 20],
+          "<!-- <script> let { wrong } = $props(); </script> -->",
+        ),
+        "Handed.svelte": `<script>
+  let { label, onclick, children } = $props();
+</script>
+
+<button {onclick}>{label}</button>
+<Shown {children} />
+`.replace("  let {", `  import Shown from "./Shown.svelte";\n  let {`),
+        "Copied.svelte": sees(
+          "let { user, rows } = $props();\n  let form = $state(user);\n  let list = $state(rows);",
+          "[typeof form.address.city, list.map((one) => one.name).length > 0]",
+          ["string", true],
+          "{#each list as one}<li>{one.name}</li>{/each}",
+          "",
+        ),
+        "Tagged.svelte": `<script lang="ts">
+  let { headingTag, title }: { headingTag: string; title: string } = $props();
+</script>
+
+<svelte:element this={headingTag}>{title}</svelte:element>
+`,
         "Untyped.svelte": sees(
           "let { people, notice, footer } = $props();",
           "[people.length, typeof people[0].name, typeof footer]",
@@ -128,6 +163,19 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
   let { heading, rows } = $props();`,
           "[heading, rows[0].name]",
           ["Heading", "Name 0"],
+          "",
+          "",
+        ),
+        "Lines.svelte": sees(
+          `/**
+   * @type {{
+   *   heading: string,
+   *   onpick: (id: number) => void
+   * }}
+   */
+  let { heading, onpick } = $props();`,
+          "[heading, typeof onpick]",
+          ["Heading", "function"],
           "",
           "",
         ),
@@ -194,11 +242,23 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
         /^An effect in Effect\.svelte is slow$/,
         /right after rendering/,
       ],
-      "Script.svelte": [
+      "order-total.svelte": [
         `${start}  let sum = 0;\n  ${loop}\n</script>\n\n<p>{sum}</p>\n`,
         "for (let",
-        /^The script of Script\.svelte is slow$/,
+        /^The script of order-total\.svelte is slow$/,
         /<script module>/,
+      ],
+      "Handler.svelte": [
+        `<script lang="ts">\n  let total = $state(0);\n</script>\n\n<button\n  onclick={() => {\n    let sum = total;\n    ${loop}\n    total = sum;\n  }}>Add {total}</button\n>\n`,
+        "for (let",
+        /^A handler in the markup of Handler\.svelte is slow$/,
+        /./,
+      ],
+      "Spread.svelte": [
+        `<script lang="ts">\n  let total = $state(0);\n  const attributes = { class: "wide" };\n</script>\n\n<button {...attributes} onclick={() => {\n    let sum = total;\n    ${loop}\n    total = sum;\n  }}>Add {total}</button>\n`,
+        "for (let",
+        /^A handler in the markup of Spread\.svelte is slow$/,
+        /./,
       ],
       "Statement.svelte": [
         `${start}  export let count = 3;\n  let total = 0;\n  $: {\n    let sum = count;\n    ${loop}\n    total = sum;\n  }\n</script>\n\n<p>{total}</p>\n`,
@@ -218,6 +278,12 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
         /slow, mostly in svelte$/,
         /^Svelte watches every field it reads here: hold large data in \$state\.raw\(\)/,
       ],
+      "+page.svelte": [
+        `<script lang="ts">\n  import TableRow from "./table-row.svelte";\n  const rows = Array.from({ length: 5000 }, (_, id) => id);\n</script>\n\n<div>\n  {#each rows as id}\n    <TableRow {id} />\n  {/each}\n</div>\n`,
+        "<TableRow",
+        /1\d,00\d DOM nodes/,
+        /^Render only the rows in view/,
+      ],
       "List.svelte": [
         `<script lang="ts">\n  const rows = Array.from({ length: 8000 }, (_, id) => ({ id }));\n</script>\n\n<ul>\n  {#each rows as row (row.id)}\n    <li>{row.id}</li>\n  {/each}\n</ul>\n`,
         "<li>",
@@ -225,7 +291,10 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
         /^Render only the rows in view/,
       ],
     };
-    const root = project(Object.fromEntries(Object.entries(parts).map(([file, [code]]) => [file, code])));
+    const root = project({
+      "table-row.svelte": "<script>\n  let { id } = $props();\n</script>\n\n<div><span>{id}</span></div>\n",
+      ...Object.fromEntries(Object.entries(parts).map(([file, [code]]) => [file, code])),
+    });
     const { reports, output } = await measure(root, ...Object.keys(parts), ...EVERY_CAUSE);
     expect(reports, output).toHaveLength(Object.keys(parts).length);
     for (const report of reports) {
@@ -243,6 +312,7 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
     async () => {
       const root = kitProject({
         ".env": "PUBLIC_NAME=Shop\n",
+        "src/lib/server/secret.ts": "export interface Secret { key: string }\n",
         "src/routes/+page.svelte": "<p>Start</p>\n",
         "src/routes/teams/[team]/+page.ts": `export const load = async ({ fetch }) => {
   const people: { name: string; email: string }[] = await (await fetch("/api")).json();
@@ -258,12 +328,14 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
   import { browser } from "$app/environment";
   import { goto } from "$app/navigation";
   import { enhance } from "$app/forms";
-  import { PUBLIC_NAME } from "$env/static/public";
+  import { PUBLIC_NAME, PUBLIC_SHOP_NAME } from "$env/static/public";
   import { work } from "$lib/work";
+  import { type Secret } from "$lib/server/secret";
+  const none: Secret | undefined = undefined;
   let { data, form } = $props();`,
-          "[page.url.pathname, page.params.team, $store.route.id, browser, typeof goto, PUBLIC_NAME, typeof work, data.people.length, /@/.test(data.people[0].email), form]",
-          ["/teams/1", "1", "/teams/[team]", true, "function", "Shop", "function", 20, true, undefined],
-          `<form method="post" use:enhance><button>Save</button></form>`,
+          "[page.url.pathname, page.params.team, $store.route.id, browser, typeof goto, PUBLIC_NAME, typeof PUBLIC_SHOP_NAME.slice(1), typeof work, data.people.length, /@/.test(data.people[0].email), form]",
+          ["/teams/1", "1", "/teams/[team]", true, "function", "Shop", "string", "function", 20, true, undefined],
+          `<form method="post" use:enhance><button>Save</button></form>\n<form {@attach enhance()}><button>Send</button></form>`,
         ),
         "src/routes/+error.svelte": sees(`import { page } from "$app/state";`, "[page.status, page.error?.message]", [
           404,
@@ -281,6 +353,19 @@ describe.skipIf(!isInstalled && process.env.PROJECT !== "svelte")("Svelte", () =
       ]);
     },
   );
+
+  it("knows the aliases of a SvelteKit project in JavaScript", { timeout: 300_000 }, async () => {
+    const root = project(
+      {
+        "jsconfig.json": `{ "compilerOptions": { "paths": { "$parts/*": ["./src/parts/*"] } } }`,
+        "src/parts/Part.svelte": "<p>Part</p>\n",
+      },
+      { "@sveltejs/kit": "*" },
+    );
+    await passAll(root, {
+      "src/Whole.svelte": `<script>\n  import Part from "$parts/Part.svelte";\n</script>\n\n<Part />\n`,
+    });
+  });
 
   it("puts around it what the layouts of the app give it", { timeout: 300_000 }, async () => {
     const root = kitProject({
@@ -305,11 +390,14 @@ export const useCart = () => getContext<{ name: string }>("cart");
 
 <ThemeProvider name="dark"><nav>Menu</nav>{@render children()}</ThemeProvider>
 `,
+      "src/routes/shop/+layout.server.ts": `export const load = () => ({ cart: { name: "" as "Basket" } });\n`,
       "src/routes/shop/+layout.svelte": `<script lang="ts">
   import { createCart } from "$lib/cart";
-  let { children } = $props();
-  createCart("Basket");
+  const { data, children } = $props();
+  createCart(data.cart.name);
 </script>
+
+<svelte:head>{@html \`<script type="application/ld+json">\${JSON.stringify({ a: 1 })}</script>\`}</svelte:head>
 
 {@render children()}
 `,
@@ -371,6 +459,19 @@ export const useTabs = () => getContext<{ active: string }>(KEY);
 
 <ul>{#each form.labels as label}<li>{label}</li>{/each}</ul>
 `,
+        ...at("node_modules/@tanstack/svelte-query", {
+          "package.json": `{ "name": "@tanstack/svelte-query", "type": "module", "svelte": "./index.js", "exports": { ".": { "svelte": "./index.js" }, "./package.json": "./package.json" } }`,
+          "index.js": `import { getContext } from "svelte";
+export { default as QueryClientProvider } from "./Provider.svelte";
+export class QueryClient {}
+export const createQuery = () => {
+  if (!(getContext("client") instanceof QueryClient)) throw new Error("No QueryClient was found in Svelte context. Did you forget to wrap your component with QueryClientProvider?");
+  return { data: "Ada" };
+};
+`,
+          "Provider.svelte": `<script>\n  import { setContext } from "svelte";\n  let { client, children } = $props();\n  setContext("client", client);\n</script>\n\n{@render children()}\n`,
+        }),
+        "Users.svelte": `<script lang="ts">\n  import { createQuery } from "@tanstack/svelte-query";\n  const users = createQuery();\n</script>\n\n<p>{users.data}</p>\n`,
         "Broken.svelte": `<script lang="ts">
   import { getContext } from "svelte";
   if (!(getContext("form-field") instanceof Map)) throw new Error("needs a form");
@@ -379,13 +480,21 @@ export const useTabs = () => getContext<{ active: string }>(KEY);
 <p>Never</p>
 `,
       });
-      const { reports, output } = await measure(root, "Tab.svelte", "Field.svelte", "Broken.svelte", ...PATIENT);
+      const { reports, output } = await measure(
+        root,
+        "Tab.svelte",
+        "Field.svelte",
+        "Users.svelte",
+        "Broken.svelte",
+        ...PATIENT,
+      );
       const said = Object.fromEntries(reports.map((one) => [one.file, shown(one)]));
       expect(said["Tab.svelte"], output).toEqual(["Tab.svelte pass", "Wrapped in providers from Tabs.svelte."]);
       expect(said["Field.svelte"], output).toEqual([
         "Field.svelte pass",
         "What the context has for form-field is made up, since nothing sets it here.",
       ]);
+      expect(said["Users.svelte"]![0], output).toBe("Users.svelte pass");
       expect(said["Broken.svelte"]!.slice(0, 2), output).toEqual([
         "Broken.svelte error",
         expect.stringMatching(/^"needs a form"/),

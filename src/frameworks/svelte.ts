@@ -6,7 +6,7 @@ import { importPackage, installing } from "../packages.js";
 import { kitPlugin, layoutsOf } from "../svelte-kit.js";
 import { SCRIPT, virtualScript } from "../svelte-props.js";
 import { parentOf, svelteWrapper } from "../svelte-shell.js";
-import { UserError, type BundleInput } from "../types.js";
+import { UserError, type Bundle, type BundleInput } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { SVELTE } from "./facts.js";
 import type { Framework, KnownProvider } from "./index.js";
@@ -78,7 +78,7 @@ export const svelte: Framework = {
     const parts = files.filter((file) => file.endsWith(".svelte")).map((file) => ({ file, source: sourceOf(file) }));
     // A row may be a component of its own.
     const rows = parts.filter(({ source }) => /<(\w+)/.exec(markupOf(source))?.[1] === tag);
-    const names = [tag, ...rows.map(({ file }) => path.parse(file).name)].join("|");
+    const names = [tag, ...rows.map(({ file }) => tagOf(file))].join("|");
     const found = parts.flatMap(({ file, source }) =>
       firstPerLoop(markupOf(source), names).map((index) => ({
         at: { file, line: source.slice(0, index).split("\n").length },
@@ -93,23 +93,28 @@ export const svelte: Framework = {
     [/^(derived|by)$/, "$derived"],
     [/^(effect|pre|root|onMount|beforeUpdate|afterUpdate)$/, "effect"],
   ],
-  describe(name, at, { sourceOf }) {
+  describe(name, at, bundle, place) {
     if (!at.file.endsWith(".svelte")) return;
-    const { base, name: own } = path.parse(at.file);
-    const source = sourceOf(at.file);
-    const start = source.split("\n", at.line - 1).join("\n").length + 1;
-    const line = source.slice(start).split("\n", 1)[0] ?? "";
+    const { base } = path.parse(at.file);
+    const own = compiledName(at.file);
+    const source = bundle.sourceOf(at.file);
     // The compiler makes one function of all that is not in one of the project's own.
-    if (name === own.replace(/\W/g, "_") && !new RegExp(`\\bfunction ${name}\\b`).test(source))
+    if (name === own && !new RegExp(`\\bfunction ${name}\\b`).test(source))
       return { name: `The script of ${base}`, at, kind: "setup" };
+    // What the compiler calls a handler beside `{...attributes}`.
+    const isNamed = name && (!/^event_handler(_\d+)?$/.test(name) || source.includes(name));
+    if (isNamed) return;
+    const built = builtLine(bundle, place);
+    if (/\blegacy_pre_effect(\$\d+)?\(/.test(built))
+      return { name: `A reactive statement in ${base}`, at, kind: "reactive statement" };
+    // Until 5.5x `button.__click = () => …`, with other attributes `event_handler = () => …`, for a component `onclick: () => …`.
+    const isHandler = /\b(delegated|event)(\$\d+)?\(["'`]|(\.__\w+|\bevent_handler(_\d+)?) = |\bon\w+: /.test(built);
+    const start = source.split("\n", at.line - 1).join("\n").length + 1;
     const isScript = [...source.matchAll(SCRIPT)].some(
       ({ index, 0: text }) => start >= index && start < index + text.length,
     );
-    if (!name && isScript && isReactive(source.slice(0, start) + line, source))
-      return { name: `A reactive statement in ${base}`, at, kind: "reactive statement" };
-    if (name || isScript) return;
-    if (/\bon:?\w+=\{[^}]*=>/.test(line)) return { name: `A handler in the markup of ${base}`, at, kind: "callback" };
-    return { name: `The markup of ${base}`, at };
+    if (isHandler && !isScript) return { name: `A handler in the markup of ${base}`, at, kind: "callback" };
+    return isScript ? undefined : { name: `The markup of ${base}`, at };
   },
   advise(_, { name, hook, via }) {
     if (via === "svelte")
@@ -130,14 +135,22 @@ export const svelte: Framework = {
   },
 };
 
-/** Whether its last line begins with `$:`, or stands in a `$: { … }` that is still open. The function that the compiler makes of one begins on the line before, where nobody wrote a function. */
-function isReactive(text: string, source: string): boolean {
-  const line = text.slice(text.lastIndexOf("\n") + 1);
-  if (!/=>|\bfunction\b/.test(line)) return /^[ \t]*\$:/m.test(source);
-  const [statement] = /^[ \t]*\$:(?![^]*\n[ \t]*\$:)[^]*/m.exec(text) ?? [];
-  if (!statement) return false;
-  const count = (bracket: RegExp) => statement.match(bracket)?.length ?? 0;
-  return !statement.includes("\n") || count(/[({]/g) > count(/[)}]/g);
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** As the compiler calls the function of this file. */
+function compiledName(file: string): string {
+  const { dir, name } = path.parse(file);
+  const folder = path.basename(dir);
+  return capital(name === "index" && folder !== "src" ? folder : name).replace(/\W/g, "_");
+}
+
+/** For a regular expression: `table-row.svelte` is used as `<TableRow>` or `<Table.Row>`. */
+const tagOf = (file: string) => path.parse(file).name.split(/\W+/).filter(Boolean).map(capital).join("\\.?");
+
+/** The line of the built code where a function starts; the map only has the line of the element or the statement before it. */
+function builtLine({ assets }: Bundle, place: string): string {
+  const [, asset = "", line = ""] = /^(.*):(\d+)$/.exec(place) ?? [];
+  return assets.get(asset)?.toString().split("\n")[Number(line)] ?? "";
 }
 
 /** With scripts and styles as blanks, so that places stay the same. */
@@ -203,13 +216,14 @@ const frame = (): Plugin => ({
   resolveId: onlyFor({ id: /120fps-frame\.svelte$/ }, () => FRAME),
   load: onlyFor({ id: /120fps-frame\.svelte$/ }, () => FRAME_SOURCE),
   // What it adds to an element is a function of its own around the one in the markup, which findings are about.
-  // A made-up value is a list as well as a text, and `{#each}` would take it for the text.
+  // A made-up value is a list as well as a text, and `{#each}` would take it for the text; deep `$state` would hide what it answers.
   transform: onlyFor(
-    { id: /svelte\/src\/internal\/client\/(dom\/elements\/events|dom\/blocks\/each|context)\.js/ },
+    { id: /svelte\/src\/internal\/client\/(dom\/elements\/events|dom\/blocks\/each|context|proxy)\.js/ },
     (code: string) => ({
       code: code
         .replace("function target_handler(", "target_handler.value = handler; $&")
         .replace("array_from(collection)", '("at120fps" in Object(collection) ? collection.map((one) => one) : $&)')
+        .replace("STATE_SYMBOL in value", '"at120fps" in value || $&')
         .replace(/context_map\.(get|has)\(key\)/g, "(context_map.has(key) || window.__fps.missing?.add(key), $&)"),
       map: null,
     }),

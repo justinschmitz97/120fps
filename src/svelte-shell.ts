@@ -5,7 +5,7 @@ import { declarationsFor, SYNTAX_ONLY } from "./app-shell.js";
 import { captured, contentOf, pathIn, RUNTIME, source as quoted, sourceFiles } from "./files.js";
 import { valueOf } from "./made-up-data.js";
 import { codeProgram } from "./program.js";
-import { SCRIPT } from "./svelte-props.js";
+import { ownParts, SCRIPT } from "./svelte-props.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project, Provider } from "./types.js";
 
@@ -20,16 +20,11 @@ const DATA = "const data = page120fps.data;";
 
 /** What `+layout.svelte` or `App.svelte` puts around its pages, as a component without the page: providers, calls of `setContext`, global styles. */
 export function svelteWrapper(file: string, project: Project): string | undefined {
-  const source = readFileSync(file, "utf8");
-  const given = /^[ \t]*(let\s*\{[^]*?\bdata\b[^]*?\}[^;\n]*= *\$props\(\)|export let data\b[^;\n]*);?/m;
+  const source = ownParts(readFileSync(file, "utf8"));
+  const given = /^[ \t]*((?:let|const)\s*\{[^]*?\bdata\b[^]*?\}[^;\n]*= *\$props\(\)|export let data\b[^;\n]*);?/m;
   const script = [...source.matchAll(SCRIPT)].map(([, , code = ""]) => code.replace(given, () => DATA)).join("\n");
   const globals = (source.match(STYLE) ?? []).filter((style) => /:global\b|^<style[^>]*\sglobal\b/.test(style));
-  const tags = providersIn(
-    source
-      .replace(SCRIPT, "")
-      .replace(STYLE, "")
-      .replace(/<!--[^]*?-->/g, ""),
-  );
+  const tags = providersIn(source.replace(SCRIPT, "").replace(STYLE, ""));
   const parts = tags.flatMap(({ name, attributes }) => [
     { text: `<${name}`, code: name.replace(/\..*/, "") },
     ...[...attributes.matchAll(ATTRIBUTE)].map(([text, , value = "0", short]) => ({

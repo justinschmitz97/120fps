@@ -14,6 +14,8 @@
   pattern, defaults, use in markup
   - `{@render name()}` → snippet; `{#each name}` → list; `{#if name}…{:else}` →
     given
+  - without a type: `children` → snippet; `onclick` given to an element →
+    function
 - `export let`: type, else default; `<slot>`, `<slot name>` filled with text;
   slot with content of its own: left as is
 - snippet: `<span>` with text
@@ -50,7 +52,8 @@
   reads it
 - context nothing sets: when all else failed, value made up by the text of its
   key, only while component then renders; note names key; else first error stands
-- list made up: `{#each}` goes through its items
+- list made up: `{#each}` goes through its items; `$state()` around made-up data
+  leaves it as it is
 
 ## SvelteKit
 
@@ -59,15 +62,16 @@
   - `page`: `url`, `params`, `route` by place of file; `+error.svelte`: 404
   - `page.data`: made up by names, note
 - `$env/*/public`: `.env` files, else made up, note
-- `$lib`, `#lib`, `kit.alias`: from `tsconfig.json`, else `src/lib`
+- `$lib`, `#lib`, `kit.alias`: from `tsconfig.json` | `jsconfig.json`, else `src/lib`
 - `static/`: served
 - import of `$env/*/private`, `$app/server`, `*.server`, `$lib/server`: `skip`
 - types not generated: note (2), `error` (3), both with `npx svelte-kit sync`
 
 ## findings
 
-- names: function, else `The script of`, `The markup of`, `A handler in the
-markup of`, `A reactive statement in` + file
+- names: function, else `The script of`, `The markup of`,
+  `A handler in the markup of`, `A reactive statement in` + file; which one: by
+  the call around it in the built code
 - kinds: `$derived`, `$derived.by` → $derived; `$effect`, `$effect.pre`,
   `$effect.root`, `onMount`, `beforeUpdate`, `afterUpdate` → effect
 - read of a `$state` field: time counts for the function that reads;

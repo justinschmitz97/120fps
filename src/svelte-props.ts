@@ -5,6 +5,12 @@ import { PROPS } from "./frameworks/facts.js";
 import { nodesIn } from "./syntax.js";
 
 export const SCRIPT = /<script((?:\s+[\w:-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*>([^]*?)<\/script>/g;
+/** Without comments, and without the scripts that it writes into the head of the page. */
+export const ownParts = (source: string) =>
+  source.replace(
+    /(<script\b[^]*?<\/script>)|<!--[^]*?-->|(<svelte:head\b[^]*?<\/svelte:head>)/g,
+    (_, script?: string, head?: string) => script ?? head?.replace(/<script\b[^]*?<\/script>/g, "") ?? "",
+  );
 const SNIPPET = `import("svelte").Snippet`;
 
 /** What a component takes as one prop: `name: local = value`. */
@@ -17,7 +23,8 @@ interface Prop {
 }
 
 /** The scripts of a `.svelte` file as one TypeScript module with a component `PROPS` that takes its props. */
-export function virtualScript(source: string, file: string): string {
+export function virtualScript(written: string, file: string): string {
+  const source = ownParts(written);
   const scripts = [...source.matchAll(SCRIPT)].map(([, attributes = "", code = ""]) => ({ attributes, code }));
   const code = scripts.map((script) => script.code).join("\n");
   const markup = source.replace(SCRIPT, "");
@@ -55,12 +62,18 @@ const typeInRoute = (name: string, route?: string) =>
 /** `let { size = "md" }: Props = $props()`. */
 function runes(tree: ts.SourceFile, markup: string, route?: string) {
   const declared = nodesIn(tree, ts.isVariableDeclaration).find(({ initializer }) =>
-    /^\$props(<[^]*>)?\(\)$/.test(initializer?.getText() ?? ""),
+    /^\$props(<[^]*>)?\(\)(\s+(as|satisfies)\s[^]*)?$/.test(initializer?.getText() ?? ""),
   );
   if (!declared) return;
-  const { name } = declared;
-  const typed = declared.type?.getText() ?? jsDocType(declared);
-  if (!ts.isObjectBindingPattern(name)) return { pattern: name.getText(), type: typed ?? "any" };
+  const { name, initializer } = declared;
+  const cast = initializer && (ts.isAsExpression(initializer) || ts.isSatisfiesExpression(initializer)) && initializer;
+  const typed = (declared.type ?? (cast || undefined)?.type)?.getText() ?? jsDocType(declared);
+  if (!ts.isObjectBindingPattern(name)) {
+    const whole = name.getText();
+    const used = new Set(captured(tree.text + markup, new RegExp(`\\b${whole}\\.(\\w+)`, "g")));
+    const props = [...used].map((one) => ({ name: one, local: `${whole}.${one}` }));
+    return { pattern: whole, type: typed ?? typeOf(props, markup, route) };
+  }
   const props = name.elements.flatMap((one): Prop[] => {
     if (one.dotDotDotToken) return [];
     const local = one.name.getText();
@@ -106,11 +119,19 @@ const patternOf = (props: Prop[]) =>
 /** For props without any: a snippet when the markup renders it, else that of the default. */
 function typeOf(props: Prop[], markup: string, route?: string): string {
   const fields = props.map(({ name, local, value, type }) => {
-    const isRendered = new RegExp(`\\{@render\\s+${local.replace("$", "\\$")}\\b`).test(markup);
+    const own = local.replace(/[$.]/g, "\\$&");
+    const isRendered = name === "children" || new RegExp(`\\{@render\\s+${own}\\b`).test(markup);
+    const isHandler = /^on[a-z]+$/.test(name) && new RegExp(`<\\w[^<>]*\\s(on\\w+=)?\\{${own}\\}`).test(markup);
     const known =
       type ??
       typeInRoute(name, route) ??
-      (isRendered ? SNIPPET : value && /^(\[|["'\`]|-?\d|true\b|false\b)/.test(value) ? widened(value) : "any");
+      (isHandler
+        ? "(...args: any[]) => void"
+        : isRendered
+          ? SNIPPET
+          : value && /^(\[|["'\`]|-?\d|true\b|false\b)/.test(value)
+            ? widened(value)
+            : "any");
     return `${name}${value !== undefined || isRendered ? "?" : ""}: ${known};`;
   });
   return `{ ${fields.join(" ")} }`;
@@ -128,12 +149,17 @@ function defaultOf(node: ts.Expression | undefined): string | undefined {
 }
 
 function jsDocType(node: ts.VariableDeclaration): string | undefined {
-  return ts.getJSDocType(node)?.getText();
+  const type = ts.getJSDocType(node)?.getText();
+  return type && withoutStars(type);
 }
+
+const withoutStars = (comment: string) => comment.replace(/^[ \t]*\*(?!\/) ?/gm, "");
 
 /** `@typedef {Object} Props` with its `@property` lines, as `sv migrate` writes them. */
 function typedefs(code: string): string[] {
-  const comments = captured(code, /\/\*\*([^]*?)\*\//g).filter((text) => text.includes("@typedef"));
+  const comments = captured(code, /\/\*\*([^]*?)\*\//g)
+    .filter((text) => text.includes("@typedef"))
+    .map(withoutStars);
   return comments.map((text) => {
     const [, type = "Object", name] = text.match(/@typedef\s+\{([^]*?)\}\s+(\w+)/) ?? [];
     const fields = [...text.matchAll(/@property\s+\{(.*)\}\s+(\[?)([\w$]+)/g)].map(

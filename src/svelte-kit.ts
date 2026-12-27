@@ -3,7 +3,19 @@ import path from "node:path";
 import type { Alias, Plugin } from "vite";
 import { markupEndings } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
-import { captured, contentOf, foldersUpTo, isFile, OWN, pathIn, posix, RUNTIME, source, sourceFiles } from "./files.js";
+import {
+  captured,
+  contentOf,
+  firstExisting,
+  foldersUpTo,
+  isFile,
+  OWN,
+  pathIn,
+  posix,
+  RUNTIME,
+  source,
+  sourceFiles,
+} from "./files.js";
 import { attempt } from "./git.js";
 import { readImports } from "./import-graph.js";
 import { parseTsconfig } from "./project.js";
@@ -32,6 +44,7 @@ const pages = readable(page), navigating = readable(null), updated = Object.assi
 export { pages as page, navigating, updated }; export const getStores = () => ({ page: pages, navigating, updated });`,
   forms: `export const applyAction = async () => {}, deserialize = (text) => JSON.parse(text);
 export const enhance = (form, submit = () => {}) => {
+  if (!(form instanceof HTMLFormElement)) return (element) => enhance(element, form).destroy;
   const listen = (event) => { event.preventDefault(); const formData = new FormData(form, event.submitter); submit({ action: new URL(form.action), formData, data: formData, formElement: form, form, controller: new AbortController(), submitter: event.submitter, cancel() {} }); };
   listen.value = submit; form.addEventListener("submit", listen);
   return { destroy: () => form.removeEventListener("submit", listen) };
@@ -74,9 +87,10 @@ const page = { url: new URL(${JSON.stringify(address || "/")}, location.origin),
     },
     transform(code, id) {
       if (!OWN.test(id)) return null;
-      const [secret] = captured(code, /^\s*import\s(?!type\b)[^;"']*["']([^"']+)["']/gm).filter((from) =>
-        SERVER_ONLY.test(from),
-      );
+      const [secret] = captured(
+        code,
+        /^\s*import\s(?!type\b|\{(?:\s*type\s[^,}]*,?)+\s*\})[^;"']*["']([^"']+)["']/gm,
+      ).filter((from) => SERVER_ONLY.test(from));
       if (!secret) return null;
       const why = `${pathIn(root, id)} imports ${secret}, which only runs on the server`;
       throw new NothingToMeasure(
@@ -86,9 +100,12 @@ const page = { url: new URL(${JSON.stringify(address || "/")}, location.origin),
   };
 }
 
+const tsconfigIn = (root: string) =>
+  firstExisting(root, ["tsconfig.json", "jsconfig.json"]) ?? path.join(root, "tsconfig.json");
+
 /** Its types and a part of the tsconfig come from a command that a fresh checkout has not run yet. */
 function checkSynced(root: string, notes: string[]): void {
-  const [base] = captured(contentOf(path.join(root, "tsconfig.json")) ?? "", /"extends"\s*:\s*"([^"]+)"/g);
+  const [base] = captured(contentOf(tsconfigIn(root)) ?? "", /"extends"\s*:\s*"([^"]+)"/g);
   const written = base?.startsWith("$app/") ? "node_modules/$app" : ".svelte-kit";
   if (!base || existsSync(path.join(root, written))) return;
   const fix = "Run: npx svelte-kit sync";
@@ -113,7 +130,7 @@ export function layoutsOf(file: string, { root }: Project): string[] {
 
 /** From the tsconfig that `svelte-kit sync` writes, since the plugin that knows them also starts all of SvelteKit. */
 function aliasesOf(root: string): Alias[] {
-  const { options } = parseTsconfig(path.join(root, "tsconfig.json"));
+  const { options } = parseTsconfig(tsconfigIn(root));
   const base = String(options.pathsBasePath ?? root);
   const paths = { $lib: ["src/lib"], "$lib/*": ["src/lib/*"], ...options.paths };
   return Object.entries(paths).flatMap(([pattern, [target = ""]]) => {
