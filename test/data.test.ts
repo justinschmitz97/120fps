@@ -372,7 +372,7 @@ export default function Card() {
   const [rows, setRows] = useState<any>();
   useEffect(() => void fetch("/api/posts").then((answer) => answer.json()).then(() => {
     // macOS moves out what nobody touches, and then it no longer counts.
-    for (let end = Date.now() + 9000, turn = 0; Date.now() < end; turn++)
+    for (let end = Date.now() + 14_000, turn = 0; Date.now() < end; turn++)
       kept.length < 3800 ? kept.push(noise.slice()) : kept[turn % 3800].reverse();
     setRows(kept);
   }), []);

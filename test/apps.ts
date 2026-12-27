@@ -76,7 +76,7 @@ export async function expectAll(apps: Apps): Promise<void> {
 }
 
 /** A test for each topic, and before them one run over everything that the topics have. */
-function describeTopics<Case, Result>(
+export function describeTopics<Case, Result>(
   title: string,
   topics: Record<string, Record<string, Case>>,
   run: (cases: Record<string, Case>) => Promise<Result>,
