@@ -35,8 +35,8 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     );
   const oldNames = oldNamesSince(top, base);
   const present = [...oldNames.keys()].map((name) => path.join(top, name)).filter((file) => existsSync(file));
-  // Svelte and Astro files are listed too, so that measuring them says why it cannot.
-  const components = present.filter((file) => isComponent(file, top) || /\.(svelte|astro)$/.test(file));
+  // Astro files are listed too, so that measuring them says why it cannot.
+  const components = present.filter((file) => isComponent(file, top) || file.endsWith(".astro"));
   // Also data and images, which a component can import.
   const others = present.filter(
     (file) =>
