@@ -150,7 +150,9 @@ class Seen {
   }
 
   private locate = (url: string, line: number, column?: number) =>
-    URL.canParse(url) ? this.bundle.locate(new URL(url).pathname, line, column) : undefined;
+    once(this.bundle, `${url}:${line}:${column}`, () =>
+      URL.canParse(url) ? this.bundle.locate(new URL(url).pathname, line, column) : undefined,
+    );
 
   private frameOf({ callFrame: { functionName, url, lineNumber, columnNumber } }: Node): Frame {
     const place = URL.canParse(url) ? placeOf(new URL(url).pathname, lineNumber) : "";
