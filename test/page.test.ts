@@ -606,9 +606,9 @@ export default function Timers() {
   const [log, setLog] = useState("");
   const later = (ms: number) => () =>
     void setTimeout(() => {
-      const end = performance.now() + 200;
-      while (performance.now() < end);
-      setLog(String(ms));
+      let sum = ms;
+      for (let i = 0; i < 1e7; i++) sum += Math.sqrt((i * sum) % 7);
+      setLog(String(sum));
     }, ms);
   return <p><button onClick={later(400)}>Soon</button><button onClick={later(600)}>Late</button>{log}</p>;
 }
