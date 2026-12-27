@@ -4,20 +4,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vite from "vite";
 import { describe, expect, it } from "vitest";
-import { commandIn, environment, madeUpEnv, secretsAbove } from "../src/env.js";
-import { findAppShell, findDocumentAttributes } from "../src/app-shell.js";
-import {
-  checkInstalled,
-  findEntry,
-  findGlobalImports,
-  findProject,
-  findSetup,
-  findSidecar,
-  installing,
-  localImports,
-  measureInstead,
-} from "../src/project.js";
-import { addKnownProvider, allProviders, explainError, outerProviders, ownProvider } from "../src/providers.js";
+import { environment, madeUpEnv, secretsAbove } from "../src/env.js";
+import { commandIn } from "../src/command.js";
+import { findAppShell } from "../src/app-shell.js";
+import { findDocumentAttributes } from "../src/document.js";
+import { findProject, findSetup, findSidecar } from "../src/project.js";
+import { findGlobalImports } from "../src/global-styles.js";
+import { findEntry, localImports, adviseAlternative as measureInstead } from "../src/entry.js";
+import { checkInstalled, installing } from "../src/packages.js";
+import { addKnownProvider, allProviders, outerProviders } from "../src/providers.js";
+import { ownProvider } from "../src/missing-provider.js";
+import { explainError } from "../src/provider-advice.js";
 import { pathToFileURL } from "node:url";
 import { routeOf } from "../src/shims.js";
 import { nuxtStyleOptions } from "../src/nuxt.js";

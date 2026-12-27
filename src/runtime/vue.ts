@@ -1,6 +1,5 @@
 import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
-
-type Any = any;
+import type { Any } from "./state.js";
 
 export interface VueHarness {
   vue: Any;

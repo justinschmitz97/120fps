@@ -20,6 +20,7 @@ export function parseText(file: string, text: string): ts.SourceFile {
 }
 export const parse = (bundle: Bundle, file: string) => once(bundle, file, () => parseText(file, bundle.sourceOf(file)));
 
+/** A node and all below it of this kind, in the order of the code. */
 export function nodesIn<Kind extends ts.Node>(node: ts.Node, is: (node: ts.Node) => node is Kind): Kind[] {
   const found: Kind[] = is(node) ? [node] : [];
   node.forEachChild((child) => void found.push(...nodesIn(child, is)));
@@ -44,8 +45,9 @@ export function functionNode(bundle: Bundle, { file, line }: Location, name = ""
   return found.find((node) => node.name?.getText() === name.split(".").at(-1)) ?? found[0];
 }
 
-const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())![0];
+const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())?.[0] ?? "";
 
+/** What a function is kept under or handed to, itself first: `total` and `computed` for a computed property. */
 export function rolesOf(node: ts.Node): string[] {
   if (ts.isStatement(node) || ts.isVariableDeclaration(node)) return [];
   const name = ts.isCallExpression(node) ? callee(node) : (node as ts.NamedDeclaration).name?.getText();

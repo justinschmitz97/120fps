@@ -27,6 +27,7 @@ export class Chunk {
     this.code = this.lines.join("\n");
   }
 
+  /** Without a column: what the line begins with. */
   locate(line: number, column = this.lines[line]?.search(/\S/) ?? 0): Entry | undefined {
     const [[from, start] = [line, 0], next] = this.starts.slice(line, line + 2);
     return this.find(from, Math.min(start + column, next?.[0] === from ? next[1] - 1 : Infinity));

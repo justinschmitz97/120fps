@@ -1,4 +1,4 @@
-import type { Adapter, Scene } from "./page.js";
+import type { Adapter, Any, Scene } from "./state.js";
 import { anyValue } from "./values.js";
 
 type Props = Record<string, unknown>;
@@ -23,16 +23,16 @@ export function sceneMethods(
       for (const { name, props } of bases)
         scenes.push({ name: name === "default" ? "sidecar" : `sidecar, ${name}`, props: { ...props, ...overrides } });
     },
-    given: (index) => scenes[index]!.props && excerpt(scenes[index]!.props),
-    scaleKey: (index) => (scenes[index]!.view ? undefined : scaleKey(scenes[index]!.props)),
+    given: (index) => scenes[index]?.props && excerpt(scenes[index].props),
+    scaleKey: (index) => (scenes[index]?.view ? undefined : scaleKey(scenes[index]?.props)),
     gaps,
   };
 }
 
 /** A fiber of React, one of its elements, or a vnode of Vue. */
-type Node = Record<string, any>;
+type Node = Record<string, Any>;
 
-const partsOf = (children: any): Node[] =>
+const partsOf = (children: Any): Node[] =>
   [children].flat(Infinity).flatMap((one) => (one?.props ? [one, ...partsOf(one.props.children)] : []));
 
 /** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async. */
@@ -57,6 +57,7 @@ function gaps() {
   return found;
 }
 
+/** What the props look like, for a report, in less than a kilobyte: one item of each list, the start of each text. */
 export function excerpt(props: Props): Props {
   const shorten = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") return value.length > 60 ? `${value.slice(0, 59)}…` : value;
@@ -84,7 +85,7 @@ export function excerpt(props: Props): Props {
 }
 
 /** In Component Story Format, whether written as objects or with `preview.meta().story()`, which keeps them in `input`. */
-export function storiesOf(module: Record<string, any> = {}): { name: string; story: any; meta: any }[] {
+export function storiesOf(module: Record<string, Any> = {}): { name: string; story: Any; meta: Any }[] {
   const meta = module.default ?? {};
   return Object.entries(module)
     .filter(([name, story]) => isStory(name, story, meta))
@@ -101,6 +102,7 @@ function isStory(name: string, story: unknown, meta?: { excludeStories?: unknown
   return /^[A-Z]/.test(name) && !isExcluded && !Array.isArray(story) && /^(function|object)$/.test(typeof story);
 }
 
+/** The prop that decides how much the component renders: its longest list, else a count. */
 function scaleKey(props: Props = {}): string | undefined {
   const lists = Object.keys(props).filter((key) => Array.isArray(props[key]) && (props[key] as unknown[]).length > 1);
   const rank = (key: string) => (props[key] as unknown[]).length - Number(/columns|tabs|options|headers$/i.test(key));
@@ -141,7 +143,7 @@ export function controlledProps(props: Props, set: (change: Props) => void): Pro
       return original(...args);
     };
   };
-  for (const key of Object.keys(props)) control(key, `on${key[0]!.toUpperCase()}${key.slice(1)}Change`);
+  for (const key of Object.keys(props)) control(key, `on${key.charAt(0).toUpperCase()}${key.slice(1)}Change`);
   for (const key of ["checked", "value"]) control(key, "onChange");
   return handlers;
 }

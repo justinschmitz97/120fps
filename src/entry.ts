@@ -1,0 +1,75 @@
+import { globSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { argument, COMMAND } from "./command.js";
+import { captured, filesIn, firstExisting, isFile, modulesAt, SCRIPT } from "./files.js";
+import { findProject } from "./project.js";
+import type { Project } from "./types.js";
+
+export const ANY_SCRIPT = `{${SCRIPT}}`;
+
+const ENTRIES = [
+  "src/{main,index,client}",
+  "{,src/}app/layout",
+  "{,src/}pages/_app",
+  "{app,src}/root",
+  "src/routes/__root",
+  "{resources/js,app}/app",
+  "entrypoints/popup/main",
+  "src/App",
+  // Often a server or a library, so only when there is nothing else.
+  "{main,index}",
+].map((stem) => `${stem}.${ANY_SCRIPT}`);
+
+const PREVIEW = `.storybook/preview.${ANY_SCRIPT}`;
+
+export const firstMatch = (directory: string, patterns: string[]): string | undefined =>
+  patterns.flatMap((pattern) => filesIn(directory, pattern))[0];
+
+/** Next.js has none, though one may be left from before. */
+export const findPage = ({ appRoot, dependencies }: Project) =>
+  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html"]);
+
+export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);
+
+/** Files that index.html loads itself. */
+export function fromHtml(project: Project, pattern: RegExp, directories = [""]): string[] {
+  const html = findPage(project);
+  const names = html ? captured(readFileSync(html, "utf8"), pattern) : [];
+  return names.flatMap((name) => {
+    const places = directories.map((directory) => path.join(directory, name));
+    return firstExisting(project.appRoot, places) ?? [];
+  });
+}
+
+export function findEntry(project: Project): string | undefined {
+  const { root, appRoot } = project;
+  const [script] = fromHtml(project, /<script[^>]+src=["']([^"']+)["']/g);
+  // A layout below a route group or a locale takes the place of the root layout.
+  const [nested] = globSync("{,src/}app/{[[]*,(*}/layout.{tsx,jsx,js}", { cwd: root });
+  return (
+    script ??
+    firstMatch(appRoot, ENTRIES) ??
+    (nested ? path.join(root, nested) : firstMatch(root, [...ENTRIES, "{,app/}app.vue", PREVIEW]))
+  );
+}
+
+/** What to measure in place of a component that only runs on the server. */
+export function adviseAlternative(file: string, project = findProject(file)): string {
+  const files = new Set([file]);
+  // A Set is walked to its end, so this follows what the imports import.
+  for (const one of files) for (const next of localImports(one, project)) files.add(next);
+  const isClient = (one: string) => /^\s*["']use client["']/m.test(readFileSync(one, "utf8"));
+  const client = [...files].find(isClient);
+  if (client) return `Measure a client component it renders: ${COMMAND} ${argument(client)}`;
+  return "next" in project.dependencies
+    ? "It renders no client component of your own, so there is nothing to measure here."
+    : "Measure the client components it renders.";
+}
+
+export function localImports(entry: string, { appRoot }: Project): string[] {
+  return captured(readFileSync(entry, "utf8"), /from\s+["']([^"']+)["']/g).flatMap((specifier) => {
+    const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
+    const names = modulesAt(specifier.replace(/^[@~]\//, "")).filter((name) => /\.\w+$/.test(name));
+    return [path.dirname(entry), ...roots].map((base) => firstExisting(base, names, isFile)).find(Boolean) ?? [];
+  });
+}

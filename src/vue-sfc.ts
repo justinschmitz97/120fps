@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import ts = require("typescript");
-import { captured, packageDirectory } from "./project.js";
+import { captured } from "./files.js";
+import { packageDirectory } from "./packages.js";
 import { UserError } from "./types.js";
 
 type Text = { content: string };
@@ -14,6 +15,7 @@ interface TemplateNode {
 
 export const VUE_PROPS = "Props__";
 
+/** The script blocks of a `.vue` file's `source` as one TypeScript module with a component `VUE_PROPS` that takes its props. */
 export function virtualScript(source: string, root: string): string {
   const { code, template } = parse(source, root);
   const { types, defaults } = propsOf(code);
@@ -60,6 +62,7 @@ function wrappersIn(node: TemplateNode | undefined): TemplateNode[] {
   return node && /provider$|^[uv]-?app$/i.test(tag) ? [node, ...inner] : inner;
 }
 
+/** Of the project's Vue, also the one that pnpm keeps out of sight because only Nuxt depends on it. */
 export function compilerSfc(root: string) {
   try {
     return createRequire(import.meta.url)(`${packageDirectory("vue", root)}/compiler-sfc`);
@@ -84,6 +87,7 @@ function emptySlots(node: TemplateNode | undefined): string[] {
   return [props.find(({ name }) => name === "name")?.value?.content ?? "default"];
 }
 
+/** The props a component declares, in any of Vue's ways, as the sources of TypeScript types and of `name: _ = default`. */
 function propsOf(code: string) {
   const types: string[] = [];
   const defaults: string[] = [];
@@ -109,6 +113,7 @@ function propsOf(code: string) {
   return { types, defaults };
 }
 
+/** From `withDefaults(…, { size: "lg" })`, `const { size = "lg" } = defineProps(…)` and `size: { default: "lg" }`. */
 function defaultOf(node: ts.Node): { name: string; value: ts.Expression } | undefined {
   if (
     ts.isBindingElement(node) &&

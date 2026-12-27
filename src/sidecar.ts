@@ -1,15 +1,17 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { findProject, scenesName } from "./project.js";
-import { ICON, synthesizeProps, TEXT_ELEMENT } from "./props.js";
+import { findProject, sidecarStem } from "./project.js";
+import { ICON } from "./prop-code.js";
+import { synthesizeProps } from "./props.js";
 import { UserError } from "./types.js";
+import { TEXT_ELEMENT } from "./value-writer.js";
 
 /** Nobody edits more than that; it is a library's own object, like the `control` of a form. */
 const MAX_VALUE_LENGTH = 1500;
 
 export function writeSidecar(file: string, exportName?: string): string {
   const { dir, ext } = path.parse(file);
-  const name = scenesName(file, exportName);
+  const name = sidecarStem(file, exportName);
   const project = findProject(file);
   const isVue = project.framework === "vue";
   const sidecar = path.join(dir, `${name}.120fps${ext === ".vue" ? ".ts" : ext}`);
