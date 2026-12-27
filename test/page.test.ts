@@ -98,6 +98,15 @@ export function Sheet({ children, size }: { children?: ReactNode; size?: "small"
 export const SheetTitle = () => <b>Title</b>;
 export const SheetContent = () => <p>Content</p>;
 `,
+      "Marquee.tsx": `import { useState, type ReactNode } from "react";
+export function Marquee({ children }: { children: ReactNode }) {
+  useState(() => {
+    for (const end = performance.now() + 12; performance.now() < end; );
+  });
+  return <div style={{ background: "tomato" }}>{children}</div>;
+}
+export const MarqueeItem = () => <b>Item</b>;
+`,
       "Spinner.tsx": `export default () => <div aria-busy="true"><b>…</b></div>;\n`,
       "News.tsx":
         "export default () => <section><h2>What is new in the shop this week</h2><p>Loading more…</p></section>;\n",
@@ -171,6 +180,7 @@ export default function Tasks() {
       ["Late.tsx pass 3"],
       ["Line.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Loading.tsx pass 1", `Only a loading state was measured. ${stub}`],
+      ["Marquee.tsx pass 1"],
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
       ["News.tsx pass 3", `It still shows "Loading more…", so what comes after that was not measured. ${stub}`],
@@ -436,7 +446,7 @@ onMounted(() => {
     ]);
   });
 
-  it.each(["nuxt", "vue"])("never hides a component of %s behind a child that awaits, in both versions", async (app) => {
+  it.each(["nuxt", "vue"])("hides no component of %s behind a child that awaits", async (app) => {
     const page = (text: string, name: string) =>
       `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
     const child = (awaited: string) =>
@@ -460,7 +470,11 @@ const page = computed(() => store.clients.slice(0, 5));
 `,
     });
     commitAll(root);
-    write(root, { "Held.vue": page("New", "Icon"), "Page.vue": page("New", "Rows"), "Slow.vue": page("New", "Late") });
+    write(root, {
+      "Held.vue": page("New", "Icon"),
+      "Page.vue": page("New", "Rows"),
+      "Slow.vue": page("New", "Late"),
+    });
     const remedy = " To measure the rest, stub what it waits for or reads in 120fps.setup.ts.";
     const without = (name: string) =>
       `Measured without <${name}>: what awaits in its setup shows only inside a <Suspense>, once that is done.`;
