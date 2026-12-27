@@ -25,10 +25,10 @@ export function checkInstalled(project: Project): void {
   if ("@docusaurus/core" in project.dependencies) needed.push("@docusaurus/core");
   const name = needed.find((one) => !packageDirectory(one, project.root));
   if (!name) return;
-  if (firstExisting(project.workspace, [".pnp.cjs"]))
-    throw new UserError("120fps needs a node_modules folder, but this project uses Yarn Plug'n'Play.", {
+  if (firstExisting(project.workspace, [".pnp.cjs"]) && !process.versions.pnp)
+    throw new UserError("This project uses Yarn Plug'n'Play, so only Yarn can start 120fps here.", {
       kind: "setup",
-      fix: "Put nodeLinker: node-modules into .yarnrc.yml and run: yarn install",
+      fix: "Run: yarn add -D 120fps, then: yarn 120fps",
     });
   const folder = posix(path.relative(project.workspace, project.root)) || "this project";
   throw new UserError(`${name} is not installed in ${folder}.`, { kind: "setup", ...installing(name, project) });

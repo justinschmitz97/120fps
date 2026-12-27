@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FIXTURES, manifest, measure, OUTSIDE, preload, run, shown, tempDir, write } from "./files.js";
+import { CLI, FIXTURES, manifest, measure, OUTSIDE, preload, run, shown, tempDir, write } from "./files.js";
 
 const SHOP = path.join(FIXTURES, "cli/shop");
 const VERSION = JSON.parse(readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8")).version;
@@ -143,6 +145,18 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       { error: { message: "preact is not installed in app." } },
     ]);
     expect(reports[1]!.error!.fix).toMatch(/^Run: pnpm install\nThis is about this machine/);
+  });
+
+  it("finds packages the way Yarn Plug'n'Play has set it up", () => {
+    // The API that Yarn puts into every process it starts.
+    const api = `exports.resolveToUnqualified = (name, from) => { if (name !== "react") throw new Error("not listed"); return from + "react.zip"; };`;
+    const root = tempDir({ "pnpapi.cjs": api });
+    const code = `import module from "node:module"; process.versions.pnp = "3"; const { _resolveFilename } = module;
+module._resolveFilename = (id, ...rest) => (id === "pnpapi" ? ${JSON.stringify(path.join(root, "pnpapi.cjs"))} : _resolveFilename(id, ...rest));
+const { packageDirectory } = await import(new URL("packages.js", ${JSON.stringify(pathToFileURL(CLI))}));
+console.log(packageDirectory("react", "app"), packageDirectory("vue", "app"));`;
+    const found = execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" });
+    expect(found.trim()).toBe("app/react.zip undefined");
   });
 
   it("ends with exit code 130 on Ctrl+C", async () => {

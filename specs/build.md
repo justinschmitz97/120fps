@@ -11,8 +11,9 @@
   - dependencies: `react`, then `vue` | `nuxt`, then `preact`, then others
   - none: React
 - Solid, Svelte, Astro, Angular, Lit: `skip`, names library
-- Vue 2, Yarn PnP (`.pnp.cjs`): refused before build, names version |
-  `nodeLinker`
+- Vue 2: refused before build, names version
+- Yarn PnP: packages found through `pnpapi`; `.pnp.cjs`, but not started by
+  Yarn: refused before build, names command
 - project's own React, Preact or Vue, never one bundled with 120fps
 - no `vite.config`: `@vitejs/plugin-vue` bundled with 120fps, project's
   `vue/compiler-sfc`

@@ -130,7 +130,7 @@ Skipped changes are listed and leave the exit code.
 - Monorepo: run it anywhere in the repository. `.env` files are read, only
   public variables get in.
 - `CHROME_PATH`: browser to use, for example offline.
-- No Yarn Plug'n'Play: set `nodeLinker: node-modules`.
+- Yarn Plug'n'Play: run `yarn add -D 120fps` once, then `yarn 120fps`.
 - No network or login: stub them in the setup file.
 - Umi's runtime config is not applied. Whole Docusaurus pages fail.
 - Not measured: page load, graphics card, CSS animations, later animation
