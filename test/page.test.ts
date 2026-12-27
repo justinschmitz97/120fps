@@ -2,7 +2,20 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { react } from "./apps.js";
-import { at, byName, FIXTURES, installed, lineOf, manifest, measure, reasons, shown, tempDir } from "./files.js";
+import {
+  at,
+  byName,
+  commitAll,
+  FIXTURES,
+  installed,
+  lineOf,
+  manifest,
+  measure,
+  reasons,
+  shown,
+  tempDir,
+  write,
+} from "./files.js";
 
 const REACT = path.join(FIXTURES, "react");
 const effect = (work: string) => `import { useEffect } from "react";
@@ -379,6 +392,35 @@ onMounted(() => {
         "app/pages/Extra.vue pass",
         "Not registered, so only empty tags: ExtraCard. Nuxt finds components when it prepares. Run: npx nuxi prepare",
       ],
+    ]);
+  });
+
+  it("shows what lies around a Vue component whose answer never comes, in both versions, and one that gets its own", async () => {
+    const page = (text: string, name: string) =>
+      `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
+    const child = (awaited: string) =>
+      `<script setup>\nawait ${awaited};\n</script>\n<template><b>Child</b></template>\n`;
+    const root = tempDir({
+      "package.json": manifest({ vue: "*" }),
+      "Icon.vue": child(`fetch("/icon.json")`),
+      "Rows.vue": child("null"),
+      "Held.vue": page("Old", "Icon"),
+      "Page.vue": page("Old", "Rows"),
+    });
+    commitAll(root);
+    write(root, { "Held.vue": page("New", "Icon"), "Page.vue": page("New", "Rows") });
+    const { reports, output } = await measure(root, "Held.vue", "Page.vue", "--vs", "HEAD");
+    expect(
+      reports.map((report) => [report.domNodes, ...shown(report)]),
+      output,
+    ).toEqual([
+      [
+        2,
+        "Held.vue pass",
+        "Measured without <Icon>: an answer that a setup awaits never comes.",
+        "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /icon.json.",
+      ],
+      [3, "Page.vue pass"],
     ]);
   });
 

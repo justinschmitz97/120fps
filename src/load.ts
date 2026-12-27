@@ -54,7 +54,8 @@ export class Loader {
       if (input.development) return this.load({ ...input, development: false });
       const chosen = this.choose(healthy, input);
       if (chosen) {
-        const isWaiting = chosen.waitsFor.length || /^(nothing|a loading state)$/.test(chosen.lacks ?? "");
+        const isWaiting =
+          chosen.waitsFor.length || chosen.awaits.length || /^(nothing|a loading state)$/.test(chosen.lacks ?? "");
         const better = isWaiting && !isMeant(input) && (await this.loadWithData(input, stage));
         if (better) {
           await stage.close();
@@ -212,8 +213,10 @@ export class Loader {
       const empty = await emptyNodes(stage);
       await stage.takeErrors();
       stage.scene = names.indexOf(this.report.scene);
-      await stage.step("render", stage.scene);
-      const nodes = await stage.run(() => window.__fps.domNodes());
+      const count = () => stage.step("render", stage.scene).then(() => stage.run(() => window.__fps.domNodes()));
+      let nodes = await count();
+      // The first time, what never comes may have kept everything from showing.
+      if (nodes <= empty) nodes = await stage.step("unmount").then(count);
       const [error] = await stage.takeErrors();
       const isEmpty = nodes <= empty && nodes <= (await emptyNodes(stage));
       return { stage, nodes, input, problem: error?.message ?? (isEmpty ? "it renders nothing." : "") };

@@ -35,10 +35,10 @@ type Node = Record<string, Any>;
 const partsOf = (children: Any): Node[] =>
   [children].flat(Infinity).flatMap((one) => (one?.props ? [one, ...partsOf(one.props.children)] : []));
 
-/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async. */
+/** What React and Vue know to be missing: what a <Suspense> waits for, by name if it is async, and what awaits in its setup. */
 function gaps() {
   const { measured } = window.__fps;
-  const found = { waitsFor: [] as string[], hasOthers: false };
+  const found = { waitsFor: [] as string[], awaits: [] as string[], hasOthers: false };
   const visit = (node: Node | string | null, isInside: boolean): void => {
     if (!node || typeof node !== "object") return;
     const { type, tag, memoizedProps, suspense } = node;
@@ -48,6 +48,8 @@ function gaps() {
       const onServer = partsOf(memoizedProps?.children).filter((one) => one.type?.constructor.name === "AsyncFunction");
       return void found.waitsFor.push("", ...onServer.map((one) => one.type.name));
     }
+    if (isInside && node.component?.asyncDep && !node.component.asyncResolved)
+      found.awaits.push(type.name ?? type.__name ?? "");
     found.hasOthers ||= isInside && typeof type === "string";
     for (const child of children) visit(child, isInside || [type, type?.render].includes(measured));
   };

@@ -63,12 +63,13 @@ async function mountScene(page: { stage: Stage; empty: number }, index: number, 
 /** What is on the page, as soon as there is something to see. */
 const lookAt = (stage: Stage, isPatient: boolean) =>
   stage.run(async (isPatient) => {
-    const { domNodes, unknownTags, lacks } = window.__fps;
-    const deadline = performance.now() + (isPatient ? 1500 : 0);
+    const { domNodes, unknownTags, lacks, adapter } = window.__fps;
+    // The code of a lazy part comes soon even when a request stays open.
+    const deadline = performance.now() + (isPatient ? 1500 : adapter.isHeld?.() ? 300 : 0);
     while (/^(nothing|a loading state)$/.test(lacks() ?? "") && performance.now() < deadline)
       await new Promise((done) => setTimeout(done, 50));
     const isBare = document.body.textContent === "Text" && !document.querySelector("body :is(img,svg,canvas,input)");
-    return { nodes: domNodes(), isBare, unknown: unknownTags(), lacks: lacks(), ...window.__fps.adapter.gaps() };
+    return { nodes: domNodes(), isBare, unknown: unknownTags(), lacks: lacks(), ...adapter.gaps() };
   }, isPatient);
 
 /** The providers' own markup is not the component's. */

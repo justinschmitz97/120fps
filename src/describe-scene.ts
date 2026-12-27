@@ -54,14 +54,17 @@ function missingPreview({ stories, project, shell }: BundleInput): string[] {
   return [`The story renders without the decorators, loaders and globals of ${from}.`];
 }
 
-function missingParts(stage: Stage, { lacks, waitsFor, hasOthers }: Tried, input: BundleInput): string[] {
+function missingParts(stage: Stage, { lacks, waitsFor, awaits, hasOthers }: Tried, input: BundleInput): string[] {
   const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
   if (parts && !hasOthers) throw isAsyncOnly(input, parts);
   const isMissing = lacks && !parts && !isMeant(input);
-  if (!isMissing && !waitsFor.length) return [];
+  const without = [...new Set(awaits)].map((name) => (name ? `<${name}>` : "a component")).join(", ");
+  if (!isMissing && !waitsFor.length && !without) return [];
   const missing = isMissing
     ? `Only ${lacks} was measured.`
-    : `Of ${parts || "what a <Suspense> holds"}, only the fallback was measured.`;
+    : without
+      ? `Measured without ${without}: an answer that a setup awaits never comes.`
+      : `Of ${parts || "what a <Suspense> holds"}, only the fallback was measured.`;
   // Requests that nobody answers have a remedy in a note of their own.
   const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
   return [stage.network.requests.size ? missing : missing + remedy];
