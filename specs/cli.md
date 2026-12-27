@@ -157,8 +157,10 @@
     words under 8 letters, `disabled`, `production`, `development`, host names
   - other names: also kept under 6 chars and words under 12 letters
   - name says secret (`*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in `AUTH`,
-    `COOKIE`, `CREDENTIALS`, `DSN`): else masked from 4 chars, unless part of
-    the name
+    `COOKIE`, `CREDENTIALS`, `DSN`, `LOGIN`): else masked from 4 chars, unless
+    part of the name
+  - `*HOOK`: masked from 6 chars, host names too
+  - value with digit, letter and sign: masked from 4 chars
   - `*_PASSWORD`, `*_PASS`, `*_PWD`, `*_SECRET`: numbers and words too; kept
     only under 4 chars, `true`, `false`, `test`, `root`, `admin`, part of name
   - password inside an address of `.env*`: also masked alone, same rule
