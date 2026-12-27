@@ -94,13 +94,12 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
 
   progress("building");
   const open = (input: BundleInput) => {
-    buildNotes.length = 0;
-    return Stage.open(
-      device,
-      bundle({ ...input, providers: [...outerProviders(input), ...input.providers] }, buildNotes),
-    );
+    // Built next to the new version, the old one must not mix its notes in.
+    const notes = input.overlay ? [] : buildNotes;
+    notes.length = 0;
+    return Stage.open(device, bundle({ ...input, providers: [...outerProviders(input), ...input.providers] }, notes));
   };
-  const loader = new Loader(open, made, report);
+  const loader = new Loader(open, made, report, options.before);
   const [setup, libraries] = [findSetup(file, project), librariesOf(made.source)];
   const input = { file, project, exportName: made.exportName, setup, sidecar, stories, libraries, providers: [] };
   const mounted = await loader
@@ -113,7 +112,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     report.verdict = "fail";
     return;
   }
-  const before = options.before && (await loader.loadBefore(mounted, options.before));
+  const before = options.before && (await loader.loadBefore(mounted));
   const versions = new Versions(mounted.stage, before?.stage, budgets, report, options.before);
 
   progress("measuring");

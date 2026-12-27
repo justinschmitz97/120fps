@@ -71,11 +71,18 @@ function guard(owner: object, name: string, position: number, instead: Instead):
 }
 kept?.split(path.delimiter).forEach(keepFiles);
 
+let before: Promise<unknown> = Promise.resolve();
+
 /** A config that misses a variable may end the process, and with it the whole run. */
-export function withoutExit<Result>(work: Promise<Result>): Promise<Result> {
-  const { exit } = process;
-  const ended = new Promise<never>((_, reject) => {
-    process.exit = (code) => reject(new Error(`It calls process.exit(${code ?? ""}).`)) as never;
+export function withoutExit<Result>(work: () => Promise<Result>): Promise<Result> {
+  // One after another, since the process has only one `exit` to take away.
+  const result = before.then(() => {
+    const { exit } = process;
+    const ended = new Promise<never>((_, reject) => {
+      process.exit = (code) => reject(new Error(`It calls process.exit(${code ?? ""}).`)) as never;
+    });
+    return Promise.race([work(), ended]).finally(() => (process.exit = exit));
   });
-  return Promise.race([work, ended]).finally(() => (process.exit = exit));
+  before = result.catch(() => {});
+  return result;
 }

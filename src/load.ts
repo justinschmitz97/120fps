@@ -21,6 +21,8 @@ export interface Mounted {
 
 export class Loader {
   private triedShell = false;
+  /** With the input of the last attempt. */
+  private old?: Promise<Stage>;
   private themes: Themes = new Map();
   /** With the app's providers it renders nothing, for example because nobody is logged in. */
   private emptyInApp?: NothingToMeasure;
@@ -29,6 +31,7 @@ export class Loader {
     private readonly open: (input: BundleInput) => Promise<Stage>,
     private readonly made: Synthesized,
     private readonly report: Report,
+    private readonly changes?: Overlay,
   ) {}
 
   async load(input: BundleInput): Promise<Mounted> {
@@ -36,7 +39,7 @@ export class Loader {
     const inApp = await this.loadInApp(input);
     if (inApp) return inApp;
     const { made, report } = this;
-    const opened = await this.open(input);
+    const opened = await this.openBoth(input);
     const scenes = (await opened.ready()) && (await opened.addScenes(made.source, made.fallbacks));
     const { stage, healthy, error } = scenes
       ? await tryScenes(opened, scenes, report)
@@ -65,6 +68,23 @@ export class Loader {
     // Development mode has done its work once its message is known; a later one may need it again.
     if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
     throw explainFailure(attempt, this.emptyInApp);
+  }
+
+  /** The old version is built meanwhile. Nothing is timed before both are there. */
+  private async openBoth(input: BundleInput): Promise<Stage> {
+    const opening = this.open(input);
+    const last = this.old;
+    // Another build follows on development mode anyway.
+    const overlay = input.development ? undefined : this.oldFiles(input);
+    this.old = overlay && this.open({ ...input, overlay });
+    await Promise.allSettled([opening, this.old, last?.then((stage) => stage.close())]);
+    return opening;
+  }
+
+  private oldFiles({ file, stories, sidecar }: BundleInput): Overlay | undefined {
+    const { changes } = this;
+    if (!changes || changes.get(file) === null) return;
+    return { ...changes, get: (name) => (name === stories || name === sidecar ? undefined : changes.get(name)) };
   }
 
   /** The first scene is the typical one; a clearly slower one is where the problem is. */
@@ -125,16 +145,14 @@ export class Loader {
   }
 
   /** The old version gets the same scenes; only when they do not suit it, props made up from its own types. */
-  async loadBefore({ input, nodes }: Mounted, changes: Overlay): Promise<Mounted | undefined> {
-    if (changes.get(input.file) === null) return void this.report.notes.push("New component: nothing to compare with.");
-    const overlay: Overlay = {
-      ...changes,
-      get: (file) => (file === input.stories || file === input.sidecar ? undefined : changes.get(file)),
-    };
+  async loadBefore({ input, nodes }: Mounted): Promise<Mounted | undefined> {
+    const overlay = this.oldFiles(input);
+    if (!overlay) return void this.report.notes.push("New component: nothing to compare with.");
     try {
-      let old = await this.mountOld({ ...input, overlay }, this.made);
-      const own = synthesizeProps(input.file, input.exportName, input.project, { overlay });
-      if (own.source !== this.made.source && (old.problem || old.nodes < nodes / 2)) {
+      let old = await this.mountOld({ ...input, overlay }, this.made, this.old);
+      const isPoor = old.problem || old.nodes < nodes / 2;
+      const own = isPoor && synthesizeProps(input.file, input.exportName, input.project, { overlay });
+      if (own && own.source !== this.made.source) {
         const second = await this.mountOld({ ...input, overlay }, own);
         const isBetter = !second.problem && second.nodes > old.nodes;
         await (isBetter ? old : second).stage.close();
@@ -148,8 +166,8 @@ export class Loader {
     }
   }
 
-  private async mountOld(input: BundleInput, { source, fallbacks }: Synthesized) {
-    const stage = await this.open({ ...input, libraries: librariesOf(source) });
+  private async mountOld(input: BundleInput, { source, fallbacks }: Synthesized, opening?: Promise<Stage>) {
+    const stage = await (opening ?? this.open({ ...input, libraries: librariesOf(source) }));
     try {
       if (!(await stage.ready())) throw new UserError((await stage.takeErrors())[0]?.message ?? "It throws.");
       const { names } = await stage.addScenes(source, fallbacks);

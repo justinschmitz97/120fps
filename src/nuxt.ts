@@ -17,7 +17,7 @@ export async function nuxtStyleOptions(vite: Vite, { root }: Project, notes: str
   if (!file || !contentOf(file)?.includes("preprocessorOptions")) return;
   try {
     Object.assign(globalThis, { defineNuxtConfig: (config: object) => config });
-    const loaded = await withoutExit(vite.loadConfigFromFile({} as never, file, root, "silent"));
+    const loaded = await withoutExit(() => vite.loadConfigFromFile({} as never, file, root, "silent"));
     const config = loaded?.config as { vite?: UserConfig } | undefined;
     return { preprocessorOptions: config?.vite?.css?.preprocessorOptions };
   } catch (error) {

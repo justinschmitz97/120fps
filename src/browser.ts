@@ -65,6 +65,7 @@ export class Device {
   /** Why the last page is gone; what was cut off by it only says that it is. */
   failure?: UserError;
   private pages = 0;
+  private before: Promise<unknown> = Promise.resolve();
   /** The first runs are slower, since nothing is compiled yet. Pages can load meanwhile. */
   isWarm!: Promise<boolean>;
 
@@ -92,7 +93,14 @@ export class Device {
   }
 
   /** A browser that died takes the others down, and one that opened pages for some twenty files has grown. */
-  async newContext(options: BrowserContextOptions): Promise<BrowserContext> {
+  newContext(options: BrowserContextOptions): Promise<BrowserContext> {
+    // One after another, or two would replace the browser at once.
+    const context = this.before.then(() => this.createContext(options));
+    this.before = context.catch(() => {});
+    return context;
+  }
+
+  private async createContext(options: BrowserContextOptions): Promise<BrowserContext> {
     if (++this.pages > MAX_PAGES && this.browser.contexts().length === 1) await this.browser.close();
     if (!this.browser.isConnected()) await this.renew();
     this.failure = undefined;

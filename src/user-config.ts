@@ -21,7 +21,7 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
   if (!project.viteConfig) return withoutVite(vite, project, notes);
   const env = { command: "build", mode: "production" } as const;
   const { viteConfig, root: directory } = project;
-  const load = () => withoutExit(vite.loadConfigFromFile(env, viteConfig, directory, "silent"));
+  const load = () => withoutExit(() => vite.loadConfigFromFile(env, viteConfig, directory, "silent"));
   const loaded = await withoutForeign(load);
   const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
   const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
