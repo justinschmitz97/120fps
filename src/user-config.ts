@@ -89,9 +89,9 @@ function standIn(config: string, id: string): string | undefined {
 async function withoutVite(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
   const textOf = (file = "") => contentOf(path.join(project.root, file)) ?? "";
   const [babel = ""] = globSync("{.babelrc{,.*},babel.config.*}", { cwd: project.root });
-  if (/\bplugins\b/.test(textOf(babel))) notes.push(`Built without plugins of ${babel}.`);
   const own = manifestOf(project).babel;
-  if (own?.plugins) notes.push("Built without babel.plugins of package.json.");
+  noteBabelPlugins(textOf(babel), babel, notes);
+  if (own) noteBabelPlugins(JSON.stringify(own), "package.json", notes);
   const next = await nextConfig(vite, project);
   if (next) notes.push(...next.notes);
   if (next) return next.config;
@@ -102,10 +102,36 @@ async function withoutVite(vite: Vite, project: Project, notes: string[]): Promi
   return { reactCompiler, ...(await bundlerSettings(project, notes)), ...(css && { css }) };
 }
 
+/** What browsers of today and Vite do without them. */
+const NEEDLESS_PLUGIN =
+  /(plugin-)?(proposal|syntax)-|transform-(runtime|class|object|private|react|typescript|modules)|react-refresh|react-hot-loader|dynamic-import|react-compiler/;
+
+function noteBabelPlugins(text: string, from: string, notes: string[]): void {
+  if (!/\bplugins\b/.test(text)) return;
+  const properties = nodesIn(parseText("babel.js", from.endsWith("js") ? text : `(${text})`), ts.isPropertyAssignment);
+  const isOfTests = (node: ts.Node) => ts.isPropertyAssignment(node) && /^\W?(test|development)\b/.test(node.getText());
+  const inUse = properties.filter((one) => !ts.findAncestor(one, isOfTests));
+  const lists = inUse.flatMap(({ name, initializer }) =>
+    /plugins/.test(name.getText()) && ts.isArrayLiteralExpression(initializer) ? [...initializer.elements] : [],
+  );
+  const first = lists.map((one) => (ts.isArrayLiteralExpression(one) ? one.elements[0] : one));
+  const isKnown = first.length > 0 && first.every((one) => one && ts.isStringLiteralLike(one));
+  const names = captured(first.map((one) => one?.getText()).join("\n"), /^["'`](.+)["'`]$/gm);
+  const missing = [...new Set(names)].filter((name) => !NEEDLESS_PLUGIN.test(name));
+  if (missing.length || !isKnown)
+    notes.push(`Built without plugins ${[...missing, ""].join(", ").replace(/, $/, " ")}of ${from}.`);
+}
+
 const manifestOf = ({ root }: Project) => (existsSync(path.join(root, "package.json")) ? readPackage(root) : {});
 
-export const bundlerConfig = ({ root }: Project) =>
-  globSync("{next,craco,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: root })[0];
+/** The usual name, else the file that the scripts of package.json build with. */
+export function bundlerConfig(project: Project): string | undefined {
+  const [usual] = globSync("{next,craco,webpack,rspack,rsbuild}.config.{js,cjs,mjs,ts,mts}", { cwd: project.root });
+  const { build, ...others } = manifestOf(project).scripts ?? {};
+  const scripts = [build, ...Object.values(others)].join("\n");
+  const named = captured(scripts, /\b(?:webpack|rspack|rsbuild)\b[^\n&|;]*?\s(?:--config|-c)[= ]["']?([^\s"']+)/g);
+  return usual ?? named.find((file) => existsSync(path.join(project.root, file)));
+}
 
 async function bundlerSettings(project: Project, notes: string[]): Promise<OwnConfig> {
   const { root } = project;

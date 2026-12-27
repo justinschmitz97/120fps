@@ -22,7 +22,7 @@ function ignoredIn(folder: string, { workspace }: Project): string[] {
 
 /** How to write what stand-ins were needed for, which is then the first thing to do about an error. */
 export const writingIt = (notes: string[]) =>
-  captured(notes.join("\n"), /^Not generated yet, so .*?\. ((?:Run|Build|It) .*)/gm)[0];
+  captured(notes.join("\n"), /^Not generated yet, so .*?\. ((?:Run|Build|It)\b.*)/gm)[0];
 
 /** Code that a tool generates, and that Git ignores, is missing in a fresh checkout: a stand-in lets the rest be measured. */
 export function unwrittenPlugin(project: Project, notes: string[]): Plugin {

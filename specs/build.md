@@ -50,7 +50,8 @@
 - no `vite.config` (Astro, Next.js, Nuxt, webpack, none):
   - tsconfig `paths` + `baseUrl`
   - config: `webpack.config`, `rspack.config`, `rsbuild.config`, `craco.config`,
-    object | function
+    object | function; else what a script of `package.json` names by `--config`,
+    `build` first
   - `resolve.alias` (`name$`: exact), `source.alias`, `webpack.alias` of Craco
   - `resolve.modules`: folders in their order, for what neither tsconfig nor an
     installed package resolves
@@ -66,7 +67,8 @@
   - a build error without a place: says whose own build to run
   - React Compiler when Babel, bundler or Expo config turns it on
   - loaders of webpack config, package or file, unless Vite does the same,
-    `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
+    `tools` of `rsbuild.config`, plugins of Babel config by name: named in note
+    - not Babel's own that browsers or Vite make needless, nor those of tests
 - `next.config`: run once per root, 10 s limit, output dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`

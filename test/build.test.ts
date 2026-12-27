@@ -225,8 +225,24 @@ export default (phase, { defaultConfig }) => ({
           ),
         },
         "pass",
-        "Built without babel.plugins of package.json.",
+        "Built without plugins macros of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
+      ],
+      webpackInParts: [
+        {
+          ...react(
+            {},
+            { scripts: { dev: "webpack serve --config dev.js", build: "webpack --config build/webpack.prod.js" } },
+          ),
+          "build/webpack.common.js": `exports.module = { rules: [{ use: "./build/token-loader.js" }] };`,
+          "build/webpack.prod.js": `module.exports = { ...require("./webpack.common.js"), resolve: { alias: { target: "./src/exact.js" } } };`,
+          "babel.config.js": `module.exports = { plugins: ["@babel/plugin-transform-runtime", ["lodash", {}]], env: { test: { plugins: ["istanbul"] } } };`,
+          "src/exact.js": `export default "by exact name";`,
+          "src/Card.jsx": card("a", "by exact name", `import a from "target";`),
+        },
+        "pass",
+        "Built without plugins lodash of babel.config.js.",
+        "Built without build/token-loader.js of build/webpack.prod.js.",
       ],
       moduleFolders: [
         {
@@ -843,7 +859,7 @@ import css from "data-text:./card.css";`,
         { ...react({}, { babel: { plugins: ["macros"] } }), "Card.jsx": "export default () => <p>{</p>;\n" },
         "error",
         expect.stringMatching(/ at syntax\/Card\.jsx:1 → /),
-        "Built without babel.plugins of package.json.",
+        "Built without plugins macros of package.json.",
       ],
       macro: [
         {
@@ -854,7 +870,7 @@ import css from "data-text:./card.css";`,
         },
         "error",
         expect.stringContaining('→ "node.macro" is a Babel macro'),
-        "Built without babel.plugins of package.json.",
+        "Built without plugins macros of package.json.",
       ],
       ownReactDom: [
         {
