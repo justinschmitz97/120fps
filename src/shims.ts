@@ -41,8 +41,12 @@ function macroPlugin({ root }: Project): Plugin | undefined {
       const { transformAsync } = await importPackage("@babel/core", root);
       const syntax = [...(/\.[cm]?ts$/.test(id) ? [] : ["jsx"]), ...(/\.[cm]?tsx?$/.test(id) ? ["typescript"] : [])];
       const setting = { babelrc: false, configFile: false, sourceMaps: true, parserOpts: { plugins: syntax } };
-      const { code: written, map } = await transformAsync(code, { ...setting, filename: id, plugins: [macros] });
-      return { code: written, map };
+      const options = { ...setting, filename: id, plugins: [macros] };
+      return transformAsync(code, options).catch((error: { code?: string }) => {
+        // Syntax like that of decorators needs other plugins of the project, whose build knows them.
+        if (error.code !== "BABEL_PARSE_ERROR") throw error;
+        return null;
+      });
     }),
   };
 }

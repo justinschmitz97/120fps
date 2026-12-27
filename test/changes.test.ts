@@ -197,6 +197,8 @@ describe.concurrent("without a file, 120fps lists what a change affects", { time
         "src/Bold.tsx": view("<b>only one of both</b>"),
         "src/List.tsx": "export const List = () => <ul className='wide row'><b>1</b></ul>;\n",
         "src/Old.tsx": "export const Old = () => <p className='old'>1</p>;\n",
+        "apps/admin/package.json": "{}",
+        "apps/admin/src/Admin.tsx": "export const Admin = () => <ul className='row'><b>1</b></ul>;\n",
         "src/Rows.tsx": `import "./row";\n${view("<b className='rows'>1</b>")}`,
       },
       added: { "src/_parts.scss": ".old { margin: 0 }\n@media print { .row b:hover, .none { margin: 1px } }\n" },

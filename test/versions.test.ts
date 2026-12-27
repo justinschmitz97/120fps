@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PLAIN, react, VUE } from "./apps.js";
 import {
+  at,
   byName,
   causes,
   CLI,
@@ -91,7 +92,7 @@ describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
         "other.css": plain,
         "index.html": `<script type="module" src="./main.tsx"></script>`,
         "main.tsx": `import "./app.css";\n`,
-        "app.css": plain,
+        "app.css": plain.replace(".row", ".cell"),
         "Page.tsx": wall(200, "wall")
           .replace('row"', 'cell"')
           .replace(/import.*/, ""),
@@ -101,20 +102,64 @@ describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
     expect(of("Wall.tsx").findings[0], output).toMatchObject({
       id: "large-dom",
       status: "worse",
-      edited: [
-        { file: "rows.css", line: 3 },
-        { file: "app.css", line: 2 },
-      ],
+      edited: [{ file: "rows.css", line: 3 }],
       fix: expect.stringMatching(/^Check that change first/),
     });
     expect(of("Page.tsx").findings[0], output).toMatchObject({
       status: "worse",
-      edited: [{ file: "app.css", line: 2 }],
+      edited: [{ file: "app.css", line: 3 }],
     });
     expect(of("Tile.tsx").findings, output).toEqual([]);
     expect(of("Tile.tsx").notes.join("\n"), output).toMatch(
-      /^mount(, .*)? got slower in style, layout and painting, not in JavaScript\. Changed: tile\.css:3, app\.css:2\.$/m,
+      /^mount(, .*)? got slower in style, layout and painting, not in JavaScript\. Changed: tile\.css:3\.$/m,
     );
+  });
+
+  it("blames no stylesheet for what the component or a selector does", async () => {
+    const sheets = ["index", "print", "theme"];
+    const list = (title: string, style = "") =>
+      `export default () => <div><h2>${title}</h2>{Array.from({ length: 1600 }, (_, row) => <div className="row" key={row}${style}><b>{row}</b><i>a</i><i>b</i></div>)}</div>;\n`;
+    const slow = ` style={{ display: "inline-grid", gridTemplateColumns: "repeat(auto-fit, minmax(20px, 1fr))", width: "fit-content" }}`;
+    const sheet = (more: string) => `${more}.row { margin: 0 }\n`;
+    const app = {
+      "index.html": `<script type="module" src="./main.tsx"></script>`,
+      "main.tsx": sheets.map((name) => `import "./${name}.css";\n`).join(""),
+    };
+    const apart = (folder: string) =>
+      at(folder, {
+        ...react(),
+        ...app,
+        ...Object.fromEntries(sheets.map((name) => [`${name}.css`, sheet("")])),
+        "List.tsx": list("Rows"),
+      });
+    const { output, of } = await compare(
+      { ...apart("own"), ...apart("selector"), ...apart("vars") },
+      {
+        ...at("own", {
+          "List.tsx": list("Rows", slow),
+          "index.css": sheet("/* new */\n"),
+          "print.css": sheet(".nowhere { color: red }\n"),
+          "theme.css": sheet("@media print { .row { color: red } }\n").replace("margin: 0", "margin:0;"),
+        }),
+        ...at("selector", {
+          "List.tsx": list("All rows"),
+          "index.css": `${sheet("")}.row:has(~ .row .none) { color: red }\n`,
+        }),
+        // It may be the reason, and it may not.
+        ...at("vars", { "List.tsx": list("Rows", slow), "index.css": "@layer base, app;\n.row { margin: 0 }\n" }),
+      },
+    );
+    expect(of("own/List.tsx").findings[0], output).toMatchObject({
+      status: "worse",
+      edited: [{ file: "own/List.tsx", line: 1 }],
+    });
+    expect(of("selector/List.tsx").findings[0], output).toMatchObject({
+      title: ".row:has(~ .row .none) is slow to match",
+      status: "new",
+      edited: [],
+      at: { file: "selector/index.css", line: 2 },
+    });
+    expect(of("vars/List.tsx").findings[0], output).toMatchObject({ id: "large-dom", status: "remaining", edited: [] });
   });
 
   it("knows a control again that was reworded, and holds one in the place of another only against the budget", async () => {

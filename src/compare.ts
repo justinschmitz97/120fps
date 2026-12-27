@@ -9,7 +9,11 @@ import {
   SUSPICIOUS,
   WITHOUT_SLOWEST,
 } from "./limits.js";
-import { pathIn } from "./files.js";
+import { existsSync } from "node:fs";
+import type { Stage } from "./browser.js";
+import { changedRules, withoutPseudoElements } from "./css-rules.js";
+import { contentOf, pathIn } from "./files.js";
+import { STYLES } from "./import-graph.js";
 import { median } from "./samples.js";
 import type { Finding, Metric, Overlay, Report, Sample } from "./types.js";
 
@@ -71,8 +75,38 @@ function jumped(a: number[], b: number[]): boolean {
   return isBelow(a, b) || isBelow(b, a);
 }
 
-/** Next to an old version: what changed in the files of a metric that got slower in style, layout and painting alone. */
-export function blameStyles({ metrics, findings, notes }: Report, samples: Sides[], files: string[], changes: Overlay) {
+/** Whether a rule that changed in this stylesheet fits an element on the page; nothing when that is not certain. */
+async function isApplied(stage: Stage, file: string, changes: Overlay): Promise<boolean | undefined> {
+  const changed = changedRules(file, contentOf(file) ?? "", changes.get(file) ?? "");
+  if (!changed) return;
+  const isModule = file.includes(".module.");
+  const asked = changed.map(({ selectors, within }) => ({
+    media: within.flatMap((rule) => /^@media (.*)/.exec(rule)?.[1] ?? []),
+    selectors: selectors
+      .map(withoutPseudoElements)
+      .map((one) => (isModule ? one.replace(/\.([a-z_][\w-]*)/gi, `:is(.$1,[class*="_$1_"])`) : one)),
+  }));
+  const found = await stage.run((asked) => {
+    try {
+      const isOnPage = (one: string) => !!document.querySelector(one);
+      return asked.some(
+        ({ media, selectors }) => media.every((one) => matchMedia(one).matches) && selectors.some(isOnPage),
+      );
+    } catch {
+      return null;
+    }
+  }, asked);
+  // Its classes may have other names than those known here.
+  return found || (isModule ? undefined : (found ?? undefined));
+}
+
+/** Next to an old version: names what changed when a metric got slower in style, layout and painting alone, unless something else may be the reason. */
+export async function blameStyles(
+  { metrics, findings, notes }: Report,
+  samples: Sides[],
+  stage: Stage,
+  changes: Overlay,
+) {
   const scriptOf = (side: Sample[]) => median(side.map(({ script }) => script));
   const slower = metrics.filter(({ change, total, before = 0 }, index) => {
     const { after = [], before: then = [] } = samples[index] ?? {};
@@ -80,10 +114,17 @@ export function blameStyles({ metrics, findings, notes }: Report, samples: Sides
   });
   const names = slower.map(({ name }) => name);
   const isExplained = ({ metric, status }: Finding) => names.includes(metric) && /new|worse/.test(status ?? "");
-  if (!slower.length || findings.some(isExplained)) return;
-  const edited = changes.within(files).slice(0, 3);
-  if (!edited.length) return;
-  const places = edited.map((file) => ({ file, line: changes.editedLine(file) }));
+  const { files, sheets } = stage.bundle;
+  const isRenamed = (file: string) => changes.changed.some((one) => one !== file && changes.origin(one) === file);
+  const isGone = (file: string) => STYLES.test(file) && !existsSync(file) && !isRenamed(file);
+  if (!slower.length || findings.some(isExplained) || changes.changed.some(isGone)) return;
+  const edited = changes.within([...new Set([...files, ...sheets])]);
+  await stage.step("render", stage.scene);
+  const applied = new Map<string, boolean | undefined>();
+  for (const file of edited) applied.set(file, !STYLES.test(file) || (await isApplied(stage, file, changes)));
+  const causes = edited.filter((file) => applied.get(file));
+  if (!causes.length || causes.length > 3 || edited.some((file) => applied.get(file) === undefined)) return;
+  const places = causes.map((file) => ({ file, line: changes.editedLine(file) }));
   // The nodes were there before, and what they cost was not.
   const nodes = findings.find(({ id, metric }) => id === "large-dom" && names.includes(metric));
   if (nodes) Object.assign(nodes, { status: "worse", edited: places, fix: `Check that change first. ${nodes.fix}` });

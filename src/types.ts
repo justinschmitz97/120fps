@@ -141,7 +141,7 @@ export interface Overlay extends OtherFiles {
   read(file: string): Buffer | undefined;
   /** The files that are different by now, also new ones. */
   changed: string[];
-  /** Those of them among these files, and partials these are made of: stylesheets first. */
+  /** Those of them among these files, and then the partials these are made of. */
   within(files: string[]): string[];
   /** The old code among them, for tools that search a whole project. */
   scripts(): { content: string; extension: string }[];

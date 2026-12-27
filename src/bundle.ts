@@ -104,7 +104,8 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
         enforce: "post" as const,
         transform: onlyFor({ id: [OWN, UNREAD] }, refuseUnread),
         generateBundle() {
-          for (const id of this.getModuleIds()) if (STYLES.test(id) && !packageOf(id)) sheets.push(path.normalize(id));
+          const own = [...this.getModuleIds()].filter((id) => STYLES.test(id) && !packageOf(id));
+          sheets.push(...new Set(own.map((id) => path.normalize(pathOf(id)))));
         },
       },
       "nuxt" in project.dependencies && nuxtPlugins(project),

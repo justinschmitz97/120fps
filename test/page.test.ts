@@ -62,17 +62,16 @@ describe.concurrent("a page", { timeout: 600_000 }, () => {
   it("says what is on the page in place of the component its users see", async () => {
     const until = (data: string, shown: string) =>
       `import { useState } from "react";\nexport default () => (useState(false)[0] ? <p>${data}</p> : ${shown});\n`;
-    const animated = (name: string, frames: string, style: string) =>
-      `<i><style>{"@keyframes ${name} { ${frames} }"}</style><b style={{ display: "block", ${style}, animation: "${name} 1s infinite" }} /></i>`;
-    const bar = animated("glow-pulse", "50% { opacity: 0.5 }", `width: 200, height: 20, background: "teal"`);
     const root = tempDir({
       ...react(),
       "actions.ts": `"use server";\nexport async function save() {\n  return { id: 1 };\n}\n`,
       "Account.tsx": until("Orders", "<p>Please log in to access your account.</p>"),
-      // Neither what glows behind something nor a component that shows nothing else.
-      "Blob.tsx": until("Orders", bar.replace("height: 20", 'height: 20, position: "absolute"')),
-      "Bone.tsx": `export default () => ${bar};\n`,
-      "Bars.tsx": until("Orders", `<section><h2>What was ordered this week in the shop</h2>${bar}</section>`),
+      // Nothing in it or around it comes later.
+      "Bone.tsx": `export default () => <div className="animate-pulse" style={{ height: 20 }} />;\n`,
+      "Dogs.tsx": until("Orders", "<p>Fetching sticks for dogs</p>"),
+      "Fetch.tsx": until("Orders", "<p>Fetching your orders…</p>"),
+      "Offer.tsx": until("Orders", "<p>Log in to comment <b>12 comments</b></p>"),
+      "Photo.tsx": until("Orders", `<p>Log in to comment <img alt="" width="9" height="9" /></p>`),
       "Bare.tsx": "export default () => <div><div /></div>;\n",
       "Black.tsx": `export default () => <div style={{ background: "#000", height: 9 }} />;\n`,
       // Nobody waits for more of it, so its request is never seen.
@@ -201,7 +200,6 @@ export default function Tasks() {
 }
 `,
       "Line.tsx": until("Orders", '<div className="animate-pulse" style={{ height: 20 }} />'),
-      "Turn.tsx": until("Orders", animated("turn", "to { transform: rotate(360deg) }", "width: 20, height: 20")),
       "Users.tsx": until("Orders", "<p>Could not load the users.</p>"),
       // What public/ holds is served.
       "Price.tsx": effect(`fetch("/price.json");`),
@@ -218,16 +216,16 @@ export default function Tasks() {
     expect(remarks, output).toEqual([
       ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
-      ["Bars.tsx pass 4", `It still shows a spinner or skeleton, so what comes after that was not measured. ${stub}`],
       ["Black.tsx pass 1"],
-      ["Blob.tsx pass 2"],
-      ["Bone.tsx pass 2"],
+      ["Bone.tsx pass 1"],
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Choice.tsx skip 0", "Choice alone is an empty frame for its parts ChoiceItem."],
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Dogs.tsx pass 1"],
       ["Feed.tsx pass 3", "Of <Posts>, only the fallback was measured: an async component runs on the server alone."],
+      ["Fetch.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Framed.tsx skip 0", "It renders nothing on its own"],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
@@ -238,11 +236,13 @@ export default function Tasks() {
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
       ["News.tsx pass 3", `It still shows "Loading more…", so what comes after that was not measured. ${stub}`],
+      ["Offer.tsx pass 2"],
       [
         "Order.tsx pass 1",
         'Order.tsx:5 throws, maybe since server actions return nothing here, so the number of click "7" is not usable: "Cannot read properties of undefined (reading \'id\')"',
       ],
       ["Panel.tsx pass 1"],
+      ["Photo.tsx pass 2"],
       ["Price.tsx pass 1"],
       ["Reload.tsx error 0", "It reloads the page by itself, so nobody could use it. 3"],
       ["Rows.tsx pass 4"],
@@ -259,12 +259,25 @@ export default function Tasks() {
         "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
       ],
       ["Tasks.tsx pass 3"],
-      ["Turn.tsx pass 2", `Only a loading state was measured. ${stub}`],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
     ]);
     expect(byFile.find(({ file }) => file === "Go.tsx")?.error?.fix, output).toMatch(
       /^Without the state that line checks, like a signed-in user, .* in 120fps\.setup\.tsx/,
     );
+  });
+
+  it("takes no component of the project for one of a package, however it is imported", async () => {
+    const root = tempDir({
+      ...react(),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@parts/*": ["./parts/*"] } } }),
+      "parts/Rows.tsx": `import { useState } from "react";
+export const Rows = () => (useState(false)[0] ? <ul /> : <p>Loading…</p>);
+`,
+      "Alias.tsx": `import { Rows } from "@parts/Rows";\nexport default () => <Rows />;\n`,
+      "Base.tsx": `import { Rows } from "parts/Rows";\nexport default () => <Rows />;\n`,
+    });
+    const { reports, output } = await measure(root, "Alias.tsx", "Base.tsx");
+    for (const { notes } of reports) expect(notes.join("\n"), output).toContain("Only a loading state was measured.");
   });
 
   it("keeps the files of the project, whatever its plugins do to them", async () => {
@@ -582,22 +595,13 @@ const { results } = await $fetch("/api/" + language);
     ]);
   });
 
-  it.each([
-    ["nuxt", "nuxt", ""],
-    ["vue", "vue", ""],
-    ["an app with <Suspense>", "vue", `import App from "./Shell.vue";\ncreateApp(App).mount("#root");\n`],
-  ])("hides no component of %s behind a child that awaits", async (_, app, main) => {
+  it.each(["nuxt", "vue"])("hides no component of %s behind a child that awaits", async (app) => {
     const page = (text: string, name: string) =>
       `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
     const child = (awaited: string) =>
       `<script setup>\nawait ${awaited};\n</script>\n<template><b>Child</b></template>\n`;
     const root = tempDir({
       "package.json": manifest({ [app]: "*" }),
-      ...(main && {
-        "index.html": `<script type="module" src="./main.ts"></script>`,
-        "main.ts": `import { createApp } from "vue";\n${main}`,
-        "Shell.vue": "<template><Suspense><p>Shell</p></Suspense></template>\n",
-      }),
       "Icon.vue": child(`fetch("/icon.json")`),
       "Rows.vue": child("scheduler.postTask(() => {}, { delay: 100 })"),
       "Late.vue": child("new Promise((done) => setTimeout(done, 5000))"),
@@ -634,7 +638,7 @@ const page = computed(() => store.clients.slice(0, 5));
         without("Icon"),
         "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /icon.json.",
       ],
-      app === "nuxt" || main ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
+      app === "nuxt" ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
       [2, "Slow.vue pass", without("Late") + remedy],
       [
         2,

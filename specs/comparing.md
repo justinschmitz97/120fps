@@ -65,7 +65,7 @@
   pages below it, shortest address first, then components the entry renders
   - 3 before them, others after: components with elements for a selector of a
     new or different rule, by tags and classes in strings; states and attributes
-    ignored
+    ignored; only in packages that load the sheet
   - sheet itself, or partial of one: `skip`, says that only those stand for all
     pages
 - repository read once per run; not at all when a target is named
@@ -109,7 +109,11 @@
 - metric slower, < 20 % of that in JavaScript, no cause `new` or `worse`:
   - `large-dom`: `worse`, `edited`, advice starts with that change
   - without one: note names the change
-  - stylesheets first, also partials and those the app loads for every page
+  - scripts it is built from, then stylesheets, also partials and global ones
+  - stylesheet: only if a changed or removed rule fits an element of the mounted
+    page, in a media query that holds; comments and formatting are no change
+  - nothing named: > 3 of them, a deleted sheet, or a sheet changed otherwise,
+    such as variables, mixins, `@import`, order; CSS module that fits nothing
 - causes explained for a metric: slower, faster or over budget
   - faster interaction: only if mount and update didn't get faster
   - metric unchanged: `remaining`, old side not explained

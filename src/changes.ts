@@ -2,11 +2,12 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
+import { changedRules, partsOf } from "./css-rules.js";
 import { findEntry, localImports } from "./entry.js";
-import { packageOf, posix } from "./files.js";
+import { foldersUpTo, packageOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, bytesAt, contentsAt, git, linesOf } from "./git.js";
-import { changedSelectors, elementsWrittenIn, keyOf, readImports, STYLES } from "./import-graph.js";
+import { elementsWrittenIn, keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./find-project.js";
 import { UserError, type Overlay } from "./types.js";
 
@@ -90,14 +91,11 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
     base,
     changed: [...oldNames.keys()].map((name) => path.join(top, name)),
     within(files) {
-      const present = this.changed.filter((file) => existsSync(file));
-      const sheets = present.filter((file) => STYLES.test(file) && !files.includes(file));
-      const { importersOf } = sheets.length ? readImports(top) : { importersOf: () => [] };
+      const others = this.changed.filter((file) => STYLES.test(file) && !files.includes(file) && existsSync(file));
+      const { importersOf } = others.length ? readImports(top) : { importersOf: () => [] };
       const sheetsWith = (file: string) => importersOf(file).filter((one) => STYLES.test(one) || isMarkup(one));
-      const partials = sheets.filter((sheet) => reach([sheet], sheetsWith).some((one) => files.includes(one)));
-      const edited = files.filter((file) => present.includes(file));
-      const styles = edited.filter((file) => STYLES.test(file));
-      return [...new Set([...partials, ...styles, ...edited])];
+      const partials = others.filter((sheet) => reach([sheet], sheetsWith).some((one) => files.includes(one)));
+      return [...files.filter((file) => this.changed.includes(file)), ...partials];
     },
     scripts() {
       const names = new Set([...oldNames.values()].filter((name) => name !== null));
@@ -190,11 +188,23 @@ function usersOf(files: string[], top: string, { get }: Overlay): ReturnType<Cha
     (file) => STYLES.test(file) && !unused.includes(file) && reach([file], showing).some(isGlobal),
   );
   // What such a sheet makes slower are the components that have elements for its changed rules.
-  const selectors = shared.flatMap((file) => changedSelectors(sources.get(file) ?? "", get(file) ?? ""));
-  const styled = [...(selectors.length ? sources : [])].flatMap(([file, source]) => {
-    if (!isMeasurable(file)) return [];
-    const written = elementsWrittenIn(source);
-    return selectors.some((parts) => parts.every((part) => written.has(part))) ? [file] : [];
+  const packageOfFile = (file: string) =>
+    foldersUpTo(top, path.dirname(file)).find((folder) => existsSync(path.join(folder, "package.json")));
+  const styled = shared.flatMap((sheet) => {
+    const changed = changedRules(sheet, sources.get(sheet) ?? "", get(sheet) ?? "") ?? [];
+    const selectors = changed.flatMap((rule) => rule.selectors.map(partsOf)).filter((parts) => parts.length);
+    if (!selectors.length) return [];
+    // Another app of the repository never loads it.
+    const loaders = reach([sheet], (file) => (STYLES.test(file) ? importersOf(file) : [])).filter(
+      (one) => !isShown(one),
+    );
+    const packages = new Set(loaders.map(packageOfFile));
+    return [...sources].flatMap(([file, source]) => {
+      if (!isMeasurable(file)) return [];
+      const written = elementsWrittenIn(source);
+      const isStyled = selectors.some((parts) => parts.every((part) => written.has(part)));
+      return isStyled && packages.has(packageOfFile(file)) ? [file] : [];
+    });
   });
   // Some of both, since a rule for all links is about no component in particular.
   const all = [...new Set([...styled.slice(0, MAX_STYLED), ...users, ...styled])];

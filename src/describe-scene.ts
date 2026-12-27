@@ -7,31 +7,39 @@ import { isMarkup, OUTER_HOOK } from "./component-files.js";
 import { findPreview } from "./entry.js";
 import { hasSlots, isAsyncOnly, isServerOnly, SERVER_ONLY } from "./failure.js";
 import { captured, pathIn } from "./files.js";
+import { STYLES } from "./import-graph.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
+import { packageNameOf } from "./packages.js";
 import { setupName, setupPlace } from "./project.js";
 import type { Synthesized } from "./props.js";
 import { nodesIn, parseText } from "./syntax.js";
 import type { Scenes, Tried } from "./try-scenes.js";
-import { UserError, type BundleInput, type Report } from "./types.js";
+import { UserError, type BundleInput, type Project, type Report } from "./types.js";
 
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT =
   /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
 
-/** Whether it never shows anything else: no condition, no hook, and no component but those of packages. */
-function isAllOfIt(code: string): boolean {
-  const imports = [...code.matchAll(/\bimport\s([^;"']*?)\sfrom\s*["']([\w@][^"'/]*[^"']*)["']/gm)];
-  const known = new Set(imports.flatMap(([, names = "", from = ""]) => (/^@\//.test(from) ? [] : names.match(/\w+/g))));
-  const tags = captured(code, /(?<!\w)<([A-Z]\w*)/g);
+/** Whether it never shows anything else: no condition, no hook, and nothing but packages and styles that it uses. */
+function isAllOfIt(code: string, { dependencies }: Project): boolean {
+  const imports = [...code.matchAll(/\bimport\s(?:([^;"']*?)\sfrom)?\s*["']([^"']+)["']/g)];
+  const isKnown = (from = "") => {
+    // One of the same repository may hold what comes later.
+    const version = dependencies[packageNameOf(from)] ?? "file:";
+    return STYLES.test(from) || !/^(workspace|file|link|portal):/.test(version);
+  };
+  const known = new Set(imports.flatMap(([, names]) => names?.match(/\w+/g) ?? []));
+  const parts = captured(code, /(?<!\w)<([A-Z]\w*|component\b|\w+-[\w-]+)/g);
   return (
-    !/\bif\b|&&|\|\||(?<!\?)\?(?![?:])|\buse[A-Z]\w*\(|\bawait\b/.test(code) && tags.every((tag) => known.has(tag))
+    imports.every(([, , from]) => isKnown(from)) &&
+    parts.every((name) => known.has(name)) &&
+    !/\bif\b|&&|\|\||(?<!\?)\?(?![?:])|\buse[A-Z]\w*\(|\bawait\b|\bimport\(|\brequire\(/.test(code)
   );
 }
 
 /** Not of a loading state when the code goes on to show something else. */
 function isMeant({ file, project }: BundleInput, lacks = ""): boolean {
   const code = readFileSync(file, "utf8");
-  if (lacks && lacks !== "nothing" && isAllOfIt(code)) return true;
   const branches = code.match(/(\breturn|[?:])\s*\(?\s*<\w|\bv-else\b/g) ?? [];
   const goesOn = branches.length > 1 && /\b(use(State|Reducer|SWR|Fetch|AsyncData|\w*Query)|ref)\b/.test(code);
   return IS_MEANT.test(pathIn(project.root, file)) && !(goesOn && lacks === "a loading state");
@@ -108,7 +116,7 @@ export function isFrame(
 export function needsData(scene: Tried, input: BundleInput, { network }: Stage): boolean {
   const { lacks, waitsFor, awaits, still } = scene;
   const isWaiting = waitsFor.length || awaits.length || still || /^(nothing|a loading state)$/.test(lacks ?? "");
-  return !isMeant(input, lacks ?? still) && (!!isWaiting || hasNoRows(scene, input, network.requests.size > 0));
+  return !isMeant(input, lacks) && (!!isWaiting || hasNoRows(scene, input, network.requests.size > 0));
 }
 
 function missingPreview({ stories, project, shell }: BundleInput): string[] {
@@ -122,7 +130,8 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   const { lacks, waitsFor, awaits, hasOthers, still } = scene;
   const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
   if (parts && !hasOthers) throw isAsyncOnly(input, parts);
-  const isMissing = lacks && !isMeant(input, lacks);
+  const isWhole = isAllOfIt(readFileSync(input.file, "utf8"), input.project);
+  const isMissing = lacks && !isMeant(input, lacks) && !isWhole;
   const without = [...new Set(awaits)].map((name) => (name ? `<${name}>` : "a component")).join(", ");
   // What is made up in the browser would not reach it either.
   if (parts) return [`Of ${parts}, only the fallback was measured: an async component runs on the server alone.`];
@@ -132,7 +141,11 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
     without &&
       `Measured without ${without}: what awaits in its setup shows only inside a <Suspense>, once that is done.`,
     waitsFor.length && "Of what a <Suspense> holds, only the fallback was measured.",
-    !lacks && still && !isMeant(input, still) && `It still shows ${still}, so what comes after that was not measured.`,
+    !lacks &&
+      still &&
+      !isWhole &&
+      !isMeant(input) &&
+      `It still shows ${still}, so what comes after that was not measured.`,
     !lacks && hasNoRows(scene, input, !!requests) && "A list in it has no rows here, so none was measured.",
   ].filter((one) => !!one);
   if (!missing) return [];

@@ -15,33 +15,26 @@ const has = (css: string, minWidth = 0) =>
     return it.checkVisibility({ checkOpacity: true }) && height > 0 && width > minWidth;
   });
 
-const MEDIA = "img, svg, canvas, video, audio, iframe, input, textarea, select, button";
-const SPINS = /360deg|1turn/;
-const PULSES = /pulse|shimmer|skeleton|placeholder|load/i;
-/** What turns quickly, or a bar without anything in it that pulses: neither a logo nor what glows behind the page. */
-const hasAnimatedWait = () =>
-  document.getAnimations().some((animation) => {
-    const { effect } = animation;
-    if (!(animation instanceof CSSAnimation && effect instanceof KeyframeEffect && effect.target)) return false;
-    const { iterations, duration } = effect.getTiming();
-    const { target } = effect;
-    const { position, filter } = getComputedStyle(target);
-    const isDecoration = /absolute|fixed/.test(position) || filter !== "none" || target.matches("img, button, a");
-    if (iterations !== Infinity || Number(duration) > 3000 || isDecoration || target.textContent.trim()) return false;
-    const { width, height } = target.getBoundingClientRect();
-    if (!height || !target.checkVisibility({ checkOpacity: true })) return false;
-    const isBar = width > 60 && !target.matches(MEDIA) && !target.querySelector(MEDIA);
-    return SPINS.test(JSON.stringify(effect.getKeyframes())) || (isBar && PULSES.test(animation.animationName));
-  });
-const hasWait = () => has(WAITS) || hasAnimatedWait();
-
 /** What says next to the rest of the component that something is yet to come. */
 export function stillShows(): string | undefined {
   const lines = textOf(document.body)
     .split("\n")
     .map((line) => line.trim());
-  const line = lines.find((line) => /^(loading|fetching|please wait)\b([\w ]{0,30}(…|\.{3})|)$/i.test(line));
-  return line ? `"${line}"` : hasWait() ? "a spinner or skeleton" : undefined;
+  const line = lines.find((line) => /^(loading|please wait)\b([\w ]{0,30}(…|\.{3})|)$/i.test(line));
+  return line ? `"${line}"` : has(WAITS) ? "a spinner or skeleton" : undefined;
+}
+
+const ASKS_TO_SIGN_IN =
+  /^(please )?(sign|log) ?in (first|to (access|manage|leave|post|comment|reply)\b[a-z' ]{0,40})[.!]?$|^you (must|need to|have to) be (signed|logged) in\b[a-z' ]{0,40}[.!]?$/i;
+/** Whether one sentence is all there is, at most with a button or link to sign in. */
+function isOnlyText(sentence: RegExp, text: string): boolean {
+  const signIn = /\s*\b(sign|log) ?in$/i;
+  const others = elementsIn(
+    document.body,
+    "img, svg, canvas, video, audio, iframe, input, select, textarea, button, a",
+  );
+  const isSignIn = (one: Element) => /^(sign|log) ?in$/i.test(one.textContent.trim());
+  return others.every(isSignIn) && sentence.test(others.length ? text.replace(signIn, "") : text);
 }
 
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
@@ -51,15 +44,16 @@ export function lacks(): string | undefined {
   const isPulsing =
     has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
     has('[class*="animate-pulse"]', 60);
-  if (text.length < 30 && (/^(loading|fetching|please wait)/i.test(text) || hasWait() || (!text && isPulsing)))
+  if (isOnlyText(/^fetching\b[\w ]{0,30}(…|\.{3})$/i, text)) return "a loading state";
+  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
     return "a loading state";
   // A frame around the root is the app's.
   if (!text && !elementsIn(document.body, ":not(#root)").some(isPainted)) return "nothing";
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
-  const isGate =
-    /^(sign|log) ?in$|\b(sign|log) ?in (first|to (see|view|continue|use|access|manage|leave|post|comment|reply|save))\b|\b(not|(must|need to|have to) be) (signed|logged) in\b|^((log|sign) ?in required|access denied|unauthorized)\b/i;
-  if (isLogin || isGate.test(text)) return "what it shows without a signed-in user";
+  const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
+  if (isLogin || isGate.test(text) || isOnlyText(ASKS_TO_SIGN_IN, text))
+    return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
   // Made-up data that does not fit ends in the component's own message, whatever it says.
   const hasFailed = fps.madeUp && (/^(error|failed)\b/im.test(text) || has('[role="alert"]'));
@@ -71,7 +65,8 @@ function isPainted(element: Element): boolean {
   const { backgroundColor, backgroundImage, borderWidth, boxShadow } = getComputedStyle(element);
   const isBox = !/^rgba\(.*, 0\)$/.test(backgroundColor) || `${backgroundImage}${boxShadow}` !== "nonenone";
   const hasIcon = ["::before", "::after"].some((pseudo) => /["(]/.test(getComputedStyle(element, pseudo).content));
-  return isBox || /[1-9]/.test(borderWidth) || hasIcon || element.matches(`${MEDIA}, progress, meter`);
+  const media = "img, svg, canvas, video, audio, iframe, input, textarea, select, button, progress, meter";
+  return isBox || /[1-9]/.test(borderWidth) || hasIcon || element.matches(media);
 }
 
 /** Elements no browser knows: what Vue makes of a component that is not registered. */

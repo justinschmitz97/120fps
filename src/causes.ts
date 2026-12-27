@@ -106,7 +106,14 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   const [found, ahead] = await Promise.all([diagnosed, early]);
   if (found.rest) versions.report.notes.push(found.rest);
   // Not next to the other page, whose rules Chrome would count as well.
-  const selectors = fails ? await findSlowSelector(versions.current, measured, summarize(after)) : [];
+  const selectorOf = (stage: Stage, samples: Sample[]) =>
+    findSlowSelector(stage, measured, summarize(samples)).catch((error: Error) => {
+      versions.report.notes.push(
+        `Looked for no slow CSS selector, since that stopped: ${error.message.split("\n")[0]}`,
+      );
+      return [];
+    });
+  const selectors = fails ? await selectorOf(versions.current, after) : [];
   // That much the nodes would not cost without it.
   for (const cause of found.causes) if (cause.id === "large-dom") cause.ms -= selectors[0]?.ms ?? 0;
   found.causes.push(...selectors);
@@ -114,7 +121,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   // Explaining the old version takes time, and behind a number that did not move only counted renders can be new.
   const isCompared = isMoved || (before.length > 0 && found.causes.some(isCounted));
   const known = ahead ?? (isCompared ? await askCloser(old, before) : []);
-  if (selectors.length && isCompared) known.push(...(await findSlowSelector(old, measured, summarize(before))));
+  if (selectors.length && isCompared) known.push(...(await selectorOf(old, before)));
   const causes = isSteady
     ? withStatus(found.causes, known, versions.origin)
     : await compare(versions, found.causes, known, () => askCloser(versions.current, after));

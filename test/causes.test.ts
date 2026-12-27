@@ -472,7 +472,7 @@ export default function Example() {
     const root = tempDir({
       ...react(),
       "List.module.css":
-        ".name { color: red }\n.row:has(~ .row  .hot):not(:has(~ .row .cold)) > .name { color: teal }\n",
+        ".name { color: red }\n.old .row:has(~ .row  .hot):not(:has(~ .row .cold)) > .name { top: 0 }\n.row:has(~ .row  .hot):not(:has(~ .row .cold)) > .name { color: teal }\n",
       "List.tsx": `import styles from "./List.module.css";
 export default () => <div>{Array.from({ length: 1500 }, (_, i) => <div className={styles.row} key={i}><b className={styles.name}>{i}</b></div>)}</div>;
 `,
@@ -483,11 +483,48 @@ export default () => <div>{Array.from({ length: 1500 }, (_, i) => <div className
       id: HOT,
       metric: "mount",
       title: ".row:has(~ .row .hot):not(:has(~ .row .cold)) > .name is slow to match",
-      at: { file: "List.module.css", line: 2 },
+      at: { file: "List.module.css", line: 3 },
     });
     // Its time is not also that of the nodes.
     expect(nodes!.id, output).toBe("large-dom");
     expect(nodes!.ms + selector!.ms).toBeLessThan(reports[0]!.metrics[0]!.total);
+  });
+
+  it("names no place for a selector that two rules have, and loses nothing else when Chrome tells no times", async () => {
+    const rule = ".row:has(~ .row .hot) { color: teal }\n";
+    const root = tempDir({
+      ...react(),
+      "Other.tsx": `import styles from "./Other.module.css";\nexport const Other = () => <i className={styles.row} />;\n`,
+      "Other.module.css": rule,
+      "List.module.css": `.none ${rule}${rule}`,
+      "List.tsx": `import { useEffect } from "react";
+import { Other } from "./Other";
+import styles from "./List.module.css";
+export default function List() {
+  useEffect(() => void setInterval(() => {}, 500), []);
+  return <div><Other />{Array.from({ length: 1800 }, (_, i) => <div className={styles.row} key={i}><b>{i}</b></div>)}</div>;
+}
+`,
+    });
+    const refuse = driving(
+      `const open = context.newCDPSession.bind(context);
+      context.newCDPSession = async (page) => {
+        const cdp = await open(page); const send = cdp.send.bind(cdp);
+        cdp.send = (name, ...rest) => name === "Tracing.start" ? Promise.reject(new Error("no tracing")) : send(name, ...rest);
+        return cdp;
+      };`,
+    );
+    const [whole, refused] = [
+      await run(root, ["List.tsx", "--json"]),
+      await run(root, ["List.tsx", "--json"], refuse),
+    ].map((result) => reportsOf(result).reports[0]!);
+    const ids = (report?: typeof whole) => report?.findings.map(({ id }) => id).sort();
+    expect(whole!.findings).toContainEqual(
+      expect.objectContaining({ title: ".row:has(~ .row .hot) is slow to match", at: null }),
+    );
+    expect(ids(refused)).toEqual(ids(whole)!.filter((id) => id !== HOT));
+    expect(ids(refused)).toContain("leak");
+    expect(refused!.notes).toContain("Looked for no slow CSS selector, since that stopped: no tracing");
   });
 
   it("names the causes of what is just within its budget, since the next run may be over it", async () => {

@@ -38,19 +38,18 @@
   - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
-- Vue: inside a `<Suspense>` when the component awaits, in Nuxt, and when a
-  file that the app's entry imports has one
 - Vue, `<Suspense>` pending: mount counts once it is done, ≤ 0.3 s
   - spinner without height, single pulsing block ≤ 60 px wide: not one
-  - also by its animation, endless and ≤ 3 s: a full turn, or an empty box > 60
-    px wide that pulses; not images, buttons, positioned or blurred ones
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing; async component: name, runs on server
     - nothing around the fallback: `skip`
   - unless path says so, such as `Skeleton.tsx`: only a loading state, login or
     message that data is missing or failed to load
     - loading state in a file with state and several branches: always
-    - never: file without condition, hook and components of the project
+    - never: file without condition and hook that imports nothing but packages
+      and styles
+    - "log in to comment", "fetching orders…": only as all there is, beside a
+      button to sign in
   - unless path or file says so: `Loading…` line, spinner or skeleton beside the
     rest
   - no list has a row, and one is filled by a store, a hook or a request

@@ -901,6 +901,19 @@ import css from "data-text:./card.css";`,
         },
         "pass",
       ],
+      unreadMacro: [
+        {
+          ...react(),
+          ...installed("babel-plugin-macros", ""),
+          ...installed(
+            "@babel/core",
+            `export const transformAsync = async () => { throw Object.assign(new Error("decorators"), { code: "BABEL_PARSE_ERROR" }); };`,
+          ),
+          "up.macro.js": "export default (text) => text.toUpperCase();",
+          "src/Card.jsx": card('up("a")', "A", `import up from "../up.macro";`),
+        },
+        "pass",
+      ],
       ownReactDom: [
         {
           "package.json": "{}",
