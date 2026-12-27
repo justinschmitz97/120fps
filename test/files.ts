@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Report } from "../src/types.js";
+import { inTurn } from "./turns.js";
 
 export const CLI = path.join(import.meta.dirname, "../dist/bin.js");
 export const FIXTURES = path.join(import.meta.dirname, "fixtures");
@@ -113,12 +114,14 @@ export const preload = (code: string) => ({
 export function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
   const { GITHUB_STEP_SUMMARY: _, ...inherited } = process.env;
   const options = { cwd, env: { ...inherited, CI: "1", ...env } };
-  return new Promise((resolve) =>
-    execFile(process.execPath, [CLI, ...args], options, (error, stdout, stderr) => {
-      const code = error?.code ?? 0;
-      resolve({ code, stdout, stderr, output: `exit ${code}\n${stderr}${stdout}` });
-    }),
-  );
+  const start = () =>
+    new Promise<Result>((resolve) =>
+      execFile(process.execPath, [CLI, ...args], options, (error, stdout, stderr) => {
+        const code = error?.code ?? 0;
+        resolve({ code, stdout, stderr, output: `exit ${code}\n${stderr}${stdout}` });
+      }),
+    );
+  return inTurn(start);
 }
 
 export function reportsOf({ code, stdout, output }: Result) {

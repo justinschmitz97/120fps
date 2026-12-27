@@ -1,5 +1,6 @@
 import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
+import { SIDE_BY_SIDE } from "./test/turns.js";
 
 const cores = availableParallelism();
 
@@ -15,6 +16,6 @@ export default defineConfig(({ mode }) => ({
           hookTimeout: 120_000,
           // Nearly every test is a browser, and more of them than cores would starve each other.
           maxWorkers: Math.ceil(cores / 5),
-          maxConcurrency: Math.min(5, Math.ceil(cores / 2)),
+          maxConcurrency: SIDE_BY_SIDE,
         },
 }));
