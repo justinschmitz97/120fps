@@ -40,10 +40,11 @@
     120 s in a call; that call answers that the project's code blocks it
   - then removes temp folder and files that plugins created in project
 - worker replaced before next measurement when something it goes on using has
-  changed, appeared or is gone, by size and time:
+  changed, appeared or is gone, by size and time (also after pnpm has linked the
+  same package into another project):
   - what Node.js loaded for the project: configs, plugins, packages
-  - what `next.config` consists of; what a config reads or looks for while it
-    loads
+  - what `next.config`, `vite.config` and tsconfig consist of; what a config
+    reads or looks for while it loads
   - whatever else was read or looked for in the worker, since a plugin may keep
     it; except by code that reads anew for each build: 120fps, Vite, Vue's
     plugin, Sass, Tailwind (not its config), told by the file that calls
@@ -59,6 +60,7 @@
 - Node.js < 22.15 tells nothing about what it loads: new worker after every call
 - not seen, so may be old:
   - what native code or a process of its own reads and keeps for a plugin
+  - what the package of a plugin has Sass or Vite read once, and then keeps
   - what a package keeps of a component by its name alone, which is old in the
     project's dev server, too
 - worker ends: 5 min without a call, call cancelled, server gone; browser and

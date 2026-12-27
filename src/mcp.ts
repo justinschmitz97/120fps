@@ -84,7 +84,6 @@ function stop(): void {
 
 async function measure(job: Job): Promise<Answer> {
   clearTimeout(idle);
-  await ended;
   const answer = await new Promise<Answer>((resolve) => {
     settle = resolve;
     worker ??= start();
@@ -104,7 +103,8 @@ const cancelled = new Set<Id>();
 
 /** One after another, since two at once would slow each other down. */
 function inTurn(id: Id, job: Job): Promise<Answer> {
-  const answer = last.then(() => {
+  const isFree = last.then(() => ended);
+  const answer = isFree.then(() => {
     if (cancelled.has(id)) return failed("Cancelled.");
     running = id;
     return measure(job);

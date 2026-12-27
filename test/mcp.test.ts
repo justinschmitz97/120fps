@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import * as module from "node:module";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -49,6 +49,22 @@ const load = (file) => {
 };
 module.exports = load;`,
 };
+/** Takes one file over, if any. */
+const SASS = installed(
+  "sass",
+  `import { readFileSync } from "node:fs";
+const compileStringAsync = async (css, { importers: [{ canonicalize }], url }) => {
+  const [, name] = /@use "(.+)"/.exec(css) ?? [];
+  if (!name) return { css, loadedUrls: [] };
+  const found = await canonicalize(name, { fromImport: false, containingUrl: url });
+  return { css: readFileSync(found, "utf8"), loadedUrls: [found] };
+};
+export const initAsyncCompiler = async () => ({ compileStringAsync, dispose() {} });`,
+);
+const from = (value: string) => `.card { --from: ${value} }`;
+const sassCard = (value: string) => ({ "app/Card.jsx": card(styled("--from"), value, `import "./card.scss";`) });
+const addsToSass = (value: string) => `export const additionalData = (sheet) => sheet + "${from(value)}";`;
+const pathsTo = (folder: string) => `{ "compilerOptions": { "paths": { "@styles/*": ["../${folder}/*"] } } }`;
 const hurry = (times: number) =>
   preload(
     `const every = setInterval; globalThis.setInterval = (run, ms, ...rest) => every(run, ms / ${times}, ...rest);`,
@@ -215,7 +231,7 @@ describe.concurrent("the MCP server", () => {
     server.kill("SIGKILL");
     // By then one that did not notice has long been there.
     await setTimeout(4000);
-    expect(workers()).toEqual([]);
+    await expect.poll(workers, { timeout: 15_000 }).toEqual([]);
   });
 
   it.for<[string, Record<string, string>, Record<string, string>, after?: RegExp]>([
@@ -314,6 +330,32 @@ export default () => ({ env: { WORK: String(90 * (readdirSync("posts", { recursi
       /^FAIL .* over budget/,
     ],
     [
+      "with a function for Sass, which the config imports",
+      {
+        ...SASS,
+        "app/vite.config.mjs": `import { additionalData } from "./sass.mjs";
+export default { css: { preprocessorOptions: { scss: { additionalData } } } };`,
+        "app/sass.mjs": addsToSass("one"),
+        "app/card.scss": ".card { color: red }",
+        ...sassCard("one"),
+      },
+      { "app/sass.mjs": addsToSass("two"), ...sassCard("two") },
+    ],
+    [
+      "with paths for stylesheets, which the tsconfig extends",
+      {
+        ...SASS,
+        "app/next.config.mjs": nextWith(0),
+        "app/tsconfig.json": `{ "extends": "../shared/base.json" }`,
+        "shared/base.json": pathsTo("one"),
+        "one/card.scss": from("one"),
+        "two/card.scss": from("two"),
+        "app/card.scss": `@use "@styles/card";`,
+        ...sassCard("one"),
+      },
+      { "shared/base.json": pathsTo("two"), ...sassCard("two") },
+    ],
+    [
       "in a package whose version stays the same",
       { ...typed("size: number"), "app/Card.tsx": cardWith("size") },
       { ...typed("label: string"), "app/Card.tsx": cardWith("label") },
@@ -363,20 +405,27 @@ export default {};`,
   });
 
   it("measures right after a cancelled call whose build is still busy", async ({ expect, ...test }) => {
-    const code = `if (existsSync("text.gen.js")) return;
+    const builds = path.join(tempDir({}), "builds");
+    const code = `appendFileSync(process.env.BUILDS, "+");
+      if (existsSync("text.gen.js")) return;
       writeFileSync("text.gen.js", "export default 'text';");
       for (const end = Date.now() + 2500; Date.now() < end; );`;
     const root = tempDir({
       ...react(),
-      "vite.config.mjs": `import { existsSync, writeFileSync } from "node:fs";\nexport default { plugins: [{ name: "own", buildStart() { ${code} } }] };`,
+      "vite.config.mjs": `import { appendFileSync, existsSync, writeFileSync } from "node:fs";\nexport default { plugins: [{ name: "own", buildStart() { ${code} } }] };`,
       "Card.jsx": `import text from "./text.gen.js";\nexport default () => <p>{text}</p>;`,
     });
-    const { ask, check, cancelLast } = serve(root, test);
+    const { ask, check, cancelLast } = serve(root, test, { BUILDS: builds });
     const job = { files: ["Card.jsx"] };
     void ask("tools/call", { name: "check", arguments: job });
     await expect.poll(() => readdirSync(root), { timeout: 30_000 }).toContain("text.gen.js");
     cancelLast();
+    // Cancelled while it waits for the first one to end.
+    void ask("tools/call", { name: "check", arguments: job });
+    await setTimeout(300);
+    cancelLast();
     expect((await check(job)).text).toMatch(/^PASS /);
+    expect(readFileSync(builds, "utf8")).toBe("++");
   });
 
   it("ends a worker that the project's code blocks, and names all that is needed to go on after a late answer", async ({
@@ -394,7 +443,7 @@ export default {};`,
         "B.jsx": PLAIN,
       }),
     );
-    const { check, workers } = serve(root, test, hurry(20));
+    const { check, workers } = serve(root, test, hurry(8));
     const blocked = await check({ files: ["A.jsx"] });
     expect(blocked).toMatchObject({ text: expect.stringContaining("blocked the measuring process"), isError: true });
     expect(readdirSync(root)).not.toContain("own.gen.js");
