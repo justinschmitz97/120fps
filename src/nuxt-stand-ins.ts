@@ -10,7 +10,8 @@ export const useRuntimeConfig = () => ({ public: {}, app: { baseURL: "/" } });
 export const useAppConfig = () => reactive(appConfig);
 // Hoisted, because the app config that calls it is loaded by this very module.
 export function defineAppConfig(config) { return config; }
-export const useNuxtApp = () => ({ provide() {}, hook() {}, callHook: async () => {}, hooks: { hook() {}, hookOnce() {}, callHook: async () => {} }, payload: { data: {} }, isHydrating: false, runWithContext: (f) => f() });
+const $i18n = { locale: ref("en"), locales: ref([]), t: (key) => key, te: () => false, setLocale: async () => {} };
+export const useNuxtApp = () => ({ $i18n, provide() {}, hook() {}, callHook: async () => {}, hooks: { hook() {}, hookOnce() {}, callHook: async () => {} }, payload: { data: {} }, isHydrating: false, runWithContext: (f) => f() });
 const NO_DATA = "useFetch or useAsyncData got no data, so what shows it is empty. To give it some, set globalThis.$fetch in 120fps.setup.ts.";
 const noData = () => __fps.notes.includes(NO_DATA) || __fps.notes.push(NO_DATA);
 const request = (handler, options) => {
