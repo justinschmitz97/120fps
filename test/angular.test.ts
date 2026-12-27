@@ -194,6 +194,10 @@ export const orders: Routes = [{ path: "orders/:id", component: Card }];
     build.options.assets = ["src/assets", { glob: "**/*", input: "pictures", output: "/img/" }];
     const root = project({
       "angular.json": JSON.stringify(config),
+      "tsconfig.json": readFileSync(path.join(PROJECT, "tsconfig.json"), "utf8").replace(
+        `"compilerOptions": {`,
+        `"compilerOptions": { "noEmitHelpers": true,`,
+      ),
       "src/assets/langs/en.json": `{ "title": "Corner shop" }`,
       "pictures/shop.svg": `<svg xmlns="http://www.w3.org/2000/svg" />`,
       "src/main.ts": "",
@@ -205,8 +209,8 @@ bootstrapApplication(App, { providers: [{ provide: "shop", useValue: "corner" }]
     });
     const reports = await passAll(root, {
       "src/app/Card.ts": sees(`[this.shop, environment.name]`, ["corner", "production"], {
-        imports: `import { environment } from "../environment";`,
-        members: `shop = inject("shop" as never);`,
+        imports: `import { environment } from "../environment";\nconst kept = () => (_owner: object, _name: string) => {};`,
+        members: `@kept() shop = inject("shop" as never);`,
       }),
       "src/app/Title.ts": card({
         template: `@if (texts(); as all) {<h1>{{ all.title }}</h1><img src="img/shop.svg" alt="" />}`,

@@ -64,7 +64,8 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
   const options: tsc.CompilerOptions = {
     ...given,
     ...{ noEmit: false, noEmitOnError: false, declaration: false, declarationMap: false, emitDeclarationOnly: false },
-    ...{ composite: false, incremental: false, importHelpers: false, verbatimModuleSyntax: false, skipLibCheck: true },
+    ...{ composite: false, incremental: false, verbatimModuleSyntax: false, skipLibCheck: true },
+    ...{ importHelpers: false, noEmitHelpers: false },
     ...{ sourceMap: true, inlineSourceMap: false, inlineSources: false, sourceRoot: undefined, mapRoot: undefined },
     ...{ outDir: undefined, rootDir: undefined, module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
     // As Angular's own build has it.
