@@ -58,6 +58,15 @@ function isVisible(element: Element): boolean {
   return hasSize && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
 }
 
+/** Some libraries make the field of a select transparent, and the box around it is what gets clicked. */
+function boxesOfSelects(): Set<Element | null> {
+  const boxAround = (element: Element | null): Element | null =>
+    element && (handlerOf(element, POINTER) ? element : boxAround(element.parentElement));
+  const fields = [...document.querySelectorAll("[role=combobox]")];
+  const transparent = fields.filter((field) => field.checkVisibility() && !isVisible(field));
+  return new Set(transparent.map(({ parentElement }) => boxAround(parentElement)));
+}
+
 function scrollsOn(element: Element): string[] {
   const { overflowX, overflowY } = getComputedStyle(element);
   if (/auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight + 1) return ["scroll y"];
@@ -66,7 +75,7 @@ function scrollsOn(element: Element): string[] {
 }
 
 /** `click`, `type a`, `press Enter`, `scroll x`, `drag`; what is in `NEVER` only gets listed. */
-function actionsOn(element: Element): string[] {
+function actionsOn(element: Element, isBox: boolean): string[] {
   const role = element.getAttribute("role") ?? "";
   const { type = "", form, readOnly } = element as HTMLInputElement;
   const hasKeys = !!handlerOf(element, /^key/);
@@ -75,18 +84,18 @@ function actionsOn(element: Element): string[] {
   const escape = hasKeys ? ["press Escape"] : [];
   const submits = !!form && !!handlerOf(form, /^(submit|action)$/);
   if (element.matches(FIELDS)) {
-    if (readOnly && type !== "file") return [];
     const [, known] = BY_TYPE.find(([types]) => types.test(type)) ?? [];
-    if (known) return known;
-    if (!/checkbox|radio|button|submit|reset|image/.test(type))
+    // Nobody types into a read-only field, but as a select it opens on a click.
+    if (known && !(readOnly && known[0]?.startsWith("press"))) return known;
+    if (!readOnly && !/checkbox|radio|button|submit|reset|image/.test(type))
       return [...typingIn(element, role, arrows, hasKeys || (submits && type !== "textarea")), ...escape];
   }
   if (role === "slider") return ["press ArrowRight"];
   if (/dialog$/.test(role)) return ["press Escape"];
   if (/^(listbox|menu|tablist)$/.test(role)) return [...arrows, ...escape, ...scrollsOn(element)];
   const isSubmit = submits && type === "submit";
-  if (!isSubmit && !isClicked(element, role)) return scrollsOn(element);
-  const opens = role === "combobox" || element.matches("[aria-haspopup]:not([aria-haspopup=false])");
+  if (!isSubmit && !isBox && !isClicked(element, role)) return scrollsOn(element);
+  const opens = isBox || role === "combobox" || element.matches("[aria-haspopup]:not([aria-haspopup=false])");
   return [isSubmit ? "click submit" : opens ? "click opens" : "click", ...arrows, ...scrollsOn(element)];
 }
 
@@ -168,6 +177,7 @@ export async function findControls() {
   // Nobody clicks into a dialog that is still fading in.
   await finishAnimations();
   const placeOf = placeFinder();
+  const boxes = boxesOfSelects();
   const found = new Map<string, Found>();
   for (const element of document.body.querySelectorAll("*")) {
     if (element.closest("[aria-hidden=true],[inert]")) continue;
@@ -175,7 +185,9 @@ export async function findControls() {
     const control = element instanceof HTMLLabelElement ? element.control : null;
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;
     const isDisabled = !!target.closest(":disabled,[aria-disabled=true]");
-    const actions = isDisabled ? [] : [...dragsOn(element), ...actionsOn(target), ...gesturesOn(element)];
+    const actions = isDisabled
+      ? []
+      : [...dragsOn(element), ...actionsOn(target, boxes.has(target)), ...gesturesOn(element)];
     const isNative = target.matches("button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button]");
     if ((!actions.length && !isNative) || !isVisible(element)) continue;
     const place = placeOf(element);

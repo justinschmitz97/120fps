@@ -629,6 +629,11 @@ export default function Spinner() {
     ]);
   });
 
+  it("opens a select that is a read-only field, also when only the box around it is visible", async () => {
+    const { reports } = await measure(REACT, "Selects.tsx");
+    expect(reports[0]!.metrics.slice(2).map(({ name }) => name)).toEqual(['click "Assignee"', 'click "Reviewer"']);
+  });
+
   it("measures 8 controls and what a click reveals, and names the rest", async () => {
     const { reports } = await measure(REACT, "Menu.tsx");
     const { metrics } = reports[0]!;

@@ -119,7 +119,9 @@
   - at a point where nothing covers it, like a click
 - clicks: only where control or something around it listens; at point where
   nothing covers it
-- hidden checkbox or radio: its visible label
+- hidden checkbox or radio: its visible label; transparent combobox: box around it
+  that listens
+- read-only field: click, no typing; color field: nothing
 - text fields: first letter, or third if that shows more nodes, or as many and
   costs more; then, with key handler or form's submit handler: Enter, Escape
 - date and time fields: hold valid value, then ArrowUp
