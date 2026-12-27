@@ -124,6 +124,8 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
   else await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
   if (interaction.text) await withLimit(stage.page.keyboard.type(interaction.text), interaction.name);
   await stage.run(() => window.__fps.settle(true));
+  const hasNoFocus = () => document.activeElement === document.body;
+  if (interaction.text && (await stage.run(hasNoFocus))) return "it loses the focus while somebody types";
   return true;
 }
 

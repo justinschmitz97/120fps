@@ -20,6 +20,7 @@
   - function: same file and name, whatever its slowest line, one advice
   - several cost almost the same there: metric in which causes cost most
 - cost of a slow function: charged to components calling it, never to others
+  - time on a line that calls another slow function by name: that function's
   that render beside it
   - component that renders for nothing: `wasted-renders` only
 - cost of a render: its part of the script time React itself took; time that

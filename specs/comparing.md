@@ -82,6 +82,8 @@
   - by turn, with note: only if all other controls are the same in the same order,
     texts share a word or handlers a call with the same arguments, and the first
     round adds equally many DOM nodes; without a text of its own: same condition
+- slower control with an effect now and none in old version (`measuring.md`):
+  budget counts, note names it
 
 ## findings
 

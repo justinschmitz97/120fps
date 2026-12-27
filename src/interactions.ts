@@ -13,8 +13,6 @@ const MAX_REVEALED = 6;
 /** Counts, not the clock, decide what is tried, so that every run measures the same. */
 const MAX_TRIED = 12;
 const LIMIT_MS = 60_000;
-/** No key takes this long by itself: a handler ran, whichever keys it asks for. */
-const DOES_WORK_MS = 3;
 const NEVER_THE_SAME = "its text, its place or whether it is disabled changes with each page load";
 
 interface Trial {
@@ -24,6 +22,7 @@ interface Trial {
   interaction: Interaction;
   revealed: Interaction[];
   rounds: number;
+  hasChanged?: boolean;
   isPointless: boolean;
   left: string;
 }
@@ -224,21 +223,41 @@ export class Interactions {
 
   /** Its cost, and whether it had an effect; nothing when the next try is on another row or on what it holds. */
   private async watchOnce(stage: Stage, trial: Trial): Promise<Sample | undefined> {
-    const { kind, path, key, after, other, isInside } = trial.interaction;
-    await stage.run((target) => window.__fps.watch(target), { kind, path, key });
-    const cost = await stage.cost(() => trial.result.work(stage));
-    const { hasChanged, isWide, codes, unsure, left } = await stage.run(() => ({
+    const { after, other, isInside } = trial.interaction;
+    const { cost, isWide, isTiny, left, hasChanged, isPointless } = await this.observe(stage, trial);
+    if (!hasChanged && !left && isWide && !isInside && isTiny) return void (trial.interaction.isInside = true);
+    if (!hasChanged && other && !after) return void this.takeOtherRow(trial, other);
+    Object.assign(trial, { left, hasChanged, isPointless });
+    return cost;
+  }
+
+  private async observe(stage: Stage, { result, interaction }: Pick<Trial, "result" | "interaction">) {
+    const { kind, path } = this.controlOn(stage, interaction) ?? interaction;
+    let isAsking = false;
+    const ask = () => void (isAsking = true);
+    await stage.run((target) => window.__fps.watch(target), { kind, path });
+    stage.page.on("request", ask);
+    const cost = await stage.cost(() => result.work(stage));
+    const { isWide, isBlind, codes, left, ...seen } = await stage.run(() => ({
       left: window.__fps.left ?? "",
       ...window.__fps.effect(),
     }));
-    if (!hasChanged && !left && isWide && !isInside && cost.total < relevantMs(this.versions.budgetOf("interaction")))
-      return void (trial.interaction.isInside = true);
-    if (!hasChanged && other && !after) return void this.takeOtherRow(trial, other);
+    stage.page.off("request", ask);
+    const hasChanged = seen.hasChanged || isAsking;
+    const isTiny = cost.script < relevantMs(this.versions.budgetOf("interaction"));
     // Without a body a handler does nothing.
     const isOwn = (code: string) => !/\{\s*\}$/.test(code) && locateCode(stage, code);
-    const isHandled = (cost.script < DOES_WORK_MS ? codes : unsure).some(isOwn);
-    Object.assign(trial, { left, isPointless: !!left || (!hasChanged && !isHandled) });
-    return cost;
+    const isHandled = (isBlind || !isTiny) && codes.some(isOwn);
+    return { cost, isWide, isTiny, left, hasChanged, isPointless: !!left || (!hasChanged && !isHandled) };
+  }
+
+  /** A dead button takes no time, so the one that works by now has nothing to be slower than. */
+  private async didNothing({ result, interaction, hasChanged }: Trial): Promise<boolean> {
+    const { before } = this.versions;
+    const { after, before: old } = result;
+    const isSlower = looksChanged(after, old) && summarize(after).total > summarize(old).total;
+    if (!before || !hasChanged || !isSlower || (await result.prepare(before)) !== true) return false;
+    return (await this.observe(before, { result, interaction })).isPointless;
   }
 
   private async countAfter(stage: Stage, trial: Trial): Promise<void> {
@@ -267,8 +286,13 @@ export class Interactions {
     result.name = other.name;
   }
 
-  private async judge({ result, interaction, isPointless, left }: Trial): Promise<void> {
+  private async judge(trial: Trial): Promise<void> {
     const { versions } = this;
+    const { result, interaction, isPointless, left } = trial;
+    if (await this.didNothing(trial)) {
+      this.old.delete(interaction.name);
+      versions.idle.push(interaction.name);
+    }
     if (!this.old.has(interaction.name)) result.before = [];
     // Next to an old version there are too few to do without the cold one.
     if (!versions.before && result.after.length > 2) result.after.shift();
@@ -291,15 +315,17 @@ export class Interactions {
 
   /** Some fields only react from the third letter on: goes on with it, and leaves its page, when it shows more or costs more. */
   private async tryMoreText(result: Measured, interaction: Interaction): Promise<void> {
-    const { current } = this.versions;
+    const { current, before } = this.versions;
     const first = { key: interaction.key, text: undefined };
     const nodes = await countNodes(current);
     Object.assign(interaction, first.key === "a" ? { key: "n", text: "an" } : { key: "3", text: "12" });
     if ((await result.prepare(current)) === true) {
       const cost = await current.cost(() => result.work(current));
       const added = (await countNodes(current)) - nodes;
-      if (added > 0 || (!added && result.after.some(({ total }) => isClearlySlower(cost.total, total))))
-        return void (result.after = [cost]);
+      const isMore = added > 0 || (!added && result.after.some(({ total }) => isClearlySlower(cost.total, total)));
+      const old = before && this.controlOn(before, interaction);
+      // The old field may lose the focus after the first letter, and then the others go nowhere.
+      if (isMore && (!old || (await result.prepare(before)) === true)) return void (result.after = [cost]);
     }
     Object.assign(interaction, first);
     await result.prepare(current);
