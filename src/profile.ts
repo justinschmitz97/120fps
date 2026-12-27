@@ -189,8 +189,27 @@ class Seen {
     return { name, place, at: body && body.file !== head?.file ? body : head };
   }
 
+  /** Chrome may build a function into its caller, and then counts a part of its time to the line that calls it. */
+  private returnToCalled(): void {
+    const { bundle, hot, limit, total } = this;
+    const slow = [...hot.values()]
+      .filter(({ name, time }) => limit && time >= total * limit && /^[\w.]+$/.test(name))
+      .sort((a, b) => b.time - a.time)
+      .map((entry) => ({ entry, call: new RegExp(`\\b${entry.name.split(".").at(-1)}\\(`) }));
+    for (const caller of slow.length ? hot.values() : [])
+      for (const [line, time] of caller.lines) {
+        const text = bundle.sourceOf(caller.at.file).split("\n")[line - 1] ?? "";
+        const called = slow.find(({ entry, call }) => entry !== caller && call.test(text))?.entry;
+        if (!called) continue;
+        caller.lines.delete(line);
+        caller.time -= time;
+        called.time += time;
+      }
+  }
+
   result(toMs: (time: number) => number): Profiled {
     const { total } = this;
+    this.returnToCalled();
     const functions = [...this.hot.values()]
       .sort((a, b) => b.time - a.time)
       .map(({ time, ...entry }) => {

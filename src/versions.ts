@@ -63,6 +63,8 @@ export class Versions {
 
   /** Controls that only the old version has. */
   readonly gone: string[] = [];
+  /** Controls that work by now and did nothing in the old version. */
+  readonly idle: string[] = [];
   readonly budgetOf = (kind: MetricKind) => this.budgets[kind] ?? DEFAULT_BUDGETS[kind];
   /** Where the old version had a file that is somewhere else by now. */
   readonly origin = (file: string) => this.changes?.origin(file) ?? file;

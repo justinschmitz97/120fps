@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,39 @@ function linkedRepository(): string {
   renameSync(path.join(root, "movedAway/packages/moved"), path.join(root, "movedAway/elsewhere"));
   return root;
 }
+
+describe.concurrent("apps of one repository", { timeout: 600_000 }, () => {
+  it("build one after the other, whatever Vite, plugins and variables the last one had", async () => {
+    const root = tempDir({
+      ...react(),
+      // Plugins often share a hook between all that they are used in.
+      ...installed(
+        "shared-plugin",
+        `const transform = { filter: { id: /x$/ }, handler: () => null };
+export default () => ({ name: "shared", transform });`,
+      ),
+      ...at("first", {
+        ...react(),
+        "vite.config.js": `import shared from "shared-plugin"; process.env.VITE_PLACE = "first";
+export default { plugins: [shared()] };`,
+        "src/Card.jsx": card("import.meta.env.VITE_PLACE", "first"),
+      }),
+      ...at("second", {
+        ...react(),
+        "vite.config.js": `import shared from "shared-plugin"; export default { plugins: [shared()] };`,
+        "src/Card.jsx": card("import.meta.env.VITE_PLACE ?? 'none'", "none"),
+      }),
+    });
+    const vite = path.dirname(createRequire(import.meta.url).resolve("vite/package.json"));
+    const own = path.join(root, "first/node_modules");
+    for (const name of ["package.json", "dist", "misc"])
+      cpSync(path.join(vite, name), path.join(own, "vite", name), { recursive: true });
+    for (const name of ["lightningcss", "picomatch", "postcss", "rolldown", "tinyglobby"])
+      symlinkSync(realpathSync(path.join(vite, "..", name)), path.join(own, name), "junction");
+    const { reports } = await measure(root, "first/src/Card.jsx", "second/src/Card.jsx");
+    expect(reports.map(({ verdict, error }) => error?.message ?? verdict)).toEqual(["pass", "pass"]);
+  });
+});
 
 describe.concurrent("a project is built the way its own bundler does", { timeout: 600_000 }, () => {
   describeApps("applies next.config, starts no build from it, and names what of it Vite cannot do", {

@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
+import type { Stage } from "../src/browser.js";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
-import { shareOfFramework } from "../src/profile.js";
+import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
 import type { Finding, Report } from "../src/types.js";
 import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
@@ -213,4 +214,47 @@ it.each([
 ])("takes the share of the framework %s", (_, rounds, share) => {
   const seen = rounds.map(([rendering = 0, total = 0]) => ({ rendering, total }));
   expect(shareOfFramework(seen)).toBeCloseTo(share, 5);
+});
+
+it("counts the time on a line that calls a slow function to that function", async () => {
+  const code = [
+    "function work(rows) {",
+    "  return rows.sort();",
+    "}",
+    "export function Table({ rows }) {",
+    "  const title = String(work(rows));",
+    "  return title + rows.join();",
+    "}",
+  ].join("\n");
+  const node = (id: number, functionName: string, lineNumber: number, ticks: [line: number, ticks: number][]) => ({
+    id,
+    callFrame: { functionName, lineNumber, columnNumber: 0, url: "http://localhost/entry.js", scriptId: "1" },
+    children: id === 1 ? [2] : [],
+    positionTicks: ticks.map(([line, ticks]) => ({ line, ticks })),
+  });
+  // A tenth is the own work of Table, on its last line.
+  const nodes = [
+    node(1, "Table", 3, [
+      [5, 30],
+      [6, 10],
+    ]),
+    node(2, "work", 0, [[2, 60]]),
+  ];
+  const samples = [...Array<number>(40).fill(1), ...Array<number>(60).fill(2)];
+  const made = { nodes, samples, timeDeltas: samples.map(() => 1000), startTime: 0, endTime: 1 };
+  const stage = {
+    cdp: { send: async (method: string) => (method === "Profiler.stop" ? { profile: made } : {}) },
+    device: { factor: 1 },
+    bundle: {
+      packages: new Map(),
+      framework: {},
+      locate: (_: string, line: number) => ({ file: "Table.jsx", line: line + 1 }),
+      sourceOf: () => code,
+    },
+  } as unknown as Stage;
+  const { functions } = await profile(stage, async () => {}, undefined, 0.2);
+  expect(functions.map(({ name, share }) => [name, Number(share.toFixed(2))])).toEqual([
+    ["work", 0.9],
+    ["Table", 0.1],
+  ]);
 });

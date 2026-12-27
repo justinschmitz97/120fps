@@ -195,7 +195,7 @@ export class Gone extends LitElement {
 }`,
       "two.ts": `${IMPORTS}
 @customElement("x-row") ${element("Row")}
-@customElement("x-two") export default class Two extends LitElement { render() { return html\`<button @click=\${() => this.requestUpdate()}>Two</button>\`; } }`,
+@customElement("x-two") export default class Two extends LitElement { @state() private times = 0; render() { return html\`<button @click=\${() => this.times++}>Two</button> \${this.times}\`; } }`,
       "button.ts": `${IMPORTS}
 const TAG = "x-button";
 export class PressEvent extends Event {}

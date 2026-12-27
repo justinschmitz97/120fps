@@ -1,8 +1,8 @@
 import path from "node:path";
 import ts = require("typescript");
-import { pickComponent } from "./component.js";
+import { pickComponent, simplified } from "./component.js";
 import { isMarkup, markupEndings } from "./component-files.js";
-import { posix } from "./files.js";
+import { filesIn, posix } from "./files.js";
 import { PROPS } from "./frameworks/facts.js";
 import { loaderData } from "./made-up-data.js";
 import { createProgram } from "./program.js";
@@ -57,7 +57,16 @@ export function synthesizeProps(
   const propCode = new PropCode(type, code);
   const values = new ValueWriter(checker, path.dirname(file), propCode, () => loaderData(file, project));
   const writer = new SceneWriter(checker, propCode, values, known);
-  return { exportName: declared?.exportName ?? name, parts, ...writer.scenes(propsType(type, checker)) };
+  const others = isMarkup(file) ? partsBeside(file) : parts;
+  return { exportName: declared?.exportName ?? name, parts: others, ...writer.scenes(propsType(type, checker)) };
+}
+
+/** Where a file holds only one component, a set of parts has a folder: `tabs/TabsList.vue` next to `TabsTrigger.vue`. */
+function partsBeside(file: string): string[] {
+  const { dir, name, ext } = path.parse(file);
+  const names = filesIn(dir, `*${ext}`).map((one) => path.basename(one).replace(/\..*$/, ""));
+  const parts = [...new Set(names)].filter((one) => simplified(one).startsWith(simplified(path.basename(dir))));
+  return parts.includes(name) ? parts.filter((one) => one !== name) : [];
 }
 
 function propsType(component: ts.Type, checker: ts.TypeChecker): ts.Type | undefined {
