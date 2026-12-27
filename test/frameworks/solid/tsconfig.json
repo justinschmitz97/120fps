@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web",
+    "moduleResolution": "bundler",
+    "module": "esnext",
+    "strict": true
+  }
+}

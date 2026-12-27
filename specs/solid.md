@@ -8,17 +8,23 @@
   (1) | `@solidjs/vite-plugin` (2) from project, `@solidjs/start` or
   `@astrojs/solid-js`; none there: `error`, install command
 - file of a project with several frameworks: first import of one, else
-  `jsxImportSource` of nearest tsconfig
+  `jsxImportSource` of nearest tsconfig or one it references
+- `src/app.tsx`: layout of the pages in `routes/`
 
 ## measuring
 
-- component runs once; each prop is a getter behind a signal
-- update: every prop gets changed data in 1 step, label `update (changed data)`
+- component made once per mount, whatever its outermost part shows later; each
+  prop is a getter behind a signal
+- update: every prop with data changes in 1 step, label `update (changed data)`
   - lists: new array, copy of first item; plain objects: copy
-  - other values: unchanged
+  - text, numbers: same value, announced as another one, so all that reads it
+    runs again
+  - not data: functions, elements, booleans, class instances
+  - no prop with data, story with `render`, sidecar component: no update metric
 - after each step: `flush()` of Solid 2, so its effects count
-- controlled props: `value` + `onInput`, `open` + `onOpenChange` like in React,
-  written back into signal
+- controlled props: as in React, also `value` + `onInput`; written back into
+  signal
+- uncaught error: app built anew for the next step, Solid 2 started again
 - controls: `$$click` of delegated events; what Solid 2 listens to at the root
   counts for no control
 - `h` for scenes and wrappers makes a function, so context is read below its
@@ -28,6 +34,8 @@
 
 - setup file, app's shell and stories as in React
 - known: `@solidjs/router`, `@solidjs/meta`, `@tanstack/solid-query`
+- Solid 2 names no context in its error: library whose import is used on that
+  line
 - context without value: component in its module whose name ends in `Provider`,
   else first one of the project that renders `<Context value>` |
   `<Context.Provider value>`, with `open: true`
@@ -40,7 +48,9 @@
 - kinds: `createMemo`, `createComputed`, `createProjection`, `createSelector` →
   memo; `createEffect`, `createRenderEffect`, `createTrackedEffect`, `onMount`,
   `onSettled` → effect
-- advice: `createMemo`, `onCleanup`, `lazy`; never to avoid a render
+- advice: `createMemo` for updates and steps; for mount do less, since a memo
+  takes as long the first time; `onCleanup`, `lazy`; never to avoid a render
+- function that somebody wrote on the line before JSX: not part of the JSX
 
 ## limits
 

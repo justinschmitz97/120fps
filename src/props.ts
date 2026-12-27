@@ -57,7 +57,11 @@ export function synthesizeProps(
   const propCode = new PropCode(type, code);
   const values = new ValueWriter(checker, path.dirname(file), propCode, () => loaderData(file, project));
   const writer = new SceneWriter(checker, propCode, values, known);
-  return { exportName: declared?.exportName ?? name, parts, ...writer.scenes(propsType(type, checker), isForAnyTag(type)) };
+  return {
+    exportName: declared?.exportName ?? name,
+    parts,
+    ...writer.scenes(propsType(type, checker), isForAnyTag(type)),
+  };
 }
 
 /** `<T extends ValidComponent = "p">(props: …<T>)`: what the tag adds to the props stays open in Solid's types. */

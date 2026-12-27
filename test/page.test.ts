@@ -760,15 +760,7 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       "angular/package.json": manifest({ "@angular/core": "*" }),
       "angular/card.ts": `import { Component } from "@angular/core";\n`,
     });
-    const names = [
-      "Server.tsx",
-      "Cookies.tsx",
-      "Slow.tsx",
-      "umi/Page.tsx",
-      "Files.tsx",
-      "Read.tsx",
-      "angular/card.ts",
-    ];
+    const names = ["Server.tsx", "Cookies.tsx", "Slow.tsx", "umi/Page.tsx", "Files.tsx", "Read.tsx", "angular/card.ts"];
     const { code, reports, output } = await measure(root, ...names);
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([

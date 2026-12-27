@@ -4,8 +4,9 @@ import ts = require("typescript");
 import type { Plugin } from "vite";
 import { posix, RUNTIME, source, sourceFiles } from "../files.js";
 import { contextAt } from "../missing-provider.js";
+import { addKnownProvider } from "../providers.js";
 import { importPackage, installing, packageDirectory, readPackage } from "../packages.js";
-import { lineOf, nodesIn, parse } from "../syntax.js";
+import { isList, lineOf, nodesIn, parse } from "../syntax.js";
 import { UserError, type Bundle, type BundleInput, type Location, type Project } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { SOLID } from "./facts.js";
@@ -22,7 +23,7 @@ export const solid: Framework = {
   id: "solid",
   name: "Solid",
   packages: ["solid-js", "@solidjs/web", "@solidjs/router"],
-  mounts: /\b(render|hydrate)\(\s*\(\)\s*=>/,
+  mounts: /(?<![.\w])(render|hydrate)\(\s*\(\)\s*=>/,
   layouts: [[/[\\/]app\.[jt]sx$/, /^routes[\\/]/]],
   plugins: async (input, own) => [webOf(input.project), ...(await compiler(input, own))],
   imports: `import * as solid from "solid-js";
@@ -33,24 +34,37 @@ const h = elementsWith(solid.createComponent);`,
   given: () => "solid, render, h",
   known: [
     {
-      when: /router primitives can be only used inside a Route/,
-      imports: `import { MemoryRouter as __Router, Route as __Route, createMemoryHistory as __history } from "@solidjs/router"; const __at = __history(); __at.set({ value: PATH.replace(/\\$\\w*/g, "1") });`,
+      when: /router primitives can be only used inside a Route|^@solidjs\/router$/,
+      imports: `import * as __router from "@solidjs/router";`,
       // Of a route with two paths the page stays when a link leads from one to the other.
-      wrap: `(node) => h(__Router, { history: __at }, h(__Route, { path: [PATH.replace(/\\$(\\w+)/g, ":$1"), "*"], component: () => node }))`,
+      wrap: `(node) => {
+  const { createRouter, memoryHistory, createMemoryHistory, MemoryRouter, Route } = __router;
+  const [at, component] = [PATH.replace(/\\$\\w*/g, "1"), () => node()];
+  const path = [PATH.replace(/\\$(\\w+)/g, ":$1"), "*"];
+  // Version 2, for Solid 2.
+  if (memoryHistory) return h(createRouter({ routes: [{ path, component }], history: memoryHistory(at) }), null);
+  const history = createMemoryHistory();
+  history.set({ value: at });
+  return h(MemoryRouter, { history }, h(Route, { path, component }));
+}`,
     },
     {
-      when: /No QueryClient set/,
+      when: /No QueryClient set|^@tanstack\/solid-query$/,
       imports: `import { QueryClient as __Client, QueryClientProvider as __Query } from "@tanstack/solid-query"; const __client = new __Client({ defaultOptions: { queries: { retry: false } } });`,
       wrap: `(node) => h(__Query, { client: __client }, node)`,
     },
     {
-      when: /<MetaProvider \/> should be in the tree/,
+      when: /<MetaProvider \/> should be in the tree|^@solidjs\/meta$/,
       imports: `import { MetaProvider as __Meta } from "@solidjs/meta";`,
       wrap: `(node) => h(__Meta, null, node)`,
     },
   ],
   arrange: ({ shells, providers, data }) => [...providers, ...shells, ...data],
   parentOf(message, input, at) {
+    // Solid 2 throws the same for every context, so only the call says whose it is.
+    const libraries = at && /^"?Context has no provider/.test(message) ? librariesAt(at) : [];
+    const [known] = libraries.flatMap((library) => addKnownProvider(library, input)?.slice(0, 1) ?? []);
+    if (known) return known;
     const own = react.parentOf?.(message, input, at);
     const giver = !own && at && giverOf(message, at, input.project);
     const parent = giver ? wrapIn(giver, input) : own;
@@ -75,16 +89,22 @@ const h = elementsWith(solid.createComponent);`,
     const line = /^(get [\w$]+|children)?$/.test(name) && lineInJsx(bundle, at);
     if (line) return { name: `${JSX} ${base}`, at: { ...at, line } };
   },
-  advise(_, { name, hook }) {
+  advise(_, { name, hook }, metric) {
+    const isMount = metric === "mount";
     if (hook === "memo")
       return `It is in a ${MEMO} already, which runs again for each change of what it reads: do less in it, or keep the slow part in a memo of its own that reads only what it needs.`;
+    if (hook === "effect" && !isMount)
+      return "It runs again for each change of what it reads: do less in it, or have it read only what it needs.";
     if (name.startsWith(ROW))
       return "It runs for every row that is new: do less for each, prepare the values where the data is loaded, or show fewer rows at once.";
-    if (name.startsWith(JSX))
+    if (name.startsWith(JSX) && !isMount)
       return `Compute this in a ${MEMO}, for a list one for all rows: JSX does it again for each change of what it reads, and at every place that shows it.`;
     // Nothing calls a component again, so there is no result to keep.
     if (!hook && /^[A-Z]\w*$/.test(name))
       return `${name} runs once for each one on the page: move what is the same for all of them out of it, and what the first view does not need into a handler.`;
+    // The first time a memo takes just as long.
+    if (!hook && isMount)
+      return `Do less here for the first view, or do it where the data is loaded. A ${MEMO} only helps if several places or rows show the same result, or against updates.`;
   },
   words: {
     provide(key, value, project) {
@@ -95,11 +115,21 @@ const h = elementsWith(solid.createComponent);`,
     update: "changed data",
     memo: MEMO,
     cleanup: "In onCleanup,",
-    lazy: "lazy(() => import(…)) inside a <Suspense>, which shows a placeholder first",
+    lazy: "lazy(() => import(…)) inside a <Suspense>, in Solid 2 a <Loading>, which shows a placeholder first",
     once: (name) =>
       `Call ${name} in a ${MEMO}, for a list in one for all rows: it keeps the result until something changes that it read.`,
   },
 };
+
+/** The packages that the code on this line takes something from. */
+function librariesAt({ file, line }: Location): string[] {
+  const text = readFileSync(file, "utf8");
+  const used: string[] = text.split("\n")[line - 1]?.match(/[\w$]+/g) ?? [];
+  const imports = [...text.matchAll(/^import\s+([^;"']+?)\s+from\s*["']([^"']+)/gm)];
+  return imports.flatMap(([, names = "", from = ""]) =>
+    names.match(/[\w$]+/g)?.some((name) => used.includes(name)) ? from : [],
+  );
+}
 
 /** The component that gives a context its value, as a popover does for its parts. */
 function giverOf(message: string, at: Location, project: Project) {
@@ -121,19 +151,22 @@ const isAround = (node: ts.Node, line: number) => lineOf(node) <= line && line <
 function lineInJsx(bundle: Bundle, { file, line }: Location): number | undefined {
   const tree = parse(bundle, file);
   const isJsx = (node: ts.Node) => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node);
+  // One that somebody wrote, like the one of a memo in the line before.
+  const own = nodesIn(tree, ts.isFunctionLike).filter((node) => lineOf(node) === line && !nodesIn(node, isJsx).length);
+  if (own.some((node) => !ts.findAncestor(node, isJsx))) return;
   if (!nodesIn(tree, isJsx).some((node) => isAround(node, line) || isAround(node, line + 1))) return;
   const parts = nodesIn(tree, ts.isJsxExpression);
-  const part = parts.findLast((node) => isAround(node, line)) ?? parts.find((node) => lineOf(node) > line);
-  const isHandler = !!part && ts.isJsxAttribute(part.parent) && /^on/.test(part.parent.name.getText());
-  return isHandler ? undefined : part && lineOf(part);
+  const isHandler = ({ parent }: ts.Node) => ts.isJsxAttribute(parent) && /^on/.test(parent.name.getText());
+  const part =
+    parts.find((node) => lineOf(node) === line && !isHandler(node)) ??
+    parts.findLast((node) => isAround(node, line)) ??
+    parts.find((node) => lineOf(node) > line);
+  return part && !isHandler(part) ? lineOf(part) : undefined;
 }
 
 /** The function for the rows of a list whose tag is on this line. */
 function listAt(bundle: Bundle, { file, line }: Location) {
-  const list = nodesIn(parse(bundle, file), ts.isJsxElement).find(
-    ({ openingElement }) =>
-      /^(For|Index|Repeat)$/.test(openingElement.tagName.getText()) && lineOf(openingElement) === line,
-  );
+  const list = nodesIn(parse(bundle, file), isList).find(({ openingElement }) => lineOf(openingElement) === line);
   return list && nodesIn(list, ts.isArrowFunction).find(({ parent }) => parent.parent === list);
 }
 

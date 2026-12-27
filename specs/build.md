@@ -8,9 +8,10 @@
   - extension `.vue`, `.svelte`, `.astro`
   - `@jsxImportSource` | first import from `react`, `preact`, `vue`,
     `solid-js`, `lit`, `@angular/core`; not in strings and comments
-  - dependencies: `react`, then `vue` | `nuxt`, then `preact`, then others
+  - `jsxImportSource` of nearest tsconfig, if dependencies have several
+  - dependencies: `react`, then `vue` | `nuxt`, then `preact`, `solid-js`, others
   - none: React
-- Solid, Svelte, Astro, Angular, Lit: `skip`, names library
+- Svelte, Astro, Angular, Lit: `skip`, names library
 - Vue 2: refused before build, names version
 - Yarn PnP: packages found through `pnpapi`; `.pnp.cjs`, but not started by
   Yarn: refused before build, names command
@@ -78,6 +79,7 @@
   - cannot load: built without it, with note
 - JSON turned into code by a project plugin: read as code
 - own plugins' `closeBundle`: not called
+  - `generateBundle` that throws, like for an entry it misses: note
 - `.yaml` `.toml` `.graphql` `.md(x)` `.csv` `.xml` that no plugin turns into
   code: error, names file
 - `.jsx` + `.tsx` in Vue projects, never React's runtime

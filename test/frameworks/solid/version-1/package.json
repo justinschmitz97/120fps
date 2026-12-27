@@ -1,0 +1,12 @@
+{
+  "name": "version-1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@solidjs/router": "^0.15.4",
+    "solid-js": "^1.9.21"
+  },
+  "devDependencies": {
+    "vite-plugin-solid": "^2.11.17"
+  }
+}
