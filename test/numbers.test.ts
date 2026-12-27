@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf } from "../src/memory.js";
+import { shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
 import type { Finding } from "../src/types.js";
 import { mergeFindings, toMetric } from "../src/verdict.js";
@@ -149,4 +150,28 @@ it.each([
 ])("wants a cause to cost %s", (_, total, fails, limit) => {
   const [cost] = samples(total);
   expect(limitOf({ cost: cost!, fails, relevantMs: 1, fastest: (total * 2) / 3 })).toBeCloseTo(limit);
+});
+
+it.each([
+  [
+    "without the round that was held up",
+    [
+      [500, 11000],
+      [560, 13000],
+      [4000, 14000],
+    ],
+    1060 / 24000,
+  ],
+  ["of the only round", [[500, 1000]], 0.5],
+  [
+    "when nothing at all was seen",
+    [
+      [0, 0],
+      [0, 0],
+    ],
+    1,
+  ],
+])("takes the share of the framework %s", (_, rounds, share) => {
+  const seen = rounds.map(([rendering = 0, total = 0]) => ({ rendering, total }));
+  expect(shareOfFramework(seen)).toBeCloseTo(share, 5);
 });

@@ -94,7 +94,7 @@ async function runProfiler({ cdp }: Stage, work: () => Promise<unknown>) {
 
 class Seen {
   total = 0;
-  private rendering = 0;
+  private readonly rounds: Round[] = [];
   private samples = 0;
   private readonly hot = new Map<string, Entry>();
   private readonly packages = new Map<string, number>();
@@ -122,16 +122,20 @@ class Seen {
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const parents = new Map(nodes.flatMap((node) => (node.children ?? []).map((child) => [child, node])));
     const times = new Map<Node | undefined, number>();
+    const round = { rendering: 0, total: 0 };
+    this.rounds.push(round);
     // A longer gap is the profiler itself getting started, not what this one sample saw.
     samples.forEach((id, index) => add(times, byId.get(id), Math.max(0, Math.min(MAX_GAP, timeDeltas[index] ?? 0))));
     for (const [node, time] of times)
-      if (node && !/^\((idle|program|root)\)$/.test(node.callFrame.functionName)) this.charge(node, time, parents);
+      if (node && !/^\((idle|program|root)\)$/.test(node.callFrame.functionName))
+        this.charge(node, time, parents, round);
   }
 
-  private charge(node: Node, time: number, parents: Map<number, Node>): void {
+  private charge(node: Node, time: number, parents: Map<number, Node>, round: Round): void {
     const { bundle, packages, hot } = this;
     const { callFrame, positionTicks = [] } = node;
     this.total += time;
+    round.total += time;
     const ticked = positionTicks.reduce((sum, { ticks }) => sum + ticks, 0);
     this.samples += ticked;
     const spent = positionTicks.map(({ line, ticks }) => ({
@@ -147,7 +151,7 @@ class Seen {
     const ours = stack.filter((frame) => frame.at && !isFramework(frame));
     for (const place of new Set(ours.map(({ place }) => place))) add(this.inclusive, place, time);
     const innermost = stack.find((frame) => frame.at) ?? stack[0];
-    if (innermost && isFramework(innermost)) this.rendering += time;
+    if (innermost && isFramework(innermost)) round.rendering += time;
     const culprit = findCulprit(stack, bundle);
     if (!culprit) return;
     const { name, at, via } = culprit;
@@ -177,7 +181,7 @@ class Seen {
   }
 
   result(toMs: (time: number) => number): Profiled {
-    const { total, rendering } = this;
+    const { total } = this;
     const functions = [...this.hot.values()]
       .sort((a, b) => b.time - a.time)
       .map(({ time, ...entry }) => {
@@ -187,9 +191,22 @@ class Seen {
       });
     const packages = new Map(Array.from(this.packages, ([name, time]) => [name, toMs(time)]));
     const shares = new Map(ranked(this.inclusive, total));
-    // A slow function would have been seen, so what is left is the framework.
-    return { functions, ms: toMs(total), packages, shares, rendering: total ? rendering / total : 1 };
+    return { functions, ms: toMs(total), packages, shares, rendering: shareOfFramework(this.rounds) };
   }
+}
+
+interface Round {
+  rendering: number;
+  total: number;
+}
+
+/** It does the same in each round, so the one with the most of it was held up by the machine. */
+export function shareOfFramework(rounds: Round[]): number {
+  const falling = rounds.toSorted((a, b) => b.rendering * a.total - a.rendering * b.total);
+  const calm = falling.slice(Number(rounds.length > 1));
+  const sum = (part: keyof Round) => calm.reduce((left, round) => left + round[part], 0);
+  // A slow function would have been seen, so what is left is the framework.
+  return sum("total") ? sum("rendering") / sum("total") : 1;
 }
 
 export const placeOf = (asset: string, offset: number) => `${asset}:${offset}`;

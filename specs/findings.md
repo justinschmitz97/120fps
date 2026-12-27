@@ -6,6 +6,7 @@
   - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms,
     in its fastest round too
   - metric fails: ≥ 1 ms, or ≥ half of it
+  - framework's share: without the round where it is highest, if several
 - causes searched for: every failing metric, mount, update, 2 slowest
   interactions
   - with old version: see comparing
