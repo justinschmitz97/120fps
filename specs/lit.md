@@ -12,8 +12,9 @@
   `class … extends …Element` with `` html` ``
   - without that import, as where a module of the project passes Lit on:
     `render()` and `class … extends LitElement` or `@customElement("…")`
-  - `.ts`, `.js` like that: Lit, whatever else project has; `.tsx`, `.jsx`: only
-    like that, else import of `lit` says nothing
+  - `.ts`, `.js` like that: Lit, whatever else project has, unless it imports
+    another framework; `.tsx`, `.jsx`: only like that, else import of `lit` says
+    nothing
 - several: the asked one (`file.ts#my-row`, `file.ts#MyRow`) → default export →
   named most like the file → first exported with tag → first exported → first
 - not one: `extends …Event`, `…Error`, `…Controller`

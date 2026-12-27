@@ -58,12 +58,12 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
   const marked = FRAMEWORKS.find(({ marks }) => marks?.test(source));
   const isScript = /^[jt]s$/.test(ending);
-  if (marked && isScript) return marked;
   // Beside JSX it is there for its styles.
   const isAside = (name: string) =>
     !isScript && !marked && FRAMEWORKS.some(({ marks, packages }) => marks && packages.includes(name));
   const named =
     importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name) && !isAside(name)) ??
+    (isScript ? marked?.packages[0] : undefined) ??
     names.find((name) => name in dependencies) ??
     "react";
   // Through an alias, React's imports lead to Preact.

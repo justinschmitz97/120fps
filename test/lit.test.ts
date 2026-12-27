@@ -190,6 +190,12 @@ export const example = 1;`,
       "fast.ts": `import { FASTElement, customElement, html } from "@microsoft/fast-element";
 @customElement({ name: "x-fast", template: html\`<p>Fast</p>\` })
 export class Fast extends FASTElement {}`,
+      // Shows how others write one.
+      "sample.js": `import { useState } from "react";
+const code = \`
+@customElement("x-mine")
+class Mine extends LitElement { render() { return null; } }\`;
+export default function Sample() { return <pre>{useState(code)[0]}</pre>; }`,
       "styled.tsx": `import { css } from "lit";
 export const styles = css\`p { color: red }\`;
 export default function Styled() { return <p>Styled</p>; }`,
@@ -197,6 +203,7 @@ export default function Styled() { return <p>Styled</p>; }`,
     expect(await saidOf(root, ".")).toEqual({
       "named.ts": ["Named"],
       "tagged.ts": ["Tagged"],
+      "sample.js": ["sample"],
       "styled.tsx": ["styled"],
     });
     expect(await saidOf(root, "named.ts")).toEqual({ "named.ts": ["Named"] });
