@@ -70,7 +70,12 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
 /** Whose JSX the nearest tsconfig says that the file has; Storybook brings React into projects that have none of it. */
 function jsxSource(file: string): string {
   const config = ts.findConfigFile(path.dirname(file), ts.sys.fileExists);
-  return packageNameOf((config && parseTsconfig(config).options.jsxImportSource) || "");
+  if (!config) return "";
+  const { options, projectReferences = [] } = parseTsconfig(config);
+  // As in Vite's templates, whose tsconfig.json only names two others.
+  const others = projectReferences.map((one) => ts.resolveProjectReferencePath(one)).filter(ts.sys.fileExists);
+  const sources = [options, ...others.map((one) => parseTsconfig(one).options)].map((one) => one.jsxImportSource);
+  return packageNameOf(sources.find(Boolean) ?? "");
 }
 
 /** Svelte's components are all in `.svelte`, and any file of a Nuxt app may import from it. */

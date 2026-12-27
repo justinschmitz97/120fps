@@ -105,6 +105,8 @@ export class ValueWriter {
     if (primitive) return next(primitive);
     if (checker.isTupleType(type) || checker.isArrayType(type)) return this.listOrTuple(type, name, within);
     if (type.getProperty("$$typeof")) return ICON;
+    // A node of the page, which nobody can make up.
+    if (type.getProperty("nodeName")) return this.untyped(name, within.length);
     const [signature] = type.getCallSignatures();
     if (signature)
       return this.callback(signature.getReturnType(), name, within.length < MAX_DEPTH ? next : () => undefined);

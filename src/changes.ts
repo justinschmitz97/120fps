@@ -4,7 +4,7 @@ import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
 import { packageOf, posix } from "./files.js";
-import { FRAMEWORKS } from "./frameworks/index.js";
+import { FRAMEWORKS, type Framework } from "./frameworks/index.js";
 import { attempt, baseOf, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./find-project.js";
@@ -116,12 +116,22 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
   return [...found];
 }
 
+function frameworkOf(file: string): Framework {
+  try {
+    return findProject(file).framework;
+  } catch (error) {
+    if (error instanceof UserError) return FRAMEWORKS[0]!;
+    throw error;
+  }
+}
+
 /** Follows imports by name, which is quick and good enough to pick what to measure. */
 function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
   const { sources, importersOf } = readImports(top);
-  const layouts = FRAMEWORKS.flatMap((one) => one.layouts);
   const pagesOf = (file: string) => {
-    const [, pages] = layouts.find(([layout]) => layout.test(file)) ?? [];
+    const layoutIn = ({ layouts }: Framework) => layouts.find(([layout]) => layout.test(file));
+    // `app.tsx` beside `routes/` is one for SolidStart only.
+    const [, pages] = (FRAMEWORKS.some(layoutIn) && layoutIn(frameworkOf(file))) || [];
     const folder = path.dirname(file) + path.sep;
     const isPage = (one: string) => one !== file && one.startsWith(folder) && pages?.test(one.slice(folder.length));
     // The start page has the shortest address.
