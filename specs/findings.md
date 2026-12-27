@@ -40,7 +40,9 @@
   - first, longest list with > 100 items and ≥ half of what is rendered, drawn
     or removed in that step, ≥ 25 % of metric: `large-dom`, however few nodes
     - cost: its part of framework, layout and painting, plus its items' code
-      in packages
+      in packages; not displayed: no layout or painting
+    - its part: smaller one of its share of components and of elements on the
+      page, 80 characters of text counting as one element
   - every package with ≥ 25 % of the unexplained time
     - place: its element the page has most of, in the measured file | in
       another one, else its import
@@ -94,8 +96,13 @@
   - `SelectItem` of a library: also written `<Select.Item>`
   - list made inside a package: first component in the markup
   - not visible yet: advice is to render it once it is open
-  - element of that file whose types have `virtual…`, or for a closed list
-    `lazyMount`, `unmountOnExit`, `keepMounted`: advice names that prop
+    - closed native `<select>`: counts as visible
+  - element of a library that the list is rendered in, same props in the markup:
+    advice names what it offers, in doubt nothing
+    - types have `virtual`, `virtualized` or `virtualScroll…`, not set yet, items
+      are no plain elements of the project
+    - list not visible: `lazyMount`, if not set; `keepMounted` or `forceRender`
+      that is set: leave it out
   - cost: painting, one layout; for mount also React's time for that list
 - `cascade`: place is the effect; cost is what rendered a second time
   - advice by what effect reads (browser, storage, subscription) and by where

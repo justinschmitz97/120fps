@@ -364,7 +364,7 @@ export const Select = {
         ),
         "node_modules/kit/index.d.ts": `type Component<P> = (props: P & { children?: any }) => any;
 export declare const Menu: Component<{ items: number[]; virtual?: boolean }>;
-export declare const Select: { Root: Component<{ lazyMount?: boolean }>; Content: Component<{}>; Item: Component<{}> };
+export declare const Select: { Root: Component<{ lazyMount?: boolean; keepMounted?: boolean }>; Content: Component<{}>; Item: Component<{}> };
 `,
       },
       {
@@ -386,6 +386,34 @@ export default function Example() {
               /^250 <MenuItem> at once .* <Menu> can do that itself: see its prop virtual\.$/,
             ],
           ],
+        ],
+        Elsewhere: [
+          `import { Menu } from "kit";
+const rows = Array.from({ length: 1000 }, (_, i) => i);
+export default () => <section><Menu items={[1, 2]} /><ul>{rows.map((row) => <li key={row}><b>{row}</b></li>)}</ul></section>;
+`,
+          [["large-dom", "export default", /find in page then only reaches those\.$/]],
+        ],
+        Html: [
+          `const chapters = Array.from({ length: 110 }, (_, i) => i);
+const html = Array.from({ length: 700 }, () => "<p>" + "Lorem ipsum dolor ".repeat(60) + "</p>").join("");
+export default () => <div><ul>{chapters.map((one) => <li key={one}>{one}</li>)}</ul><article dangerouslySetInnerHTML={{ __html: html }} /></div>;
+`,
+          [],
+          [["large-dom", "export default"]],
+        ],
+        Native: [
+          `const cities = Array.from({ length: 2000 }, (_, i) => i);
+export default () => <select>{cities.map((city) => <option key={city}>{city}</option>)}</select>;
+`,
+          [["large-dom", "export default", /→ Render only the rows in view/]],
+        ],
+        Kept: [
+          `import { Select } from "kit";
+const items = Array.from({ length: 250 }, (_, i) => <Select.Item key={i}>{i}</Select.Item>);
+export default () => <Select.Root keepMounted><Select.Content>{items}</Select.Content></Select.Root>;
+`,
+          [["large-dom", "", /<Select\.Root> draws them only because of its prop keepMounted: leave it out\.$/]],
         ],
         Closed: [
           `import { Select } from "kit";

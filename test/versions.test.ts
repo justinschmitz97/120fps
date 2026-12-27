@@ -198,11 +198,17 @@ export default function Menu() {
 }
 `;
     const root = commitAll(
-      tempDir({ ...react(), "Old.tsx": `${same}export function Old${list(40)}`, "Menu.tsx": menu(40) }),
+      tempDir({
+        ...react(),
+        "Card.tsx": `export const CARD_WIDTH = 4;\nfunction Card() {\n  return <p>{CARD_WIDTH}</p>;\n}\nexport { Card };\n`,
+        "Old.tsx": `${same}export function Old${list(40)}`,
+        "Menu.tsx": menu(40),
+      }),
     );
     git(root, "mv", "Old.tsx", "Fresh.tsx");
     write(root, { "Fresh.tsx": `${same}export function Fresh${list(25, 20)}`, "Menu.tsx": menu(8) });
-    const { reports, output } = await measure(root, "Fresh.tsx", "Menu.tsx", "--vs", "HEAD");
+    write(root, { "Card.tsx": "export function Card() {\n  return <p>{4}</p>;\n}\n" });
+    const { reports, output } = await measure(root, "Fresh.tsx", "Menu.tsx", "Card.tsx", "--vs", "HEAD");
     expect(
       reports.map(({ verdict, metrics: [mount], notes }) => [verdict, mount!.change, ...notes]),
       output,
@@ -213,6 +219,8 @@ export default function Menu() {
         "same",
         'After click "Open", 10 DOM nodes in place of 42. If that was not the aim, something is missing.',
       ],
+      // It had this name all along, next to a constant.
+      ["pass", "same"],
     ]);
   });
 

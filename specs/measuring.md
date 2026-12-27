@@ -183,7 +183,8 @@ In this order, until one works:
   - names made-up props as possible cause
 - 120 s without progress: run ends, component `error` of kind `hang` with name
   of step, those after it `skip`
-  - progress: new step, file built, answer of a page, browser start, part of
-    download; computer asleep or busy with one calculation: not counted
+  - progress: new step, file built, answer of a page
+  - not counted: computer asleep or busy with one calculation; start and
+    download of the browser, which have limits of their own
 - Vue component nobody registered (tag browser does not know): note names it;
   nothing else rendered: `error`

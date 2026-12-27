@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { react } from "./apps.js";
 import { causes, CLI, measure, preload, reasons, reportsOf, run, shown, tempDir } from "./files.js";
 
-/** Changes the driver of the browser before 120fps gets it; `context` is a new page's. */
-const driving = (change: string) =>
+/** Changes the driver of the browser before 120fps gets it; `context` is a new page's, `first` runs before a start and `early` before all else. */
+const driving = (change: string, early = "", first = "") =>
   preload(
-    `import { createRequire } from "node:module"; const { chromium } = createRequire(${JSON.stringify(CLI)})("playwright-core");
+    `import { createRequire } from "node:module"; ${early} const { chromium } = createRequire(${JSON.stringify(CLI)})("playwright-core");
 const launch = chromium.launch; chromium.launch = async function (options) {
+  ${first}
   const browser = await launch.call(this, options); const newContext = browser.newContext.bind(browser);
   browser.newContext = async (options) => { const context = await newContext(options); ${change} return context; }; return browser; };`,
   );
@@ -56,7 +57,7 @@ await context.exposeBinding("end", async ({ page }, name, from, to) => { const c
 
   /** Two minutes without progress take 12 s. */
   const IN_A_HURRY =
-    "const start = setInterval; globalThis.setInterval = (run, ms, ...rest) => start(run, ms / 10, ...rest);";
+    "const every = setInterval; globalThis.setInterval = (run, ms, ...rest) => every(run, ms / 10, ...rest);";
   it("ends the run when nothing happens for two minutes, and never because something is slow", async () => {
     const chain = Object.fromEntries(
       [1, 2, 3, 4].map((n) => [
@@ -80,9 +81,12 @@ export default { plugins: [{ name: "slow", transform: (code, id) =>
       run(
         root,
         ["Later.jsx", "--json"],
-        driving(`${IN_A_HURRY} const newSession = context.newCDPSession; context.newCDPSession = async (page) => {
+        driving(
+          `const newSession = context.newCDPSession; context.newCDPSession = async (page) => {
   const session = await newSession.call(context, page); const send = session.send.bind(session);
-  session.send = (name, ...rest) => (name === "HeapProfiler.collectGarbage" ? new Promise(() => {}) : send(name, ...rest)); return session; };`),
+  session.send = (name, ...rest) => (name === "HeapProfiler.collectGarbage" ? new Promise(() => {}) : send(name, ...rest)); return session; };`,
+          IN_A_HURRY,
+        ),
       ),
     ]);
     const { reports, output } = reportsOf(built);
@@ -98,6 +102,20 @@ export default { plugins: [{ name: "slow", transform: (code, id) =>
       /^Stopped while finding causes: nothing happened for 120 s\. → Run it again\./,
     );
     expect(code).toBe(2);
+  });
+
+  it("may take longer to start than anything else, and blames no plugin once the build is done", async () => {
+    const root = tempDir({ ...react(), "Plain.jsx": PLAIN });
+    const start = (change: string, first = "") =>
+      run(root, ["Plain.jsx", "--json"], driving(change, IN_A_HURRY, first));
+    const [slow, silent] = await Promise.all([
+      start("", "await new Promise((done) => setTimeout(done, 16_000));"),
+      start("await new Promise(() => {});"),
+    ]);
+    expect(reportsOf(slow).reports[0]!.verdict, slow.output).toBe("pass");
+    expect(shown(reportsOf(silent).reports[0]!)[1], silent.output).toMatch(
+      /^Stopped while opening the page: nothing happened for 120 s\. → Run it again\./,
+    );
   });
 
   it("starts another one for the next component when it died", async () => {

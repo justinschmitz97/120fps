@@ -27,12 +27,37 @@ function nameWithin(node: Fiber): string {
   const name = nameOf(node);
   return child && /^$|(Component|Element|Wrapper|Provider)$/.test(name) ? nameWithin(child) : name;
 }
-function elementWithin(node: Fiber | undefined): Element | undefined {
-  const own = [node?.stateNode, node?.el].find((it) => it instanceof Element);
-  if (own || !node) return own;
-  for (const child of childrenOf(node)) {
-    const element = elementWithin(child);
-    if (element) return element;
+
+function elementsWithin(node: Fiber): Element[] {
+  const own = [node.stateNode, node.el].find((it) => it instanceof Element);
+  return own ? [own] : childrenOf(node).flatMap(elementsWithin);
+}
+
+/** Text is as much work as elements are, roughly one for each line. */
+const LINE_LENGTH = 80;
+const lengthOf = (elements: Iterable<Element>) =>
+  [...elements].reduce((sum, { textContent }) => sum + (textContent?.length ?? 0), 0);
+
+/** How much of all that the browser draws is in these elements, also next to HTML that no framework knows. */
+function shareOfPage(elements: Element[]): number {
+  const inside = elements.reduce((sum, one) => sum + one.querySelectorAll("*").length + 1, 0);
+  const text = lengthOf([document.body]) - lengthOf(document.body.querySelectorAll("script, style"));
+  const all = domNodes() + text / LINE_LENGTH;
+  return Math.min(1, (inside + lengthOf(elements) / LINE_LENGTH) / Math.max(1, all));
+}
+
+/** The nodes around one, from the innermost on. */
+type Path = { node: Fiber; up?: Path } | undefined;
+
+/** The components among them, with what they were given and which of it is simply on. */
+function* componentsAround(path: Path) {
+  const toCamel = (key: string) => key.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
+  for (let one = path; one; one = one.up) {
+    const { type, memoizedProps, props } = one.node;
+    if (!type || typeof type === "string" || typeof type === "symbol") continue;
+    const given = Object.entries(memoizedProps ?? props ?? {});
+    const on = given.filter(([, value]) => value === true || value === "");
+    yield { name: nameOf(one.node), given: given.map(([key]) => toCamel(key)), on: on.map(([key]) => toCamel(key)) };
   }
 }
 
@@ -52,12 +77,13 @@ export function longestList() {
   const parts: Record<string, number> = {};
   const counts: Record<string, number> = {};
   const kinds = new Map<unknown, { first: Fiber; count: number }>();
-  const firsts = new Map<object, Fiber | undefined>();
+  const found = new Map<object, { items: Fiber[]; path: Path }>();
   const shared: ReturnType<typeof sharedProps> = [];
-  const visit = (node: Fiber, owner?: Function): number => {
+  const visit = (node: Fiber, owner?: Function, up?: Path): number => {
+    const path = { node, up };
     owner = componentOf(node) ?? owner;
     const children = childrenOf(node);
-    const weight = children.reduce((sum, child) => sum + visit(child, owner), 1);
+    const weight = children.reduce((sum, child) => sum + visit(child, owner, path), 1);
     if (children.length >= 10) {
       const [tag = "", ...others] = new Set(children.map(nameOf));
       const isKeyless = !others.length && children.every(({ key }) => key === null);
@@ -72,7 +98,7 @@ export function longestList() {
         count,
         weight: list.weight + weight,
       });
-      firsts.set(list, children[0]);
+      found.set(list, { items: (found.get(list)?.items ?? []).concat(children), path });
       shared.push(...sharedProps(tag, children));
     }
     const name = nameOf(node);
@@ -90,11 +116,16 @@ export function longestList() {
   heavy.sort((a, b) => b.count - a.count);
   const longest = heavy.find(({ isKeyless }) => !isKeyless) ?? heavy[0] ?? NO_LIST;
   const inEach = [...kinds.values()].filter(({ count }) => count >= longest.count);
-  listElement = elementWithin(firsts.get(longest));
+  const { items, path } = found.get(longest) ?? { items: [], path: undefined };
+  const elements = items.flatMap(elementsWithin);
+  [listElement] = elements;
   return {
     ...longest,
     ...{ lists: byWeight, shared, size, parts, counts, nodes: domNodes() },
-    isClosed: listElement?.checkVisibility() === false,
+    // The options of a native select never count as visible.
+    isClosed: (listElement?.closest("select") ?? listElement)?.checkVisibility() === false,
+    share: shareOfPage(elements),
+    around: [...componentsAround(path)],
     /** What runs for each item, as far as it is a function. */
     codes: longest.count ? inEach.flatMap(({ first }) => codeOf(first)) : [],
   };

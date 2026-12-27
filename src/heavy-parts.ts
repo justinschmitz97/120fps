@@ -11,15 +11,16 @@ import type { Candidate, Location, Sample } from "./types.js";
 
 /** What the framework, the browser and packages spend on the longest list, when that is most of the page; what a function of the project takes for its items is a cause of its own. */
 function costOfList(stage: Stage, list: Overview, { shares, rendering }: Profiled, cost: Sample): number {
-  const { count, weight, size, codes } = list;
+  const { count, weight, size, codes, isClosed } = list;
   if (count <= LONG_LIST || weight < size / 2) return 0;
   const inItems = codes.reduce((sum, { name, code }) => {
     const found = findCode(stage, code, name);
     const isOwn = found?.at && !found.at.external;
     return sum + (found && !isOwn ? (shares.get(placeOf(found.asset, found.line)) ?? 0) : 0);
   }, 0);
-  const drawing = cost.total - cost.script + cost.script * rendering;
-  const ms = (drawing * weight) / size + cost.script * Math.min(inItems, 1 - rendering);
+  // What is not displayed only has to be built.
+  const drawing = (isClosed ? 0 : cost.total - cost.script) + cost.script * rendering;
+  const ms = drawing * Math.min(weight / size, list.share) + cost.script * Math.min(inItems, 1 - rendering);
   return ms < cost.total * NOTABLE_SHARE ? 0 : ms;
 }
 
@@ -34,7 +35,10 @@ export function withLongList(
 ): Candidate[] {
   const ms = costOfList(stage, list, profiled, cost);
   if (!ms) return causes;
-  return [...causes.filter(({ id }) => id !== "large-dom"), { ...describeLargeDom(stage, cost, list, owners), ms }];
+  const cause = describeLargeDom(stage, cost, list, owners);
+  const isAlone = !causes.some(({ id }) => id === "hot-function");
+  const title = isAlone ? cause.title : cause.title.replace(", not a function of yours", "");
+  return [...causes.filter(({ id }) => id !== "large-dom"), { ...cause, title, ms }];
 }
 
 /** How the project may write what a library calls `SelectItem` or `@lib/core/SelectItem`: `<Select.Item>` as well. */
@@ -76,7 +80,9 @@ export function describeLargeDom(
   const parts = [another ? undefined : item, owner, findUse(bundle, page), outermost, measured];
   const at = parts.find((part) => part?.at)?.at;
   const isHidden = isList && isClosed;
-  const option = isList && at ? findOwnOption(bundle, at.file, isHidden ? "closed" : "long") : "";
+  // No library virtualizes elements that the project writes itself.
+  const isOwn = found.length > 0 && /^[a-z]/.test(page.tag);
+  const option = isList && at && (isHidden || !isOwn) ? findOwnOption(bundle, at.file, page.around, isHidden) : "";
   const fix = `${isHidden ? "They are not to be seen yet: render them only once somebody opens it." : advice}${option}`;
   return { id: "large-dom", ms, title, fix, at };
 }

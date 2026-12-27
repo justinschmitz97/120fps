@@ -11,7 +11,8 @@
 - old side throws or renders < half the nodes with them:
   props from its own types, if those render more
 - renamed or moved file: compared with old name, old imports from old folder
-  - only exported component of its file under another name now: the old one
+  - only export with a capital in its file, then and now, under another name:
+    the old one; if that cannot be measured, as without the new name
 - mount or first round of an interaction leaves < 70 % of the old DOM nodes,
   ≥ 10 fewer: note with both counts, first such step only
 - unchanged component that fails to build or mount the same way on both sides:
