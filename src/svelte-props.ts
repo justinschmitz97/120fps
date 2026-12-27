@@ -5,12 +5,9 @@ import { PROPS } from "./frameworks/facts.js";
 import { nodesIn } from "./syntax.js";
 
 export const SCRIPT = /<script((?:\s+[\w:-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*>([^]*?)<\/script>/g;
-/** Without comments, and without the scripts that it writes into the head of the page. */
+/** Without comments of the markup; those in a script stay. */
 export const ownParts = (source: string) =>
-  source.replace(
-    /(<script\b[^]*?<\/script>)|<!--[^]*?-->|(<svelte:head\b[^]*?<\/svelte:head>)/g,
-    (_, script?: string, head?: string) => script ?? head?.replace(/<script\b[^]*?<\/script>/g, "") ?? "",
-  );
+  source.replace(/(<script\b[^]*?<\/script>)|<!--[^]*?-->/g, (_, script = "") => script);
 const SNIPPET = `import("svelte").Snippet`;
 
 /** What a component takes as one prop: `name: local = value`. */

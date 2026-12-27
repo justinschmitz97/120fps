@@ -65,7 +65,8 @@
 - `$lib`, `#lib`, `kit.alias`: from `tsconfig.json` | `jsconfig.json`, else `src/lib`
 - `static/`: served
 - import of `$env/*/private`, `$app/server`, `*.server`, `$lib/server`: `skip`
-- types not generated: note (2), `error` (3), both with `npx svelte-kit sync`
+- types not generated, or removed by `npm install` (3): note with
+  `npx svelte-kit sync`
 
 ## findings
 

@@ -548,14 +548,30 @@ export const createQuery = () => {
       ...view,
     });
     const missing = tempDir({ "package.json": manifest({ svelte: "*" }), ...view });
-    const unsynced = project({ "tsconfig.json": `{ "extends": "$app/tsconfig" }`, ...view }, { "@sveltejs/kit": "*" });
     expect(await saidOf(old)).toMatchObject([{ message: "This project has Svelte 4.2.8. 120fps needs Svelte 5." }]);
     expect(await saidOf(missing)).toMatchObject([
       { message: expect.stringMatching(/svelte is not installed/), fix: expect.stringMatching(/install/) },
     ]);
-    expect(await saidOf(unsynced)).toMatchObject([
-      { message: "SvelteKit has not written its tsconfig.json yet.", fix: "Run: npx svelte-kit sync" },
-    ]);
+  });
+
+  it("goes without the types that SvelteKit has not written yet", { timeout: 300_000 }, async () => {
+    for (const written of ["$app/tsconfig", "./.svelte-kit/tsconfig.json"]) {
+      const root = project(
+        {
+          "tsconfig.json": `{ "extends": "${written}" }`,
+          "View.svelte": sees(`import { nameOf } from "./name.ts";`, "nameOf(4)", "4"),
+          "name.ts": "export const nameOf = (id: number): string => String(id);\n",
+        },
+        { "@sveltejs/kit": "*" },
+      );
+      const { reports, output } = await measure(root, "View.svelte");
+      expect(reports.map(shown), output).toEqual([
+        [
+          "View.svelte pass",
+          "SvelteKit has not written its types yet, so data is made up by its names. Run: npx svelte-kit sync",
+        ],
+      ]);
+    }
   });
 
   it("compiles with Svelte itself where the project has no plugin for Vite", { timeout: 300_000 }, async () => {

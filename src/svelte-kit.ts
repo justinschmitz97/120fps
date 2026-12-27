@@ -19,7 +19,7 @@ import {
 import { attempt } from "./git.js";
 import { readImports } from "./import-graph.js";
 import { parseTsconfig } from "./project.js";
-import { NothingToMeasure, UserError, type BundleInput, type Project } from "./types.js";
+import { NothingToMeasure, type BundleInput, type Project } from "./types.js";
 
 const PUBLIC_ENV = /^\$(env\/(static|dynamic)\/public|app\/env\/public)$/;
 const SERVER_ONLY =
@@ -103,15 +103,12 @@ const page = { url: new URL(${JSON.stringify(address || "/")}, location.origin),
 const tsconfigIn = (root: string) =>
   firstExisting(root, ["tsconfig.json", "jsconfig.json"]) ?? path.join(root, "tsconfig.json");
 
-/** Its types and a part of the tsconfig come from a command that a fresh checkout has not run yet. */
+/** Its types come from a command that a fresh checkout has not run yet, and `npm install` removes those of SvelteKit 3. */
 function checkSynced(root: string, notes: string[]): void {
   const [base] = captured(contentOf(tsconfigIn(root)) ?? "", /"extends"\s*:\s*"([^"]+)"/g);
   const written = base?.startsWith("$app/") ? "node_modules/$app" : ".svelte-kit";
-  if (!base || existsSync(path.join(root, written))) return;
-  const fix = "Run: npx svelte-kit sync";
-  if (base.startsWith("$app/")) throw new UserError("SvelteKit has not written its tsconfig.json yet.", { fix });
-  if (base.includes(".svelte-kit"))
-    notes.push(`SvelteKit has not written its types yet, so data is made up by its names. ${fix}`);
+  if (base?.includes(written.replace("node_modules/", "")) && !existsSync(path.join(root, written)))
+    notes.push("SvelteKit has not written its types yet, so data is made up by its names. Run: npx svelte-kit sync");
 }
 
 /** The layouts around a page, or around the closest page or layout that uses a component. */
