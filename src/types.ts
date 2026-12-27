@@ -88,7 +88,7 @@ export interface Report {
 }
 
 /** `usage`: the command; `setup`: browser or installation; `build`: does not compile; `render`: throws or shows nothing; `internal`: a bug of 120fps. */
-export type ErrorKind = "usage" | "setup" | "build" | "render" | "hang" | "internal";
+type ErrorKind = "usage" | "setup" | "build" | "render" | "hang" | "internal";
 
 /** Something the reader can fix, so it is shown without a stack trace. */
 export class UserError extends Error {

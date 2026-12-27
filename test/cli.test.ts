@@ -73,6 +73,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       "lib/format.tsx": "export const format = 1;\n",
       "a/main.tsx": `${use}createRoot(document.body).render(format);\n`,
       "b/Server.tsx": `${use}export default async function Server() {\n  return <p>{format}</p>;\n}\n`,
+      "b/Header.tsx": `${use}export async function Header() {\n  return <p>{format}</p>;\n}\n`,
       "c/Price.tsx": `${use}export default () => <p>{format}</p>;\n`,
     });
     const { reports, output } = await measure(root, "lib/format.tsx");

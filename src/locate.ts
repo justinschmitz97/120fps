@@ -118,7 +118,11 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
   // No component is used by calling a method of it, as `toast.success()` does.
   const hasMethods = (name: string) => RegExp(`\\b${name}\\.\\w+\\(`).test(source);
   // A component, a hook, or what is called while the file loads.
-  if (names.some((name) => (/^(use)?[A-Z]/.test(name) && !hasMethods(name)) || RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
+  if (
+    names.some(
+      (name) => (/^(use)?[A-Z]/.test(name) && !hasMethods(name)) || RegExp(`^\\S.*= ${name}\\b`, "m").test(source),
+    )
+  )
     return `This needs ${used} to show up, so move the part with it ${lazily}.`;
   return `Load ${used} once it is needed: with await import("${from}") in a handler or an async function; if rendering needs it, move that part ${lazily}.`;
 }

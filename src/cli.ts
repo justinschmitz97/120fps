@@ -78,6 +78,7 @@ async function startBrowser(isNeeded: boolean): Promise<void> {
   const scratch = useScratch();
   if (isNeeded) device = browser.Device.start();
   // Added after the browser driver's own exit handler, which ends the browser first.
+  // A failed start is told where the browser is used; here it only leaves nothing to clean up after.
   void Promise.resolve(device)
     .then(() => process.on("exit", () => remove(scratch)))
     .catch(() => {});

@@ -76,6 +76,7 @@ export function queue(): <Result>(work: () => Promise<Result>) => Promise<Result
   let before: Promise<unknown> = Promise.resolve();
   return (work) => {
     const result = before.then(work);
+    // Only the order matters here: the caller gets the failure with `result`.
     before = result.catch(() => {});
     return result;
   };

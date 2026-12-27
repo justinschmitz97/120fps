@@ -24,7 +24,7 @@ import {
 
 export type Thrown = Awaited<ReturnType<Stage["takeErrors"]>>[number];
 
-export interface Attempt {
+interface Attempt {
   input: BundleInput;
   stage: Stage;
   made: Synthesized;

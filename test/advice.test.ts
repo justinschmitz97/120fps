@@ -191,7 +191,13 @@ export default function Card() {
         ],
         Lookup: [
           `import * as z from "big";\nexport default ({ name = "object" }) => <p>{String(z[name])}</p>;\n`,
-          [["heavy-import", 'from "big"', /→ If you only ever show a few from "big", import those by name into an object/]],
+          [
+            [
+              "heavy-import",
+              'from "big"',
+              /→ If you only ever show a few from "big", import those by name into an object/,
+            ],
+          ],
         ],
       },
     ));

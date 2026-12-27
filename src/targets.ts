@@ -87,7 +87,7 @@ export function whatElse(ref?: string): string {
   return `${measureOne()}${branch ? `\nMeasure what this branch changed with: ${COMMAND} --vs ${branch}` : ""}`;
 }
 
-export function exampleFile(): string | undefined {
+function exampleFile(): string | undefined {
   const files = sourcesIn(".").filter((file) => isComponent(file, ""));
   const file = files.find((file) => /components[\\/]/.test(file)) ?? files[0];
   return file && argument(file);
@@ -96,7 +96,8 @@ export function exampleFile(): string | undefined {
 /** What starts the app exports nothing, and an async server component cannot be measured. */
 const isMeasurable = (file: string, text: string) =>
   isComponent(file, "") &&
-  (!/\.[jt]sx?$/.test(file) || (/^export\b/m.test(text) && !/^export default async\b/m.test(text)));
+  (!/\.[jt]sx?$/.test(file) ||
+    (/^export\b/m.test(text) && !/^export (default )?async\b(?! function [a-z])/m.test(text)));
 
 /** For a file without a component: one that imports it. */
 export function componentUsing(helper: string): string | undefined {
