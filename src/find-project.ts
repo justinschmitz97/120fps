@@ -37,7 +37,9 @@ export function findProject(file: string): Project {
       `${path.basename(file)} is written for ${framework}. 120fps measures ${known} components.`,
     );
   }
-  const { name, oldest } = framework;
+  const { name, oldest, ending } = framework;
+  if (framework.hasOnlyMarkup && /\.[jt]sx$/.test(file))
+    throw new NothingToMeasure(`${path.basename(file)} is no ${name} component, those are in .${ending} files.`);
   const [id] = framework.packages;
   const installed = oldest && packageDirectory(id, root);
   const version = installed ? readPackage(installed).version : (dependencies[id] ?? "");
