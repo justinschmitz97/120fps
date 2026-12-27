@@ -6,7 +6,7 @@ import { environment } from "./env.js";
 import { contentOf, pathOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { findGlobalImports } from "./global-styles.js";
-import { keepFiles, queue } from "./guard.js";
+import { keepFiles, queue, restored } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
 import { buildOld, ignoredFiles } from "./old-build.js";
@@ -96,6 +96,10 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     const run = () => (mayMix ? oneByOne(start) : start());
     const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
     const output = await building.finally(() => notes.push(...notes.splice(noted).sort()));
+    if (restored.size)
+      notes.push(
+        `Your build runs a command that writes ${[...restored].sort().join(", ")}: put back as it was before.`,
+      );
     const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");
     return assemble(output, input, reachable, notes, path.resolve(project.appRoot, publicDir));
   } catch (error) {

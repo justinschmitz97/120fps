@@ -115,7 +115,12 @@
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
-  - also in Node programs they start; not in workers or other programs
+  - also in Node programs they start, not in workers
+  - other program run by `execSync`, `execFileSync`, `spawnSync`, in a Git
+    repository: once done, tracked, new and ignored files get their content
+    back, with note
+    - left out: files ≥ 10 MB, files in ignored folders, `git` commands
+  - other program started without waiting for it: not covered
   - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step
   - `install` | `add` with the lockfile's package manager
