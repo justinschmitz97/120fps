@@ -57,11 +57,17 @@ export class PropCode {
     return [...new Set([...plain, ...read, ...taken])].filter((name) => /^\w+$/.test(name));
   }
 
+  /** `createElement(tag)`, `<svelte:element this={tag}>`, `<component :is="tag">` */
+  isTag(name: string): boolean {
+    return new RegExp(`(\\bcreateElement\\(|\\bthis=\\{|:is=")${this.localName(name)}\\b(?![.(])`).test(this.body);
+  }
+
   /** Without a type, the name and what the code does with it are all there is. `index` is the one to count with. */
   untyped(name: string, index: string, depth = 0): string {
     const local = this.localName(name);
     const uses = (pattern: string) => !depth && new RegExp(pattern).test(this.body);
     if (uses(`(?<![.\\w])${local}\\(|\\bon\\w+=\\{${local}\\}`)) return "() => {}";
+    if (!depth && this.isTag(name)) return `"div"`;
     if (uses(`<${local}\\b`) && /^[A-Z]/.test(local)) return ICON;
     // A proxy has no keys to list.
     if (uses(`\\bObject\\.(keys|values|entries)\\((?:\\w+\\??\\.)?${local}\\b`))
