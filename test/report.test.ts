@@ -1,6 +1,6 @@
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { secretsAbove } from "../src/env.js";
 import { emptyReport, tidy } from "../src/report.js";
@@ -59,6 +59,8 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
   it("shows numbers, causes and what did not pass, next to those of the last commit", async ({ expect }) => {
     const root = changedProject();
     const summary = path.join(root, "summary.md");
+    // Earlier steps of the job have written theirs.
+    writeFileSync(summary, "Built.\n\n");
     const { code, stdout, output } = await run(root, [], { GITHUB_STEP_SUMMARY: summary });
     expect(steady(stdout), output).toMatchInlineSnapshot(`
       "PASS src/Fine.tsx
@@ -101,7 +103,9 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
       "
     `);
     expect(steady(readFileSync(summary, "utf8"))).toMatchInlineSnapshot(`
-      "### 120fps
+      "Built.
+
+      ### 120fps
 
       3 components compared with the last commit: 1 fail, 1 error, 1 pass; 4 skipped
 

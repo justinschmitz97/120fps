@@ -61,10 +61,19 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     expect(code, output).toBe(2);
   });
 
+  it("suggests no file for a name that is another word", async () => {
+    const { code, stderr, output } = await run(SHOP, ["ui/Prizz.tsx"]);
+    expect(stderr, output).toContain("Prizz");
+    expect(stderr, output).not.toContain("Did you mean");
+    expect(code, output).toBe(2);
+  });
+
   it("ends with exit code 2 for a folder in which nothing is a component", async () => {
-    const root = tempDir({ "package.json": manifest({ react: "*" }), "lib/format.tsx": "export const format = 1;\n" });
+    const files = { "lib/format.tsx": "export const format = 1;\n", "lib/format.test.tsx": "" };
+    const root = tempDir({ "package.json": manifest({ react: "*" }), ...files });
     const { code, reports, output } = await measure(root, "lib");
-    expect(reports.map(shown), output).toEqual([["lib/format.tsx skip", expect.stringMatching(/component/)]]);
+    const notes = [expect.stringMatching(/component/), "Not measured: 1 tests, stories and 120fps files."];
+    expect(reports.map(shown), output).toEqual([["lib/format.tsx skip", ...notes]]);
     expect(code, output).toBe(2);
   });
 
