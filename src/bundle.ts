@@ -10,6 +10,7 @@ import { duringBuild, keepFiles, queue } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
 import { buildOld, ignoredFiles } from "./old-build.js";
+import { asOf, followFiles, oldWorkerFiles } from "./old-files.js";
 import { assemble } from "./output.js";
 import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
@@ -41,7 +42,9 @@ export const bundle = (input: BundleInput, notes: string[] = []) =>
 const KEEPS_NOTHING = /^(vite:react|vite-tsconfig-paths|120fps:react-compiler)/;
 const oneByOne = queue();
 
-async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
+async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
+  const old = given.overlay && followFiles(given.overlay);
+  const input = old ? { ...given, overlay: old.overlay } : given;
   const { project, overlay } = input;
   // Before anything of them is read.
   const ignored = overlay && ignoredFiles(project.workspace);
@@ -61,10 +64,10 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
   noteMissingStyles(input, styles, notes);
   const env = environment(vite, project, own, input.madeUp);
   notes.push(...env.notes);
-  const { plugins: given, reactCompiler: _, modules, ...ownConfig } = own;
+  const { plugins: inConfig, reactCompiler: _, modules, ...ownConfig } = own;
   const tailwind = tailwindPlugin(input, notes);
   // Its own plugin knows nothing of the old version, and searches the project again for each build.
-  const ownPlugins = tailwind ? given?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : given;
+  const ownPlugins = tailwind ? inConfig?.filter(({ name }) => !name.startsWith("@tailwindcss/vite")) : inConfig;
   const reachable: Reachable = new Map();
   const { frame = findDocumentAttributes(project, notes, input.file) } = input;
   const { config: forFramework = {}, plugins } = project.framework;
@@ -75,8 +78,14 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     // Before Vite 8, the default import of a CommonJS package was its `default` everywhere.
     legacy: { inconsistentCjsInterop: isOlder },
     customLogger: { ...vite.createLogger("silent"), error: (text) => failOnMissingSheet(text, project) },
-    ...(!own.css?.postcss && {
-      css: { ...own.css, postcss: (await loadPostcss(input)) ?? (await moduleCss?.postcss()) },
+    css: {
+      ...own.css,
+      ...(!own.css?.postcss && { postcss: (await loadPostcss(input)) ?? (await moduleCss?.postcss()) }),
+      // A thread of its own would read what is on the disk.
+      ...(overlay && { preprocessorMaxWorkers: 0 }),
+    },
+    ...(overlay && {
+      worker: { ...own.worker, plugins: () => [oldWorkerFiles(overlay), own.worker?.plugins?.()] },
     }),
     plugins: [
       harnessPlugin({ ...input, frame }, styles, reachable, notes, modules),
@@ -92,16 +101,21 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
         transform: onlyFor({ id: [OWN, UNREAD] }, refuseUnread),
       },
       "nuxt" in project.dependencies && nuxtPlugins(project),
+      old?.plugin,
     ],
   };
   const noted = notes.length;
+  const missed = () => old?.missed() ?? [];
   try {
     // Files load side by side, so what is noted about them comes in another order each time.
     const setting = { vite: vite.version, own, styles, env, frame, ignored };
-    const mayMix = [...(ownPlugins ?? []), ...compilers].some(({ name }) => !KEEPS_NOTHING.test(name));
-    const start = () => runBuild(vite, config, ownPlugins, project, notes);
+    // Sass goes on with all that is open at once, so one version would read the files of the other.
+    const hasSass = ["sass", "sass-embedded"].some((name) => packageDirectory(name, project.root));
+    const mayMix = hasSass || [...(ownPlugins ?? []), ...compilers].some(({ name }) => !KEEPS_NOTHING.test(name));
+    const bundling = () => runBuild(vite, config, ownPlugins, project, notes);
+    const start = () => (overlay ? asOf(overlay, bundling) : bundling());
     const run = () => (mayMix ? oneByOne(start) : start());
-    const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
+    const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run, missed) : run();
     const output = await building.finally(() => notes.push(...notes.splice(noted).sort()));
     const sources = env.differing.length ? [...reachable.keys()].filter((id) => !packageOf(id)) : [];
     const read = env.differing.filter((name) =>
@@ -110,7 +124,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     if (read.length)
       notes.push(`.env.development has another value for ${read.join(", ")}: measured as in production.`);
     const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");
-    return assemble(output, input, reachable, notes, path.resolve(project.appRoot, publicDir));
+    return assemble(output, input, reachable, notes, path.resolve(project.appRoot, publicDir), missed());
   } catch (error) {
     if (!frame?.without) throw error;
     const built = await build({ ...input, frame: null }, notes);

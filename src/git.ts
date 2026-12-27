@@ -8,6 +8,10 @@ export function git(...args: string[]): string {
   });
 }
 
+/** Not text, as images are not. */
+export const bytesAt = (top: string, base: string, name: string): Buffer =>
+  execFileSync("git", ["-C", top, "cat-file", "blob", `${base}:${name}`], { maxBuffer: 1 << 28 });
+
 /** In one go, since on Windows each start of Git takes as long as a small build. */
 export function contentsAt(top: string, base: string, names: string[]): Map<string, string> {
   const input = names.map((name) => `${base}:${name}\n`).join("");

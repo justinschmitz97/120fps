@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Rollup } from "vite";
 import { unresolvedImport } from "./build-error.js";
 import { Chunk } from "./chunk.js";
-import { contentOf, packageOf, pathOf, RUNTIME } from "./files.js";
+import { contentOf, isFile, packageOf, pathOf, RUNTIME } from "./files.js";
 import type { Reachable } from "./harness.js";
-import type { Bundle, BundleInput } from "./types.js";
+import type { Bundle, BundleInput, Overlay } from "./types.js";
 
 type Output = Rollup.RollupOutput["output"];
 
@@ -15,6 +16,7 @@ export function assemble(
   reachable: Reachable,
   notes: string[],
   publicDir: string,
+  missed: string[],
 ): Bundle {
   const { assets, chunks } = filesOf(output, { file, project });
   const sheets = [...assets.keys()].flatMap((name) =>
@@ -23,9 +25,14 @@ export function assemble(
   const isOwn = (id: string) => path.isAbsolute(id) && !packageOf(id);
   return {
     assets,
-    publicDir,
+    publicFile: (name) => {
+      const file = path.join(publicDir, name);
+      return overlay?.read(file) ?? (isFile(file) ? readFileSync(file) : undefined);
+    },
     packages: weigh(output, reachable),
-    fingerprint: fingerprintOf(output),
+    // What the page asks for later, and what is not known, tells the versions apart as well.
+    fingerprint: [fingerprintOf(output), ...missed, ...changedIn(publicDir, overlay)].join(" "),
+    missed,
     notes,
     serverFile: [...reachable].find(([id]) => id.includes("__vite-browser-external"))?.[1].importer,
     html: `<!doctype html><html><head><meta charset="utf-8"><style>:where(html,body,#root){height:100%}</style>${sheets.join("")}</head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`,
@@ -43,6 +50,9 @@ export function assemble(
     },
   };
 }
+
+const changedIn = (folder: string, overlay?: Overlay) =>
+  overlay?.changed.filter((file) => file.startsWith(folder + path.sep)) ?? [];
 
 /** Vue names the scope of a file after all of its text, comments included. */
 function fingerprintOf(output: Output): string {

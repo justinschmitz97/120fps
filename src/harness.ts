@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { isMarkup, modulesAt } from "./component-files.js";
+import { oldSource } from "./old-files.js";
 import {
   contentOf,
   firstExisting,
@@ -78,8 +79,7 @@ export function harnessPlugin(
       if (id.startsWith(MISSING)) return `throw new Error("Cannot find module '${id.slice(MISSING.length)}'");`;
       const shell = shells.get(id);
       if (shell) return { code: shell, ...(/\.js\?/.test(id) && { moduleType: "jsx" }) };
-      const isSource = isMarkup(id) || /\.([mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id);
-      return (isSource ? overlay?.get(path.normalize(id)) : null) ?? withSourceMap(id, project);
+      return oldSource(id, overlay) ?? withSourceMap(id, project);
     }),
     generateBundle() {
       const queue = [...this.getModuleIds()]

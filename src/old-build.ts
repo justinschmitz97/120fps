@@ -8,6 +8,7 @@ import { filesIn, foldersUpTo, packageOf, pathOf } from "./files.js";
 import { git } from "./git.js";
 import type { Reachable } from "./harness.js";
 import { hashOf, Kept } from "./kept.js";
+import { oldAnswer } from "./old-files.js";
 import { VERSION } from "./report.js";
 import { KEPT } from "./scratch.js";
 import type { BundleInput, Overlay } from "./types.js";
@@ -39,6 +40,7 @@ export async function buildOld(
   reachable: Reachable,
   notes: string[],
   build: () => Promise<Output>,
+  missed: () => string[],
 ): Promise<Output> {
   const { overlay } = input;
   const key = setting.ignored && keyOf(input, setting);
@@ -55,7 +57,8 @@ export async function buildOld(
   const modules = new Map(files.map((file) => [file, moduleState(file, overlay)]));
   const seen = [...overlay.changed, ...read].filter((file) => !modules.has(file) && !isOfRun(file));
   const others = new Map(seen.map((file) => [file, stateOf(file)]));
-  if (key) builds.set(key, { output: plain(output), reachable, notes: notes.slice(noted), modules, others });
+  if (key && !missed().length)
+    builds.set(key, { output: plain(output), reachable, notes: notes.slice(noted), modules, others });
   return output;
 }
 
@@ -144,9 +147,11 @@ const isOfRun = (file: string) => [tmpdir(), KEPT].some((folder) => file.startsW
 const recorded = (owner: object, name: string) => {
   const original: (...args: unknown[]) => unknown = Reflect.get(owner, name);
   const recording = function (this: unknown, file: unknown, ...rest: unknown[]) {
-    if (typeof file === "string" || file instanceof URL)
-      read.add(path.resolve(file instanceof URL ? fileURLToPath(file) : file));
-    return original.call(this, file, ...rest);
+    if (typeof file !== "string" && !(file instanceof URL)) return original.call(this, file, ...rest);
+    const asked = path.resolve(file instanceof URL ? fileURLToPath(file) : file);
+    read.add(asked);
+    const old = oldAnswer(name, asked, rest);
+    return old ? old.answer : original.call(this, file, ...rest);
   };
   Reflect.set(owner, name, recording);
 };

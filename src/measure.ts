@@ -5,7 +5,7 @@ import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
 import { noteFewer } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
-import { posix } from "./files.js";
+import { pathIn, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
 import { MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
@@ -156,6 +156,11 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   const old = isUnchanged ? undefined : before?.stage;
   const versions = new Versions(mounted.stage, old, budgets, report, options.before, isUnchanged);
   if (isUnchanged) report.notes.push(UNCHANGED);
+  const missed = before?.stage.bundle.missed.map((name) => pathIn(project.root, name)) ?? [];
+  if (missed.length)
+    report.notes.push(
+      `The old version was built with today's ${missed.join(", ")}, so what changed there does not show.`,
+    );
 
   if (before) noteFewer(report, "mount", mounted.nodes, before.nodes);
 
