@@ -15,7 +15,7 @@ const PHASE_LIMIT_MS = 4000;
 export type Measured = Work & Sampled;
 
 export const unmount = (stage: Stage) => stage.step("unmount");
-export const remount = (stage: Stage) => unmount(stage).then(() => render(stage));
+export const remount = (stage: Stage) => stage.run((scene) => window.__fps.remount(scene), stage.scene);
 const render = (stage: Stage) => stage.step("render", stage.scene);
 
 export const RENDERS: Omit<Measured, "after" | "before">[] = [
