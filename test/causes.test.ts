@@ -5,6 +5,16 @@ import { causes, FIXTURES, installed, lineOf, manifest, measure, tempDir } from 
 
 const HOT = "hot-function";
 
+/** The next run may be a quarter slower or faster, so it takes a few until one ends just within its budget. */
+async function justWithin(root: string, file: string) {
+  for (let budget = 1000, tries = 0; ; tries++) {
+    const { reports, output } = await measure(root, file, "--budget", `mount=${budget},update=1000`);
+    const { total } = reports[0]!.metrics[0]!;
+    if (tries > 5 || (total <= budget && total > budget * 0.85)) return { ...reports[0]!, output };
+    budget = total * 1.07;
+  }
+}
+
 describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
   const WORK = "let sum = 0;\n  for (let i = 0; i < 400_000; i++) sum += Math.sqrt((i * sum) % 7);\n";
   const drawing = (name: string) =>
@@ -323,9 +333,7 @@ export default function Example() {
         `import { useInsertionEffect } from "react";
 function Chip({ i }) {
   useInsertionEffect(() => {
-    const sheet = document.createElement("style");
-    sheet.textContent = \`.chip-\${i} { color: hsl(\${i} 50% 40%); }\`;
-    document.head.appendChild(sheet);
+    document.head.appendChild(document.createElement("style")).textContent = \`.chip-\${i} { color: hsl(\${i} 50% 40%); }\`;
   });
   return <span className={\`chip-\${i}\`}>{i}</span>;
 }
@@ -437,21 +445,13 @@ export default function Example() {
       ...react(),
       "Parts.tsx": `${slow.join("")}export default () => <div>${parts.map((name) => `<${name} />`).join("")}</div>;\n`,
     });
-    const listed = async (budget: number) => {
-      const { reports, output } = await measure(root, "Parts.tsx", "--budget", `mount=${budget},update=1000`);
-      const { findings, metrics } = reports[0]!;
-      return {
-        output,
-        total: metrics[0]!.total,
-        found: findings.map(({ metric, title }) => `${metric} ${title}`).sort(),
-      };
-    };
-    const { total, found, output } = await listed(1000);
-    expect(found, output).toEqual([]);
-    const close = await listed(total * 1.05);
+    const { reports, output } = await measure(root, "Parts.tsx", "--budget", "mount=1000,update=1000");
+    expect(reports[0]!.findings, output).toEqual([]);
+    const close = await justWithin(root, "Parts.tsx");
+    const found = close.findings.map(({ metric, title }) => `${metric} ${title}`);
     // Each takes a quarter, and on a busy machine one of them may fall below what is worth a line.
-    expect(close.found.length, close.output).toBeGreaterThan(1);
-    expect(parts.map((name) => `mount ${name} is slow`)).toEqual(expect.arrayContaining(close.found));
+    expect(found.length, close.output).toBeGreaterThan(1);
+    expect(parts.map((name) => `mount ${name} is slow`)).toEqual(expect.arrayContaining(found));
   });
 
   it("lets no cause decide the verdict of what is just within its budget", async () => {
@@ -468,12 +468,7 @@ export default function Rules() {
 }
 `,
     });
-    const measured = async (budget: number) => {
-      const { reports, output } = await measure(root, "Rules.tsx", "--budget", `mount=${budget},update=1000`);
-      return { output, ...reports[0]! };
-    };
-    const { metrics } = await measured(1000);
-    const { verdict, findings, output } = await measured(metrics[0]!.total * 1.1);
+    const { verdict, findings, output } = await justWithin(root, "Rules.tsx");
     const ids = findings.map(({ id }) => id);
     expect([verdict, ids[0], ids.includes("style-injection")], output).toEqual(["pass", "hot-function", false]);
   });

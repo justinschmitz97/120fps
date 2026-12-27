@@ -102,7 +102,7 @@ export const SheetContent = () => <p>Content</p>;
       "Marquee.tsx": `import { useState, type ReactNode } from "react";
 export function Marquee({ children }: { children: ReactNode }) {
   useState(() => {
-    for (const end = performance.now() + 12; performance.now() < end; );
+    for (const end = performance.now() + 8; performance.now() < end; );
   });
   return <div style={{ background: "tomato" }}>{children}</div>;
 }
