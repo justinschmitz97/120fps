@@ -20,6 +20,10 @@
 - old side throws or renders < half the nodes with them:
   props from its own types, if those render more
 - renamed or moved file: compared with old name, old imports from old folder
+  - only export with a capital in its file, then and now, under another name:
+    the old one; if that cannot be measured, as without the new name
+- mount or first round of an interaction leaves < 70 % of the old DOM nodes,
+  ≥ 10 fewer: note with both counts, first such step only
 - unchanged component that fails to build or mount the same way on both sides:
   `skip`
 - new component, or old side does not mount: budgets count, with note
@@ -44,6 +48,7 @@
   file that mounts the app and that no component imports
 - global stylesheet loaded by one of these, `app.vue`, config or `index.html`:
   pages below it, shortest address first, then components the entry renders
+  - sheet itself: `skip`, says that only those stand for all pages
 - repository read once per run; not at all when a target is named
 - changed `.tsx`, `.jsx`, `.vue` left out as build output, not ignored: `skip`
 - changed file only the entry, a layout, `_app` or a root file uses: `skip`,

@@ -332,6 +332,129 @@ export default function Example() {
       "mount=1,interaction=1",
     ));
 
+  it("names the long list a library draws, and the prop of the library against it", () =>
+    expectCauses(
+      {
+        ...PACKAGES,
+        "package.json": manifest({ react: "*", kit: "*", chart: "*" }),
+        ...installed(
+          "kit",
+          `import { createElement as h, useState } from "react";
+import { createRoot } from "react-dom/client";
+const Text = ({ children }) => h("b", null, h("i", null, children));
+const Wrapper = ({ children }) => h("li", null, h(Text, null, children));
+const MenuItem = ({ item }) => h(Wrapper, null, h(Text, null, item));
+export function Menu({ items }) {
+  const [isOpen, open] = useState(false);
+  const show = () => {
+    open(!isOpen);
+    // Like the wave that spreads from a button of antd.
+    setTimeout(() => createRoot(document.body.appendChild(document.createElement("div"))).render(h("i")));
+  };
+  return h("div", null, h("button", { onClick: show }, "Open"), isOpen && h("ul", null, items.map((item) => h(MenuItem, { key: item, item }))));
+}
+const SelectItem = ({ children }) => h(Wrapper, null, h(Text, null, children));
+export const Select = {
+  Root: ({ children }) => h("div", null, h("button", null, "Choose"), children),
+  Content: ({ children }) => h("ul", { hidden: true }, children),
+  Item: SelectItem,
+};
+`,
+          { type: "module", exports: { types: "./index.d.ts", default: "./index.js" } },
+        ),
+        "node_modules/kit/index.d.ts": `type Component<P> = (props: P & { children?: any }) => any;
+export declare const Menu: Component<{ items: number[]; virtual?: boolean }>;
+export declare const Select: { Root: Component<{ lazyMount?: boolean; keepMounted?: boolean }>; Content: Component<{}>; Item: Component<{}> };
+`,
+      },
+      {
+        Opens: [
+          `import { Menu } from "kit";
+const items = Array.from({ length: 250 }, (_, i) => i);
+export default function Example() {
+  return (
+    <section>
+      <Menu items={items} />
+    </section>
+  );
+}
+`,
+          [
+            [
+              "large-dom",
+              "<Menu items",
+              /^250 <MenuItem> at once .* <Menu> can do that itself: see its prop virtual\.$/,
+            ],
+          ],
+        ],
+        Elsewhere: [
+          `import { Menu } from "kit";
+const rows = Array.from({ length: 1000 }, (_, i) => i);
+export default () => <section><Menu items={[1, 2]} /><ul>{rows.map((row) => <li key={row}><b>{row}</b></li>)}</ul></section>;
+`,
+          [["large-dom", "export default", /find in page then only reaches those\.$/]],
+        ],
+        Html: [
+          `const chapters = Array.from({ length: 110 }, (_, i) => i);
+const html = Array.from({ length: 700 }, () => "<p>" + "Lorem ipsum dolor ".repeat(60) + "</p>").join("");
+export default () => <div><ul>{chapters.map((one) => <li key={one}>{one}</li>)}</ul><article dangerouslySetInnerHTML={{ __html: html }} /></div>;
+`,
+          [],
+          [["large-dom", "export default"]],
+        ],
+        Native: [
+          `const cities = Array.from({ length: 2000 }, (_, i) => i);
+export default () => <select>{cities.map((city) => <option key={city}>{city}</option>)}</select>;
+`,
+          [["large-dom", "export default", /→ Render only the rows in view/]],
+        ],
+        Kept: [
+          `import { Select } from "kit";
+const items = Array.from({ length: 250 }, (_, i) => <Select.Item key={i}>{i}</Select.Item>);
+export default () => <Select.Root keepMounted><Select.Content>{items}</Select.Content></Select.Root>;
+`,
+          [["large-dom", "", /<Select\.Root> draws them only because of its prop keepMounted: leave it out\.$/]],
+        ],
+        Closed: [
+          `import { Select } from "kit";
+export default function Example() {
+  return (
+    <Select.Root>
+      <Select.Content>
+        {Array.from({ length: 250 }, (_, i) => (
+          <Select.Item key={i}>{i}</Select.Item>
+        ))}
+      </Select.Content>
+    </Select.Root>
+  );
+}
+`,
+          [
+            [
+              "large-dom",
+              "<Select.Item",
+              /→ They are not to be seen yet: .* <Select\.Root> .* see its prop lazyMount\.$/,
+            ],
+          ],
+        ],
+        Beside: [
+          `import { Chart } from "chart";
+export default function Example() {
+  return (
+    <main>
+      <ul>{Array.from({ length: 150 }, (_, i) => <li key={i}>{i}</li>)}</ul>
+      {[1, 2, 3, 4, 5].map((n) => <Chart key={n} />)}
+    </main>
+  );
+}
+`,
+          [[HOT, "<Chart key"]],
+          ["large-dom"],
+        ],
+      },
+      "mount=1,interaction=1",
+    ));
+
   const MODULE = `export const makeRows = (count: number) => {
   let sum = 0;
   for (let i = 0; i < count; i++) sum += Math.sqrt((i * sum) % 7);
@@ -580,7 +703,7 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
           [["remount", "styled.li", /→ Move this call to the top level/]],
         ],
         Provider: [
-          `import { createContext, memo, useContext } from "react";\n${LIST}const Money = createContext(null);\nconst Unit = createContext(null);\nconst unit = {};\nconst Row = memo(({ id }) => <li>{useContext(Money).unit}{id}</li>);\nexport default function List() {\n  return (\n    <Unit.Provider value={unit}>\n      <input value="a" readOnly />\n      <Money value={{ unit: 1 }}>\n        {ids.map((id) => <Row key={id} id={id} />)}\n      </Money>\n    </Unit.Provider>\n  );\n}\n`,
+          `import { createContext, memo, useContext } from "react";\n${LIST.replace("600", "3000")}const Money = createContext(null);\nconst Unit = createContext(null);\nconst unit = {};\nconst Row = memo(({ id }) => <li>{useContext(Money).unit}{id}</li>);\nexport default function List() {\n  return (\n    <Unit.Provider value={unit}>\n      <input value="a" readOnly />\n      <Money value={{ unit: 1 }}>\n        {ids.map((id) => <Row key={id} id={id} />)}\n      </Money>\n    </Unit.Provider>\n  );\n}\n`,
           [["wasted-renders", "<Money value", /: Money gets a new value on every render/]],
         ],
         FromPackage: [

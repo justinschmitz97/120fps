@@ -5,19 +5,22 @@ export const toStdout = process.stdout.write.bind(process.stdout);
 export const toStderr = process.stderr.write.bind(process.stderr);
 export const print = (text: string) => (toStdout(`${text}\n`), 0);
 
+const { isTTY = false } = process.stdout;
+const isColored = styleText("bold", "", { stream: process.stdout }) !== "";
+export const hasColor = () => isColored;
+
 /** For people: at the width of their terminal. */
 export function show(text: string): void {
-  const { isTTY, columns } = process.stdout;
-  print(isTTY ? wrap(text, Math.max(40, columns)) : text);
+  print(isTTY ? wrap(text, Math.max(40, process.stdout.columns)) : text);
 }
 
 /** Neither a person nor a build log: most likely a coding agent, which reads all of it when the run is over. */
-export const isForAgent = !process.stdout.isTTY && !process.env.CI;
-
-export const hasColor = () => styleText("bold", "", { stream: process.stdout }) !== "";
+export const isForAgent = !isTTY && !process.env.CI;
 
 /** The project's own config files and plugins print what they like, Sass for example its deprecations. */
 export function silenceOthers(): void {
+  // To a terminal, Vite shows the progress of a slow build past this process.
+  process.stdout.isTTY = false;
   process.stdout.write = process.stderr.write = (_text: unknown, encoding?: unknown, done = encoding) => {
     if (typeof done === "function") done();
     return true;

@@ -12,6 +12,7 @@ import { buildOld } from "./old-build.js";
 import { assemble } from "./output.js";
 import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
+import { noteProgress } from "./progress.js";
 import { setupName } from "./project.js";
 import { shimPlugins, webpackStyleImports } from "./shims.js";
 import {
@@ -215,6 +216,7 @@ const jsonAsCode: Plugin = {
 
 /** A file that no plugin turned into code would be read as JavaScript, and import as nothing. */
 function refuseUnread(code: string, id: string): void {
+  noteProgress();
   if (/\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)$/.test(pathOf(id)) && !/\bexport[\s{*]|\bmodule\.exports\b/.test(code))
     throw new UserError(`No plugin of this build reads ${pathOf(id)}. Add one to vite.config, or use .json or .ts.`);
 }

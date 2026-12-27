@@ -1,11 +1,52 @@
 import path from "node:path";
 import type { Stage } from "./browser.js";
-import { CLEAR_SHARE, LONG_LIST, NOTABLE_SHARE } from "./limits.js";
-import { attributesOf, findImport, findTags } from "./locate.js";
-import { FRAMEWORK, type Profiled } from "./profile.js";
+import { CLEAR_SHARE, LARGE_DOM, LONG_LIST, NOTABLE_SHARE } from "./limits.js";
+import { attributesOf, findCode, findImport, findTags, lineIn } from "./locate.js";
+import { findOwnOption } from "./own-options.js";
+import { FRAMEWORK, placeOf, type Profiled } from "./profile.js";
 import type { Component } from "./renders.js";
 import type { Overview } from "./runtime/lists.js";
-import type { Candidate, Sample } from "./types.js";
+import { elementsOf, lineOf } from "./syntax.js";
+import type { Candidate, Location, Sample } from "./types.js";
+
+/** What the framework, the browser and packages spend on the longest list, when that is most of the page; what a function of the project takes for its items is a cause of its own. */
+function costOfList(stage: Stage, list: Overview, { shares, rendering }: Profiled, cost: Sample): number {
+  const { count, weight, size, codes, isClosed } = list;
+  if (count <= LONG_LIST || weight < size / 2) return 0;
+  const inItems = codes.reduce((sum, { name, code }) => {
+    const found = findCode(stage, code, name);
+    const isOwn = found?.at && !found.at.external;
+    return sum + (found && !isOwn ? (shares.get(placeOf(found.asset, found.line)) ?? 0) : 0);
+  }, 0);
+  // What is not displayed only has to be built.
+  const drawing = (isClosed ? 0 : cost.total - cost.script) + cost.script * rendering;
+  const ms = drawing * Math.min(weight / size, list.share) + cost.script * Math.min(inItems, 1 - rendering);
+  return ms < cost.total * NOTABLE_SHARE ? 0 : ms;
+}
+
+/** The causes together with the longest list, when that costs enough to explain what they do not. */
+export function withLongList(
+  stage: Stage,
+  causes: Candidate[],
+  list: Overview,
+  profiled: Profiled,
+  cost: Sample,
+  owners: (Component | undefined)[],
+): Candidate[] {
+  const ms = costOfList(stage, list, profiled, cost);
+  if (!ms) return causes;
+  const cause = describeLargeDom(stage, cost, list, owners);
+  const isAlone = !causes.some(({ id }) => id === "hot-function");
+  const title = isAlone ? cause.title : cause.title.replace(", not a function of yours", "");
+  return [...causes.filter(({ id }) => id !== "large-dom"), { ...cause, title, ms }];
+}
+
+/** How the project may write what a library calls `SelectItem` or `@lib/core/SelectItem`: `<Select.Item>` as well. */
+function writtenAs(name: string): string[] {
+  const own = name.replace(/^.*[./]/, "");
+  const parts = [...own.matchAll(/(?<=.)[A-Z]/g)].map(({ index }) => `${own.slice(0, index)}.${own.slice(index)}`);
+  return [...new Set([name, own, ...parts])];
+}
 
 export function describeLargeDom(
   { bundle }: Stage,
@@ -13,23 +54,50 @@ export function describeLargeDom(
   page: Overview,
   owners: (Component | undefined)[],
 ): Candidate {
-  const { nodes, tag, count } = page;
+  const { nodes, count, isClosed } = page;
   const [owner, measured] = owners;
   const isList = count > LONG_LIST;
+  // The code does not tell which of several is the long one.
+  const isWritten = ({ isItem }: { isItem: boolean }) => isItem;
+  const namesOf = (name: string) =>
+    writtenAs(name).flatMap((one) => findTags(bundle, one, owner?.at).filter(isWritten));
+  const found = isList ? namesOf(page.tag) : [];
+  const tag = (found.length ? page.tag : page.item).replace(/^.*\//, "");
   const items = `; ${owner?.name || "The component"} renders ${count.toLocaleString("en-US")} <${tag}>`;
-  const title = `${nodes.toLocaleString("en-US")} DOM nodes${isList ? items : ""}`;
-  const fix = isList
+  const isLarge = nodes > LARGE_DOM;
+  const title = isLarge
+    ? `${nodes.toLocaleString("en-US")} DOM nodes${isList ? items : ""}`
+    : `${count.toLocaleString("en-US")} <${tag}> at once take the time, not a function of yours`;
+  const advice = isList
     ? "Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those."
     : "Render only what is in view or open, and the rest when somebody gets there.";
   // Building them, painting, and one layout: that much is the price of the nodes themselves.
   const ms = cost.total - cost.script - cost.layout + cost.layout / Math.max(1, cost.layouts);
-  // The code does not tell which of several is the long one.
-  const found = isList ? findTags(bundle, tag, owner?.at).filter(({ isItem }) => isItem) : [];
   const props = page.props.split(",");
   const isLongOne = ({ text }: { text: string }) => attributesOf(text).every((name) => props.includes(name));
   const [item, another] = found.length > 1 ? found.filter(isLongOne) : found;
-  const at = [another ? undefined : item, owner, findUse(bundle, page), measured].find((part) => part?.at)?.at;
+  const outermost = isList && !isLarge ? { at: findOutermost(bundle, measured?.at) } : undefined;
+  const parts = [another ? undefined : item, owner, findUse(bundle, page), outermost, measured];
+  const at = parts.find((part) => part?.at)?.at;
+  const isHidden = isList && isClosed;
+  // No library virtualizes elements that the project writes itself.
+  const isOwn = found.length > 0 && /^[a-z]/.test(page.tag);
+  const option = isList && at && (isHidden || !isOwn) ? findOwnOption(bundle, at.file, page.around, isHidden) : "";
+  const fix = `${isHidden ? "They are not to be seen yet: render them only once somebody opens it." : advice}${option}`;
   return { id: "large-dom", ms, title, fix, at };
+}
+
+/** The first component in the markup of the measured one, for a list that a package makes of what it is given. */
+function findOutermost(bundle: Stage["bundle"], measured?: Location): Location | undefined {
+  const [file = ""] = bundle.files;
+  if (measured) {
+    const [first] = elementsOf(bundle, measured, (tag) => /^[A-Z]/.test(tag));
+    return first && { file: measured.file, line: lineOf(first) };
+  }
+  const code = bundle.sourceOf(file);
+  const start = code.search(/^<template/m);
+  const index = start < 0 ? -1 : code.slice(start).search(/<([A-Z]|[a-z]+-)/);
+  return index < 0 ? undefined : lineIn({ file, line: 1 }, code, start + index);
 }
 
 /** The innermost component that is much of the page and that the project writes; Vue's own ones only hold what others render. */
@@ -54,7 +122,7 @@ function findUse(bundle: Stage["bundle"], page: Overview, names = [findMainPart(
   return (use && find(findImport(own, use.at.file)?.names)) ?? use;
 }
 
-export function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cost: Sample): Candidate[] {
+export function findPackages({ bundle }: Stage, page: Overview, profiled: Profiled, cost: Sample, metric: string) {
   const isPackage = (name: string) => bundle.packages.has(name) && !path.isAbsolute(name) && !FRAMEWORK.test(name);
   // The function that calls it is the better place.
   const isKnown = (name: string) => profiled.functions.slice(0, 3).some(({ via }) => via === name);
@@ -70,7 +138,9 @@ export function findPackages({ bundle }: Stage, page: Overview, profiled: Profil
         ? `Call ${names?.join(", ") || name} less often, or with less to work on.`
         : count > 1
           ? `Render fewer than these ${count} <${use.name}> at once: only what is in view or open, and the rest when somebody gets there.`
-          : `Render <${use.name}> only once it is in view or open, or give it less to show at once.`;
+          : metric === "mount" || metric === "update"
+            ? `Render <${use.name}> only once it is in view or open, or give it less to show at once.`
+            : `Give <${use.name}> less to show at once, or prepare what stays the same before this step.`;
       return use || at ? [{ id: "hot-function", ms, title, fix, at: use?.at ?? at, subject: name }] : [];
     });
 }

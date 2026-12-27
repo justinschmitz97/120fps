@@ -25,6 +25,7 @@
     WebSocket never answered, rest 404
   - unanswered fetches, files, workers, iframes not loaded: named in note,
     also on `skip` and `error`; long parts of path with digits: `…`
+- language `en-US`, whatever the machine uses
 - offline by browser flag as well: no name resolves, no preconnect
 - WebRTC: no ICE servers, no remote candidates
 - media play without a click; camera and microphone: fake, never the real ones
@@ -35,6 +36,7 @@
   - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
+  - spinner without height, single pulsing block ≤ 60 px wide: not one
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing, by name if it is an async component
     - nothing around the fallback: `skip`
@@ -179,5 +181,10 @@ In this order, until one works:
   - located with debugger
   - in one scene of several: scene left out, with note
   - names made-up props as possible cause
+- 120 s without progress: run ends, component `error` of kind `hang` with name
+  of step, those after it `skip`
+  - progress: new step, file built, answer of a page
+  - not counted: computer asleep or busy with one calculation; start and
+    download of the browser, which have limits of their own
 - Vue component nobody registered (tag browser does not know): note names it;
   nothing else rendered: `error`

@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import { looksChanged, withStatus } from "../src/compare.js";
+import { limitOf } from "../src/limits.js";
 import { bytesOf } from "../src/memory.js";
-import { closeCalls } from "../src/report.js";
+import { shareOfFramework } from "../src/profile.js";
+import { closeCalls, metricText } from "../src/report.js";
 import type { Finding } from "../src/types.js";
 import { mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
@@ -87,6 +89,12 @@ it.each([
   ["another kind of leak in the same file", "new", leak(now), leak(once)],
   ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
   ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
+  [
+    "a package of some megabytes",
+    "remaining",
+    { ...heavy("moment"), title: "Pulls in 2.40 MB of moment (unminified)" },
+    heavy("moment"),
+  ],
   ["a leak in a file that has moved", "remaining", leak(now, "new/size.ts"), leak(now, "size.ts")],
   ["the same leak in another file", "new", leak(now, "Row.tsx"), leak(now, "size.ts")],
 ])("calls a cause next to that of the old version: %s is %s", (_, status, after, before) => {
@@ -122,4 +130,48 @@ it.each([
   ],
 ])("reads the memory of one process from %s", (_, rows) => {
   expect(bytesOf(123, rows)).toBe(1368 * 1024);
+});
+
+it.each([
+  [16.2, "16.2 ms barely over budget (16 ms)"],
+  [16.02, "16.1 ms barely over budget (16 ms)"],
+  [16.7, "17 ms barely over budget (16 ms)"],
+  [15.8, "16 ms"],
+])("prints %s ms so that it fits what is said about a budget of 16 ms", (total, text) => {
+  const metric = { name: "mount", kind: "mount" as const, total, layout: 0, spread: 0, budget: 16, fails: false };
+  expect(metricText(metric)).toBe(`mount ${text}`);
+});
+
+it.each([
+  ["a twentieth of one that fails", 100, true, 5],
+  ["1 ms in one that fails", 10, true, 1],
+  ["half of one that fails with next to nothing", 1.2, true, 0.6],
+  ["in one that passes, as much as the fastest round would still show", 30, false, 7.5],
+])("wants a cause to cost %s", (_, total, fails, limit) => {
+  const [cost] = samples(total);
+  expect(limitOf({ cost: cost!, fails, relevantMs: 1, fastest: (total * 2) / 3 })).toBeCloseTo(limit);
+});
+
+it.each([
+  [
+    "without the round that was held up",
+    [
+      [500, 11000],
+      [560, 13000],
+      [4000, 14000],
+    ],
+    1060 / 24000,
+  ],
+  ["of the only round", [[500, 1000]], 0.5],
+  [
+    "when nothing at all was seen",
+    [
+      [0, 0],
+      [0, 0],
+    ],
+    1,
+  ],
+])("takes the share of the framework %s", (_, rounds, share) => {
+  const seen = rounds.map(([rendering = 0, total = 0]) => ({ rendering, total }));
+  expect(shareOfFramework(seen)).toBeCloseTo(share, 5);
 });

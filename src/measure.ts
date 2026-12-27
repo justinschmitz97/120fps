@@ -3,6 +3,7 @@ import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
+import { noteFewer } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { posix } from "./files.js";
 import { Interactions } from "./interactions.js";
@@ -10,8 +11,10 @@ import { MAX_NODES, ROUGH } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { checkInstalled } from "./packages.js";
 import { findProject, findSetup, findSidecar } from "./project.js";
+import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { outerProviders } from "./providers.js";
+import { withNewName } from "./renamed.js";
 import { closeCalls, describeError, emptyReport } from "./report.js";
 import {
   NothingToMeasure,
@@ -42,6 +45,9 @@ export async function measure(target: string, options: MeasureOptions): Promise<
   return report.error?.message === CRASHED ? attempt(target, options) : report;
 }
 
+/** The component at which the run came to a standstill; whatever comes after it would wait as well. */
+let stoppedAt = "";
+
 async function attempt(target: string, options: MeasureOptions): Promise<Report> {
   const file = path.resolve(target);
   const cwd = process.cwd();
@@ -49,9 +55,11 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
   const buildNotes: string[] = [];
   try {
     if (!existsSync(file)) throw new UserError(`${target} does not exist.`);
-    await run(file, options, report, buildNotes);
+    if (stoppedAt) throw new NothingToMeasure(`Not measured, since the run stopped at ${stoppedAt}.`);
+    await endAtStandstill(() => run(file, options, report, buildNotes));
   } catch (error) {
     // One component that breaks the tool must not cost the results of the others.
+    if (error instanceof Standstill) stoppedAt = report.file;
     if (error instanceof NothingToMeasure) report.verdict = "skip";
     else report.notes = [...new Set([...report.notes, ...buildNotes])];
     report.error = error instanceof HangError ? { kind: "hang", message: error.message } : describeError(error);
@@ -81,7 +89,11 @@ async function release(starting: Promise<Device>, report: Report): Promise<void>
 }
 
 async function run(file: string, options: MeasureOptions, report: Report, buildNotes: string[]): Promise<void> {
-  const { device, budgets, exportName, progress = () => {} } = options;
+  const { device, budgets, exportName } = options;
+  const progress = (step: string) => {
+    noteProgress(step);
+    options.progress?.(step);
+  };
   const project = findProject(file);
   checkInstalled(project);
   // Tailwind 3, browserslist and friends look for their config in the working directory.
@@ -97,9 +109,17 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     // Built next to the new version, the old one must not mix its notes in.
     const notes = input.overlay ? [] : buildNotes;
     notes.length = 0;
-    return Stage.open(device, bundle({ ...input, providers: [...outerProviders(input), ...input.providers] }, notes));
+    noteProgress("building");
+    const built = bundle({ ...input, providers: [...outerProviders(input), ...input.providers] }, notes);
+    // From here on no plugin of the project is what everything waits for.
+    void Promise.resolve(built).then(
+      () => noteProgress("opening the page"),
+      () => {},
+    );
+    return Stage.open(device, built);
   };
-  const loader = new Loader(open, made, report, options.before);
+  const renamed = options.before && withNewName(options.before, file, made.exportName);
+  const loader = new Loader(open, made, report, renamed ?? options.before);
   const [setup, libraries] = [findSetup(file, project), librariesOf(made.source)];
   const input = { file, project, exportName: made.exportName, setup, sidecar, stories, libraries, providers: [] };
   const mounted = await loader
@@ -112,8 +132,10 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     report.verdict = "fail";
     return;
   }
-  const before = options.before && (await loader.loadBefore(mounted));
+  const before = options.before && (await loadOld(loader, mounted, options.before, renamed, report));
   const versions = new Versions(mounted.stage, before?.stage, budgets, report, options.before);
+
+  if (before) noteFewer(report, "mount", mounted.nodes, before.nodes);
 
   progress("measuring");
   const measured = await sampleRenders(versions);
@@ -153,6 +175,20 @@ function synthesize(
     if (error instanceof UserError) return made;
     throw error;
   }
+}
+
+async function loadOld(
+  loader: Loader,
+  mounted: Mounted,
+  changes: Overlay,
+  renamed: Overlay | undefined,
+  { notes }: Report,
+) {
+  const old = renamed && (await loader.loadBefore(mounted, renamed));
+  if (old) return old;
+  // It was another one after all, and what it said about that is of no use.
+  if (renamed) notes.pop();
+  return loader.loadBefore(mounted, changes);
 }
 
 /** An unchanged component that never worked here says nothing about the change. */

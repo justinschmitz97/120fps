@@ -296,6 +296,44 @@ console.log(["first", "second", "third"].filter((name) => kept.get(name)?.length
     expect(kept.trim()).toBe("second,third");
   });
 
+  it("finds a component under its old name, and says when much of the content is gone", async () => {
+    // Git tells by what stayed the same that a file was moved.
+    const same = Array.from({ length: 20 }, (_, i) => `export const width${i} = ${i};\n`).join("");
+    const list = (count: number, wait = 0) =>
+      `() {\n  for (const end = performance.now() + ${wait}; performance.now() < end; );\n  return <ul>{Array.from({ length: ${count} }, (_, i) => <li key={i}>{i}</li>)}</ul>;\n}\n`;
+    const menu = (count: number) => `import { useState } from "react";
+export default function Menu() {
+  const [isOpen, open] = useState(false);
+  return <div><button onClick={() => open(true)}>Open</button>{isOpen && Array.from({ length: ${count} }, (_, i) => <p key={i}>{i}</p>)}</div>;
+}
+`;
+    const root = commitAll(
+      tempDir({
+        ...react(),
+        "Card.tsx": `export const CARD_WIDTH = 4;\nfunction Card() {\n  return <p>{CARD_WIDTH}</p>;\n}\nexport { Card };\n`,
+        "Old.tsx": `${same}export function Old${list(40)}`,
+        "Menu.tsx": menu(40),
+      }),
+    );
+    git(root, "mv", "Old.tsx", "Fresh.tsx");
+    write(root, { "Fresh.tsx": `${same}export function Fresh${list(25, 20)}`, "Menu.tsx": menu(8) });
+    write(root, { "Card.tsx": "export function Card() {\n  return <p>{4}</p>;\n}\n" });
+    const { reports, output } = await measure(root, "Fresh.tsx", "Menu.tsx", "Card.tsx", "--vs", "HEAD");
+    expect(
+      reports.map(({ verdict, metrics: [mount], notes }) => [verdict, mount!.change, ...notes]),
+      output,
+    ).toEqual([
+      ["fail", "slower", "After mount, 26 DOM nodes in place of 41. If that was not the aim, something is missing."],
+      [
+        "pass",
+        "same",
+        'After click "Open", 10 DOM nodes in place of 42. If that was not the aim, something is missing.',
+      ],
+      // It had this name all along, next to a constant.
+      ["pass", "same"],
+    ]);
+  });
+
   it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {
     const slow =
       "export default function Slow() {\n  const end = performance.now() + 40;\n  while (performance.now() < end);\n  return <p>slow</p>;\n}\n";

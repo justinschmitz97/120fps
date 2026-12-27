@@ -9,6 +9,7 @@ import { GROWS, watchMemory } from "./memory.js";
 import { Network, ORIGIN } from "./network.js";
 import type { Action } from "./runtime/page.js";
 import type { Size } from "./runtime/state.js";
+import { noteProgress } from "./progress.js";
 import { median } from "./samples.js";
 import { UserError, type Bundle, type Location, type Sample } from "./types.js";
 
@@ -149,7 +150,10 @@ export class HangError extends Error {}
 export async function withLimit<Result>(work: Promise<Result>, what: string, limit = HANG_MS): Promise<Result> {
   const { promise: expired, reject } = Promise.withResolvers<never>();
   const timer = setTimeout(() => reject(new HangError(`${what} did not finish within ${limit / 1000} s`)), limit);
-  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+  return Promise.race([work, expired]).finally(() => {
+    clearTimeout(timer);
+    noteProgress();
+  });
 }
 
 export const CRASHED = "The page crashed twice. Most likely the component needs more memory than a browser gives it.";
@@ -188,7 +192,7 @@ export class Stage {
     const newPage = async () => {
       const device = await starting;
       const permissions = ["clipboard-read", "clipboard-write"];
-      const context = await device.newContext({ viewport: { width: 1280, height: 800 }, permissions });
+      const context = await device.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US", permissions });
       const page = await context.newPage();
       const cdp = await context.newCDPSession(page);
       // For the whole context, so that a new tab stays offline as well; it may be gone before `close`.

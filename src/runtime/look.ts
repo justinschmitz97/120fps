@@ -9,11 +9,19 @@ export function domNodes(): number {
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
 export function lacks(): string | undefined {
   const text = document.body.innerText.trim();
-  const has = (css: string) =>
-    [...document.querySelectorAll(css)].some((it) => it.checkVisibility({ checkOpacity: true }));
+  // Vuetify keeps one in every field that has no height until something loads.
+  const has = (css: string, minWidth = 0) =>
+    [...document.querySelectorAll(css)].some((it) => {
+      const { width, height } = it.getBoundingClientRect();
+      return it.checkVisibility({ checkOpacity: true }) && height > 0 && width > minWidth;
+    });
   const signs = `[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])`;
-  const isPulsing = !text && has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]');
-  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(signs) || isPulsing)) return "a loading state";
+  // A single small one is the light next to something that is live.
+  const isPulsing =
+    has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
+    has('[class*="animate-pulse"]', 60);
+  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(signs) || (!text && isPulsing)))
+    return "a loading state";
   if (!text && ![...document.querySelectorAll("body *")].some(isPainted)) return "nothing";
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;

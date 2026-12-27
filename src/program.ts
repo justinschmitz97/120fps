@@ -2,7 +2,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { posix } from "./files.js";
 import { parseTsconfig } from "./project.js";
-import { UserError, type Overlay, type Project } from "./types.js";
+import { UserError, type OtherFiles, type Project } from "./types.js";
 import { virtualScript } from "./vue-sfc.js";
 
 /** Megabytes of declarations to parse that decide no prop, apart from a few names. */
@@ -50,7 +50,7 @@ export function createHost(options: ts.CompilerOptions, project: Project): ts.Co
 }
 
 /** Reads only what can decide the props of `entry`, which stands for the script of `vueFile` if there is one. */
-export function createProgram(entry: string, project: Project, overlay?: Overlay, vueFile?: string): ts.Program {
+export function createProgram(entry: string, project: Project, overlay?: OtherFiles, vueFile?: string): ts.Program {
   const options = compilerOptions(vueFile ?? entry, project);
   const host = createHost(options, project);
   const { readFile, fileExists } = host;

@@ -94,8 +94,7 @@ export class Loader {
     return opening;
   }
 
-  private oldFiles({ file, stories, sidecar }: BundleInput): Overlay | undefined {
-    const { changes } = this;
+  private oldFiles({ file, stories, sidecar }: BundleInput, changes = this.changes): Overlay | undefined {
     if (!changes || changes.get(file) === null) return;
     return { ...changes, get: (name) => (name === stories || name === sidecar ? undefined : changes.get(name)) };
   }
@@ -180,12 +179,12 @@ export class Loader {
   }
 
   /** The old version gets the same scenes; only when they do not suit it, props made up from its own types. */
-  async loadBefore({ input, nodes }: Mounted): Promise<Mounted | undefined> {
-    const overlay = this.oldFiles(input);
+  async loadBefore({ input, nodes }: Mounted, changes: Overlay): Promise<Mounted | undefined> {
+    const overlay = this.oldFiles(input, changes);
     if (!overlay) return void this.report.notes.push("New component: nothing to compare with.");
     try {
       // The last attempt may have failed, and then the one before it counts.
-      const [last, isFit] = [this.old?.opening, this.old?.input === input];
+      const [last, isFit] = [this.old?.opening, this.old?.input === input && changes === this.changes];
       if (!isFit) await last?.then((stage) => stage.close()).catch(() => {});
       let old = await this.mountOld({ ...input, overlay }, this.made, isFit ? last : undefined);
       const isPoor = old.problem || old.nodes < nodes / 2;

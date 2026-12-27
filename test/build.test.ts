@@ -746,6 +746,16 @@ import css from "data-text:./card.css";`,
           "error",
           expect.stringContaining('"built" at builtCode/utils/src/money.ts:3 → '),
         ],
+        builtInline: [
+          {
+            ...react(),
+            "utils/dist/index.js": `export const total = () => { throw new Error('built') };\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${btoa(JSON.stringify(mapping))}\n`,
+            "utils/src/money.ts": "",
+            "src/Card.jsx": `import { total } from "../utils/dist/index.js"; export default () => <p>{total()}</p>;`,
+          },
+          "error",
+          expect.stringContaining('"built" at builtInline/utils/src/money.ts:3 → '),
+        ],
         lostMap: [
           {
             ...react(),

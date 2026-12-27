@@ -1,7 +1,7 @@
 import { adviseOn, STYLE_ADVICE } from "./advice.js";
 import type { Stage } from "./browser.js";
-import { describeLargeDom, findPackages } from "./heavy-parts.js";
-import { CAUSE, LARGE_DOM, NOTABLE_SHARE, STYLES_SHARE, THRASHING, UNEXPLAINED } from "./limits.js";
+import { describeLargeDom, findPackages, withLongList } from "./heavy-parts.js";
+import { LARGE_DOM, limitOf, NOTABLE_SHARE, STYLES_SHARE, THRASHING, UNEXPLAINED, type Costly } from "./limits.js";
 import { findCode, functionAt, lineIn } from "./locate.js";
 import { placeOf, profile, type HotFunction, type Profiled } from "./profile.js";
 import { findRenderProblems, findRowProblems, IN_PLACE, READS_LAYOUT, type Component } from "./renders.js";
@@ -14,14 +14,7 @@ export interface Work {
   work(stage: Stage): Promise<unknown>;
 }
 
-interface Subject extends Work {
-  cost: Sample;
-  fails: boolean;
-  relevantMs: number;
-}
-
-export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
-  Math.max(fails ? CAUSE.failing : CAUSE.passing, relevantMs, cost.total * CAUSE.share);
+type Subject = Work & Costly;
 
 export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const { name, cost: measured, fails, prepare, work } = subject;
@@ -36,7 +29,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   await stage.run(() => window.__fps.startRecording());
   await work(stage);
   const recorded = await stage.run((scene) => window.__fps.stopRecording(scene), stage.scene);
-  const { commits, self, page } = recorded;
+  const { commits, self, page, list } = recorded;
   const components = recorded.types.map((type) => describeComponent(stage, type, profiled));
   const reactMs = measured.script * profiled.rendering;
   const rebuilt = name === "mount" ? 0 : recorded.rebuilt;
@@ -55,7 +48,7 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     const drawing = { ...cost, total: cost.total + building };
     candidates.push(describeLargeDom(stage, drawing, page, [components[page.type], components[self]]));
   }
-  const causes = candidates.filter(({ ms }) => ms >= needed);
+  let causes = candidates.filter(({ ms }) => ms >= needed);
   const unexplained = (found = causes) => found.reduce((left, { ms }) => left - ms, cost.total);
   const isUnexplained = (found = causes) => fails && unexplained(found) > cost.total * UNEXPLAINED;
   // What the props do not change also runs without a render: frames, timers. And a memo() that holds has none.
@@ -65,7 +58,9 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     const share = shown.reduce((sum, type) => sum + (components[type]?.scriptShare ?? 0), 0);
     causes.push(...findSameProps(components[self], reactMs + share * script, cost));
   }
-  if (isUnexplained()) causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }));
+  if (isUnexplained() && list)
+    causes = withLongList(stage, causes, list, profiled, cost, [components[list.type], components[self]]);
+  if (isUnexplained()) causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }, name));
   const split = `${causes.length ? "All of" : "No single cause for"} ${name}: ${breakDown(cost)}`;
   return {
     causes: causes.map((candidate) => ({ ...candidate, metric: name })),

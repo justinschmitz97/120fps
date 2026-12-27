@@ -75,6 +75,11 @@ describe.concurrent("the advice for what is slow", { timeout: 600_000 }, () => {
           `${DATA}const many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nfunction toRows() {\n  const format = new Intl.NumberFormat();\n  const text = format.format(1);\n  const least = text + many.length;\n  return least + many.toSorted()[0];\n}\n${show()}`,
           [[HOT, "many.toSorted", /→ Sort many once: in a useMemo/]],
         ],
+        After: [
+          `const text = "row 1,".repeat(200_000);\nexport default function Card() {\n  const format = new Intl.NumberFormat("en");\n  const size = text.replaceAll("1", "2").split(",").join(";").length;\n  return <p>{format.format(size)}</p>;\n}\n`,
+          [[HOT, "const size", /→ Move the slow part of Card/]],
+          [[HOT, "new Intl"]],
+        ],
         Kept: [
           `import { useMemo } from "react";\nconst many = Array.from({ length: 30_000 }, (_, i) => String((i * 7919) % 30_001));\nexport default function Card() {\n  const sorted = useMemo(() => [...many].sort(), [many]);\n  return <p>{sorted[0]}</p>;\n}\n`,
           [[HOT, "[...many].sort", /→ Sort many once: outside of the component, where the data is loaded\.$/]],
@@ -157,7 +162,12 @@ export default function Card() {
   const HEAVY = `const end = performance.now() + 60;\nwhile (performance.now() < end);\nconst text = ["${"x".repeat(400_000)}"];\nexport const z = { object: () => text.length }; export const Table = () => text.length; export default z; export const object = () => text.length;`;
   it("names what of a large package an import could leave out", () =>
     expectCauses(
-      { ...react({ big: "*" }), ...installed("big", HEAVY) },
+      {
+        ...react({ big: "*" }),
+        ...installed("big", HEAVY, { type: "module", exports: { ".": "./index.js", "./*": "./*.js" } }),
+        "node_modules/big/col.js": "export const Column = () => 1;\n",
+        "node_modules/big/sheet.js": 'export { Table } from "./index.js";\n',
+      },
       {
         Handler: [
           `import * as z from "big";\nexport default () => <button onClick={async () => {\n  document.title = z.object();\n}}>Save</button>;\n`,
@@ -166,6 +176,10 @@ export default function Card() {
         Loading: [
           `import {\n  Table,\n} from "big";\nexport const width = Table();\nexport default () => <p>{width}</p>;\n`,
           [["heavy-import", 'from "big"', /→ This needs Table to show up, so move the part with it/]],
+        ],
+        Files: [
+          `import { Column } from "big/col";\nimport { Table } from "big/sheet";\nexport default () => <p>{Table() + Column()}</p>;\n`,
+          [["heavy-import", 'from "big/col"', /→ This needs Column, Table to show up/]],
         ],
         Whole: [
           `import type { Row } from "big";\nimport * as z from "big";\nconst pick = (all) => Object.keys(all);\nexport const all = pick(z);\nexport default () => <p>{all}</p>;\n`,

@@ -1,6 +1,6 @@
-import { CERTAIN, JUMP, MIN_CHANGE, SAME_COST, SUSPICIOUS } from "./limits.js";
+import { CERTAIN, FAR_FEWER, JUMP, MIN_CHANGE, SAME_COST, SUSPICIOUS } from "./limits.js";
 import { median } from "./samples.js";
-import type { Finding, Metric, Overlay, Sample } from "./types.js";
+import type { Finding, Metric, Overlay, Report, Sample } from "./types.js";
 
 /** A change counts when it is large enough to matter and the samples of the two sides hardly mix. */
 export function compareSamples(
@@ -14,6 +14,15 @@ export function compareSamples(
   const isRelevant = Math.abs(difference) >= Math.max(MIN_CHANGE.ms, median(then) * MIN_CHANGE.share);
   const isReal = Math.abs(separation(now, then)) > threshold || jumped(now, then);
   return { before: median(then), change: isRelevant && isReal ? (difference > 0 ? "slower" : "faster") : "same" };
+}
+
+/** Names the first step after which much is gone from the page, which makes it faster as well. */
+export function noteFewer({ notes }: Report, step: string, now: number, then: number): void {
+  const ending = " If that was not the aim, something is missing.";
+  if (now >= then * FAR_FEWER.times || then - now < FAR_FEWER.nodes || notes.some((note) => note.endsWith(ending)))
+    return;
+  const [some, all] = [now, then].map((count) => count.toLocaleString("en-US"));
+  notes.push(`After ${step}, ${some} DOM nodes in place of ${all}.${ending}`);
 }
 
 /** Worth a closer look, which is cheaper than many rounds for everything. */
@@ -45,7 +54,7 @@ export const isSamePlace = ({ at }: Pick<Finding, "at">, { at: old }: Pick<Findi
 
 /** The function, component, package or listener that a title is about; the numbers in it differ from run to run. */
 const subjectOf = ({ title }: Finding) =>
-  /^(?:\d+× |Cost .*, mostly in |Pulls in \d+ kB of |Every mount leaves a )?(?!Cost grows )((?:(?:An?|The) )?\S+)/.exec(
+  /^(?:\d+× |Cost .*, mostly in |Pulls in [\d.]+ [kM]B of |Every mount leaves a )?(?!Cost grows )((?:(?:An?|The) )?\S+)/.exec(
     title,
   )?.[1];
 

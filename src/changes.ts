@@ -13,7 +13,7 @@ interface Changes {
   overlay: Overlay;
   components: string[];
   /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed scripts and sheets without one, `framing` those of them that only the app's entry or a layout uses. */
-  affected(): Record<"users" | "unused" | "framing", string[]>;
+  affected(): Record<"users" | "unused" | "framing" | "shared", string[]>;
   /** Changed components that git does not ignore, in a folder for build output. */
   leftOut: string[];
   /** Changed files that both sides would take as they are now: packages, variables, config. */
@@ -159,5 +159,9 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
   const canBeUnused = (file: string) => !isComponent(file, top) && (STYLES.test(file) || /\.[cm]?[jt]s$/.test(file));
   const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => users.has(one)));
   const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
-  return { users: [...users].filter((file) => !files.includes(file)), unused, framing };
+  // Loaded by the entry, a layout or a config, so any component may look and cost different.
+  const shared = files.filter(
+    (file) => STYLES.test(file) && !unused.includes(file) && showing(file).length > importersOf(file).length,
+  );
+  return { users: [...users].filter((file) => !files.includes(file)), unused, framing, shared };
 }

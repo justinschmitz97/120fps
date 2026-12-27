@@ -109,7 +109,8 @@
   JSON
 - one named component that was measured: note names `--vs HEAD`
   - `pass` with made-up props: also `--init`
-- ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits
+- ms: one decimal below 10, or if it is over budget but would look equal to
+  it; else whole; from 1 s: seconds, 3 digits
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
   - else: one line per component; its step every 4.5 s until the next, every

@@ -126,18 +126,22 @@ export interface Import {
 }
 
 /** Contents at another git ref: undefined when unchanged since, null when the file did not exist. */
-export interface Overlay {
+export interface OtherFiles {
+  get(file: string): string | null | undefined;
+  /** Where a moved file was, since that is what its old imports start from. */
+  origin(file: string): string;
+  /** Where most of it is new. */
+  editedLine(file: string): number;
+}
+
+/** The files of the old version. */
+export interface Overlay extends OtherFiles {
   /** The commit. */
   base: string;
   /** The files that are different by now, also new ones. */
   changed: string[];
   /** The old code among them, for tools that search a whole project. */
   scripts(): { content: string; extension: string }[];
-  get(file: string): string | null | undefined;
-  /** Where a moved file was, since that is what its old imports start from. */
-  origin(file: string): string;
-  /** Where most of it is new. */
-  editedLine(file: string): number;
 }
 
 export interface BundleInput {

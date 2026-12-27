@@ -71,7 +71,8 @@
 - `.jsx` + `.tsx` in Vue projects, never React's runtime
   - project's `@vitejs/plugin-vue-jsx`; missing: error with install command
 - `process.exit()` in `next.config` or `vite.config`: counts as failed to load
-- built `.js` of the repository with source map: findings name the source
+- built `.js` of the repository with source map, inline too: findings name the
+  source
   - map is no valid JSON: ignored
 - Tailwind 4: compiled by 120fps, also in place of `@tailwindcss/vite`
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules

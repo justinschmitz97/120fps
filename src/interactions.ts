@@ -1,5 +1,5 @@
 import { HangError, type Stage } from "./browser.js";
-import { looksChanged } from "./compare.js";
+import { looksChanged, noteFewer } from "./compare.js";
 import { discover, fileOld, perform, prepare, type Interaction } from "./interact.js";
 import { DEFAULT_BUDGETS, relevantMs } from "./limits.js";
 import { locateCode } from "./locate.js";
@@ -15,6 +15,8 @@ const LIMIT_MS = 60_000;
 const NEVER_THE_SAME = "its text, its place or whether it is disabled changes with each page load";
 
 interface Trial {
+  /** On the page after the first round. */
+  nodes?: number;
   result: Measured;
   interaction: Interaction;
   revealed: Interaction[];
@@ -204,6 +206,7 @@ export class Interactions {
     if (isEnough && cost.total < relevantMs(versions.budgetOf("interaction")))
       [trial.rounds, result.after] = [round, [cost]];
     if (round) return;
+    if (versions.before) await this.countAfter(stage, trial);
     // Cold it takes longest, so this one is enough to leave it out.
     if (trial.isPointless && !versions.before && cost.total < this.limit) trial.rounds = 1;
     if (isCurrent && kind === "type") await this.tryMoreText(result, interaction);
@@ -221,6 +224,12 @@ export class Interactions {
     const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(stage, code));
     Object.assign(trial, { left, isPointless: !!left || (isUnchanged && !isHandled) });
     return cost;
+  }
+
+  private async countAfter(stage: Stage, trial: Trial): Promise<void> {
+    const nodes = await countNodes(stage);
+    if (stage === this.versions.current) trial.nodes = nodes;
+    else if (trial.nodes !== undefined) noteFewer(this.versions.report, trial.result.name, trial.nodes, nodes);
   }
 
   /** Work that shows nothing, or leads to another page, still counts when it is much or new. */
