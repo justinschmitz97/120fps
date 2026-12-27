@@ -193,14 +193,14 @@ export default (phase, { defaultConfig }) => ({
           "package.json": manifest({ react: "*" }, { type: "module" }),
           // Node before 22.15 has no way to leave it out.
           ...installed(
-            "vite-plugin-sentry",
+            "vite-plugin-vue-devtools",
             `import * as module from "node:module"; if (module.registerHooks) throw new Error("loaded for nothing");
 export default () => []; export const upload = () => [];`,
           ),
           ...installed("electron-kit", "export const defineConfig = (given) => given;"),
-          "vite.config.js": `import sentry, { upload as send } from "vite-plugin-sentry";
+          "vite.config.js": `import devtools, { upload } from "vite-plugin-vue-devtools";
 import { defineConfig } from "electron-kit";
-export default defineConfig({ plugins: [sentry(), send()], define: { SEEN: '"config"' } });`,
+export default defineConfig({ plugins: [devtools(), upload()], define: { SEEN: '"config"' } });`,
           "src/Card.jsx": card("SEEN", "config"),
         },
         "pass",
@@ -208,10 +208,28 @@ export default defineConfig({ plugins: [sentry(), send()], define: { SEEN: '"con
       foreignSettings: [
         {
           "package.json": manifest({ react: "*" }, { type: "module" }),
-          ...installed("vite-plugin-pwa", "export const pwa = () => ({ options: { scope: '\"/app\"' } });"),
-          "vite.config.js": `import { pwa } from "vite-plugin-pwa";
-export default { define: { SCOPE: pwa().options.scope } };`,
-          "src/Card.jsx": card("SCOPE", "/app"),
+          ...installed(
+            "@tanstack/router-plugin",
+            `export default () => [];
+export const scope = Object.assign(() => '"/app"', { base: '"/base"' }); export const aliases = () => [{ find: "~lib", replacement: "/src/lib.js" }];`,
+          ),
+          "vite.config.js": `import router, { aliases, scope } from "@tanstack/router-plugin";
+export default { plugins: [router()], resolve: { alias: aliases().map(({ find, replacement }) => ({ find, replacement: import.meta.dirname + replacement })) }, define: { SCOPE: scope(), BASE: scope.base } };`,
+          "src/lib.js": `export const lib = "aliased";`,
+          "src/Card.jsx": card("[SCOPE, BASE, lib]", ["/app", "/base", "aliased"], `import { lib } from "~lib";`),
+        },
+        "pass",
+      ],
+      neededFromForeign: [
+        {
+          "package.json": manifest({ react: "*" }, { type: "module" }),
+          ...installed(
+            "vite-plugin-legacy-macros",
+            `export default () => ({ name: "macros", transform: (code) => code.replaceAll("ROWS()", "3") });`,
+          ),
+          "vite.config.js": `import macros from "vite-plugin-legacy-macros";
+export default { plugins: [macros()] };`,
+          "src/Card.jsx": card("ROWS()", 3),
         },
         "pass",
       ],

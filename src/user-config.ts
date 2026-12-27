@@ -2,13 +2,15 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import * as module from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts = require("typescript");
 import type { Plugin, Rollup, UserConfig } from "vite";
 import { captured, contentOf } from "./files.js";
 import { withoutExit } from "./guard.js";
 import { hashOf, Kept } from "./kept.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
-import { importFile, importPackage, installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
+import { importFile, importPackage, installing, packageDirectory, readPackage } from "./packages.js";
+import { nodesIn, parseText } from "./syntax.js";
 import { UserError, type BundleInput, type Project, type Vite } from "./types.js";
 import { compilerSfc } from "./vue-sfc.js";
 
@@ -23,7 +25,7 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
   const env = { command: "build", mode: "production" } as const;
   const { viteConfig, root: directory } = project;
   const load = () => withoutExit(() => vite.loadConfigFromFile(env, viteConfig, directory, "silent"));
-  const loaded = await withoutForeign(load);
+  const loaded = await withoutSlow(load);
   const { root, plugins = [], server: _server, ...config } = loaded?.config ?? {};
   const flat = (await Promise.all(plugins.flat(Infinity as 1))).flat(Infinity as 1) as (Plugin | false | null)[];
   for (const plugin of flat) {
@@ -40,30 +42,39 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
   };
 }
 
-/** They can take seconds to load, only to be left out. */
-function withoutForeign<Result>(load: () => Promise<Result>): Promise<Result> {
-  let isUsed = false;
+/** All that these bring along is left out, and each takes a third of a second or more to load. */
+const SLOW_PLUGINS =
+  /^(@tanstack\/(router-plugin|react-start)|@react-router\/dev|react-router-devtools|@sentry\/react-router|vite-plugin-vue-devtools)(\/|$)/;
+
+function withoutSlow<Result>(load: () => Promise<Result>): Promise<Result> {
   // Node has it since 22.15.
   const hooks = module.registerHooks?.({
     resolve(id, context, next) {
       const { parentURL = "" } = context;
-      const name = packageNameOf(id.replace(/.*\/node_modules\//, ""));
-      const isForeign = FOREIGN_PLUGINS.test(name) || name.startsWith("@vitest/");
-      if (!isForeign || !parentURL.includes(".timestamp-")) return next(id, context);
-      const lines = readFileSync(fileURLToPath(parentURL), "utf8").split("\n");
-      const line = lines.find((line) => line.startsWith("import ") && line.includes(`"${id}"`));
-      const imported = line?.split(" from ")[0];
-      // What makes the whole config is no plugin.
-      if (!imported || /config/i.test(imported)) return next(id, context);
-      isUsed = true;
-      const names = captured(imported, /[{,] *(\w+)/g).filter((one) => one !== "default");
-      const code = `const none = () => []; export { ${["default", ...names].map((one) => `none as ${one}`)} };`;
+      const isSlow = SLOW_PLUGINS.test(id.replace(/.*\/node_modules\//, "")) && parentURL.includes(".timestamp-");
+      const code = isSlow && standIn(readFileSync(fileURLToPath(parentURL), "utf8"), id);
+      if (!code) return next(id, context);
       return { url: `data:text/javascript,${encodeURIComponent(code)}`, format: "module", shortCircuit: true };
     },
   });
-  return load()
-    .finally(() => hooks?.deregister())
-    .catch((error) => (isUsed ? load() : Promise.reject(error)));
+  return load().finally(() => hooks?.deregister());
+}
+
+/** Only for a config that does nothing with them but call them in its list of plugins. */
+function standIn(config: string, id: string): string | undefined {
+  const names = config.split("\n").flatMap((line) => {
+    const [imported = "", from] = line.split(" from ");
+    return line.startsWith("import ") && from?.includes(`"${id}"`) ? captured(imported, /(?<=[ ,{])([\w$]+)/g) : [];
+  });
+  const isFine = (use: ts.Node) => {
+    const call = use.parent;
+    if (ts.findAncestor(use, ts.isImportDeclaration)) return true;
+    return ts.isCallExpression(call) && call.expression === use && /^plugins: *\[/.test(call.parent.parent.getText());
+  };
+  const uses = nodesIn(parseText("config.js", config), ts.isIdentifier).filter(({ text }) => names.includes(text));
+  if (!names.length || names.includes("as") || !uses.every(isFine)) return;
+  const given = names.filter((name) => name !== "default").map((name) => `none as ${name}`);
+  return `const none = () => []; export { ${["none as default", ...given]} };`;
 }
 
 async function withoutVite(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
