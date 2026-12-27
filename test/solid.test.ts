@@ -181,8 +181,17 @@ export default function Users(props: { team: string }) {
   return <${boundary} fallback={<p>Loading…</p>}><ul><For each={users()}>{(user) => <li>{user.email.toLowerCase()}</li>}</For></ul></${boundary}>;
 }
 `,
+      // Neither its types nor its name say that this is a list, and a store marks what it holds.
+      "People.tsx": `import { createStore } from "${version === 1 ? "solid-js/store" : "solid-js"}";
+import { For, ${onMount}, Show } from "solid-js";
+export default function People() {
+  const [state, setState] = createStore<{ people: any }>({ people: undefined });
+  ${onMount}(() => void fetch("/api/people").then((answer) => answer.json()).then((people) => ${version === 1 ? 'setState("people", people)' : "setState((draft) => { draft.people = people; })"}));
+  return <Show when={state.people} fallback={<p>Loading…</p>}><ul><For each={state.people}>{(person: any) => <li>{person.address.city}</li>}</For></ul></Show>;
+}
+`,
     });
-    const { reports, output } = await names(root, "Plain.tsx", "Themed.tsx", "Users.tsx");
+    const { reports, output } = await names(root, "Plain.tsx", "Themed.tsx", "Users.tsx", "People.tsx");
     const seen = Object.fromEntries(
       reports.map(({ file, metrics, domNodes }) => [file, [domNodes, ...metrics.map(({ name }) => name)]]),
     );
@@ -190,6 +199,7 @@ export default function Users(props: { team: string }) {
       "Plain.tsx": [1, "mount", 'click "Open no"', 'click "Open no" → click "Close no"'],
       "Themed.tsx": [1, "mount", 'click "Open dark"', 'click "Open dark" → click "Close dark"'],
       "Users.tsx": [21, "mount", "update"],
+      "People.tsx": [9, "mount"],
     });
   });
 
