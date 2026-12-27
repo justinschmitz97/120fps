@@ -104,6 +104,7 @@ export class ValueWriter {
     if (primitive) return next(primitive);
     if (checker.isTupleType(type) || checker.isArrayType(type)) return this.listOrTuple(type, name, within);
     if (type.getProperty("$$typeof")) return ICON;
+    if (type.getProperty("_$litType$")) return TEXT_ELEMENT;
     const [signature] = type.getCallSignatures();
     // Svelte's, which only its compiler may call.
     if (signature && nameOf(type) === "Snippet") return TEXT_ELEMENT;

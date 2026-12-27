@@ -1,5 +1,6 @@
 import { childrenOf, componentOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
 import { domNodes } from "./look.js";
+import { closestTo, elementsIn } from "./shadow.js";
 import { fps } from "./state.js";
 
 const NO_LIST = { type: -1, tag: "", item: "", props: "", code: "", count: 0, weight: 0, isKeyless: false };
@@ -41,7 +42,7 @@ const lengthOf = (elements: Iterable<Element>) =>
 
 /** How much of all that the browser draws is in these elements, also next to HTML that no framework knows. */
 function shareOfPage(elements: Element[]): number {
-  const inside = elements.reduce((sum, one) => sum + one.querySelectorAll("*").length + 1, 0);
+  const inside = elements.reduce((sum, one) => sum + elementsIn(one).length + 1, 0);
   const text = lengthOf([document.body]) - lengthOf(document.body.querySelectorAll("script, style"));
   const all = domNodes() + text / LINE_LENGTH;
   return Math.min(1, (inside + lengthOf(elements) / LINE_LENGTH) / Math.max(1, all));
@@ -125,7 +126,7 @@ export function longestList() {
     ...longest,
     ...{ lists: byWeight, shared, size, parts, counts, nodes: domNodes() },
     // The options of a native select never count as visible.
-    isClosed: (listElement?.closest("select") ?? listElement)?.checkVisibility() === false,
+    isClosed: (closestTo(listElement ?? null, "select") ?? listElement)?.checkVisibility() === false,
     share: shareOfPage(elements),
     around: [...componentsAround(path)],
     /** What runs for each item, as far as it is a function. */

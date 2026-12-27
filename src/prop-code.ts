@@ -39,7 +39,9 @@ export class PropCode {
   /** `error ? <Alert /> : <Table />`, `if (notice) return <p>…`, `children ?? <Months />`: with it the component shows something else. */
   hidesTheRest(name: string): boolean {
     const local = `(?<![\\w.])(?:props\\.)?${this.localName(name)}`;
-    return new RegExp(`\\bif \\(${local}\\)\\s*\\{?\\s*return\\b|${local} \\?\\??\\s*\\(?\\s*<`).test(this.body);
+    return new RegExp(`\\bif \\(${local}\\)\\s*\\{?\\s*return\\b|${local} \\?\\??\\s*\\(?\\s*(html\`\\s*)?<`).test(
+      this.body,
+    );
   }
 
   /** The names a component without prop types reads: `props.title` and `const { title } = props`. */
