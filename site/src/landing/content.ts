@@ -1,4 +1,6 @@
 import type { ComponentType } from "react";
+import Chat from "../demos/Chat";
+import SlowChat from "../demos/Chat.before";
 import CustomerSearch from "../demos/CustomerSearch";
 import SlowCustomerSearch from "../demos/CustomerSearch.before";
 import Gallery from "../demos/Gallery";
@@ -7,6 +9,8 @@ import GuestList from "../demos/GuestList";
 import SlowGuestList from "../demos/GuestList.before";
 import IconPicker from "../demos/IconPicker";
 import SlowIconPicker from "../demos/IconPicker.before";
+import OrderForm from "../demos/OrderForm";
+import SlowOrderForm from "../demos/OrderForm.before";
 
 const scans = import.meta.glob<string>("./scans/*", { query: "?raw", import: "default", eager: true });
 
@@ -54,6 +58,18 @@ export const demos = [
     title: "Icon picker",
     task: "Open the icons",
     cause: "All 1,500 icons are built at once, although only a few rows are in view.",
+  }),
+  demo("Chat", SlowChat, Chat, {
+    title: "Chat",
+    task: "Type a message",
+    cause:
+      "Each letter draws all 500 old messages again and formats every date anew, although nothing in them changed.",
+  }),
+  demo("OrderForm", SlowOrderForm, OrderForm, {
+    title: "Order form",
+    task: "Add all guests",
+    cause:
+      "Subtotal, discount, tax and total each wait for an effect of their own. One click draws all 500 tickets five times.",
   }),
 ];
 

@@ -28,3 +28,20 @@ export const icons = Array.from({ length: 1500 }, (_, i) => {
   });
   return { id: i, path: pathOf(rows) };
 });
+
+const CHAT = [
+  ["Mara", "Did you see the new build? It opens in half the time."],
+  ["You", "Not yet. Is it on staging already?"],
+  ["Mara", "Since this morning. Try the table with all customers."],
+  ["You", "Nice! It still jumps when I sort by date, though."],
+  ["Mara", "I know. I can look at it after lunch."],
+  ["You", "Please do, Ines wants to show it on Thursday."],
+  ["Mara", "Then let me fix it before we celebrate."],
+];
+
+export const messages = Array.from({ length: 500 }, (_, i) => {
+  const [author, text] = CHAT[i % CHAT.length];
+  return { id: i, author, text, sentAt: new Date(2026, 10, 1, 9, i * 47) };
+});
+
+export const tickets = customers.slice(0, 500).map(({ id, name }) => ({ id, name, price: 29 + (id % 5) * 12 }));

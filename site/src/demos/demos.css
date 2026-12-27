@@ -51,7 +51,7 @@
     color: var(--ink-dim);
   }
 
-  :is(.field, .slider, .opener, .icons button):focus-visible,
+  :is(.field, .slider, .opener, .icons button, .messages, .tickets):focus-visible,
   .switch:has(:focus-visible) {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
@@ -149,5 +149,52 @@
 
   .icons svg {
     width: 45%;
+  }
+
+  .messages {
+    display: flex;
+    flex-direction: column-reverse;
+    grid-row: 1 / 3;
+    overflow-y: auto;
+    scrollbar-color: var(--dot-edge) transparent;
+  }
+
+  .messages ul,
+  .tickets {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .messages li,
+  .tickets li {
+    padding: calc(var(--pitch) * 3) calc(var(--pitch) * 5);
+  }
+
+  .messages small,
+  .tickets small {
+    color: var(--ink-dim);
+    font-size: var(--text-sm);
+  }
+
+  .messages p {
+    margin: 0;
+  }
+
+  .tickets {
+    overflow-y: auto;
+    scrollbar-color: var(--dot-edge) transparent;
+  }
+
+  .tickets li {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--pitch) * 4);
+    border-bottom: 1px solid var(--raised);
+  }
+
+  .tickets span {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
   }
 }

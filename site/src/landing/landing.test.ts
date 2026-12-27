@@ -28,6 +28,8 @@ it("reads the time of the interaction out of each recorded scan", () => {
     [415, 5.3],
     [363, 22],
     [228, 17],
+    [171, 7.1],
+    [166, 72],
   ]);
 });
 

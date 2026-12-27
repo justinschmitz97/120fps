@@ -1,0 +1,11 @@
+-import { useState } from "react";
++import { memo, useState } from "react";
+-function Message({ author, text, sentAt }: (typeof messages)[number]) {
+-  const day = sentAt.toLocaleDateString("en", { dateStyle: "medium" });
+-  const time = sentAt.toLocaleTimeString("en", { timeStyle: "short" });
++const dayAndTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
++const Message = memo(function Message({ author, text, sentAt }: (typeof messages)[number]) {
+-        {author}, {day}, {time}
++        {author}, {dayAndTime.format(sentAt)}
+-}
++});

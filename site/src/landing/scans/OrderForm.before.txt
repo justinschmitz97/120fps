@@ -1,0 +1,17 @@
+FAIL src/components/OrderForm.tsx
+  props none · 4 DOM nodes
+
+  mount                         2.0 ms
+  update (same props)           0.6 ms
+  click "Add all guests"        166 ms  over budget (100 ms)
+
+  1. OrderForm renders 5× instead of once, because an effect calls setSubtotal
+     src/components/OrderForm.tsx:14  ~126 ms of click "Add all guests"
+     → Compute the value while rendering (in a useMemo if it is expensive) and drop this state; what else the effect does stays.
+  2. euros is slow
+     src/components/OrderForm.tsx:5  ~106 ms of click "Add all guests"
+     → Create one Intl formatter that gives the same text as toLocaleString() at the top level of the module, one per locale and options, and reuse it.
+
+  note: After a change: npx 120fps src/components/OrderForm.tsx --vs HEAD
+
+120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 1.7× those of this machine
