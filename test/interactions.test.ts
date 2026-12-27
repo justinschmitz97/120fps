@@ -455,6 +455,14 @@ export default function Heard() {
   );
 }
 `,
+      "Keys.tsx": `export default function Keys() {
+  const track = (name: string) => {
+    for (const end = performance.now() + 20; performance.now() < end; );
+    localStorage.setItem("key", name);
+  };
+  return <input aria-label="Tracked" onKeyDown={(event) => track(event.key)} />;
+}
+`,
       "Quiet.tsx": `import { useEffect, useRef } from "react";
 export default function Quiet() {
   const paper = useRef<HTMLCanvasElement>(null);
@@ -502,6 +510,7 @@ export default function Quiet() {
         ],
         ['pick "Paint": its colors open outside of the page', `press Escape in "Days": ${NO_CHANGE}`],
       ],
+      "Keys.tsx": [['type "Tracked"', 'press Enter in "Tracked"', 'press Escape in "Tracked"'], []],
       "Quiet.tsx": [
         clicks("Draw", "Save", "Color"),
         [`click "Noop": ${NO_CHANGE}`, 'click "Orders": it leads to /orders', 'choose in "Language": it leads to /de/'],

@@ -13,6 +13,8 @@ const MAX_REVEALED = 6;
 /** Counts, not the clock, decide what is tried, so that every run measures the same. */
 const MAX_TRIED = 12;
 const LIMIT_MS = 60_000;
+/** No key takes this long by itself: a handler ran, whichever keys it asks for. */
+const DOES_WORK_MS = 3;
 const NEVER_THE_SAME = "its text, its place or whether it is disabled changes with each page load";
 
 interface Trial {
@@ -220,7 +222,7 @@ export class Interactions {
     const { kind, path, key, after, other, isInside } = trial.interaction;
     await stage.run((target) => window.__fps.watch(target), { kind, path, key });
     const cost = await stage.cost(() => trial.result.work(stage));
-    const { hasChanged, isWide, codes, left } = await stage.run(() => ({
+    const { hasChanged, isWide, codes, unsure, left } = await stage.run(() => ({
       left: window.__fps.left ?? "",
       ...window.__fps.effect(),
     }));
@@ -228,7 +230,8 @@ export class Interactions {
       return void (trial.interaction.isInside = true);
     if (!hasChanged && other && !after) return void this.takeOtherRow(trial, other);
     // Without a body a handler does nothing.
-    const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(stage, code));
+    const isOwn = (code: string) => !/\{\s*\}$/.test(code) && locateCode(stage, code);
+    const isHandled = (cost.script < DOES_WORK_MS ? codes : unsure).some(isOwn);
     Object.assign(trial, { left, isPointless: !!left || (!hasChanged && !isHandled) });
     return cost;
   }

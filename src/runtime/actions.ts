@@ -135,7 +135,7 @@ const KEY_NAMES: Record<string, RegExp> = {
   ArrowRight: /Arrow|\b39\b/,
   ArrowUp: /Arrow|\b38\b/,
 };
-let compare = () => ({ hasChanged: false, isWide: false, codes: [] as string[] });
+let compare = () => ({ hasChanged: false, isWide: false, codes: [] as string[], unsure: [] as string[] });
 /** Whether the action that `watch` was called for had an effect, and the code of what handled it, on its control and around it. */
 export const effect = () => compare();
 
@@ -172,12 +172,13 @@ export async function watch({ kind, path, key = "" }: Omit<Target, "label">): Pr
     unlisten.call(window, "input", hear, true);
     const isEffect = ([one, state]: [Element, string]) =>
       before.has(one) && state !== before.get(one) && first.get(one) === before.get(one);
-    // One that asks for other keys has nothing to do with this one.
+    // One that asks for other keys may have nothing to do with this one.
     const isFor = (code: string) =>
-      isHeard && (!isKey || !/\b(key|code|keyCode|which)\b/.test(code) || !!KEY_NAMES[key]?.test(code));
+      !isKey || !/\b(key|code|keyCode|which)\b/.test(code) || !!KEY_NAMES[key]?.test(code);
+    const heard = isHeard ? handlers : [];
     const hasChanged = drawn.size > restless.size || [...look()].some(isEffect);
     const control = kind === "click" && elementAt(path);
-    return { hasChanged, isWide: !!control && isWide(control), codes: handlers.filter(isFor) };
+    return { hasChanged, isWide: !!control && isWide(control), codes: heard.filter(isFor), unsure: heard };
   };
 }
 

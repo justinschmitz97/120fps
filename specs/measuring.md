@@ -151,8 +151,8 @@
 - all but scrolling: no change on page and no code of the project that handles
   it, on control or around, within budget and 100 ms, not slower than old version:
   not timed; one round is enough, not with `--vs`
-  - no code: handler with an empty body, handler that asks for other keys, any
-    handler of a field that took no letter, such as a full one
+  - no code: handler with an empty body, handler that asks for other keys and
+    takes < 3 ms, any handler of a field that took no letter, such as a full one
   - so canvas, request or storage of the project: timed
   - counts: text or elements drawn, even if back at once; attributes, values
   - does not: what changes without it, ripple, page scroll, focus after a click
