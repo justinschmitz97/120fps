@@ -23,6 +23,12 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** The temp folders of a process. */
+export const scratchOf = (pid = 0): string[] =>
+  readdirSync(tmpdir())
+    .filter((name) => name.startsWith(`120f${pid}-`))
+    .map((name) => path.join(tmpdir(), name));
+
 /** A temp folder for this run, which a later one removes if it was killed. Short, for the socket paths of macOS. */
 export function useScratch(): string {
   const temp = tmpdir();

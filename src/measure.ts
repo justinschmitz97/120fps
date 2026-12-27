@@ -51,6 +51,7 @@ export async function measure(target: string, options: MeasureOptions): Promise<
 let hasMeasured = false;
 /** The component at which the run came to a standstill; whatever comes after it would wait as well. */
 let stoppedAt = "";
+export const isStopped = () => stoppedAt !== "";
 
 async function attempt(target: string, options: MeasureOptions): Promise<Report> {
   const file = path.resolve(target);
