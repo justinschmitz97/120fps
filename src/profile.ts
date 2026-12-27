@@ -50,8 +50,6 @@ const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
 const MAX_GAP = 5000;
 const LIMIT_MS = 5000;
-/** With fewer samples a share is chance: of a small step, a starved machine takes three per round in place of twenty. */
-const FEW_SAMPLES = 30;
 
 type Step = (stage: Stage) => Promise<unknown>;
 type CpuProfile = Awaited<ReturnType<typeof runProfiler>>;
@@ -78,11 +76,11 @@ export async function profile(
     seen.add(await runProfiler(stage, () => work(stage)));
   }
   function needsMore(): boolean {
+    // A slow or busy machine takes a sample per round or none, so what counts there is how many it has.
+    if (!rounds || (seen.isFew && Date.now() < deadline)) return true;
     const isOpen = rounds < least || (rounds < USUAL_ROUNDS && seen.hasSlow(limit / 2));
     const patience = isOpen || seen.isFew || seen.isClose ? 4 : Number(seen.hasSlow(limit));
-    // A slow or busy machine takes a sample per round or none, so what counts there is how many it has.
-    const isAllowed = seen.isFew ? !rounds || Date.now() < deadline : rounds < MAX_ROUNDS * patience;
-    return isAllowed && seen.total < ENOUGH_MICROSECONDS * patience;
+    return rounds < MAX_ROUNDS * patience && seen.total < ENOUGH_MICROSECONDS * patience;
   }
   await cdp.send("Profiler.disable");
   return seen.result((time) => (time / rounds / 1000) * factor);
@@ -110,9 +108,9 @@ class Seen {
     private readonly limit: number,
   ) {}
 
-  /** Nine of a function at the limit are expected after enough samples, so it cannot have been missed. */
+  /** Nine of a function at the limit are expected after enough samples, so it cannot have been missed. None can reach a limit above the whole. */
   get isFew(): boolean {
-    return this.samples < (this.limit && Math.min(FEW_SAMPLES, 9 / this.limit));
+    return this.limit > 0 && this.limit < 1 && this.samples < 9 / this.limit;
   }
 
   /** Close to the limit it takes more to be on the same side every time: within three standard deviations of what so many samples see. */
