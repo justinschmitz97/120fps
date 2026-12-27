@@ -108,6 +108,25 @@ export const useOrg = () => {
         "pass",
         from("OrgProvider"),
       ],
+      // It can do without the one that is read last.
+      optional: [
+        {
+          ...react(),
+          "Card.jsx": `${context}const Needed = createContext(null);
+const Extra = createContext(null);
+export default function Card() {
+  const needed = useContext(Needed);
+  const extra = useContext(Extra);
+  if (!(needed instanceof Map)) throw new Error("Card must be used within Cards");
+  return <p>{extra}</p>;
+}
+`,
+        },
+        "error",
+        expect.stringMatching(
+          /^"Card must be used within Cards" at optional\/Card\.jsx:7 → Nothing here provides Needed of Card\.jsx\./,
+        ),
+      ],
       // The same message from a place that has its context.
       other: [
         {

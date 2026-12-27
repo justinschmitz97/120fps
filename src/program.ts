@@ -12,24 +12,7 @@ const UNREAD = /[\\/](lib\.dom(\.\w+)?|(csstype|@babel[\\/]types[\\/]lib)[\\/]in
 const BROWSER = `interface File { name: string } interface Blob { size: number } interface URL { href: string }
 interface Element { id: string } interface HTMLElement extends Element {} interface Event { type: string }
 declare namespace JSX { interface Element { props: object } }
-${[
-  "Div",
-  "Input",
-  "TextArea",
-  "Select",
-  "Button",
-  "Anchor",
-  "Form",
-  "Image",
-  "Video",
-  "Canvas",
-  "Dialog",
-  "Span",
-  "UList",
-  "LI",
-]
-  .map((name) => `interface HTML${name}Element extends HTMLElement {}`)
-  .join(" ")} interface SVGElement extends Element {} interface SVGSVGElement extends SVGElement {}`;
+interface SVGElement extends Element {} interface SVGSVGElement extends SVGElement {}`;
 
 /** The script of a file with markup, on the same lines. */
 const scriptIn = (source: string) =>
@@ -65,25 +48,15 @@ export function createHost(options: ts.CompilerOptions, project: Project, overla
   return host;
 }
 
-/** TypeScript reads no markup: of such a file it checks the script. */
-export function checkedProgram(file: string, options: ts.CompilerOptions, project: Project) {
+/** TypeScript reads no markup: of such a file it checks the script. With `code`, as a file that needs not exist. */
+export function checkedProgram(file: string, options: ts.CompilerOptions, project: Project, code?: string) {
   const isScript = /\.[mc]?[jt]sx?$/.test(file);
-  const entry = posix(isScript ? file : `${file}.ts`);
   const host = createHost(options, project);
   const { readFile, fileExists } = host;
-  host.readFile = (name) => (!isScript && name === entry ? scriptIn(readFile(file) ?? "") : readFile(name));
-  host.fileExists = (name) => name === entry || fileExists(name);
-  const program = ts.createProgram([entry], options, host);
-  return { program, tree: program.getSourceFile(entry) };
-}
-
-/** Checks this code as a file of the project that needs not exist. */
-export function codeProgram(file: string, code: string, project: Project) {
-  const entry = posix(file);
-  const options = compilerOptions(file, project);
-  const host = createHost(options, project);
-  const { readFile, fileExists } = host;
-  host.readFile = (name) => (name === entry ? code : readFile(name));
+  const checked = code ?? (isScript ? undefined : scriptIn(readFile(file) ?? ""));
+  // `Card.svelte.ts` may be there as well.
+  const entry = posix(isScript ? file : `${file}.script.ts`);
+  host.readFile = (name) => (name === entry && checked !== undefined ? checked : readFile(name));
   host.fileExists = (name) => name === entry || fileExists(name);
   const program = ts.createProgram([entry], options, host);
   return { program, tree: program.getSourceFile(entry) };

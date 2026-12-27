@@ -44,7 +44,7 @@ export interface Framework extends Facts {
   /** Providers that need nothing from the app, by the error that asks for them; its words TEXTS, PATH, ROUTES and LOADED get their values. */
   known: KnownProvider[];
   /** All that goes around the component, in the order its runtime wants, with what every app has: router, translations. */
-  arrange(given: Record<"shells" | "providers" | "data", Provider[]>, input: BundleInput): Provider[];
+  arrange?(given: Record<"shells" | "providers" | "data", Provider[]>, input: BundleInput): Provider[];
   /** The parent that a part asks for by an error, when the project or a library has it. */
   parentOf?(message: string, input: BundleInput, at?: Location): Provider | undefined;
   /** What this file of the app puts around its pages: a script that exports `__wrap` as a provider, or for a file with markup another one with a slot. */

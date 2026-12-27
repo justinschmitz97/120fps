@@ -20,7 +20,7 @@ const TEXTS: [name: Pick<RegExp, "test">, alone: string, inList?: string][] = [
   [/(phone|mobile)(Number)?$/i, `"+1 202 555 1000"`, "`+1 202 555 ${1000 + i}`"],
   [/^month$/i, `"2024-03"`],
   // Goes into createElement().
-  [/^as$|[a-z](Tag|Element)$/, `"div"`],
+  [/^as$/, `"div"`],
   [{ test: looksLikeDate }, `"2024-01-01T12:00:00.000Z"`],
   [/colou?r$/i, `"#3366ff"`],
   [/email/i, `"user@example.com"`, "`user${i}@example.com`"],
