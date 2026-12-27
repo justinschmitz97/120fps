@@ -117,7 +117,7 @@ export const svelte: Framework = {
     if (name.startsWith("The markup"))
       return "Compute this once in a $derived, for all rows of a list: the markup runs it again for every change of what it reads.";
     if (hook === "setup")
-      return "It runs before the component shows: move what is the same for every instance to a <script module>, and what can wait into onMount.";
+      return "It runs at every mount, before anything shows: make it do less, prepare the result where the data is loaded, or keep what is the same for every instance in a <script module>.";
   },
   words: {
     provide: (key, value) => `const context = new Map([[${key}, ${value}]])`,
@@ -125,7 +125,8 @@ export const svelte: Framework = {
     memo: "$derived",
     cleanup: "In the function that the effect or onMount returns,",
     lazy: "{#await import(…) then { default: Part }}",
-    once: (name) => `The markup calls ${name} on every change of what it reads: keep the result in a $derived.`,
+    once: (name) =>
+      `Compute what ${name} is for once in a $derived, for all rows of a list: the markup calls it again for every change of what it reads.`,
   },
 };
 
