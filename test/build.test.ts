@@ -801,6 +801,14 @@ import css from "data-text:./card.css";`,
           "error",
           expect.stringContaining("→ Run: pnpm add date-fns"),
         ],
+        dynamic: [
+          {
+            ...MISSING,
+            "Card.jsx": `import { lazy } from "react";\nconst Chart = lazy(() => import("date-fns/format"));\nexport default () => <Chart />;\n`,
+          },
+          "error",
+          expect.stringContaining("→ Run: pnpm add date-fns"),
+        ],
         listed: [
           { ...MISSING, "Card.jsx": missing("@acme/listed/x") },
           "error",

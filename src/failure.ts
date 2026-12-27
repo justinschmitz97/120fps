@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
+import { unresolvedImport } from "./build-error.js";
 import type { Stage } from "./browser.js";
 import { argument, COMMAND } from "./command.js";
 import { markupEndings } from "./component-files.js";
@@ -66,7 +67,11 @@ export function explainFailure(attempt: Attempt, emptyInApp?: NothingToMeasure):
   const { input, error, at } = attempt;
   if (!error) return explainEmpty(attempt);
   if (emptyInApp) return emptyInApp;
-  const missing = importError(error.message, input, at);
+  // A package behind import() is only missed once the page asks for it.
+  const [, wanted] = /resolve module specifier ['"]([^'"]+)['"]/.exec(error.message) ?? [];
+  const missing = wanted
+    ? unresolvedImport(wanted, [at?.file ?? input.file], input.project)
+    : importError(error.message, input, at);
   if (missing) return missing;
   const isOfSetup = at && input.setup && path.resolve(at.file) === path.resolve(input.setup);
   const fix = isOfSetup
