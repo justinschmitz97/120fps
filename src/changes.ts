@@ -1,0 +1,165 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { COMMAND } from "./command.js";
+import { isBeside, isComponent, isInOutput } from "./component-files.js";
+import { findEntry, localImports } from "./entry.js";
+import { posix } from "./files.js";
+import { keyOf, readImports, STYLES } from "./import-graph.js";
+import { findProject } from "./project.js";
+import { UserError, type Overlay } from "./types.js";
+
+function git(...args: string[]): string {
+  return execFileSync("git", ["-c", "core.quotepath=off", ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 1 << 28,
+  });
+}
+
+export const linesOf = (top: string, ...args: string[]) => git("-C", top, ...args).match(/.+/g) ?? [];
+
+interface Changes {
+  overlay: Overlay;
+  components: string[];
+  /** `users` are components that did not change but use a changed hook, helper or stylesheet; `unused` the changed scripts and sheets without one, `framing` those of them that only the app's entry or a layout uses. */
+  affected(): Record<"users" | "unused" | "framing", string[]>;
+  /** Changed components that git does not ignore, in a folder for build output. */
+  leftOut: string[];
+  /** Changed files that both sides would take as they are now: packages, variables, config. */
+  uncomparable: string[];
+}
+
+function attempt(...args: string[]): string | undefined {
+  try {
+    return git(...args).trim();
+  } catch {
+    // A ref or a repository that git does not know: the callers say which.
+    return;
+  }
+}
+
+/** A pull request checkout only has the remote branches. */
+const baseOf = (ref: string) => attempt("merge-base", ref, "HEAD") ?? attempt("merge-base", `origin/${ref}`, "HEAD");
+
+export const mainBranch = () => ["main", "master"].find(baseOf);
+
+/** Everything that differs from the point where this branch left `ref`, uncommitted and new files included. */
+export function changesSince(ref: string, example: () => string | undefined = () => undefined): Changes {
+  const top = attempt("rev-parse", "--show-toplevel");
+  if (!top || !attempt("rev-parse", "HEAD"))
+    throw new UserError("To compare, 120fps needs git and a repository with a commit.", {
+      fix: `See what is missing with: git log -1\nTo measure without comparing: ${COMMAND} ${example() ?? "<file>"}`,
+    });
+  const base = baseOf(ref);
+  if (!base)
+    throw new UserError(
+      `Git finds no common commit with "${ref}". Is it spelled right? In CI, check out the full history (GitHub: actions/checkout with fetch-depth: 0, GitLab: GIT_DEPTH: 0).`,
+      { fix: `Compare with the last commit: ${COMMAND} --vs HEAD` },
+    );
+
+  /** What each changed file was called; null when it is new. */
+  const oldNames = new Map<string, string | null>();
+  for (const line of linesOf(top, "diff", "--name-status", "--find-renames", base)) {
+    const [letter, name, newName] = line.split("\t") as [string, string, string?];
+    oldNames.set(name, letter === "A" ? null : name);
+    if (newName) oldNames.set(newName, name);
+  }
+  for (const name of linesOf(top, "ls-files", "--others", "--exclude-standard", "--exclude=node_modules/"))
+    oldNames.set(name, null);
+
+  // Git knows the real path, and the project may be open through a link.
+  const nameOf = (file: string) => posix(path.relative(top, existsSync(file) ? realpathSync.native(file) : file));
+  const contents = new Map<string, string>();
+  const overlay: Overlay = {
+    get(file) {
+      const name = oldNames.get(nameOf(file));
+      if (name && !contents.has(name)) contents.set(name, git("-C", top, "show", `${base}:${name}`));
+      return name && contents.get(name);
+    },
+    origin(file) {
+      const oldName = oldNames.get(nameOf(file));
+      return oldName && oldName !== nameOf(file) ? path.join(top, oldName) : file;
+    },
+    editedLine(file) {
+      const blocks = git("-C", top, "diff", "-U0", base, "--", file).matchAll(/^@@ .*\+(\d+)(?:,(\d+))? @@/gm);
+      const [largest] = [...blocks].sort(([, , a = 1], [, , b = 1]) => Number(b) - Number(a));
+      return Number(largest?.[1]) || 1;
+    },
+  };
+  const present = [...oldNames.keys()].map((name) => path.join(top, name)).filter((file) => existsSync(file));
+  // Svelte and Astro files are listed too, so that measuring them says why it cannot.
+  const components = present.filter((file) => isComponent(file, top) || /\.(svelte|astro)$/.test(file));
+  // Also data and images, which a component can import.
+  const others = present.filter(
+    (file) =>
+      !/\.(test|spec|stories)\./.test(path.basename(file)) && !components.includes(file) && !FOR_EVERYTHING.test(file),
+  );
+  const leftOut = present.filter((file) => /\.(tsx|jsx|vue)$/.test(file) && !isBeside(file) && isInOutput(file, top));
+  return {
+    overlay,
+    components,
+    affected: () => usersOf([...others, ...components], top),
+    leftOut,
+    uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
+  };
+}
+
+/** Changes to these may slow down any component. */
+const FOR_EVERYTHING =
+  /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
+
+/** An app's entry, which cannot be measured by itself. */
+const MOUNTS = /\b(createRoot|hydrateRoot|createApp|createSSRApp)\s*\(|ReactDOM\.(render|hydrate)\(|\brender\(\s*</;
+
+/** Files around whatever page is open, which are empty without one, and what those pages are called from there. */
+const SHELLS: [shell: RegExp, pages: RegExp][] = [
+  [/[\\/]layout\.[jt]sx?$/, /(^|[\\/])page\.[jt]sx?$/],
+  [/[\\/](_app|_document|__root)\.[jt]sx?$/, /^(?!api[\\/]).*\.[jt]sx?$/],
+  [/[\\/](root\.[jt]sx|app\.vue)$/, /^(routes|pages)[\\/]/],
+];
+
+function reach(start: string[], next: (file: string) => string[]): string[] {
+  const found = new Set(start);
+  for (const one of found) for (const other of next(one)) found.add(other);
+  return [...found];
+}
+
+/** Follows imports by name, which is quick and good enough to pick what to measure. */
+function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
+  const { sources, importersOf } = readImports(top);
+  const pagesOf = (file: string) => {
+    const [, pages] = SHELLS.find(([shell]) => shell.test(file)) ?? [];
+    const folder = path.dirname(file) + path.sep;
+    const isPage = (one: string) => one !== file && one.startsWith(folder) && pages?.test(one.slice(folder.length));
+    // The start page has the shortest address.
+    return pages ? [...sources.keys()].filter(isPage).sort((a, b) => keyOf(a).length - keyOf(b).length) : [];
+  };
+  // A dialog may mount itself as well, but then components import it.
+  const isEntry = (file: string) =>
+    MOUNTS.test(sources.get(file)!) && !reach([file], importersOf).some((one) => one !== file && isComponent(one, top));
+  const isMeasurable = (file: string) =>
+    isComponent(file, top) && !isEntry(file) && (file.endsWith(".vue") || !pagesOf(file).length);
+  /** A stylesheet that an app loads outside of any component shows on its pages and on what its entry renders. */
+  const rootsOf = (loader: string) => {
+    try {
+      const project = findProject(loader);
+      const entry = pagesOf(loader).length ? loader : findEntry(project);
+      return entry ? [entry, ...pagesOf(entry), ...localImports(entry, project)].filter(isMeasurable) : [];
+    } catch (error) {
+      // A page outside of any project, or one of another framework.
+      if (error instanceof UserError) return [];
+      throw error;
+    }
+  };
+  const isShown = (file: string) => STYLES.test(file) || (!pagesOf(file).length && isMeasurable(file));
+  const showing = (file: string) =>
+    STYLES.test(file) && !file.includes(".module.")
+      ? importersOf(file).flatMap((one) => (isShown(one) ? [one] : [one, ...rootsOf(one)]))
+      : importersOf(file);
+  const users = new Set(reach(files, showing).filter(isMeasurable));
+  const canBeUnused = (file: string) => !isComponent(file, top) && (STYLES.test(file) || /\.[cm]?[jt]s$/.test(file));
+  const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => users.has(one)));
+  const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
+  return { users: [...users].filter((file) => !files.includes(file)), unused, framing };
+}
