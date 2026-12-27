@@ -67,6 +67,9 @@ function libraryOf(file: string, dependencies: Project["dependencies"]): string 
 /** The one to write in such a project; a plain `install` of Vue needs no JSX. */
 export const setupName = ({ framework }: { framework: string }) => `120fps.setup.${framework === "vue" ? "ts" : "tsx"}`;
 
+export const setupPlace = (project: { framework: string }) => `${setupName(project)} next to your package.json`;
+export const elsewhere = (project: Project) => `Set that up in ${setupPlace(project)}.`;
+
 /** The provider wrapper for this component: the nearest `120fps.setup.*` up to the workspace root. */
 export function findSetup(file: string, project: Project): string | undefined {
   const names = MODULE.map((ext) => `120fps.setup.${ext}`);

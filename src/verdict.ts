@@ -1,6 +1,6 @@
 import { compareSamples } from "./compare.js";
+import { SERVER_ONLY } from "./failure.js";
 import { ALMOST_AS_MUCH, ALWAYS_FAILS, DEFAULT_BUDGETS, OVER_BUDGET } from "./limits.js";
-import { SERVER_ONLY } from "./load.js";
 import { hasBudget } from "./report.js";
 import { spreadOf, summarize } from "./samples.js";
 import type { Budgets, Finding, Metric, MetricKind, Overlay, Report, Sample } from "./types.js";
