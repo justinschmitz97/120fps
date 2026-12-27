@@ -2,6 +2,8 @@ import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { secretsAbove } from "../src/env.js";
+import { emptyReport, tidy } from "../src/report.js";
 import { react } from "./apps.js";
 import { commitAll, measure, preload, run, shown, tempDir, write } from "./files.js";
 
@@ -161,7 +163,7 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
     const secret = "s3cr3t key/+";
     const root = tempDir({
       ...react(),
-      ".env": `API_SECRET=${secret}\nPORT=3000\nNODE_ENV=production\nADMIN_PASSWORD=ab1\nMAP_KEY=quartz\nSMTP_AUTH=hunterzebra\nSESSION_COOKIE=Ab1!z\n`,
+      ".env": `API_SECRET=${secret}\nPORT=3000\nNODE_ENV=production\nADMIN_PASSWORD=ab1\nMAP_PWD=quartz\nSMTP_AUTH=hunterzebra\nSESSION_COOKIE=Ab1!z\n`,
       ".env.example": "API_SECRET=placeholder-value\n",
       "Says.tsx": `const secret = ["s3cr3t", "key/+"].join(" ");
 export default function Says() {
@@ -187,6 +189,18 @@ export default function Label() {
     expect(long!.error!.message.replace(/y+/, "y")).toBe('"Red  y…"');
     expect(label!.metrics.at(-1)!.name).toMatch(/^click "Key: \*\*\* /);
     expect(output).not.toContain("s3cr3t");
+  });
+
+  it("masks a password also inside an address, and no words and numbers of settings", () => {
+    const env = "SMTP_AUTH=token\nAUTH_COOKIE=session\nTOKEN_TTL=3000\nKEY_HOST=localhost\nDB_SECRET=5000\n";
+    const root = tempDir({ ".git/HEAD": "", ".env": `${env}DATABASE_URL=postgres://bob:pw12345x@localhost:5432/db\n` });
+    const secrets = secretsAbove(path.join(root, "A.tsx"));
+    const said = (message: string) => tidy({ ...emptyReport("A.tsx"), error: { message } }, secrets).error!.message;
+    const ordinary = "mount took 3000 ms in the session of a token at http://localhost:3000";
+    expect(said(ordinary)).toBe(ordinary);
+    expect(said("pw12345x of https://ann:pw@x.test/ is 5000, not 15000, 5000.5 or 5000 ms")).toBe(
+      "*** of https://***@x.test/ is ***, not 15000, 5000.5 or 5000 ms",
+    );
   });
 
   const refuse = (error: string) =>

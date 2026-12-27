@@ -153,12 +153,17 @@
 - values of `.env*` files above the component and in Vite's `envDir` → `***`
   - also URL-encoded, base64, JSON-escaped, on one line, line by line
   - cut text: also a value's beginning before `…`, from 4 chars
-  - kept: names with public prefix, paths in `file`; under 6 chars, numbers,
-    words under 12 letters
-  - name says secret (`*_PASSWORD`, `*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in
-    `AUTH`, `COOKIE`, `CREDENTIALS`, `DSN`): kept only under 4 chars, `true`,
-    `false`, `test`, `root`, `admin`, `login`, `plain`, `none`, `basic`, `oauth`,
-    `local`, `enabled`, `disabled`, part of the name
+  - kept: names with public prefix, paths in `file`; numbers, `true`, `false`,
+    words under 8 letters, `disabled`, `production`, `development`, host names
+  - other names: also kept under 6 chars and words under 12 letters
+  - name says secret (`*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in `AUTH`,
+    `COOKIE`, `CREDENTIALS`, `DSN`): else masked from 4 chars, unless part of
+    the name
+  - `*_PASSWORD`, `*_PASS`, `*_PWD`, `*_SECRET`: numbers and words too; kept
+    only under 4 chars, `true`, `false`, `test`, `root`, `admin`, part of name
+  - password inside an address of `.env*`: also masked alone, same rule
+  - masked number: not inside another one, nor before `ms`, `s`, `kB`, `%`, `×`
+- `user:password@` of any address in a text → `***@`
 - query of an address in a text → `?***`
 - output of project's own config, plugins and Sass: dropped
 - `GITHUB_STEP_SUMMARY` set: counts and table appended to that file

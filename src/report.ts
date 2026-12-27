@@ -69,16 +69,26 @@ export function describeError(error: unknown): NonNullable<Report["error"]> {
 /** What an address carries after `?` may let somebody in. */
 const QUERY = /((?:\b(?:https?|wss?):\/\/|(?<![\w.])\/)[^\s"'`<>?#]*)\?[^\s"'`<>#)]*=[^\s"'`<>#)]*/g;
 
+/** `user:password@` of an address. */
+const LOGIN = /\b([a-z][\w+.-]*:\/\/)[^\s"'`<>/?#@:]*:[^\s"'`<>/?#]*@/gi;
+
+/** A number is not looked for inside another one, nor where the report gives a time or a size. */
+const without = (text: string, secret: string) =>
+  /^[\d.]+$/.test(secret)
+    ? text.replace(
+        RegExp(`(?<![\\d.])${secret.replaceAll(".", "\\.")}(?!\\.?\\d| ?(ms|s|kB|MB)\\b| ?[%×])`, "g"),
+        "***",
+      )
+    : text.replaceAll(secret, "***");
+
 /** Also the beginning that is left of a secret where a text was cut short. */
 function hide(text: string, secrets: string[]): string {
   const left = (cut: string, secret: string) =>
     secret.split("").findLastIndex((_, end) => end > 2 && cut.endsWith(secret.slice(0, end + 1))) + 1;
-  return secrets
-    .reduce((rest, secret) => rest.replaceAll(secret, "***"), text)
-    .replace(/[^…]+(?=…)/g, (cut) => {
-      const length = Math.max(0, ...secrets.map((secret) => left(cut, secret)));
-      return length ? `${cut.slice(0, -length)}***` : cut;
-    });
+  return secrets.reduce(without, text).replace(/[^…]+(?=…)/g, (cut) => {
+    const length = Math.max(0, ...secrets.map((secret) => left(cut, secret)));
+    return length ? `${cut.slice(0, -length)}***` : cut;
+  });
 }
 
 /** The component's own texts end up in names and messages, so they must not redraw the terminal or flood it. */
@@ -89,7 +99,7 @@ export function tidy(report: Report, secrets: string[] = []): Report {
     JSON.stringify(report, (key, value) => {
       if (typeof value === "number") return Math.round(value * 10) / 10;
       if (typeof value !== "string") return value;
-      const shown = places.has(value) ? value : hide(value, secrets).replace(QUERY, "$1?***");
+      const shown = places.has(value) ? value : hide(value, secrets).replace(LOGIN, "$1***@").replace(QUERY, "$1?***");
       const text = stripVTControlCharacters(shown).replace(/(?!\n)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ");
       // A fix can hold a whole setup file to copy.
       const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");

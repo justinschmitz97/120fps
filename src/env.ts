@@ -1,5 +1,6 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { unescape } from "node:querystring";
 import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
 import { markupEndings } from "./component-files.js";
@@ -38,12 +39,27 @@ function formsOf(value: string): string[] {
 /** Variables whose value is a secret even if it is short or a plain word. */
 const SECRET = /(^|_)((PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN)$)/i;
 
-/** Replacing a common word, a port number or what the variable is called would garble the report. */
-const isSecret = (name: string, value: string) =>
-  SECRET.test(name)
-    ? !/^(true|false|test|root|admin|login|plain|none|basic|oauth|local|enabled|disabled)$/i.test(value) &&
-      !name.toLowerCase().includes(value.toLowerCase())
-    : value.length >= 6 && !/^([a-z]{1,11}|[\d.]+)$/i.test(value);
+/** Of these names, even a number or a short word is a secret. */
+const PASSWORD = /(^|_)(PASS\w*|PWD|SECRET)(_|$)/i;
+
+/** What settings commonly hold: a number, a switch, a short word, a host. */
+const SETTING =
+  /^([\d.]+|true|false|TRUE|FALSE|[a-z]{1,7}|disabled|production|development|(localhost|([a-z\d-]+\.)+[a-z]{2,6})(:\d+)?)$/;
+
+/** Replacing a common word, a number or what the variable is called would garble the report. */
+function isSecret(name: string, value: string): boolean {
+  const isNamed = name.toLowerCase().includes(value.toLowerCase());
+  if (PASSWORD.test(name)) return !isNamed && !/^(true|false|test|root|admin)$/i.test(value);
+  if (SETTING.test(value)) return false;
+  return SECRET.test(name) ? !isNamed : value.length >= 6 && !/^[a-z]{1,11}$/i.test(value);
+}
+
+/** Its forms, and those of the password in it if it is an address with one. */
+function hiddenForms(name: string, value: string): string[] {
+  const password = unescape(/^[a-z][\w+.-]*:\/\/[^/\s]*?:([^/\s]+)@/i.exec(value)?.[1] ?? "");
+  const alone = password && isSecret("PASSWORD", password) ? formsOf(password) : [];
+  return [...(isSecret(name, value) ? formsOf(value) : []), ...alone];
+}
 
 const envFolders = new Set<string>();
 
@@ -55,7 +71,7 @@ export function secretsAbove(file: string): string[] {
     .filter((name) => !/\.(example|sample|template)$/.test(name))
     .flatMap(variablesIn)
     .filter(([name]) => !["VITE_", ...PUBLIC].some((prefix) => name.startsWith(prefix)))
-    .flatMap(([name, value = ""]) => (isSecret(name, value) ? formsOf(value) : []));
+    .flatMap(([name, value = ""]) => hiddenForms(name, value));
   const isTop = existsSync(path.join(directory, ".git")) || directory === path.dirname(directory);
   const all = new Set(isTop ? forms : [...forms, ...secretsAbove(directory)]);
   return [...all].sort((a, b) => b.length - a.length);
