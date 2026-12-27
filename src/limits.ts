@@ -15,6 +15,8 @@ export const ALWAYS_FAILS: string[] = ["error", "hang", "leak", "style-injection
 /** Beyond, every mount takes seconds and gigabytes. */
 export const MAX_NODES = 50_000;
 export const HANG_MS = 15_000;
+/** Shares: of that time in which it computed, of the time below which it only waits, of the processors that are free meanwhile. After the last one nobody waits any longer. */
+export const HUNG = { computed: 0.9, working: 0.2, free: 0.1, latestMs: 60_000 };
 /** ArrayBuffers do not count towards the limit of the heap, and a page without a limit takes the machine with it. */
 export const PAGE_BYTES = 1.5e9;
 /** Milliseconds from which on once is enough: nobody has to know more precisely how slow that is. */

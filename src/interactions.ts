@@ -1,7 +1,7 @@
 import { HangError, type Stage } from "./browser.js";
 import { looksChanged, noteFewer } from "./compare.js";
 import { discover, fileOld, perform, prepare, type Interaction } from "./interact.js";
-import { DEFAULT_BUDGETS, relevantMs, ROUNDS } from "./limits.js";
+import { DEFAULT_BUDGETS, MIN_ROUNDS, relevantMs, ROUNDS } from "./limits.js";
 import { locateCode } from "./locate.js";
 import { isReplaced } from "./renamed.js";
 import { isClearlySlower, summarize } from "./samples.js";
@@ -156,7 +156,7 @@ export class Interactions {
       ...{ result, interaction, revealed: [] },
       ...{ rounds: ROUNDS.interaction, isPointless: false, left: "" },
     };
-    for (let round = 0; round < trial.rounds && !versions.isClear(result); round++)
+    for (let round = 0; round < trial.rounds && !versions.isClear(result) && !this.isSettled(trial); round++)
       for (const side of versions.sides(round)) {
         if (!this.controlOn(side, interaction)) continue;
         const ended = await this.sampleOn(side, round, trial).catch((error) => this.handleHang(error, side, trial));
@@ -168,6 +168,12 @@ export class Interactions {
       }
     await this.judge(trial);
     return trial.revealed;
+  }
+
+  /** Nobody waits for what has no effect, so it only counts when it takes long or longer than before. */
+  private isSettled({ isPointless, result: { after, before } }: Trial): boolean {
+    if (!isPointless || Math.min(after.length, before.length) < MIN_ROUNDS.alone) return false;
+    return summarize(after).total < this.limit && !looksChanged(after, before);
   }
 
   private async sampleOn(side: Stage, round: number, trial: Trial): Promise<Ended> {

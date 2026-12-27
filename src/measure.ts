@@ -28,7 +28,7 @@ import {
   type Project,
   type Report,
 } from "./types.js";
-import { conclude, toMetric } from "./verdict.js";
+import { conclude } from "./verdict.js";
 import { RENDERS, Versions, type Measured } from "./versions.js";
 
 interface MeasureOptions {
@@ -48,6 +48,7 @@ export async function measure(target: string, options: MeasureOptions): Promise<
   return report.error?.message === CRASHED ? attempt(target, options) : report;
 }
 
+const UNCHANGED = "Both versions build to the same code, so only one was measured.";
 let hasMeasured = false;
 /** The component at which the run came to a standstill; whatever comes after it would wait as well. */
 let stoppedAt = "";
@@ -151,7 +152,10 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
     return;
   }
   const before = options.before && (await loadOld(loader, mounted, options.before, renamed, report));
-  const versions = new Versions(mounted.stage, before?.stage, budgets, report, options.before);
+  const isUnchanged = before?.stage.bundle.fingerprint === mounted.stage.bundle.fingerprint;
+  const old = isUnchanged ? undefined : before?.stage;
+  const versions = new Versions(mounted.stage, old, budgets, report, options.before, isUnchanged);
+  if (isUnchanged) report.notes.push(UNCHANGED);
 
   if (before) noteFewer(report, "mount", mounted.nodes, before.nodes);
 
@@ -161,13 +165,14 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   measured.push(...(await new Interactions(versions).sample()));
   progress("finding causes");
   await versions.confirm(measured);
-  report.metrics = measured.map((one) => toMetric(one, budgets));
+  report.metrics = measured.map((one) => versions.metricOf(one));
   await explain(versions, measured, before?.nodes ?? 0).catch(async (error: Error) => {
     const { message } = (await device).failure ?? error;
     report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
   });
+  if (isUnchanged) for (const finding of report.findings) finding.status = "remaining";
   addNotes(versions, measured);
-  conclude(report, versions.current.bundle.files, versions.before && options.before);
+  conclude(report, versions.current.bundle.files, versions.isCompared ? options.before : undefined);
 }
 
 /** The same props for both versions, so without those that only one of them has. */

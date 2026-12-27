@@ -9,7 +9,7 @@ covering it; delete removed behavior from spec.
 | [mcp](mcp.md) | `mcp.ts`, `keeper.ts`, `worker.ts`, `stale.ts` |
 | [build](build.md) | `frameworks/`, `project.ts`, `find-project.ts`, `entry.ts`, `env.ts`, `files.ts`, `packages.ts`, `user-config.ts`, `next-config.ts`, `postcss.ts`, `sheets.ts`, `bundle.ts`, `build-error.ts`, `harness.ts`, `output.ts`, `chunk.ts`, `document.ts`, `app-shell.ts`, `global-styles.ts`, `guard.ts`, `stand-ins.ts`, `shims.ts`, `asset-plugins.ts`, `nuxt.ts`, `nuxt-stand-ins.ts`, `providers.ts`, `missing-provider.ts`, `provider-advice.ts`, `made-up-data.ts`, `extensions.ts`, `runtime/made-up-data.ts`, `runtime/inline-scripts.ts` |
 | [props](props.md) | `props.ts`, `component.ts`, `program.ts`, `named-values.ts`, `prop-code.ts`, `value-writer.ts`, `sidecar.ts`, `vue-sfc.ts`, `runtime/scenes.ts`, `runtime/values.ts` |
-| [measuring](measuring.md) | `measure.ts`, `load.ts`, `try-scenes.ts`, `failure.ts`, `describe-scene.ts`, `browser.ts`, `launch.ts`, `network.ts`, `progress.ts`, `memory.ts`, `versions.ts`, `samples.ts`, `interact.ts`, `interactions.ts`, `runtime/` |
+| [measuring](measuring.md) | `measure.ts`, `load.ts`, `try-scenes.ts`, `failure.ts`, `describe-scene.ts`, `browser.ts`, `launch.ts`, `network.ts`, `progress.ts`, `hang.ts`, `memory.ts`, `versions.ts`, `samples.ts`, `interact.ts`, `interactions.ts`, `runtime/` |
 | [findings](findings.md) | `limits.ts`, `verdict.ts`, `causes.ts`, `diagnose.ts`, `advice.ts`, `heavy-parts.ts`, `own-options.ts`, `renders.ts`, `profile.ts`, `locate.ts`, `syntax.ts`, `checks.ts`, `scaling.ts`, `leaks.ts` |
 | [comparing](comparing.md) | `compare.ts`, `renamed.ts`, `changes.ts`, `component-files.ts`, `import-graph.ts`, `git.ts` |
 
@@ -37,7 +37,7 @@ covering it; delete removed behavior from spec.
 - controls: 8 + revealed ones, ≤ 12; interactions stop after 60 s
 - > 50,000 DOM nodes: fail, nothing else measured
 - > 1.5 GB per page: `error`
-- no answer within 15 s: hang
+- no answer within 15 s of processor time, 60 s on a busy machine: hang
 - no named target:
   - changed components: no new start after 4 min
   - ≤ 5 nearest users of changed code, no new start after 60 s

@@ -192,7 +192,12 @@ In this order, until one works:
   - file exports ≥ 2 parts, no scene: `skip` names the parts and the sidecar to
     write
   - same with providers around app root, throws without them: `skip`
-- no answer within 15 s: hang, whether it ends later or not
+- hang: no answer within 15 s, whether it ends later or not
+  - counted: processor time of the page; clock only if it waits while ≥ 10 % of
+    the processors are free
+  - in any case after 60 s
+  - code of the component's files that never ends while loading: `error` of kind
+    `hang`
   - located with debugger
   - in one scene of several: scene left out, with note
   - names made-up props as possible cause

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { Rollup } from "vite";
 import { unresolvedImport } from "./build-error.js";
@@ -24,6 +25,7 @@ export function assemble(
     assets,
     publicDir,
     packages: weigh(output, reachable),
+    fingerprint: fingerprintOf(output),
     notes,
     serverFile: [...reachable].find(([id]) => id.includes("__vite-browser-external"))?.[1].importer,
     html: `<!doctype html><html><head><meta charset="utf-8"><style>:where(html,body,#root){height:100%}</style>${sheets.join("")}</head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`,
@@ -40,6 +42,17 @@ export function assemble(
       return { file, line: originalLine + 1, ...(external && { external }) };
     },
   };
+}
+
+/** Vue names the scope of a file after all of its text, comments included. */
+function fingerprintOf(output: Output): string {
+  const hash = createHash("sha1");
+  // A comment moves the lines after it, which only shows in the source maps.
+  for (const item of output.filter(({ fileName }) => !fileName.endsWith(".map"))) {
+    const content = item.type === "chunk" ? item.code : item.source;
+    hash.update(typeof content === "string" ? content.replace(/\bdata-v-\w+/g, "data-v") : content);
+  }
+  return hash.digest("hex");
 }
 
 function filesOf(output: Output, { file, project }: Pick<BundleInput, "file" | "project">) {

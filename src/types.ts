@@ -188,6 +188,8 @@ export interface Bundle {
   publicDir: string;
   /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
   packages: Map<string, { bytes: number; through: string }>;
+  /** The same for two versions of which the browser gets the same. */
+  fingerprint: string;
   /** The project's files among it, the measured one first. */
   files: string[];
   notes: string[];

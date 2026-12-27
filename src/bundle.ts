@@ -193,7 +193,13 @@ const fixedConfig = (project: Project): InlineConfig => ({
       experimental: { lazyBarrel: true },
       shimMissingExports: true,
       onwarn() {},
-      output: { entryFileNames: "entry.js", keepNames: true, sourcemapExcludeSources: true } as object,
+      output: {
+        entryFileNames: "entry.js",
+        keepNames: true,
+        sourcemapExcludeSources: true,
+        // Else a version in which only these changed would count as another one.
+        comments: { jsdoc: false },
+      } as object,
     },
   },
 });

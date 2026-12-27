@@ -29,23 +29,28 @@ interface Checks {
   findings: Finding[];
 }
 
+interface Asked {
+  /** When it is known already or on its way. */
+  heavy?: Promise<Finding[]>;
+  /** All kinds when left out. */
+  only?: Set<Finding["id"]>;
+}
+
 /** What no single render or interaction shows. A `strictness` below 1 also reports what is close to a limit, so noise does not look like a change. */
-export async function runChecks(
-  stage: Stage,
-  strictness = 1,
-  heavy = findHeavyImports(stage, strictness),
-): Promise<Checks> {
+export async function runChecks(stage: Stage, strictness = 1, { heavy, only }: Asked = {}): Promise<Checks> {
   const findings: Finding[] = [];
+  const isAsked = (id: Finding["id"]) => !only || only.has(id);
+  if (isAsked("heavy-import")) heavy ??= findHeavyImports(stage, strictness);
   // Whoever waits for it gets to know, unless something else ends the search before that.
-  heavy.catch(() => {});
+  heavy?.catch(() => {});
   try {
-    findings.push(...(await findBadKeys(stage)));
+    if (isAsked("remount")) findings.push(...(await findBadKeys(stage)));
     // On two pages, so that one does not have to wait for the other.
-    const checks = [findIdleWork(stage, strictness), heavy];
+    const checks = [isAsked("idle-work") ? findIdleWork(stage, strictness) : [], heavy ?? []];
     findings.push(...(await Promise.all(checks)).flat());
-    const scaled = await measureScaling(stage, strictness);
+    const scaled = isAsked("superlinear") ? await measureScaling(stage, strictness) : undefined;
     // Last, since what it leaves running and how it looks at timers would disturb the others.
-    findings.push(...(scaled?.findings ?? []), ...(await findLeaks(stage)));
+    findings.push(...(scaled?.findings ?? []), ...(isAsked("leak") ? await findLeaks(stage) : []));
     return { ...scaled, findings };
   } catch (failure) {
     return { findings, failure };

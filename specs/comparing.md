@@ -65,10 +65,14 @@
 
 ## slower or faster
 
+- both build to the same code, as after an edit of comments, types or file names:
+  only the new one measured, all findings `remaining`, note
+  - scope ids of Vue aside, which change with any text of their file
 - both sides measured in turns
 - no more rounds
   - after 3: all of both sides < 1.5 ms
   - after 5: medians < 5 % or < 1 ms apart
+  - after 3: control without effect, < 100 ms and not likely slower
 - change counts when ≥ 2.5 ms, ≥ 10 % and outside noise (rank test)
   - ≥ 1.5 ms if one side takes 2.5 times as long as the other
   - with ≥ 8 rounds also without slowest quarter of each side, test 1.17 times
@@ -107,6 +111,8 @@
   - `large-dom` only when nodes grew by > 10 %
   - `leak`: counted, one more of its kind than before: `new`
 - checks: old version asked again when one with a cost looks `new`
+  - asked again: only kinds that look `new` or `fixed`
+  - same packages in the same size on both sides: `heavy-import` looked for once
 - `fixed`: gone; text and Markdown show title only, JSON its old location
   - cause: only if metric got faster
 - run fails on: failing metric; `new` leak, idle work, heavy import,

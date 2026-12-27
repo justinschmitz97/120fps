@@ -1,17 +1,8 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { react } from "./apps.js";
-import { causes, CLI, measure, preload, reasons, reportsOf, run, shown, tempDir } from "./files.js";
+import { causes, driving, measure, preload, reasons, reportsOf, run, shown, tempDir } from "./files.js";
 
-/** Changes the driver of the browser before 120fps gets it; `context` is a new page's, `first` runs before a start and `early` before all else. */
-const driving = (change: string, early = "", first = "") =>
-  preload(
-    `import { createRequire } from "node:module"; ${early} const { chromium } = createRequire(${JSON.stringify(CLI)})("playwright-core");
-const launch = chromium.launch; chromium.launch = async function (options) {
-  ${first}
-  const browser = await launch.call(this, options); const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (options) => { const context = await newContext(options); ${change} return context; }; return browser; };`,
-  );
 const crash = (call: string) => `export default () => {\n  ${call};\n  return <p>Card</p>;\n};\n`;
 const PLAIN = "export default () => <p>Card</p>;\n";
 
