@@ -98,6 +98,23 @@ export const describeApps = (title: string, topics: Record<string, Apps>) =>
 export const describeAppsIn = (root: () => string, title: string, topics: Record<string, Apps>) =>
   describeTopics(title, topics, (apps) => saidOf(apps, root()), expectSaid);
 
+/** Like `describeApps`, for components of any name: by "project/file", the files of the project and what is said. */
+export const describePlaces = (title: string, topics: Record<string, Apps>) =>
+  describeTopics(
+    title,
+    topics,
+    (places) => {
+      const files = Object.entries(places).map(([place, [own]]) => at(place.split("/")[0]!, own));
+      return measure(tempDir(Object.assign({}, ...files)), ...Object.keys(places));
+    },
+    ({ reports, output }, places) => {
+      for (const [place, [, verdict, ...said]] of Object.entries(places)) {
+        const report = reports.find(({ file }) => file === place)!;
+        expect(shown(report), output).toEqual([`${place} ${verdict}`, ...said]);
+      }
+    },
+  );
+
 /** What is expected of a finding: its id, a text at its place ("" for none, "file | text" in another file), and what it says. */
 type Cause = [id: string, text: string, says?: RegExp];
 /** The source, the causes it has, and those it must not get. */
