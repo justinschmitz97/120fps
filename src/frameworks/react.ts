@@ -206,11 +206,18 @@ const PROVIDER = /(Providers?|Router|Theme|Store|Context)$/;
 const GLOBAL_STYLES = /^(CssBaseline|\w*(Global|Base|Normalize|Reset)(Styles?|Css|CSS))$/;
 
 /** How a framework writes a component that puts the app's providers around what it is given. */
-const SHELL = { wrap: "(node) => <AppShell>{node}</AppShell>", props: "{ children }", children: "{children}" };
+interface Shell {
+  wrap: string;
+  props: string;
+  children: string;
+  /** Tags that give a context its value, besides those with the name of a provider. */
+  isContext?(tag: ts.JsxOpeningElement): boolean;
+}
+const SHELL: Shell = { wrap: "(node) => <AppShell>{node}</AppShell>", props: "{ children }", children: "{children}" };
 
-export function shellOf({ tree, checker, present, themes }: AppFile, written: typeof SHELL): string | undefined {
+export function shellOf({ tree, checker, present, themes }: AppFile, written: Shell): string | undefined {
   if (!tree) return;
-  const chain = nestedProviders(tree)
+  const chain = nestedProviders(tree, written.isContext)
     .map(({ openingElement }) => openingElement)
     // On the server it finds out the locale itself; here a made-up one takes its place.
     .filter((element) => !/^<NextIntlClientProvider(?![^]*\slocale=)/.test(element.getText()))
@@ -254,10 +261,11 @@ function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
 }
 
 /** The outermost provider element and the providers nested in it. Of `isRtl ? <RtlTheme>… : <Theme>…` the last branch that has any: the usual case. */
-function nestedProviders(node: ts.Node): ts.JsxElement[] {
-  const isProvider = ts.isJsxElement(node) && PROVIDER.test(node.openingElement.tagName.getText());
+function nestedProviders(node: ts.Node, isContext: Shell["isContext"] = () => false): ts.JsxElement[] {
+  const tag = ts.isJsxElement(node) && node.openingElement;
+  const isProvider = tag && (PROVIDER.test(tag.tagName.getText()) || isContext(tag));
   const branches = ts.isConditionalExpression(node) ? [node.whenFalse, node.whenTrue] : node.getChildren();
-  const inner = branches.map(nestedProviders).find((chain) => chain.length) ?? [];
+  const inner = branches.map((one) => nestedProviders(one, isContext)).find((chain) => chain.length) ?? [];
   return isProvider ? [node, ...inner] : inner;
 }
 
