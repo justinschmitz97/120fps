@@ -65,11 +65,18 @@ export function runsAlways(bundle: Bundle, at: Location): boolean {
 
 const LOOPS = /^(map|filter|forEach|reduce|some|every|find|findIndex|flatMap|from)$/;
 
+/** `<For each={rows}>{(row) => …}</For>`, as Solid writes a loop. */
+export const isList = (node: ts.Node): node is ts.JsxElement =>
+  ts.isJsxElement(node) && /^(For|Index|Repeat)$/.test(node.openingElement.tagName.getText());
+
 /** What runs a node again for every item, the innermost first; nobody knows who calls a function with a name. */
 export function loopsAround(node: ts.Node): ts.Node[] {
   const { parent } = node;
   if (!parent) return [];
   const isCallback = ts.isCallExpression(parent) && LOOPS.test(callee(parent));
+  // The parent of a file's own statements has none.
+  const list: ts.Node | undefined = parent.parent;
+  if (isFunction(node) && list && isList(list)) return [list, ...loopsAround(list)];
   if (isFunction(node)) return isCallback ? [parent, ...loopsAround(parent)] : [];
   const isBody = ts.isIterationStatement(parent, false) && node === parent.statement;
   return [...(isBody ? [parent] : []), ...loopsAround(parent)];
