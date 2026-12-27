@@ -5,7 +5,7 @@ import { foldersUpTo } from "./files.js";
 import { removeCreated } from "./guard.js";
 import { whenAlone } from "./keeper.js";
 import { isStopped } from "./measure.js";
-import { findProject } from "./project.js";
+import { findProject } from "./find-project.js";
 import { describeError, formatReport, formatSummary } from "./report.js";
 import { closeBrowser, measureAll } from "./run.js";
 import { remove, useScratch } from "./scratch.js";

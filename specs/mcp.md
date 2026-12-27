@@ -57,8 +57,10 @@
   - > 2 GB
   - run at a standstill (see measuring)
 - Node.js < 22.15 tells nothing about what it loads: new worker after every call
-- not seen, so may be old: what native code or a process of its own reads and
-  keeps for a plugin
+- not seen, so may be old:
+  - what native code or a process of its own reads and keeps for a plugin
+  - what a package keeps of a component by its name alone, which is old in the
+    project's dev server, too
 - worker ends: 5 min without a call, call cancelled, server gone; browser and
   temp files go with it
   - after a cancelled call the next one waits for that
