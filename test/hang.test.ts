@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isHung } from "../src/hang.js";
-import { react } from "./apps.js";
-import { driving, reportsOf, run, tempDir } from "./files.js";
+import { PLAIN, react } from "./apps.js";
+import { driving, measure, reportsOf, run, tempDir } from "./files.js";
 
 /** In seconds, on a machine with 8 processors. */
 const spent = (passed: number, used: number, idle: number) => ({
@@ -45,3 +45,22 @@ describe.concurrent(
     });
   },
 );
+
+it("goes on after a click that waits for a request without an answer", { timeout: 600_000 }, async () => {
+  const ask = `export default () => {
+  const ask = () => {
+    const request = new XMLHttpRequest();
+    request.open("GET", "https://example.org/a", false);
+    request.send();
+  };
+  return <button onClick={ask}>Ask</button>;
+};
+`;
+  const root = tempDir({ ...react(), "Ask.jsx": ask, "Card.jsx": PLAIN });
+  const { reports, output } = await measure(root, "Ask.jsx", "Card.jsx");
+  const said = reports.map(({ file, verdict, findings }) => [file, verdict, ...findings.map(({ id }) => id)]);
+  expect(said, output).toEqual([
+    ["Ask.jsx", "fail", "hang"],
+    ["Card.jsx", "pass"],
+  ]);
+});

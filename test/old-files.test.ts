@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { react, working } from "./apps.js";
 import { commitAll, installed, measure, tempDir, write, type Files } from "./files.js";
@@ -83,6 +85,27 @@ describe("the old version gets as it was", { timeout: 600_000 }, () => {
   it.each(Object.keys(KINDS))("%s", (kind) => {
     const { verdict, metrics } = said[`Card${Object.keys(KINDS).indexOf(kind)}.tsx`]!;
     expect([verdict, metrics[0]!.change], output).toEqual(["fail", "slower"]);
+  });
+
+  it("sheets that have another name by now", async () => {
+    const root = tempDir({
+      ...react(),
+      "Sass.tsx": reads("styled()", 'import "./a.scss";'),
+      "Css.tsx": reads("styled()", 'import "./b.css";'),
+      ...{ "a.scss": '@use "./rows";\n', "_rows.scss": sheet("fast") },
+      ...{ "b.css": '@import "./part.css";\n', "part.css": sheet("fast") },
+    });
+    commitAll(root);
+    for (const name of ["_rows.scss", "part.css"]) rmSync(path.join(root, name));
+    write(root, {
+      ...{ "a.scss": '@use "./lines";\n', "_lines.scss": sheet("slow") },
+      ...{ "b.css": '@import "./piece.css";\n', "piece.css": sheet("slow") },
+    });
+    const { reports, output } = await measure(root, "Sass.tsx", "Css.tsx", "--vs", "HEAD");
+    expect(
+      reports.map(({ metrics }) => metrics[0]!.change),
+      output,
+    ).toEqual(["slower", "slower"]);
   });
 
   it("or says which file it could only take as it is now", async () => {

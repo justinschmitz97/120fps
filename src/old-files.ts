@@ -1,8 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import type { Plugin } from "vite";
+import type { Alias, Plugin } from "vite";
 import { isMarkup } from "./component-files.js";
 import { onlyFor, OWN, pathOf } from "./files.js";
+import { STYLES } from "./import-graph.js";
 import type { Overlay } from "./types.js";
 
 const reading = new AsyncLocalStorage<Overlay["read"]>();
@@ -46,6 +48,7 @@ export function followFiles(given: Overlay) {
   const overlay = { ...given, read };
   const plugin: Plugin = {
     name: "120fps:followed-files",
+    config: () => ({ resolve: { alias: deletedSheets(overlay) } }),
     configResolved({ plugins }) {
       for (const one of plugins)
         for (const name of ["load", "transform"] as const) {
@@ -61,6 +64,22 @@ export function followFiles(given: Overlay) {
   };
   const isMissed = (file: string) => seen.has(file) && !taken.has(file) && typeof given.get(file) === "string";
   return { overlay, plugin, missed: () => given.changed.filter(isMissed) };
+}
+
+/** Sheets that others import and that are gone or have another name by now: Vite looks for them on the disk only. */
+function deletedSheets({ changed, read }: Overlay): Alias[] {
+  const gone = changed.filter((file) => STYLES.test(file) && !existsSync(file));
+  if (!gone.length) return [];
+  const customResolver = (id: string, importer?: string) => {
+    // A script means another file by the same name.
+    if (!importer || !/(\.(css|s[ac]ss|less)|\*)$/.test(importer)) return null;
+    const { dir, base } = path.parse(path.resolve(path.dirname(importer), id));
+    const names = [base, `_${base}`, `${base}/index`, `${base}/_index`].flatMap((name) =>
+      ["", ".scss", ".sass", ".css", ".less"].map((extension) => path.join(dir, name + extension)),
+    );
+    return names.find((name) => gone.includes(name) && read(name)) ?? null;
+  };
+  return [{ find: /^(?![@~])(?!\w+:)[^?]+$/, replacement: "$&", customResolver }];
 }
 
 type Hook = (this: object, ...args: unknown[]) => unknown;
