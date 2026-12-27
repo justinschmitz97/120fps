@@ -48,7 +48,6 @@ export function followFiles(given: Overlay) {
   const overlay = { ...given, read };
   const plugin: Plugin = {
     name: "120fps:followed-files",
-    config: () => ({ resolve: { alias: deletedSheets(overlay) } }),
     configResolved({ plugins }) {
       const all = plugins as Plugin[];
       // Copies, since a package may give the same object to the build of the new version.
@@ -63,7 +62,7 @@ export function followFiles(given: Overlay) {
 }
 
 /** Sheets that others import and that are gone or have another name by now: Vite looks for them on the disk only. */
-function deletedSheets({ changed, read }: Overlay): Alias[] {
+export function deletedSheets({ changed, read }: Overlay): Alias[] {
   const gone = changed.filter((file) => STYLES.test(file) && !existsSync(file));
   if (!gone.length) return [];
   const customResolver = (id: string, importer?: string) => {
@@ -75,10 +74,16 @@ function deletedSheets({ changed, read }: Overlay): Alias[] {
     );
     return names.find((name) => gone.includes(name) && read(name)) ?? null;
   };
-  return [{ find: /^(?![@~])(?!\w+:)[^?]+$/, replacement: "$&", customResolver }];
+  // Vite asks no other alias for what matches here, found or not.
+  const names = gone
+    .map((file) => path.parse(file))
+    .flatMap(({ dir, name }) => [name.replace(/^_/, ""), path.basename(dir)])
+    .map((name) => name.replace(/\W/g, "\\$&"));
+  const find = new RegExp(`^(?![@~])(?!\\w+:)([^?]*/)?_?(${names.join("|")})(\\.\\w+)?$`);
+  return [{ find, replacement: "$&", customResolver }];
 }
 
-type Hook = (this: object, ...args: unknown[]) => unknown;
+type Hook = (this: object | undefined, ...args: unknown[]) => unknown;
 
 function followed(plugin: Plugin, seen: Set<string>, overlay: Overlay): Plugin {
   const copy: Record<string, unknown> = { ...plugin };
@@ -92,13 +97,16 @@ function followed(plugin: Plugin, seen: Set<string>, overlay: Overlay): Plugin {
 
 const follow = (hook: Hook, seen: Set<string>, overlay: Overlay): Hook =>
   function (...args) {
-    const context = new Proxy(this, {
-      get(target, name) {
-        const value: unknown = Reflect.get(target, name, target);
-        if (typeof value !== "function") return value;
-        if (name !== "addWatchFile") return value.bind(target);
-        return (file: string) => (seen.add(path.normalize(file)), value.call(target, file));
-      },
-    });
+    // Another plugin may call it without one.
+    const context =
+      this &&
+      new Proxy(this, {
+        get(target, name) {
+          const value: unknown = Reflect.get(target, name, target);
+          if (typeof value !== "function") return value;
+          if (name !== "addWatchFile") return value.bind(target);
+          return (file: string) => (seen.add(path.normalize(file)), value.call(target, file));
+        },
+      });
     return asOf(overlay, () => hook.apply(context, args));
   };

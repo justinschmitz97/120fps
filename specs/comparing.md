@@ -25,8 +25,9 @@
   partials, CSS `@import`, `?raw`, images, workers, `public`, what plugins read
   through `node:fs`
   - sheet that is gone or renamed: found under its old name
-  - not possible, as for Git LFS or a program that reads by itself: note names
-    the file; never `same code`
+  - not possible, as for Git LFS: note names the file; never `same code`
+  - program, thread or stream reads it, plugin does not `addWatchFile` it:
+    today's file, no note
 - Tailwind: old side has the classes of the old files, not those of today's;
   Tailwind 3: today's too
 - both sides get same stories, sidecar and made up props

@@ -10,7 +10,7 @@ import { duringBuild, keepFiles, queue } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
 import { buildOld, ignoredFiles } from "./old-build.js";
-import { asOf, followFiles, oldWorkerFiles } from "./old-files.js";
+import { asOf, deletedSheets, followFiles, oldWorkerFiles } from "./old-files.js";
 import { assemble } from "./output.js";
 import { importPackage, packageDirectory, readPackage } from "./packages.js";
 import { loadPostcss, nuxtTailwind, tailwindPlugin } from "./postcss.js";
@@ -161,7 +161,7 @@ async function loadVite(project: Project, notes: string[]) {
   return { vite: (own || (await import("vite"))) as Vite, isOlder };
 }
 
-function defaults({ project, development }: BundleInput, env: ReturnType<typeof environment>): InlineConfig {
+function defaults({ project, development, overlay }: BundleInput, env: ReturnType<typeof environment>): InlineConfig {
   const mode = development ? "development" : "production";
   return {
     root: project.root,
@@ -178,7 +178,11 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
       dedupe: ["react-dom", ...FRAMEWORKS.flatMap(({ packages }) => packages)],
       // Packages keep their readable errors behind this condition.
       ...(development && { conditions: ["module", "browser", mode] }),
-      alias: project.viteConfig || "nuxt" in project.dependencies ? [] : [webpackStyleImports],
+      // Those of the project and its framework come before these.
+      alias: [
+        ...(overlay ? deletedSheets(overlay) : []),
+        ...(project.viteConfig || "nuxt" in project.dependencies ? [] : [webpackStyleImports]),
+      ],
       ...(!project.viteConfig && { tsconfigPaths: true }),
     },
     // Next.js and Babel drop an import of nothing but types, whatever the tsconfig says.
