@@ -26,7 +26,7 @@ interface Trial {
   left: string;
 }
 
-type Ended = "other row" | "of no use" | void;
+type Ended = "again" | "of no use" | void;
 
 const keysOf = ({ look, label, path }: Interaction): [exact: string, place: string] => [
   `${look} ${label || path}`,
@@ -141,7 +141,7 @@ export class Interactions {
   private controlOn(stage: Stage, interaction: Interaction): Interaction | undefined {
     const old = this.old.get(interaction.name);
     if (stage !== this.versions.before) return interaction;
-    return old && { ...old, key: interaction.key, text: interaction.text };
+    return old && { ...old, key: interaction.key, text: interaction.text, isInside: interaction.isInside };
   }
 
   private async tryOut(result: Measured, interaction: Interaction): Promise<Interaction[]> {
@@ -154,7 +154,7 @@ export class Interactions {
       for (const side of versions.sides(round)) {
         if (!this.controlOn(side, interaction)) continue;
         const ended = await this.sampleOn(side, round, trial).catch((error) => this.handleHang(error, side, trial));
-        if (ended === "other row") return this.tryOut(result, interaction);
+        if (ended === "again") return this.tryOut(result, interaction);
         if (ended) {
           result.after = [];
           return trial.revealed;
@@ -200,7 +200,7 @@ export class Interactions {
     // A key that nothing reads, or a handler that does nothing, would pass for a fast interaction.
     const isDoubtful = !round && isCurrent && kind !== "scroll";
     const cost = isDoubtful ? await this.watchOnce(stage, trial) : await stage.cost(() => result.work(stage));
-    if (!cost) return "other row";
+    if (!cost) return "again";
     result[isCurrent ? "after" : "before"].push(cost);
     // The first one ran cold. When the second is far below the budget, a hover needs no others.
     const isEnough = kind === "hover" && round === 1 && !versions.before;
@@ -215,15 +215,17 @@ export class Interactions {
     if (!after && kind !== "hover") await this.findRevealed(stage, trial);
   }
 
-  /** Its cost, and whether it had an effect; nothing when another row takes its place. */
+  /** Its cost, and whether it had an effect; nothing when the next try is on another row or on what it holds. */
   private async watchOnce(stage: Stage, trial: Trial): Promise<Sample | undefined> {
-    const { kind, path, key, after, other } = trial.interaction;
+    const { kind, path, key, after, other, isInside } = trial.interaction;
     await stage.run((target) => window.__fps.watch(target), { kind, path, key });
     const cost = await stage.cost(() => trial.result.work(stage));
-    const { hasChanged, codes, left } = await stage.run(() => ({
+    const { hasChanged, isWide, codes, left } = await stage.run(() => ({
       left: window.__fps.left ?? "",
       ...window.__fps.effect(),
     }));
+    if (!hasChanged && !left && isWide && !isInside && cost.total < relevantMs(this.versions.budgetOf("interaction")))
+      return void (trial.interaction.isInside = true);
     if (!hasChanged && other && !after) return void this.takeOtherRow(trial, other);
     // Without a body a handler does nothing.
     const isHandled = codes.some((code) => !/\{\s*\}$/.test(code) && locateCode(stage, code));
@@ -246,13 +248,12 @@ export class Interactions {
   }
 
   /** Maybe this row is the chosen one already, so the next one takes its place, in the old version too. */
-  private takeOtherRow({ result, interaction }: Trial, other: NonNullable<Interaction["other"]>): "other row" {
+  private takeOtherRow({ result, interaction }: Trial, other: NonNullable<Interaction["other"]>): void {
     for (const one of this.untried) if (one.control === other.name) one.control = interaction.name;
     const old = this.old.get(interaction.name);
     if (old?.other) this.old.set(other.name, { ...old, ...old.other });
     Object.assign(interaction, other, { other: undefined });
     result.name = other.name;
-    return "other row";
   }
 
   private async judge({ result, interaction, isPointless, left }: Trial): Promise<void> {

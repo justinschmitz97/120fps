@@ -385,6 +385,18 @@ export default function Tabs() {
   it("count only what took effect or ran code, and only list what leads to another page", async () => {
     const root = tempDir({
       ...react(),
+      "Drawer.tsx": `import { useState } from "react";
+export default function Drawer() {
+  const [isOpen, setOpen] = useState(true);
+  if (!isOpen) return <button onClick={() => setOpen(true)}>Open</button>;
+  // Only a click beside the panel closes it.
+  return (
+    <div style={{ height: 300 }} onClick={({ target, currentTarget }) => target === currentTarget && setOpen(false)}>
+      <p style={{ width: 90 }}>Panel</p>
+    </div>
+  );
+}
+`,
       "Effects.tsx": `import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 export default function Effects() {
@@ -478,6 +490,7 @@ export default function Quiet() {
     const { reports, output } = await measure(root, ".", "--budget", "interaction=2000");
     const steps = stepsOf(reports);
     expect(steps, output).toEqual({
+      "Drawer.tsx": [clicks("Panel", 'Panel" → click "Open'), []],
       "Effects.tsx": [clicks("Buy", "Ripple"), [`type "Full": ${NO_CHANGE}`, `click "Top": ${NO_CHANGE}`]],
       "Heard.tsx": [
         [

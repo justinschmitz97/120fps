@@ -132,7 +132,7 @@
   nothing covers it
 - hidden checkbox or radio: its visible label; transparent combobox: box around it
   that listens
-  - wide element with free space in the middle: on its first child
+- click < 10 ms on free space of a wide element, no change: on its first child
 - label without field, with a handler: clicked
 - read-only field: click, no typing; color field: listed, picker is not in page
 - text fields: first letter, or third if that shows more nodes, or as many and

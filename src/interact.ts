@@ -18,6 +18,8 @@ export interface Interaction {
   isInRow: boolean;
   /** The same control in the next row, for when the first row is the one already chosen. */
   other?: Pick<Interaction, "name" | "path" | "label">;
+  /** Clicked on what it holds, since a click on itself did nothing. */
+  isInside?: boolean;
   /** What has to be clicked first for this element to exist. */
   after?: Interaction;
 }
@@ -110,8 +112,8 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
     if ((await prepare(stage, interaction.after)) !== true) return false;
     await perform(stage, interaction.after);
   }
-  const { path, kind, key, label } = interaction;
-  const point = await stage.run((target) => window.__fps.aim(target), { path, kind, key, label });
+  const { path, kind, key, label, isInside } = interaction;
+  const point = await stage.run((target) => window.__fps.aim(target), { path, kind, key, label, isInside });
   if (typeof point !== "object") return point ?? false;
   if (interaction.kind === "hover") hoverPoints.set(stage, [point.x, point.y]);
   else await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
