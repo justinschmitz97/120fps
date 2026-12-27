@@ -1,9 +1,10 @@
+import path from "node:path";
 import ts = require("typescript");
 import { captured } from "./files.js";
 import { PROPS } from "./frameworks/facts.js";
 import { nodesIn } from "./syntax.js";
 
-const SCRIPT = /<script((?:\s+[\w:-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*>([^]*?)<\/script>/g;
+export const SCRIPT = /<script((?:\s+[\w:-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*>([^]*?)<\/script>/g;
 const SNIPPET = `import("svelte").Snippet`;
 
 /** What a component takes as one prop: `name: local = value`. */
@@ -16,12 +17,13 @@ interface Prop {
 }
 
 /** The scripts of a `.svelte` file as one TypeScript module with a component `PROPS` that takes its props. */
-export function virtualScript(source: string): string {
+export function virtualScript(source: string, file: string): string {
   const scripts = [...source.matchAll(SCRIPT)].map(([, attributes = "", code = ""]) => ({ attributes, code }));
   const code = scripts.map((script) => script.code).join("\n");
   const markup = source.replace(SCRIPT, "");
   const tree = ts.createSourceFile("props.ts", code, ts.ScriptTarget.ESNext, true);
-  const { pattern, type } = runes(tree, markup) ?? legacy(tree, markup);
+  const [, route] = path.basename(file).match(/^\+(page|layout)\b/) ?? [];
+  const { pattern, type } = runes(tree, markup, route) ?? legacy(tree, markup, route);
   // As a type of the module, since the types in the script use it, too.
   const generics = scripts.flatMap(({ attributes }) => captured(attributes, /\bgenerics=(?:"([^"]*)"|'[^']*')/g));
   const parameters = generics.flatMap((text) => {
@@ -39,12 +41,19 @@ export function virtualScript(source: string): string {
   ].join("\n");
 }
 
-/** `{#each rows as row}` goes through a list like `rows.map(` does. */
+/** `{#each rows as row}` goes through a list like `rows.map(` does, and `{#if notice}…{:else}` is `notice ? <p>`. */
 const readable = (source: string) =>
-  source.replace(/\{#each\s+([\w$.]+)/g, "$& $1.map").replaceAll("*/", "* /");
+  source
+    .replace(/\{#each\s+([\w$.]+)/g, "$& $1.map")
+    .replace(/\{#if ([\w.]+)\}(?=(?:(?!\{[#/]if)[^])*\{:else)/g, "$& $1 ? <")
+    .replaceAll("*/", "* /");
+
+/** What SvelteKit gives a page or layout without a type: its editor tools add that. What a sent form came to is left out, since it takes the place of the form. */
+const typeInRoute = (name: string, route?: string) =>
+  route && name === "data" ? `import("./$types").${route === "page" ? "PageData" : "LayoutData"}` : undefined;
 
 /** `let { size = "md" }: Props = $props()`. */
-function runes(tree: ts.SourceFile, markup: string) {
+function runes(tree: ts.SourceFile, markup: string, route?: string) {
   const declared = nodesIn(tree, ts.isVariableDeclaration).find(({ initializer }) =>
     /^\$props(<[^]*>)?\(\)$/.test(initializer?.getText() ?? ""),
   );
@@ -57,22 +66,24 @@ function runes(tree: ts.SourceFile, markup: string) {
     const local = one.name.getText();
     return [{ name: (one.propertyName ?? one.name).getText(), local, value: defaultOf(one.initializer) }];
   });
-  return { pattern: patternOf(props), type: typed ?? typeOf(props, markup) };
+  const shown = props.filter(({ name }) => !route || name !== "form");
+  const type = typed ?? typeOf(shown, markup, route);
+  return { pattern: patternOf(shown), type: route ? `Omit<${type}, "form">` : type };
 }
 
 /** `export let size = "md"`, and the slots. */
-function legacy(tree: ts.SourceFile, markup: string) {
+function legacy(tree: ts.SourceFile, markup: string, route?: string) {
   const isExported = ({ modifiers }: ts.VariableStatement) =>
     modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword);
   const lets = tree.statements
     .filter(ts.isVariableStatement)
     .filter((one) => isExported(one) && one.declarationList.flags & ts.NodeFlags.Let);
-  const props = lets.flatMap(({ declarationList }) =>
-    declarationList.declarations.map((one): Prop => {
-      const name = one.name.getText();
-      return { name, local: name, value: defaultOf(one.initializer), type: one.type?.getText() ?? jsDocType(one) };
-    }),
-  );
+  const declared = lets.flatMap(({ declarationList }) => [...declarationList.declarations]);
+  const all = declared.map((one): Prop => {
+    const name = one.name.getText();
+    return { name, local: name, value: defaultOf(one.initializer), type: one.type?.getText() ?? jsDocType(one) };
+  });
+  const props = all.filter(({ name }) => !route || name !== "form");
   // Slots that show nothing unless they are filled; what the others show by default is known to work.
   const slots = [...markup.matchAll(/<slot\b([^>]*?)(?:\/>|>\s*<\/slot>)/g)].map(
     ([, attributes = ""]) => attributes.match(/\bname=["']?([\w-]+)/)?.[1] ?? "children",
@@ -82,7 +93,7 @@ function legacy(tree: ts.SourceFile, markup: string) {
     (one) => (ts.isInterfaceDeclaration(one) || ts.isTypeAliasDeclaration(one)) && one.name.text === "$$Props",
   );
   const types = [
-    own ? "$$Props" : typeOf(props, markup),
+    own ? "$$Props" : typeOf(props, markup, route),
     ...(slots.includes("children") ? [`{ children?: ${SNIPPET} }`] : []),
     ...(named.length ? [`{ $$slots?: { ${named.map((name) => `"${name}": ${SNIPPET};`).join(" ")} } }`] : []),
   ];
@@ -93,10 +104,10 @@ const patternOf = (props: Prop[]) =>
   `{ ${props.map(({ name, local, value }) => `${name === local ? name : `${name}: ${local}`}${value ? ` = ${value}` : ""}`).join(", ")} }`;
 
 /** For props without any: a snippet when the markup renders it, else that of the default. */
-function typeOf(props: Prop[], markup: string): string {
+function typeOf(props: Prop[], markup: string, route?: string): string {
   const fields = props.map(({ name, local, value, type }) => {
     const isRendered = new RegExp(`\\{@render\\s+${local.replace("$", "\\$")}\\b`).test(markup);
-    const known = type ?? (isRendered ? SNIPPET : value && /^(\[|["'\`]|-?\d|true\b|false\b)/.test(value) ? widened(value) : "any");
+    const known = type ?? typeInRoute(name, route) ?? (isRendered ? SNIPPET : value && /^(\[|["'\`]|-?\d|true\b|false\b)/.test(value) ? widened(value) : "any");
     return `${name}${value !== undefined || isRendered ? "?" : ""}: ${known};`;
   });
   return `{ ${fields.join(" ")} }`;

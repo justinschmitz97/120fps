@@ -7,7 +7,7 @@ export interface SvelteHarness extends Harness {
   Frame: Any;
   signal(value: unknown): PropertyDescriptor;
   /** Each puts a component around the measured one, or adds to its context. */
-  providers: ((around: (component: Any, props?: object) => void, context: Map<unknown, unknown>) => void)[];
+  providers: ((context: Map<unknown, unknown>, around: (component: Any, props?: object) => void) => void)[];
 }
 
 export async function start(harness: SvelteHarness): Promise<void> {
@@ -26,7 +26,7 @@ export async function start(harness: SvelteHarness): Promise<void> {
   const surrounding: [component: Any, props?: object][] = setup?.default ? [[setup.default]] : [];
   await setup?.setup?.();
   const context = new Map<unknown, unknown>(setup?.context);
-  for (const provide of harness.providers) provide((...one) => surrounding.push(one), context);
+  for (const provide of harness.providers) provide(context, (...one) => surrounding.push(one));
 
   const root = document.getElementById("root") as HTMLElement;
   // Svelte listens on the document as well, which is enough: here it would look as if every element reacted.
