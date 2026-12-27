@@ -142,9 +142,9 @@ export class Field {
         },
       ),
       "src/app/Derived.ts": sees(`[typeof this.title, typeof this.hint(), this.size()]`, ["string", "string", 2], {
-        imports: `import { Field } from "./field";`,
+        imports: `import { Field as Base } from "./field";`,
         members: "size = input(2);",
-      }).replace("class Card", "class Card extends Field"),
+      }).replace("class Card", "class Card extends Base"),
       "src/app/Slots.ts": sees(`[this.row, typeof this.topic().title]`, [null, "string"], {
         imports: `import { NgTemplateOutlet } from "@angular/common";\nimport type { Subject } from "topics";`,
         uses: "NgTemplateOutlet",

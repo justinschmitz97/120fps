@@ -82,7 +82,8 @@ function membersOf(node: ts.ClassDeclaration, file: string): ts.ClassElement[] {
     /^[@\w]/.test(specifier) && from ? mappedPaths(specifier, file) : [path.resolve(path.dirname(file), specifier)];
   const other = places.flatMap((place) => [`${place}.ts`, `${place}/index.ts`]).find((one) => contentOf(one)) ?? file;
   const tree = ts.createSourceFile(other, contentOf(other) ?? "", ts.ScriptTarget.Latest, true);
-  const base = tree.statements.filter(ts.isClassDeclaration).find((one) => one.name?.text === name);
+  const [, original = name] = new RegExp(`(\\w+) as ${name}\\b`).exec(from?.importClause?.getText() ?? "") ?? [];
+  const base = tree.statements.filter(ts.isClassDeclaration).find((one) => one.name?.text === original);
   const own = new Set(node.members.map((one) => one.name?.getText()));
   const inherited = base ? membersOf(base, other).filter((one) => !own.has(one.name?.getText())) : [];
   return [...node.members, ...inherited];
