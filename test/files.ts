@@ -87,11 +87,6 @@ export function reportsOf({ code, stdout, output }: Result) {
   } catch {
     throw new Error(`no report, ${output}`);
   }
-  if (process.env.DUMP)
-    for (const r of reports)
-      appendFileSync(
-        process.env.DUMP,
-        `${r.file} ${r.environment?.deviceFactor} ${r.metrics.map((m) => `${m.name}=${m.total}`).join(" ")}\n`,
   for (const report of reports) report.notes = report.notes.filter((note) => !IS_ABOUT_MACHINE.test(note));
   return { code, output, reports };
 }
