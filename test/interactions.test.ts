@@ -251,6 +251,14 @@ export default function Calendar() {
   );
 }
 `,
+      "Pay.tsx": `import { useEffect, useState } from "react";
+const lock = () => document.querySelector("button")?.setAttribute("aria-disabled", "true");
+export default function Pay() {
+  const [times, pay] = useState(0);
+  useEffect(() => () => void setTimeout(lock, 100), []);
+  return <button onClick={() => pay(times + 1)}>Pay {times}</button>;
+}
+`,
       "Mail.tsx": `import { useEffect, useState } from "react";
 let mounts = 0;
 const wait = () => {
@@ -341,6 +349,7 @@ export default function Tabs() {
           'click "Previous" → click "November"',
         ],
       ],
+      "Pay.tsx": [clicks("Pay 0"), []],
       "Mail.tsx": [[...clicks("Reply", "Send", "Save 0"), 'click "Reply" → click "Discard"'], []],
       "Toolbar.tsx": [
         ['type "Notes"', 'type "Lead"', ...clicks("Bold", "Italic", "Code", "Link", "Quote", "Publish")],

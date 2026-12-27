@@ -1,5 +1,6 @@
+import { availableParallelism } from "node:os";
 import type { Stage } from "./browser.js";
-import { runChecks } from "./checks.js";
+import { findHeavyImports, runChecks } from "./checks.js";
 import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
 import { ASKED_CLOSER, limitOf, MORE_NODES, relevantMs } from "./limits.js";
@@ -8,6 +9,8 @@ import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
 const DIAGNOSED_INTERACTIONS = 2;
+/** Two pages only look for causes at once when they do not take each other's processor. */
+const HAS_ROOM = availableParallelism() >= 4;
 /** Causes that are the same in every run, unlike what the profiler happens to see. */
 const isCounted = ({ id }: Finding) => id === "wasted-renders" || id === "remount" || id === "cascade";
 const isFixed = ({ status }: Finding) => status === "fixed";
@@ -17,11 +20,13 @@ export async function explain(versions: Versions, measured: Measured[], nodesBef
   const { before, report } = versions;
   const { metrics, findings } = report;
   const isAsked = askedFor(versions, metrics);
+  const heavy = HAS_ROOM ? findHeavyImports(versions.current, 1) : undefined;
+  heavy?.catch(() => {});
   for (const [index, metric] of metrics.entries()) {
     const one = measured[index];
     if (one && isAsked(metric)) findings.push(...(await findCauses(versions, one, metric, nodesBefore)));
   }
-  const checks = await runChecks(versions.current);
+  const checks = await runChecks(versions.current, 1, heavy);
   report.scaling = checks.scaling;
   if (!before) findings.push(...checks.findings);
   if (checks.failure) throw checks.failure;
@@ -74,19 +79,23 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   // What was tried last may have left something behind here, too.
   if ((await measured.prepare(versions.current)) === false) await versions.replace(versions.current);
   const subject = { ...measured, fails, relevantMs: fails ? 1 : relevantMs(budget) };
-  // A metric this fast has no cause that would be listed.
-  const found =
-    total > subject.relevantMs
-      ? await diagnose(versions.current, { ...subject, cost: summarize(after), fastest: fastestOf(after) })
-      : { causes: [], rest: undefined };
-  if (found.rest) versions.report.notes.push(found.rest);
-  if (!versions.before) return found.causes;
   const askCloser = async (stage: Stage, samples: Sample[]) =>
     (await diagnose(stage, { ...subject, cost: summarize(samples), fastest: fastestOf(samples) }, ASKED_CLOSER)).causes;
-  // Explaining the old version takes time, and behind a number that did not move only counted renders can be new.
+  const old = versions.before;
   const isSteady = change === "same";
-  const isCompared = before.length && (!isSteady || found.causes.some(isCounted));
-  const known = isCompared ? await askCloser(versions.before, before) : [];
+  const isMoved = old && before.length > 0 && !isSteady;
+  const early = isMoved && HAS_ROOM ? askCloser(old, before) : undefined;
+  // A metric this fast has no cause that would be listed.
+  const diagnosed =
+    total > subject.relevantMs
+      ? diagnose(versions.current, { ...subject, cost: summarize(after), fastest: fastestOf(after) })
+      : { causes: [], rest: undefined };
+  const [found, ahead] = await Promise.all([diagnosed, early]);
+  if (found.rest) versions.report.notes.push(found.rest);
+  if (!old) return found.causes;
+  // Explaining the old version takes time, and behind a number that did not move only counted renders can be new.
+  const isCompared = isMoved || (before.length > 0 && found.causes.some(isCounted));
+  const known = ahead ?? (isCompared ? await askCloser(old, before) : []);
   const causes = isSteady
     ? withStatus(found.causes, known, versions.origin)
     : await compare(versions, found.causes, known, () => askCloser(versions.current, after));

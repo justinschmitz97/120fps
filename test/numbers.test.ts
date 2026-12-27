@@ -5,6 +5,7 @@ import { bytesOf } from "../src/memory.js";
 import { closeCalls, metricText } from "../src/report.js";
 import type { Finding } from "../src/types.js";
 import { mergeFindings, toMetric } from "../src/verdict.js";
+import { Versions } from "../src/versions.js";
 
 // The rules that no run shows for certain, since its numbers differ from those of the next one.
 
@@ -44,6 +45,20 @@ it.each([
 it("asks for a closer look before it is certain, but not on two samples", () => {
   expect(looksChanged(samples(13, 14, 15), samples(10, 11, 12))).toBe(true);
   expect(looksChanged(samples(40, 41), samples(10, 11))).toBe(false);
+});
+
+it.each([
+  ["two rounds of next to nothing", false, [1, 1], [1, 1]],
+  ["three of them", true, [1, 1.9, 1], [1, 1, 1]],
+  ["one that is long enough to change", false, [1, 1, 1], [1, 2, 1]],
+  ["four rounds that are alike", false, [10, 10, 10, 10], [10, 10, 10, 10]],
+  ["five of them", true, [10.9, 10.9, 10.9, 10.9, 10.9], [10, 10, 10, 10, 10]],
+  ["five that may still turn out to be slower", false, [11.1, 11.1, 11.1, 11.1, 11.1], [10, 10, 10, 10, 10]],
+  ["a slow component within 5 %", true, [208, 208, 208, 208, 208], [200, 200, 200, 200, 200]],
+])("has seen enough of two versions after %s: %s", (_, isEnough, after, before) => {
+  const versions = new Versions({} as never, {} as never, {}, {} as never);
+  const measured = { kind: "mount", after: samples(...after), before: samples(...before) };
+  expect(versions.isClear(measured as never)).toBe(isEnough);
 });
 
 const cause = (id: Finding["id"], title: string, ms = 40, file = "Table.tsx"): Finding => {

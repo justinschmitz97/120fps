@@ -1,6 +1,6 @@
 // The last of the scripts: what node and the harness call in the page.
 import { aim, choose, dropPoint, hasChanged, watch } from "./actions.js";
-import { finishAnimations, idle, settle } from "./clock.js";
+import { finishAnimations, idle, isSettled, settle } from "./clock.js";
 import { startRecording, stopRecording } from "./commits.js";
 import { findControls } from "./controls.js";
 import { report } from "./errors.js";
@@ -27,6 +27,20 @@ function takeErrors(): State["errors"] {
 export type Action = keyof Pick<Adapter, "render" | "update" | "unmount">;
 
 async function step(action: Action, scene = 0, size?: Size): Promise<void> {
+  await run(action, scene, size);
+  await settle();
+}
+
+/** Mounts it anew for what is measured next. Nobody looks at the empty page in between. */
+async function remount(scene: number): Promise<void> {
+  await run("unmount", scene);
+  // What the old one still has to clean up must not hit the new one.
+  if (!isSettled()) await settle();
+  await run("render", scene);
+  await settle(true);
+}
+
+async function run(action: Action, scene: number, size?: Size): Promise<void> {
   fps.left = undefined;
   const act = () => {
     fps.adapter[action](scene, size);
@@ -36,7 +50,6 @@ async function step(action: Action, scene = 0, size?: Size): Promise<void> {
   await scheduler.postTask(act).catch(report);
   // React removes the elements first and cleans up a moment later. A frame in between would draw on nothing.
   if (action === "unmount") await idle().then(dropRepeatedStyles);
-  await settle();
 }
 
 const knownStyles = new Set<Element>();
@@ -67,6 +80,7 @@ const api = {
   labelOf,
   lacks,
   longestList,
+  remount,
   report,
   settle,
   startRecording,

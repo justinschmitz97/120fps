@@ -106,24 +106,34 @@ function frame(): Promise<void> {
 /** An idle callback would never come while an animation keeps drawing frames. */
 export const idle = () => scheduler.postTask(() => {}, { priority: "background" });
 
-async function twoFrames(): Promise<void> {
+async function twoFrames(isStill = false): Promise<void> {
   await frame();
+  // Ended as soon as they start, they need no frames of their own later.
+  if (isStill && endAnimations()) await frame();
   await frame();
   await idle();
 }
 
-export async function settle(): Promise<void> {
-  await twoFrames();
+/** `isStill`: with nothing left that fades or slides. */
+export async function settle(isStill = false): Promise<void> {
+  await twoFrames(isStill);
   if (!timers.size) return;
   await runTimers();
-  await twoFrames();
+  await twoFrames(isStill);
 }
+
+/** Whether nothing waits for its time or the next frame. */
+export const isSettled = () => !timers.size && !callbacks.size;
 
 /** Jumps to the end of what is still fading or sliding. */
 export async function finishAnimations(): Promise<void> {
+  if (endAnimations()) await settle();
+}
+
+function endAnimations(): boolean {
   const running = document
     .getAnimations()
     .filter(({ playState, effect }) => playState === "running" && effect?.getComputedTiming().endTime !== Infinity);
   for (const animation of running) animation.finish();
-  if (running.length) await settle();
+  return running.length > 0;
 }
