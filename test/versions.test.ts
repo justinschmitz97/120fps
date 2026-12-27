@@ -89,18 +89,31 @@ describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
         "Tile.tsx": wall(90, "tile"),
         "tile.css": plain,
         "other.css": plain,
+        "index.html": `<script type="module" src="./main.tsx"></script>`,
+        "main.tsx": `import "./app.css";\n`,
+        "app.css": plain,
+        "Page.tsx": wall(200, "wall")
+          .replace('row"', 'cell"')
+          .replace(/import.*/, ""),
       },
-      { "rows.css": grid, "tile.css": grid, "other.css": grid },
+      { "app.css": grid.replaceAll(".row", ".cell"), "rows.css": grid, "tile.css": grid, "other.css": grid },
     );
     expect(of("Wall.tsx").findings[0], output).toMatchObject({
       id: "large-dom",
       status: "worse",
-      edited: [{ file: "rows.css", line: 3 }],
+      edited: [
+        { file: "rows.css", line: 3 },
+        { file: "app.css", line: 2 },
+      ],
       fix: expect.stringMatching(/^Check that change first/),
+    });
+    expect(of("Page.tsx").findings[0], output).toMatchObject({
+      status: "worse",
+      edited: [{ file: "app.css", line: 2 }],
     });
     expect(of("Tile.tsx").findings, output).toEqual([]);
     expect(of("Tile.tsx").notes.join("\n"), output).toMatch(
-      /^mount(, .*)? got slower in style, layout and painting, not in JavaScript\. Changed: tile\.css:3\.$/m,
+      /^mount(, .*)? got slower in style, layout and painting, not in JavaScript\. Changed: tile\.css:3, app\.css:2\.$/m,
     );
   });
 

@@ -184,9 +184,9 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   });
   if (isUnchanged) for (const finding of report.findings) finding.status = "remaining";
   addNotes(versions, measured);
-  const { files } = versions.current.bundle;
+  const { files, sheets } = versions.current.bundle;
   conclude(report, files, versions.isCompared ? options.before : undefined);
-  if (options.before) blameStyles(report, measured, files, options.before);
+  if (options.before) blameStyles(report, measured, [...files, ...sheets], options.before);
 }
 
 /** The same props for both versions, so without those that only one of them has. */

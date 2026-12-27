@@ -141,7 +141,7 @@ export interface Overlay extends OtherFiles {
   read(file: string): Buffer | undefined;
   /** The files that are different by now, also new ones. */
   changed: string[];
-  /** Those of them that these files are built from, also partials, which are no module of their own. */
+  /** Those of them among these files, and partials these are made of: stylesheets first. */
   within(files: string[]): string[];
   /** The old code among them, for tools that search a whole project. */
   scripts(): { content: string; extension: string }[];
@@ -208,6 +208,8 @@ export interface Bundle {
   missed: string[];
   /** The project's files among it, the measured one first. */
   files: string[];
+  /** The project's stylesheets on the page, also those that the app loads for all of it. */
+  sheets: string[];
   notes: string[];
   /** The project file that pulls in Node's own modules. */
   serverFile?: string;

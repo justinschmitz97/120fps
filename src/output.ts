@@ -17,7 +17,7 @@ export function assemble(
   notes: string[],
   publicDir: string,
   missed: string[],
-): Bundle {
+): Omit<Bundle, "sheets"> {
   const { assets, chunks } = filesOf(output, { file, project });
   const sheets = [...assets.keys()].flatMap((name) =>
     name.endsWith(".css") ? `<link rel="stylesheet" href="${name}">` : [],

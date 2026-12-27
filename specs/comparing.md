@@ -63,7 +63,11 @@
   file that mounts the app and that no component imports
 - global stylesheet loaded by one of these, `app.vue`, config or `index.html`:
   pages below it, shortest address first, then components the entry renders
-  - sheet itself: `skip`, says that only those stand for all pages
+  - 3 before them, others after: components with elements for a selector of a
+    new or different rule, by tags and classes in strings; states and attributes
+    ignored
+  - sheet itself, or partial of one: `skip`, says that only those stand for all
+    pages
 - repository read once per run; not at all when a target is named
 - changed `.tsx`, `.jsx`, `.vue` left out as build output, not ignored: `skip`
 - changed file only the entry, a layout, `_app` or a root file uses: `skip`,
@@ -102,6 +106,10 @@
 - each: `new`, `worse`, `remaining` or `fixed`; listed in this order
   - `worse`: like `new`, with a cost, in a file that did not change
     - `edited`: largest change in ≤ 3 changed files it builds from
+- metric slower, < 20 % of that in JavaScript, no cause `new` or `worse`:
+  - `large-dom`: `worse`, `edited`, advice starts with that change
+  - without one: note names the change
+  - stylesheets first, also partials and those the app loads for every page
 - causes explained for a metric: slower, faster or over budget
   - faster interaction: only if mount and update didn't get faster
   - metric unchanged: `remaining`, old side not explained

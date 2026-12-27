@@ -3,7 +3,7 @@ import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
-import { packageOf, posix } from "./files.js";
+import { captured, packageOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, bytesAt, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
@@ -47,10 +47,11 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     (file) =>
       !/\.(test|spec|stories)\./.test(path.basename(file)) && !components.includes(file) && !FOR_EVERYTHING.test(file),
   );
+  const overlay = overlayOf(top, base, oldNames);
   return {
-    overlay: overlayOf(top, base, oldNames),
+    overlay,
     components,
-    affected: () => usersOf([...others, ...components], top),
+    affected: () => usersOf([...others, ...components], top, overlay),
     leftOut: present.filter(
       (file) => (/\.[jt]sx$/.test(file) || isMarkup(file)) && !isBeside(file) && isInOutput(file, top),
     ),
@@ -94,10 +95,9 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
       const { importersOf } = sheets.length ? readImports(top) : { importersOf: () => [] };
       const sheetsWith = (file: string) => importersOf(file).filter((one) => STYLES.test(one) || isMarkup(one));
       const partials = sheets.filter((sheet) => reach([sheet], sheetsWith).some((one) => files.includes(one)));
-      const [styles, others] = [STYLES, /./].map((kind) =>
-        present.filter((one) => files.includes(one) && kind.test(one)),
-      );
-      return [...new Set([...partials, ...styles!, ...others!])];
+      const edited = files.filter((file) => present.includes(file));
+      const styles = edited.filter((file) => STYLES.test(file));
+      return [...new Set([...partials, ...styles, ...edited])];
     },
     scripts() {
       const names = new Set([...oldNames.values()].filter((name) => name !== null));
@@ -143,8 +143,29 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
   return [...found];
 }
 
+/** So many come before the pages. */
+const MAX_STYLED = 3;
+
+/** What an element needs, by its classes and tags, for one of the rules that are new or different. */
+function changedSelectors(now: string, old: string): string[][] {
+  const rulesOf = (css: string) =>
+    (css.replace(/\/\*[^]*?\*\//g, "").match(/[^{};]+\{[^{}]*\}/g) ?? []).map((rule) =>
+      rule.replace(/\s+/g, " ").trim(),
+    );
+  const known = new Set(rulesOf(old));
+  const selectors = rulesOf(now).flatMap((rule) => (known.has(rule) ? [] : rule.replace(/\{.*/, "").split(",")));
+  const parts = selectors.map((one) => one.replace(/::?[\w-]+(\([^)]*\))?|\[[^\]]*\]/g, "").match(/\.?[a-z_][\w-]*/gi));
+  return parts.filter((found) => found !== null);
+}
+
+/** Tags, and what stands in strings as a class would. */
+function elementsWrittenIn(source: string): Set<string> {
+  const classes = [...source.matchAll(/(?<=['"`])[^'"`\n]+(?=['"`])/g)].flatMap(([text]) => text.split(/\s+/));
+  return new Set([...captured(source, /<([\w-]+)/g), ...classes.map((name) => `.${name}`)]);
+}
+
 /** Follows imports by name, which is quick and good enough to pick what to measure. */
-function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
+function usersOf(files: string[], top: string, { get }: Overlay): ReturnType<Changes["affected"]> {
   const { sources, importersOf } = readImports(top);
   const layouts = FRAMEWORKS.flatMap((one) => one.layouts);
   const pagesOf = (file: string) => {
@@ -182,8 +203,18 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
   const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => users.has(one)));
   const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
   // Loaded by the entry, a layout or a config, so any component may look and cost different.
+  const isGlobal = (file: string) => STYLES.test(file) && showing(file).length > importersOf(file).length;
   const shared = files.filter(
-    (file) => STYLES.test(file) && !unused.includes(file) && showing(file).length > importersOf(file).length,
+    (file) => STYLES.test(file) && !unused.includes(file) && reach([file], showing).some(isGlobal),
   );
-  return { users: [...users].filter((file) => !files.includes(file)), unused, framing, shared };
+  // What such a sheet makes slower are the components that have elements for its changed rules.
+  const selectors = shared.flatMap((file) => changedSelectors(sources.get(file) ?? "", get(file) ?? ""));
+  const styled = [...(selectors.length ? sources : [])].flatMap(([file, source]) => {
+    if (!isMeasurable(file)) return [];
+    const written = elementsWrittenIn(source);
+    return selectors.some((parts) => parts.every((part) => written.has(part))) ? [file] : [];
+  });
+  // Some of both, since a rule for all links is about no component in particular.
+  const all = [...new Set([...styled.slice(0, MAX_STYLED), ...users, ...styled])];
+  return { users: all.filter((file) => !files.includes(file)), unused, framing, shared };
 }
