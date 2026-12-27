@@ -69,7 +69,9 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
     seen.add(await runProfiler(stage, () => work(stage)));
   }
   function patience() {
-    return rounds < 3 || seen.isUnclear ? 4 : Number(seen.hasSlow);
+    // One round is enough when nothing comes near the limit.
+    const isOpen = rounds < 3 && (!limit || !rounds || seen.hasSlow(limit / 2));
+    return isOpen || seen.isUnclear ? 4 : Number(seen.hasSlow(limit));
   }
   await cdp.send("Profiler.disable");
   return seen.result((time) => (time / rounds / 1000) * factor);
@@ -101,11 +103,13 @@ class Seen {
   get isUnclear(): boolean {
     const limit = this.total * this.limit;
     const isClose = ({ time }: Entry) => Math.abs(time - limit) < 3 * Math.sqrt(limit * SAMPLE_MICROSECONDS);
-    return (this.limit > 0 && this.samples < FEW_SAMPLES) || [...this.hot.values()].some(isClose);
+    // Nine of a function at the limit are expected by then, so it cannot have been missed.
+    const enough = this.limit && Math.min(FEW_SAMPLES, 9 / this.limit);
+    return this.samples < enough || [...this.hot.values()].some(isClose);
   }
 
-  get hasSlow(): boolean {
-    return [...this.hot.values()].some(({ time }) => time >= this.total * this.limit);
+  hasSlow(limit: number): boolean {
+    return [...this.hot.values()].some(({ time }) => time >= this.total * limit);
   }
 
   add({ nodes, samples = [], timeDeltas = [] }: CpuProfile): void {
