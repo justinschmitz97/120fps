@@ -8,6 +8,7 @@
 - both versions built at the same time; nothing is timed meanwhile
   - one after the other in Vue projects and with Vite plugins other than React's,
     Tailwind's and `vite-tsconfig-paths`: they may keep files by name
+- types that `defineProps<Props>()` imports: each side its own
 - build of the old side kept for the next run, built anew when one differs:
   - base commit, versions of 120fps, Node and Vite, variables, `.env*`, config
   - component, scenes, props' libraries, providers

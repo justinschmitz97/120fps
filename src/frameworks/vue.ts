@@ -189,11 +189,43 @@ function shell({ file, tree, checker }: AppFile, { root }: Project): string | un
   return `${top.join("\n")}\nexport const __wrap = (app) => {\n${calls.join("\n")}\n};`;
 }
 
-async function vuePlugins({ file, project }: BundleInput, { plugins: own }: OwnConfig): Promise<Plugin[]> {
+/** All files that a build of this process took types from. */
+const typeFiles = new Set<string>();
+
+/** Vue's compiler takes the types of `defineProps<Props>()` from the disk and keeps them by name: here each build reads those of its own version. */
+function typesOfVersion({ project, overlay }: BundleInput): Plugin {
+  const fs = {
+    ...ts.sys,
+    fileExists(file: string) {
+      const old = overlay?.get(file);
+      return old === undefined ? ts.sys.fileExists(file) : old !== null;
+    },
+    readFile(file: string) {
+      typeFiles.add(file);
+      return overlay?.get(file) ?? ts.sys.readFile(file);
+    },
+  };
+  return {
+    name: "120fps:vue-types",
+    configResolved({ plugins }) {
+      const api = plugins.find(({ name }) => name === "vite:vue")?.api;
+      if (api?.options) api.options = { ...api.options, script: { ...api.options.script, fs } };
+    },
+    buildStart() {
+      const { parseCache, invalidateTypeCache } = compilerSfc(project.root);
+      // It keeps what it made of a script, too, with the props in it.
+      parseCache?.clear();
+      for (const file of typeFiles) invalidateTypeCache?.(file);
+    },
+  };
+}
+
+async function vuePlugins(input: BundleInput, { plugins: own }: OwnConfig): Promise<Plugin[]> {
+  const { file, project } = input;
   // Projects on webpack, Rspack or the Vue CLI do not have it, and Nuxt has it several packages deep.
   const vue = own ? undefined : (await import(new URL("../vendor/plugin-vue.js", import.meta.url).href)).default;
   // Left to itself it looks the compiler up from the root, where a Nuxt project has no Vue.
-  const plugins = vue ? [vue({ compiler: compilerSfc(project.root) })] : [];
+  const plugins = [typesOfVersion(input), ...(vue ? [vue({ compiler: compilerSfc(project.root) })] : [])];
   if (!/\.[jt]sx$/.test(file) || own?.some(({ name }) => name === "vite:vue-jsx")) return plugins;
   const name = "@vitejs/plugin-vue-jsx";
   const vueJsx = await importPackage(name, project.root);
