@@ -1,6 +1,6 @@
 import { fps } from "./state.js";
 
-const { addEventListener: listen, removeEventListener: unlisten } = EventTarget.prototype;
+export const { addEventListener: listen, removeEventListener: unlisten } = EventTarget.prototype;
 const listeners = new WeakMap<object, Map<string, unknown>>();
 const listenerIds = new WeakMap<object, number>();
 let nextListener = 0;

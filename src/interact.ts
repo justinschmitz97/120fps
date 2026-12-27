@@ -57,12 +57,14 @@ export function fileOld(filed: Map<string, Interaction>, controls: Interaction[]
 
 type Found = Awaited<ReturnType<typeof window.__fps.findControls>>["found"][number];
 
-function nameOf(stage: Stage, { action, label, tag, code }: Found): string {
+function nameOf(stage: Stage, { action, label, near, tag, code }: Found): string {
   const [kind, key] = action.split(" ");
   // The text of whatever scrolls says nothing about it.
-  const text = kind !== "scroll" && (label.length > 40 ? `${label.slice(0, 39)}…` : label);
+  const short = (text: string) => (text.length > 40 ? `${text.slice(0, 39)}…` : text);
+  const text = kind !== "scroll" && short(label);
   const at = !text && code ? locateCode(stage, code) : undefined;
-  const which = text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`;
+  const place = kind !== "scroll" && !at && near ? ` near "${short(near)}"` : "";
+  const which = `${text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`}${place}`;
   return `${kind} ${kind === "press" ? `${key} in ` : kind === "choose" ? "in " : ""}${which}`;
 }
 
