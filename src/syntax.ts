@@ -47,7 +47,7 @@ export function functionNode(bundle: Bundle, { file, line }: Location, name = ""
   return found.find((node) => node.name?.getText() === name.split(".").at(-1)) ?? found[0];
 }
 
-const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())?.[0] ?? "";
+export const callee = ({ expression }: ts.CallExpression) => /\w*$/.exec(expression.getText())?.[0] ?? "";
 
 /** What a function is kept under or handed to, itself first: `total` and `computed` for a computed property. */
 export function rolesOf(node: ts.Node): string[] {

@@ -135,7 +135,7 @@ const h = React.createElement;`,
     ...data,
   ],
   parentOf,
-  shell,
+  shell: (file) => shellOf(file, SHELL),
   advise,
   words: {
     provide: (key, value) => `default ({ children }) => <${key}.Provider value={${value}}>{children}</${key}.Provider>`,
@@ -205,7 +205,10 @@ const PROVIDER = /(Providers?|Router|Theme|Store|Context)$/;
 /** Styles for the whole page that libraries like styled-components and MUI render as an element. */
 const GLOBAL_STYLES = /^(CssBaseline|\w*(Global|Base|Normalize|Reset)(Styles?|Css|CSS))$/;
 
-function shell({ tree, checker, present, themes }: AppFile): string | undefined {
+/** How a framework writes a component that puts the app's providers around what it is given. */
+const SHELL = { wrap: "(node) => <AppShell>{node}</AppShell>", props: "{ children }", children: "{children}" };
+
+export function shellOf({ tree, checker, present, themes }: AppFile, written: typeof SHELL): string | undefined {
   if (!tree) return;
   const chain = nestedProviders(tree)
     .map(({ openingElement }) => openingElement)
@@ -228,7 +231,7 @@ function shell({ tree, checker, present, themes }: AppFile): string | undefined 
   const all = [...usable, ...usableSheets];
   for (const element of all) present.add(element.tagName.getText());
   const included = declarationsFor(all, scope, checker) ?? [];
-  const content = `${usableSheets.map((element) => element.getText()).join("")}{children}`;
+  const content = `${usableSheets.map((element) => element.getText()).join("")}${written.children}`;
   const textOf = (isTop: boolean) =>
     included
       .filter((statement) => (statement.parent === tree) === isTop)
@@ -238,7 +241,7 @@ function shell({ tree, checker, present, themes }: AppFile): string | undefined 
     (inner, element) => `${element.getText()}${inner}</${element.tagName.getText()}>`,
     content,
   );
-  return `${textOf(true)}\nexport const __wrap = (node) => <AppShell>{node}</AppShell>;\nfunction AppShell({ children }) {\n${textOf(false)}\nreturn <>${wrapped}</>;\n}`;
+  return `${textOf(true)}\nexport const __wrap = ${written.wrap};\nfunction AppShell(${written.props}) {\n${textOf(false)}\nreturn <>${wrapped}</>;\n}`;
 }
 
 function globalStyles(node: ts.Node): ts.JsxSelfClosingElement[] {
