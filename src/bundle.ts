@@ -83,7 +83,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
       ownPlugins,
       tailwind,
       compilers,
-      jsonAsCode,
+      jsonAsCode(),
       !overlay && sheetsOnce,
       {
         name: "120fps:unread-files",
@@ -215,13 +215,13 @@ function noteMissingStyles({ project, file, setup }: BundleInput, styles: Import
 }
 
 /** A plugin that turns JSON into code leaves the name, and Vite would read the code as JSON again. */
-const jsonAsCode: Plugin = {
+const jsonAsCode = (): Plugin => ({
   name: "120fps:json-as-code",
   enforce: "pre",
   transform: onlyFor({ id: /\.json(\?|$)/ }, (code: string) =>
     /^\s*(export|import|const|var|let)\b/m.test(code) ? { code, map: null, moduleType: "js" as const } : null,
   ),
-};
+});
 
 const UNREAD = /\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)(\?|$)/;
 

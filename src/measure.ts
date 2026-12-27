@@ -55,6 +55,7 @@ let stoppedAt = "";
 async function attempt(target: string, options: MeasureOptions): Promise<Report> {
   const file = path.resolve(target);
   const cwd = process.cwd();
+  const env = { ...process.env };
   const report = emptyReport(posix(path.relative(cwd, file)));
   const buildNotes: string[] = [];
   if (hasMeasured) collectGarbage();
@@ -71,11 +72,21 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
     report.error = error instanceof HangError ? { kind: "hang", message: error.message } : describeError(error);
   } finally {
     process.chdir(cwd);
+    restoreEnv(env);
     await release(options.device, report);
   }
   const places = [report.error?.at, ...report.findings.flatMap(({ at, edited = [] }) => [at, ...edited])];
   for (const at of new Set(places)) if (at) at.file = posix(path.relative(cwd, at.file));
   return report;
+}
+
+/** The next component may have another config, which must not find what this one has set. */
+function restoreEnv(env: NodeJS.ProcessEnv): void {
+  for (const name of Object.keys({ ...env, ...process.env }))
+    // These two the guard against writing sets once for the whole run.
+    if (/^(NODE_OPTIONS|KEPT_BY_120FPS)$/.test(name)) continue;
+    else if (env[name] === undefined) delete process.env[name];
+    else process.env[name] = env[name];
 }
 
 /** Frees the browser for the next file, and notes what it had to do with this one. */

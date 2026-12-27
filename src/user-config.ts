@@ -35,6 +35,9 @@ export async function userConfig(vite: Vite, project: Project, notes: string[]):
     if (!plugin) continue;
     // Nothing is written, and what a plugin does with written files, like adding up their size, crashes.
     plugin.closeBundle = undefined;
+    // Vite marks these objects, and a package of the workspace may bring another Vite that cannot work with the marks.
+    for (const hook of ["resolveId", "load", "transform"] as const)
+      if (typeof plugin[hook] === "object") Object.assign(plugin, { [hook]: { ...plugin[hook] } });
     // Takes seconds to look for all the packages it knows, and only for the development server.
     if (plugin.name === "unplugin-auto-import") plugin.config = undefined;
   }
