@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
-import { contentOf, filesIn, nearest, posix, sourceFiles } from "./files.js";
+import { captured, contentOf, filesIn, nearest, posix, sourceFiles } from "./files.js";
+import { packageDirectory, packageNameOf } from "./packages.js";
 import { nodesIn } from "./syntax.js";
 import type { BundleInput, Project } from "./types.js";
 
@@ -43,7 +44,8 @@ export function filesNamed({ base, options }: AngularApp, field: "styles" | "pol
   return listed.flatMap((one) => {
     const { input, inject = true } = typeof one === "string" ? { input: one } : one;
     const file = path.join(base, input);
-    return inject ? [existsSync(file) ? posix(file) : input] : [];
+    const isPackage = !existsSync(file) && packageDirectory(packageNameOf(input), base);
+    return inject ? [isPackage ? input : posix(file)] : [];
   });
 }
 
@@ -69,14 +71,18 @@ const PAGE = /^(component|loadComponent|loadChildren|can[A-Z]\w+|resolve)$/;
 export function withoutPages(source: string): string {
   if (!/\bRoutes?\b/.test(source) || !/\bpath:/.test(source)) return source;
   const tree = ts.createSourceFile("routes.ts", source, ts.ScriptTarget.Latest, true);
-  const routes = nodesIn(tree, ts.isObjectLiteralExpression).filter(({ properties }) =>
-    properties.some(({ name }) => name?.getText() === "path"),
-  );
-  const pages = routes.flatMap(({ properties }) => properties.filter(({ name }) => PAGE.test(name?.getText() ?? "")));
-  return pages.reduce((text, page) => {
+  const blanks = nodesIn(tree, ts.isObjectLiteralExpression).flatMap(({ properties }) => {
+    const names = properties.map(({ name }) => name?.getText() ?? "");
+    const pages = names.includes("path") ? properties.filter((_, index) => PAGE.test(names[index] ?? "")) : [];
+    // Without any of these it would be no route.
+    const isRoute = names.some((name) => /^(children|redirectTo)$/.test(name));
+    return pages.map((page, index) => ({ page, instead: isRoute || index ? "" : "children: []," }));
+  });
+  return blanks.reduce((text, { page, instead }) => {
     const [comma = ""] = /^\s*,/.exec(text.slice(page.end)) ?? [];
     const [start, end] = [page.getStart(), page.end + comma.length];
-    return text.slice(0, start) + text.slice(start, end).replace(/[^\n]/g, " ") + text.slice(end);
+    const blank = text.slice(start + instead.length, end).replace(/[^\n]/g, " ");
+    return text.slice(0, start) + instead + blank + text.slice(end);
   }, source);
 }
 
@@ -106,22 +112,51 @@ export function angularShell({ tree, checker }: AppFile): string | undefined {
   }
 }
 
-/** What an error says nobody provides: a class or the constant that holds a token, and the file of the project that has it. */
+/** What an error says nobody provides: a class or the constant that holds a token, and the file or package that has it. */
 export function missingIn(message: string, { file: measured, project }: BundleInput) {
-  const [, token, name = ""] = /No provider (?:found )?for `?(?:InjectionToken ([^`!]+)|_?(\w+))/.exec(message) ?? [];
+  const [, token = "", name = ""] =
+    /No provider (?:found )?for `?(?:InjectionToken ([^`!]+)|_?(\w+?)2?\b)/.exec(message) ?? [];
   if (!token && !name) return;
-  const text = token?.trim().replace(/\W/g, "\\$&");
+  const text = token.trim().replace(/\W/g, "\\$&");
   const declared = new RegExp(
-    text
+    token
       ? `(\\w+)\\s*(?::[^=;]*)?=\\s*new InjectionToken\\b[^(]*\\(\\s*["'\`]${text}["'\`]`
       : `\\bexport (?:abstract )?class (${name})\\b`,
   );
+  // A token of a package is called MAT_DIALOG_DATA and says MatMdcDialogData.
+  const isIt = (one: string) =>
+    one === name || (/^[A-Z][A-Z\d_]+$/.test(one) && one.split("_").every((word) => new RegExp(word, "i").test(token)));
   for (const file of [measured, ...sourceFiles("**/*.ts", project.root)]) {
     const source = readFileSync(file, "utf8");
     const [, key] = declared.exec(source) ?? [];
     if (key) return { key, file, isService: !token && /@(Injectable|Service)\(/.test(source) };
+    for (const [, names = "", from = ""] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']([^"'.][^"']*)["']/g)) {
+      const key = names
+        .split(",")
+        .map((one) => one.trim())
+        .find(isIt);
+      if (key && packageDirectory(packageNameOf(from), project.root)) return { key, from, isService: !token };
+    }
   }
-  return { key: token ?? name };
+  return { key: token || name };
+}
+
+/** The addresses that the app's routes give a component, and every parameter that any of them has. */
+export function routeTo(file: string, name: string, { appRoot }: Project) {
+  const sources = sourceFiles("**/*rout*.ts", appRoot).map((routes) => readFileSync(routes, "utf8"));
+  const parts = sources.flatMap((source) => source.split(/\bpath:\s*(?=["'`])/).slice(1));
+  const stem = path.basename(file, ".ts").replace(/\W/g, "\\$&");
+  const own = parts.find((part) => new RegExp(`\\b${name}\\b|/${stem}["'\`]`).test(part));
+  const addresses = parts.map((part) => /^["'`]([^"'`]*)/.exec(part)?.[1] ?? "");
+  const names = addresses.flatMap((address) => captured(address, /:(\w+)/g));
+  const [, address = ""] = /^["'`]([^"'`]*)/.exec(own ?? "") ?? [];
+  return {
+    url: address
+      .split("/")
+      .filter(Boolean)
+      .map((part) => part.replace(/^:.*/, "1")),
+    params: Object.fromEntries(names.map((name) => [name, "1"])),
+  };
 }
 
 /** The file of the module that declares a component, which knows what its template may use. */

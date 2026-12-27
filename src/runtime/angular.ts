@@ -1,13 +1,29 @@
 import { elementTree } from "./elements.js";
 import { resize, sceneMethods, storiesOf } from "./scenes.js";
 import type { Any, Harness } from "./state.js";
+import { anyData } from "./values.js";
+
+/** All of it can be called, and nothing ever happens. */
+const standIn = (): unknown =>
+  new Proxy(() => {}, {
+    get(_, name) {
+      if (name === "then" || typeof name === "symbol") return;
+      return name === "subscribe" ? () => ({ unsubscribe() {} }) : standIn();
+    },
+    apply: standIn,
+  });
+
+const STARTED_AFTER_MS = 1000;
 
 export interface AngularHarness extends Harness {
   core: Any;
   browser: Any;
   APP_BASE_HREF: unknown;
-  /** Each adds to what the app provides. */
-  providers: ((add: (...providers: unknown[]) => void) => void)[];
+  /** Each adds to what the app provides, or does something once the app is there. */
+  providers: ((
+    add: (...providers: unknown[]) => void,
+    help: { after(use: (app: Any) => void): void; standIn: typeof standIn; any: typeof anyData },
+  ) => void)[];
 }
 
 export async function start(harness: AngularHarness): Promise<void> {
@@ -28,11 +44,21 @@ export async function start(harness: AngularHarness): Promise<void> {
     { provide: harness.APP_BASE_HREF, useValue: "/" },
     hasZone ? core.provideZoneChangeDetection() : withoutZone(),
   ];
-  for (const provide of harness.providers) provide((...more) => void providers.push(...more));
+  const late: ((app: Any) => void)[] = [];
+  const after = (use: (app: Any) => void) => void late.push(use);
+  for (const provide of harness.providers)
+    provide((...more) => void providers.push(...more), { after, standIn, any: anyData });
   await setup?.setup?.();
   const handleError = (error: unknown) => window.dispatchEvent(new ErrorEvent("error", { error }));
   providers.push(...(setup?.providers ?? []), { provide: core.ErrorHandler, useValue: { handleError } });
+  // Requests stay open here, and an app that waits for one would never start.
+  const goOn = () => {
+    const status = core.inject(core.ApplicationInitStatus);
+    setTimeout(() => status.resolve(Object.assign(status, { done: true })), STARTED_AFTER_MS);
+  };
+  providers.push({ provide: core.APP_INITIALIZER, multi: true, useValue: goOn });
   const app = await harness.browser.createApplication({ providers });
+  for (const use of late) use(app);
   const zone = app.injector.get(core.NgZone);
 
   const root = document.getElementById("root") as HTMLElement;

@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { angularApp, angularShell, appOf, filesNamed, missingIn, moduleOf, polyfillsOf } from "../angular-app.js";
+import {
+  angularApp,
+  angularShell,
+  appOf,
+  filesNamed,
+  missingIn,
+  moduleOf,
+  polyfillsOf,
+  routeTo,
+} from "../angular-app.js";
 import { angularPlugins } from "../angular-compiler.js";
 import { componentIn, inputsAsProps } from "../angular-props.js";
 import { captured, posix, sourceFiles } from "../files.js";
@@ -10,11 +19,6 @@ import { ANGULAR } from "./facts.js";
 import type { Framework, KnownProvider } from "./index.js";
 
 const KNOWN: KnownProvider[] = [
-  {
-    when: /No provider (found )?for `?_?(ActivatedRoute|ChildrenOutletContexts)/,
-    imports: `import { provideRouter as __router } from "@angular/router";`,
-    wrap: `(add) => add(__router([]))`,
-  },
   {
     when: /No provider (found )?for `?_?HttpClient/,
     imports: `import { provideHttpClient as __http } from "@angular/common/http";`,
@@ -46,7 +50,8 @@ export const angular: Framework = {
   h: "const h = (tag, props, text) => Object.assign(document.createElement(tag), props, { textContent: text });",
   known: KNOWN,
   arrange({ shells, providers, data }, input) {
-    return [...providers, ...shells, ...data, ...declaring(input)];
+    const [before, after] = "@angular/router" in input.project.dependencies ? router(input) : [[], []];
+    return [...before, ...providers, ...shells, ...data, ...declaring(input), ...after];
   },
   shell: angularShell,
   styles(project) {
@@ -59,12 +64,17 @@ export const angular: Framework = {
   },
   asksFor: missingIn,
   parentOf(message, input) {
-    const { key, file, isService } = missingIn(message, input) ?? {};
-    if (!key || !file || !isService || input.providers.some(({ from }) => from === key)) return;
+    const { key, file, from, isService } = missingIn(message, input) ?? {};
+    const module = file ? posix(file) : from;
+    if (!key || !module || (file && !isService) || input.providers.some(({ from }) => from === key)) return;
+    // Whoever opens a dialog gives it these.
+    const isGiven = /(Ref|ActiveModal|ActiveOffcanvas)$/.test(key);
+    const given = isGiven ? "standIn()" : isService ? "" : `any("data")`;
     return {
       from: key,
-      imports: `import { ${key} as __${key} } from ${JSON.stringify(posix(file))};`,
-      wrap: `(add) => add(__${key})`,
+      imports: `import { ${key} as __${key} } from ${JSON.stringify(module)};`,
+      wrap: `(add, { standIn, any }) => add(${given ? `{ provide: __${key}, useValue: ${given} }` : `__${key}`})`,
+      ...(given && { without: "what whoever opens it passes" }),
     };
   },
   findRow,
@@ -127,6 +137,20 @@ function enclosingLoop(text: string): number {
     return inside.split("{").length > inside.split("}").length;
   };
   return loops.find(isOpen)?.index ?? -1;
+}
+
+/** Nobody goes anywhere: a link that works in the app must not fail here, where its pages are missing. */
+function router({ file, project, exportName }: BundleInput): [Provider[], Provider[]] {
+  const { name } = componentIn(file, readFileSync(file, "utf8"), exportName);
+  const { url, params } = routeTo(file, name, project);
+  const imports = `import { provideRouter as __routes, Router as __Router, UrlSegment as __Segment } from "@angular/router";`;
+  const settle = `({ injector }) => {
+    const router = injector.get(__Router), { root } = router.routerState;
+    router.navigateByUrl = async () => true;
+    const at = { url: ${JSON.stringify(url)}.map((part) => new __Segment(part, {})), params: ${JSON.stringify(params)} };
+    for (const [name, value] of Object.entries(at)) root[name].next((root.snapshot[name] = value));
+  }`;
+  return [[silent(imports, "(add) => add(__routes([]))")], [silent("", `(_, { after }) => after(${settle})`)]];
 }
 
 /** A component without `imports` of its own gets what its template uses from the module that declares it. */

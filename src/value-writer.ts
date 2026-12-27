@@ -44,6 +44,15 @@ export function rangeName(name: string, type: ts.Type, siblings: ts.Symbol[]): s
   return isEnd && ["from", "to"].every((end) => siblings.some((one) => one.name === end)) ? `${name}Date` : name;
 }
 
+/** Of packages whose objects nothing else can stand in for. */
+const CLASSES: Record<string, [from: string, make: (library: string, value: string) => string]> = {
+  Observable: ["rxjs", (library, value) => `${library}.of(${value})`],
+  Subject: ["rxjs", (library) => `new (${library}.Subject)()`],
+  BehaviorSubject: ["rxjs", (library, value) => `new (${library}.BehaviorSubject)(${value})`],
+  FormControl: ["@angular/forms", (library, value) => `new (${library}.FormControl)(${value})`],
+  FormGroup: ["@angular/forms", (library) => `new (${library}.FormGroup)({})`],
+};
+
 export class ValueWriter {
   /** Inside a list the generated code can count with `i`. */
   private isInList = false;
@@ -180,6 +189,10 @@ export class ValueWriter {
     if (/^(ReadonlySet|Set|Iterable)$/.test(text)) return `new Set(${this.list(within, () => entry(first, "id"))})`;
     if (/^(ReactElement|Element|VNode|ReactPortal)$/.test(text) && type.getProperty("props")) return TEXT_ELEMENT;
     if (/^(RefObject|MutableRefObject)$/.test(text)) return "{ current: null }";
+    if (/^(TemplateRef|ElementRef|ViewContainerRef)$/.test(text)) return undefined;
+    const [from, make] = CLASSES[text] ?? [];
+    if (from && make && isFromPackage(type.symbol))
+      return make(`lib("${from}")`, (first && next(first)) ?? "undefined");
     return this.libraryObject(type);
   }
 
