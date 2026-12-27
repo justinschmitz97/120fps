@@ -44,6 +44,7 @@ export interface Profiled {
 
 export const FRAMEWORK = /^(react|react-dom|scheduler|vue|@vue(\/.*)?)$/;
 export const REACTIVITY = "@vue/reactivity";
+const USUAL_ROUNDS = 3;
 const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
@@ -56,8 +57,14 @@ type CpuProfile = Awaited<ReturnType<typeof runProfiler>>;
 type Node = CpuProfile["nodes"][number];
 type Entry = Culprit & { time: number; calls: Map<string, number>; lines: Map<number, number> };
 
-/** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. `limit`: the share from which on a function counts. */
-export async function profile(stage: Stage, work: Step, prepare: Step = async () => {}, limit = 0): Promise<Profiled> {
+/** Charges every sample to the innermost function of the project, so a slow `Intl` or lodash call points at whoever makes it. `limit`: the share from which on a function counts; after the `least` rounds others only follow when one comes near it. */
+export async function profile(
+  stage: Stage,
+  work: Step,
+  prepare: Step = async () => {},
+  limit = 0,
+  least = USUAL_ROUNDS,
+): Promise<Profiled> {
   const { cdp } = stage;
   const { factor } = stage.device;
   const seen = new Seen(stage.bundle, limit);
@@ -69,8 +76,7 @@ export async function profile(stage: Stage, work: Step, prepare: Step = async ()
     seen.add(await runProfiler(stage, () => work(stage)));
   }
   function patience() {
-    // One round is enough when nothing comes near the limit.
-    const isOpen = rounds < 3 && (!limit || !rounds || seen.hasSlow(limit / 2));
+    const isOpen = rounds < least || (rounds < USUAL_ROUNDS && seen.hasSlow(limit / 2));
     return isOpen || seen.isUnclear ? 4 : Number(seen.hasSlow(limit));
   }
   await cdp.send("Profiler.disable");
