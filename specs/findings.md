@@ -20,6 +20,7 @@
   - function: same file and name, whatever its slowest line, one advice
   - several cost almost the same there: metric in which causes cost most
 - cost of a slow function: charged to components calling it, never to others
+  - time on a line that calls another slow function by name: that function's
   that render beside it
   - component that renders for nothing: `wasted-renders` only
 - cost of a render: its part of the script time React itself took; time that
@@ -52,6 +53,9 @@
       another one, else its import
     - element inside a shared wrapper: the wrapper in the measured file
     - interaction: give it less to show, not "only once it is open"
+    - element that is all its component shows: never "render once in view",
+      give it less, in what is passed to it and put inside
+    - prop like `data` or `options`: named as what to pass less in
     - no element, no import: not reported
   - note with split into script, layout, painting and what to try for the
     largest; node count alone explains nothing
@@ -120,6 +124,8 @@
 - `style-injection`: rule inserted, `<style>` made or its whole text written;
   place is the one of these lines that takes the most time
 - `layout-thrash`: advice reads what a write changes after that write
+- `heavy-import` helps no measured step: listed only with no other finding and
+  no failing metric; `--vs`: `new` and `fixed` always
 - `heavy-import`: place is the import statement, `* as` before others, never
   a type import; cost is its code running once
   - `await import()` in a handler or async function; for rendering, a lazy
@@ -128,7 +134,9 @@
     - capitalized, a method of it called: `await import()` as well
     - several components with an import each from the package: all named
   - `* as` used as a whole: import by name; looked up by variable: own object
-    for the few ever shown, else lazy component
+    for every name that can be looked up, also
+    through an alias, else lazy component
+  - only lower-case calls while the file loads, like `tv()`: cannot load later
   - package without an import in the project: not reported
   - package has a file of that name: import from it
 - `leak` left by a package: end it by what it offers, else update it
@@ -136,6 +144,7 @@
     with frames running; ends sooner: an animation
   - a loop that was there before: not counted, keeps running
 - `idle-work`: renders with animations and frames paused, then lets them run
+  - advice names the function that the line hands to a frame or timer
   - quiet again within 5 s: not reported
   - only attributes change, ≤ 100 ms per second: `ms` 0, does not fail
   - timers and frames stopped by where they started, up to 4,

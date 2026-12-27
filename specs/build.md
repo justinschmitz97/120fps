@@ -62,6 +62,8 @@
   - `react-native-web` in dependencies: used for `react-native`
     - `.web.*` files first
     - not in dependencies, file imports `react-native`: `skip`
+      and says in which package to install `react-native-web`
+  - a build error without a place: says whose own build to run
   - React Compiler when Babel, bundler or Expo config turns it on
   - loaders of webpack config, package or file, unless Vite does the same,
     `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
@@ -326,6 +328,9 @@
   also in the script of a `.vue` file
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
+  - also for `static contextType`, and for a project hook with a provider
+    beside it whose value the failing line reads
+  - renders nothing: names the context the file reads, the guarded one first
   - `useLoaderData`: setup with a router whose loader returns real data
 - error thrown by the setup file: says so
 - error in a file that imports `*.macro` | `*/macro`, project's Babel plugins
