@@ -606,6 +606,17 @@ watch(state, () => count.value++, { deep: true });
 `,
           [[HOT, "watch(state", /^The deep watcher in Watch\.vue is slow/]],
         ],
+        Ranks: [
+          `<script setup lang="ts">
+const props = defineProps<{ rows: { name: string; score: number }[] }>();
+function rankOf(row: { name: string }) {
+  return [...props.rows].sort((a, b) => a.score - b.score).findIndex((one) => one.name === row.name);
+}
+</script>
+<template><ol><li v-for="row in rows" :key="row.name">{{ rankOf(row) }}</li></ol></template>
+`,
+          [["superlinear", "return [...props.rows]", /mostly in rankOf/]],
+        ],
         Deep: [
           `<script setup>
 import { reactive, watch } from "vue";
