@@ -1,8 +1,10 @@
 import path from "node:path";
+import ts = require("typescript");
 import type { Plugin } from "vite";
 import { RUNTIME, source } from "../files.js";
 import { importPackage, installing, packageDirectory, readPackage } from "../packages.js";
-import { UserError, type BundleInput, type Project } from "../types.js";
+import { lineOf, nodesIn, parse } from "../syntax.js";
+import { UserError, type Bundle, type BundleInput, type Location, type Project } from "../types.js";
 import type { OwnConfig } from "../user-config.js";
 import { SOLID } from "./facts.js";
 import type { Framework } from "./index.js";
@@ -57,9 +59,29 @@ const h = elementsWith(solid.createComponent);`,
     return code;
   },
   kinds: [
-    [/^create(Memo|Computed|Projection|Selector)$/, "computed"],
+    [/^create(Memo|Computed|Projection|Selector)$/, "memo"],
     [/^(create(Render|Tracked)?Effect|onMount|onSettled)$/, "effect"],
   ],
+  describe(name, at, bundle) {
+    const { base } = path.parse(at.file);
+    if (/\._?\$\$\w+$/.test(name)) return { name: `A handler in the JSX of ${base}`, at, kind: "callback" };
+    const list = name === "children" && listAt(bundle, at);
+    if (list) return { name: `${ROW} ${base}`, at: { ...at, line: lineOf(list) } };
+    // What it reads is in a getter for a component, `get each`, and in a function without a name for an element.
+    const line = /^(get [\w$]+|children)?$/.test(name) && lineInJsx(bundle, at);
+    if (line) return { name: `${JSX} ${base}`, at: { ...at, line } };
+  },
+  advise(_, { name, hook }) {
+    if (hook === "memo")
+      return `It is in a ${MEMO} already, which runs again for each change of what it reads: do less in it, or keep the slow part in a memo of its own that reads only what it needs.`;
+    if (name.startsWith(ROW))
+      return "It runs for every row that is new: do less for each, prepare the values where the data is loaded, or show fewer rows at once.";
+    if (name.startsWith(JSX))
+      return `Compute this in a ${MEMO}, for a list one for all rows: JSX does it again for each change of what it reads, and at every place that shows it.`;
+    // Nothing calls a component again, so there is no result to keep.
+    if (!hook && /^[A-Z]\w*$/.test(name))
+      return `${name} runs once for each one on the page: move what is the same for all of them out of it, and what the first view does not need into a handler.`;
+  },
   words: {
     provide(key, value, project) {
       const tag = isFirst(project) ? `${key}.Provider` : key;
@@ -70,9 +92,35 @@ const h = elementsWith(solid.createComponent);`,
     memo: MEMO,
     cleanup: "In onCleanup,",
     lazy: "lazy(() => import(…)) inside a <Suspense>, which shows a placeholder first",
-    once: (name) => `Call ${name} once for the same input: in a ${MEMO}, for a list one for all rows.`,
+    once: (name) =>
+      `Call ${name} in a ${MEMO}, for a list in one for all rows: it keeps the result until something changes that it read.`,
   },
 };
+
+const JSX = "The JSX of";
+const ROW = "A row in";
+
+const isAround = (node: ts.Node, line: number) => lineOf(node) <= line && line <= lineOf(node, node.end);
+
+/** For a function that the compiler made, which starts on the line of its JSX or the one before: where the code in it is. */
+function lineInJsx(bundle: Bundle, { file, line }: Location): number | undefined {
+  const tree = parse(bundle, file);
+  const isJsx = (node: ts.Node) => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node);
+  if (!nodesIn(tree, isJsx).some((node) => isAround(node, line) || isAround(node, line + 1))) return;
+  const parts = nodesIn(tree, ts.isJsxExpression);
+  const part = parts.findLast((node) => isAround(node, line)) ?? parts.find((node) => lineOf(node) > line);
+  const isHandler = !!part && ts.isJsxAttribute(part.parent) && /^on/.test(part.parent.name.getText());
+  return isHandler ? undefined : part && lineOf(part);
+}
+
+/** The function for the rows of a list whose tag is on this line. */
+function listAt(bundle: Bundle, { file, line }: Location) {
+  const list = nodesIn(parse(bundle, file), ts.isJsxElement).find(
+    ({ openingElement }) =>
+      /^(For|Index|Repeat)$/.test(openingElement.tagName.getText()) && lineOf(openingElement) === line,
+  );
+  return list && nodesIn(list, ts.isArrowFunction).find(({ parent }) => parent.parent === list);
+}
 
 const isFirst = ({ root }: Project) => /^1\./.test(readPackage(packageDirectory("solid-js", root) ?? root).version);
 
