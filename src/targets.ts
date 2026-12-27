@@ -9,6 +9,7 @@ import {
   isMeasurable,
   isSelfContained,
   markupEndings,
+  showsMarkup,
 } from "./component-files.js";
 import { captured, filesIn, isFile, posix } from "./files.js";
 import { mainBranch } from "./git.js";
@@ -114,7 +115,7 @@ export function componentUsing(helper: string): string | undefined {
     const isUser = imported.some((one) => endings.some((end) => one.endsWith(end)));
     return isUser && path.resolve(file) !== path.resolve(helper) && isMeasurable(file, text);
   });
-  return (users.find((user) => isSelfContained(...user)) ?? users[0])?.[0];
+  return (users.find((user) => isSelfContained(...user)) ?? users.find(([, text]) => showsMarkup(text)))?.[0];
 }
 
 /** For one that cannot be measured: the nearest that surely can. */

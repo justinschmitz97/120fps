@@ -37,6 +37,13 @@ describe.concurrent("what a component is shown with", { timeout: 600_000 }, () =
       Price: `/** @typedef {{ amount: string; currencyCode: "EUR" | "USD" }} Money */
 /** @param {{ price: Money }} props */
 ${check("{ price, note }", 'price.amount === "3" && price.currencyCode === "EUR" && String(note) === "note 1"')}`,
+      Cart: check(
+        "{ cart }",
+        'cart.cost.totalAmount?.amount === "3" && cart.cost.totalAmount.currencyCode === "USD" && cart.cards[0].amountUsed.amount === "3" && cart.quantity * 2 === 2',
+        "{cart.cards.map((card) => <Money data={card.amountUsed} />)}",
+      ).concat(
+        "const Money = ({ data }) => <b>{new Intl.NumberFormat('en', { style: 'currency', currency: data.currencyCode }).format(data.amount)}</b>;\n",
+      ),
       Link: check("{ href, month }", 'new URL(href).protocol === "https:" && /^\\d{4}-\\d{2}$/.test(month)'),
       Tree: `const count = (nodes) => nodes.reduce((sum, { items }) => sum + count(items), nodes.length);\n${check("{ routes, checkout }", "routes.map((route) => count(route.items)).join() === Array(20).fill(12).join() && checkout.lines !== undefined")}`,
       Tasks:

@@ -1,7 +1,7 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { argument, COMMAND } from "./command.js";
-import { isSelfContained, modulesAt } from "./component-files.js";
+import { isSelfContained, modulesAt, showsMarkup } from "./component-files.js";
 import { captured, filesIn, firstExisting, isFile, SCRIPT } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
 import type { Project } from "./types.js";
@@ -63,7 +63,7 @@ export function adviseAlternative(file: string, project: Project): string {
   for (const one of files) for (const next of localImports(one, project)) files.add(next);
   files.delete(file);
   const rendered = [...files].map((one): [string, string] => [one, readFileSync(one, "utf8")]);
-  const clients = rendered.filter(([, text]) => /^\s*["']use client["']/m.test(text) && /<[a-z]/.test(text));
+  const clients = rendered.filter(([, text]) => /^\s*["']use client["']/m.test(text) && showsMarkup(text));
   const isSure = (one: [string, string]) => isSelfContained(...one);
   const [client] = clients.find(isSure) ?? clients[0] ?? [];
   if (client) return `Measure a client component it renders: ${COMMAND} ${argument(client)}`;

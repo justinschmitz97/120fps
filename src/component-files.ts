@@ -57,6 +57,10 @@ export const isMeasurable = (file: string, text: string) =>
 const SERVER_CODE =
   /^\s*import\b[^;]*?["'](server-only|node:.*|fs|path|next\/headers|.*\b(prisma|server|auth|db)\b.*)["']/m;
 const PART = /<slot\b|\{\s*(props\.)?children\s*\}/;
+/** Whether it may show something without data or content from outside. */
+export const showsMarkup = (text: string) =>
+  /<\w/.test(text) && !PART.test(text) && !/\buse\w*(Query|SWR|Fetch)\b/.test(text);
+
 /** Whether it surely shows something by itself. Read from its text, since trying takes as long as measuring. */
 export function isSelfContained(file: string, text: string): boolean {
   const exported = captured(text, /^export (?:default )?(?:const|function|class) ([A-Z]\w*)/gm);
