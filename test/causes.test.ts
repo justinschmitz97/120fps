@@ -806,6 +806,16 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
           `import { useEffect, useState } from "react";\n${LIST}export default function List() {\n  const [total, setTotal] = useState(0);\n  useEffect(() => {\n    setTotal(ids.length);\n  });\n  return <ul>{ids.map((id) => <li key={id}>{total}</li>)}</ul>;\n}\n`,
           [["cascade", "useEffect(()", /→ It has no list of dependencies/]],
         ],
+        NewKey: [
+          `${LIST}export default function List() {\n  return (\n    <ul>\n      {ids.map((id) => <li key={\`\${id}-\${Math.random()}\`}>{id}</li>)}\n    </ul>\n  );\n}\n`,
+          [["remount", "<li key", /→ Use a key that belongs to the item/]],
+          ["wasted-renders "],
+        ],
+        MissingId: [
+          `${LIST}export default function List() {\n  return <ul>{ids.map((id) => <li key={id ?? Math.random()}>{id}</li>)}</ul>;\n}\n`,
+          [],
+          ["remount "],
+        ],
         OfPackage: [
           `import { Late } from "box";\n${LIST}export default function List() {\n  return <Late>{() => ids.map((id) => <li key={id}>{id}</li>)}</Late>;\n}\n`,
           [],

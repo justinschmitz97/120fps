@@ -90,8 +90,9 @@
   render; cost includes its part of layout and painting
   - `styled()` in a component: place is that call
 - `remount` by keys: 0 ms for a list without keys
-  - new key each time, in a Vue template: share of elements built anew × metric
+  - new key each time, like `Math.random()`: share of elements built anew × metric
   - place: element in the loop (React), `:key` in the template (Vue)
+  - `id ?? Math.random()` in React: not reported by its text
 - `large-dom`: place is the item of the longest list, else its component
   - longest: most items of all lists with ≥ half the nodes of the largest
   - several elements could be the item: the one whose attributes it has, else
