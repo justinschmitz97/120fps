@@ -25,9 +25,9 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   const known = isLibrary
     ? patterns.filter(({ text }) => text === "cloneDeep")
     : [...patterns, ...findListWork(stage, hot)];
-  const timeOf = (one: { line: number; text: string; after?: number }) => {
+  const timeOf = (one: { line: number; text: string; after?: number; loop?: number }) => {
     const inText = (line: number) => one.line <= line && line < one.line + one.text.split("\n").length;
-    const inLines = lines.filter(([line]) => inText(line) || line === one.after);
+    const inLines = lines.filter(([line]) => inText(line) || line === one.after || line === one.loop);
     const inCalls = calls.filter(([call]) => (isLibrary ? call === via : one.text.split(/[^\w$]+/).includes(call)));
     return [...inLines, ...inCalls].reduce((sum, [, share]) => sum + share, 0);
   };
@@ -147,7 +147,8 @@ function findListWork({ bundle }: Stage, { at, name, hook = "" }: HotFunction) {
     const fix = isSort
       ? `Sort ${list || "it"} once: ${isShared && loops.length ? "before the loop, " : ""}${/useMemo|computed/.test(hook) ? "outside of the component, " : `in a ${MEMO}, or `}where the data is loaded.`
       : adviseLookUp(call, list, method, loops, name, declares(scope, root));
-    return [{ line: lineOf(call), text: call.getText(), fix }];
+    // Going through the items costs next to nothing, so what Chrome counts there belongs to what is called for each.
+    return [{ line: lineOf(call), text: call.getText(), fix, loop: loops[0] && lineOf(loops[0]) }];
   });
 }
 
