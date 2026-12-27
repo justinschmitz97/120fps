@@ -63,14 +63,14 @@ async function mountScene(page: { stage: Stage; empty: number }, index: number, 
 /** What is on the page, as soon as there is something to see. */
 const lookAt = (stage: Stage, isPatient: boolean) =>
   stage.run(async (isPatient) => {
-    const { domNodes, unknownTags, lacks, stillShows } = window.__fps;
+    const { domNodes, unknownTags, lacks, stillShows, elementsIn, textOf } = window.__fps;
     const deadline = performance.now() + (isPatient ? 1500 : 0);
     while ((/^(nothing|a loading state)$/.test(lacks() ?? "") || stillShows()) && performance.now() < deadline)
       await new Promise((done) => setTimeout(done, 50));
     // A select of a library keeps a field for forms that nobody sees.
     const others =
       "img,svg,canvas,input:not([aria-hidden=true]),button,select:not([aria-hidden=true]),textarea,a,[role=button]";
-    const isBare = /^(Text)?$/.test(document.body.innerText.trim()) && !document.querySelector(`body :is(${others})`);
+    const isBare = /^(Text)?$/.test(textOf(document.body).trim()) && !elementsIn(document.body, others).length;
     const missing = { lacks: lacks(), still: stillShows(), ...window.__fps.adapter.gaps() };
     return { nodes: domNodes(), isBare, unknown: unknownTags(), ...missing };
   }, isPatient);

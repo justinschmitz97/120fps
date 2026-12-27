@@ -81,7 +81,7 @@ export function excerpt(props: Props): Props {
       return value.length > 1
         ? [shorten(value[0], depth + 1), `… ${value.length - 1} more`]
         : value.map((item) => shorten(item, depth + 1));
-    if ("$$typeof" in value || "__v_isVNode" in value) return "element";
+    if (["$$typeof", "__v_isVNode", "_$litType$"].some((mark) => mark in value)) return "element";
     const isPlain = [Object.prototype, null].includes(Object.getPrototypeOf(value));
     const { read120fps: read = {} } = value as { read120fps?: object };
     if (Object.keys(read).length) return shorten(read, depth);

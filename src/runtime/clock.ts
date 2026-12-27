@@ -1,4 +1,5 @@
 import { report } from "./errors.js";
+import { elementsIn } from "./shadow.js";
 import { fps, type Any } from "./state.js";
 
 // --- timers: those up to half a second that a step sets, such as a debounced search, are part of its cost ---
@@ -34,7 +35,7 @@ export const isWaiting = () =>
   hasStarter ||
   pending.size > 0 ||
   document.getAnimations().some(({ playState }) => playState === "running") ||
-  !!document.querySelector(PLAYING);
+  elementsIn(document, PLAYING).length > 0;
 performance.now = () => now() + skipped;
 const { now: dateOf } = Date;
 // Not made from the one above, which takes several times as long: a component that asks for every row would pay for it.

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeTopics, react, VUE, working } from "./apps.js";
-import { commitAll, FIXTURES, lineOf, measure, reasons, tempDir, write } from "./files.js";
+import { commitAll, FIXTURES, installed, lineOf, measure, reasons, tempDir, write } from "./files.js";
 import type { Report } from "../src/types.js";
 
 const REACT = path.join(FIXTURES, "react");
@@ -591,6 +591,190 @@ export default function Quiet() {
     },
     "interaction=2000",
   );
+
+  it("reach, name and watch what is in open shadow roots", async () => {
+    const root = tempDir({
+      ...react(),
+      "Panel.tsx": `import { useEffect, useRef, useState } from "react";
+class Button120 extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = "<style>b { color: red }</style><button><b>!</b><slot></slot></button>";
+  }
+}
+class List120 extends HTMLElement {
+  connectedCallback() {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    root.innerHTML = "<label for=q>Find</label><input id=q><ul>" + "<li><i>row</i></li>".repeat(30) + "</ul><p hidden>Loading…</p>";
+    root.querySelector("input")!.addEventListener("input", { handleEvent: () => (root.querySelector("ul")!.textContent = "none") });
+  }
+}
+customElements.define("button-120", Button120);
+customElements.define("list-120", List120);
+export default function Panel() {
+  const [count, setCount] = useState(0);
+  const button = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const add = () => setCount((old) => old + 1);
+    button.current!.addEventListener("click", add);
+    return () => button.current?.removeEventListener("click", add);
+  }, []);
+  return <><list-120 /><button-120 ref={button}>Save</button-120>{count > 0 && <p>Saved</p>}</>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports), output).toEqual({ "Panel.tsx": [['type "Find"', 'click "!Save"'], []] });
+    expect(reports[0], output).toMatchObject({ verdict: "pass", domNodes: 69, notes: [] });
+  });
+
+  it("click a web component once, itself or the button that fills it", async () => {
+    const element = (
+      tag: string,
+      inside: string,
+      props = "",
+      content = "",
+      rest = "",
+    ) => `import { useState } from "react";
+class Element120 extends HTMLElement {
+  static formAssociated = true;
+  internals = this.attachInternals();
+  get form() { return this.internals.form; }
+  type = "";
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = ${JSON.stringify(inside)};
+  }
+}
+customElements.define("${tag}", Element120);
+export default function Page() {
+  const [count, setCount] = useState(0);
+  const add = () => setCount(count + 1);
+  return <div><${tag} ${props}>${content}</${tag}><p>{count}</p>${rest}</div>;
+}
+`;
+    const box = "width:200px;height:40px;";
+    const root = tempDir({
+      ...react(),
+      "Card.tsx": element(
+        "card-120",
+        `<div style="width:300px;height:200px"><slot></slot><button>x</button></div>`,
+        "onClick={add}",
+        "Rome",
+      ),
+      "Slotted.tsx": element(
+        "slotted-120",
+        `<button style="${box}padding:0;border:0"><slot></slot></button>`,
+        "onClick={add}",
+        `<b style={{ display: "block", width: 200, height: 40 }}>Save</b>`,
+      ),
+      "Transparent.tsx": element(
+        "transparent-120",
+        `<input type="checkbox" style="${box}opacity:0">`,
+        `onClick={add} aria-label="Agree"`,
+      ),
+      "Labelled.tsx": element(
+        "labelled-120",
+        `<style>:host{display:inline-block}</style><label style="display:block;${box}"><input type="checkbox" style="opacity:0"><slot></slot></label>`,
+        "onClick={add}",
+        "Wifi",
+      ),
+      "Hidden.tsx": element(
+        "hidden-120",
+        `<button tabindex="-1" aria-hidden="true" style="${box}"></button>`,
+        `role="switch" onClick={add} aria-label="Dark"`,
+      ),
+      "Drawn.tsx": element(
+        "drawn-120",
+        `<canvas></canvas><button style="${box}">Draw</button>`,
+        `onClick={({ currentTarget }) => currentTarget.shadowRoot.querySelector("canvas").getContext("2d").fillRect(0, 0, 9, 9)}`,
+      ),
+      // The handler of the library says nothing about the one that the project gives it.
+      ...installed(
+        "lib",
+        `import { createElement } from "react";
+customElements.define("lib-120", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = '<button style="${box}"><slot></slot></button>';
+  }
+});
+export const Button = ({ onPress, children }) => createElement("lib-120", { onClick: () => onPress() }, children);
+`,
+      ),
+      "Wrapped.tsx": `import { Button } from "lib";
+export default () => <Button onPress={() => { let sum = 0; for (let i = 0; i < 4e6; i++) sum += Math.sqrt((i * sum) % 7); globalThis.sum = sum; }}>Compute</Button>;
+`,
+      "Send.tsx": element(
+        "send-120",
+        `<button style="${box}"><slot></slot></button>`,
+        `type="submit" onClick={add}`,
+        "Send",
+      ).replace(/<div>(.*)<\/div>/, "<form onSubmit={(event) => event.preventDefault()}>$1</form>"),
+    });
+    const { reports, output } = await measure(root, ".");
+    const only = (name: string) => [[`click "${name}"`], []];
+    expect(stepsOf(reports), output).toEqual({
+      "Card.tsx": [['click "Romex"', 'click "x"'], []],
+      "Drawn.tsx": only("Draw"),
+      "Hidden.tsx": only("Dark"),
+      "Labelled.tsx": only("Wifi"),
+      "Send.tsx": only("Send"),
+      "Slotted.tsx": only("Save"),
+      "Transparent.tsx": only("Agree"),
+      "Wrapped.tsx": only("Compute"),
+    });
+  });
+
+  it("read the page as before when a shadow root is closed or comes late", async () => {
+    const root = tempDir({
+      ...react(),
+      "Late.tsx": `import { useState } from "react";
+class Root120 extends HTMLElement {
+  connectedCallback() {
+    if (!this.shadowRoot) this.attachShadow({ mode: this.title as ShadowRootMode }).innerHTML = "<p>hint</p>";
+  }
+}
+customElements.define("root-120", Root120);
+export default function Late() {
+  const [count, setCount] = useState(0);
+  const [isOpen, setOpen] = useState(false);
+  return <div>
+    <root-120 title="closed" />
+    <button onClick={() => setOpen(true)}>Hint</button>
+    <button style={{ textTransform: "uppercase" }} onClick={() => setCount(count + 1)}>Save</button>
+    <button onClick={() => setCount(count + 2)}>Add<br />two</button>
+    <p>{count}</p>
+    <details><summary>More</summary>{isOpen && <root-120 title="open" />}<p>Loading…</p></details>
+  </div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports)["Late.tsx"]![0], output).toEqual(['click "Hint"', 'click "SAVE"', 'click "Add two"']);
+    expect(reports[0]!.notes, output).toEqual([]);
+  });
+
+  it("know what a component of Vue and its parent both listen for", async () => {
+    const root = tempDir({
+      ...VUE,
+      "Chat.vue": `<script setup lang="ts">
+import { ref } from "vue";
+import Wrapper from "./Wrapper.vue";
+const sent = ref(0);
+const send = (event: KeyboardEvent) => { if (event.key === "Enter") sent.value++; };
+</script>
+<template><Wrapper @keydown="send"><input placeholder="Message" /><p>{{ sent }}</p></Wrapper></template>
+`,
+      "Wrapper.vue": `<script setup lang="ts">
+const leave = (event: KeyboardEvent) => { if (event.key === "Tab") event.stopPropagation(); };
+</script>
+<template><div @keydown="leave"><slot /></div></template>
+`,
+    });
+    const { reports, output } = await measure(root, "Chat.vue");
+    expect(stepsOf(reports)["Chat.vue"]![0], output).toContain('press Enter in "Message"');
+  });
 
   it("count a control in thousands of rows once and still reach what comes after them", async () => {
     const root = tempDir({
