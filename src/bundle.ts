@@ -85,7 +85,8 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     const run = () => runBuild(vite, config, ownPlugins, project, notes);
     const building = overlay ? buildOld({ ...input, overlay }, setting, reachable, notes, run) : run();
     const output = await building.finally(() => notes.push(...notes.splice(noted).sort()));
-    return assemble(output, input, reachable, notes, path.resolve(project.appRoot, own.publicDir || "public"));
+    const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");
+    return assemble(output, input, reachable, notes, path.resolve(project.appRoot, publicDir));
   } catch (error) {
     if (!frame?.without) throw error;
     const built = await build({ ...input, frame: null }, notes);
@@ -128,6 +129,8 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
     define: {
       ...env.inlined,
       "process.env.NODE_ENV": JSON.stringify(mode),
+      // What webpack has in every module.
+      "module.hot": "undefined",
       "process.env": JSON.stringify({ ...env.processEnv, NODE_ENV: mode }),
       global: "globalThis",
     },

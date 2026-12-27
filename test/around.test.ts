@@ -146,7 +146,7 @@ export const useText = () => { const texts = useContext(Texts); if (!texts) thro
           ...installed(
             "react-router",
             `${context}const Data = createContext(null);
-export const createMemoryRouter = ([route]) => route;
+export const createMemoryRouter = ([{ children: [page] }]) => page;
 export const RouterProvider = ({ router }) => createElement(Data.Provider, { value: router.loader() }, router.element);
 export const useLoaderData = () => { const data = useContext(Data); if (!data) throw new Error("useLoaderData must be used within a data router."); return data; };`,
           ),
@@ -154,6 +154,23 @@ export const useLoaderData = () => { const data = useContext(Data); if (!data) t
         },
         "pass",
         from("react-router, without your loader's data"),
+      ],
+      expo: [
+        {
+          ...react(),
+          ...installed(
+            "expo-router",
+            `${context}const Files = createContext(null);
+export const ExpoRoot = ({ context, location }) => createElement(Files.Provider, { value: context.keys() }, createElement(context("./_layout.tsx").default));
+export const Tabs = () => { const files = useContext(Files); if (!files) throw new Error("No filename found. This is most likely a bug in expo-router."); return files.join(); };`,
+          ),
+          "app/_layout.tsx": PLAIN,
+          "app/index.tsx": PLAIN,
+          "app/(shop)/cart.tsx": PLAIN,
+          "Card.tsx": `import { Tabs } from "expo-router";\nexport default () => {\n  const names = Tabs();\n  if (!/index\\.tsx/.test(names) || names.match(/_layout/g).length > 1) throw new Error(names);\n  return <p>{names}</p>;\n};\n`,
+        },
+        "pass",
+        from("expo-router"),
       ],
       route: [
         {
@@ -200,7 +217,7 @@ export const getRouteApi = (path) => ({ useMatch: () => { const match = useConte
         {
           ...react(),
           "src/theme.ts": `import { createContext } from "react";\n${THEME}`,
-          "src/Card.tsx": `import { useContext } from "react";\nimport { ThemeContext } from "./theme";\nexport default () => {\n  const { color } = useContext(ThemeContext)!;\n  return <p>{color}</p>;\n};\n`,
+          "src/Card.tsx": `import { useContext } from "react";\nimport { ThemeContext } from "./theme";\nexport default () => {\n  const { color } = useContext(ThemeContext)!;\n  if (color !== "teal") throw new Error("unknown color");\n  return <p>{color}</p>;\n};\n`,
         },
         "error",
         setup(
@@ -208,6 +225,15 @@ export const getRouteApi = (path) => ({ useMatch: () => { const match = useConte
           `import { ThemeContext } from "./src/theme";`,
           "<ThemeContext.Provider value={{ color: FILL_IN }}>{children}</ThemeContext.Provider>",
         ),
+      ],
+      // The one that asks is a provider, too.
+      asking: [
+        {
+          ...react(),
+          "src/Card.tsx": `export default () => {\n  if (globalThis) throw new Error("ProductProvider must be used inside <CartProvider>.");\n  return <p />;\n};\n`,
+        },
+        "error",
+        setup("It needs CartProvider."),
       ],
       called: [
         {
@@ -266,7 +292,7 @@ export const useSelector = () => { const { store } = useStoreContext(); return s
           "Card.tsx": `import { useId } from "react";\nimport Chart from "./Chart";\nexport default () => <p id={useId()}><Chart /></p>;\n`,
         },
         "error",
-        expect.stringMatching(/Line 2 .*"\.\/Chart"/),
+        expect.stringMatching(/"\.\/Chart".* at wrongImport\/Card\.tsx:2 → Correct the import/),
       ],
     }));
 

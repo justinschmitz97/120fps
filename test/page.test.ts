@@ -121,7 +121,7 @@ export default () => <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={ta
       ["Nav.tsx pass 2"],
       [
         "Order.tsx pass 1",
-        "Order.tsx:5 throws, maybe since server actions return nothing here, so that step's number is not usable: \"Cannot read properties of undefined (reading 'id')\"",
+        'Order.tsx:5 throws, maybe since server actions return nothing here, so the number of click "7" is not usable: "Cannot read properties of undefined (reading \'id\')"',
       ],
       ["Panel.tsx pass 1"],
       ["Price.tsx pass 1"],
@@ -268,10 +268,33 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
 `,
       "docs/package.json": manifest({ "@docusaurus/core": "*", react: "*" }),
       "docs/node_modules/@docusaurus/core/package.json": "{}",
+      "docs/docusaurus.config.js":
+        'export default { title: "Docs", themeConfig: { navbar: { items: [{ type: "docSidebar" }, { label: "Blog" }] } } };\n',
+      "docs/static/logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+      "docs/node_modules/@docusaurus/core/lib/client/theme-fallback/Root/index.js":
+        "export default ({ children }) => children;\n",
+      "docs/node_modules/@docusaurus/core/lib/client/routeContext.js": `import { createContext, createElement } from "react";
+export const Context = createContext(null);
+export const RouteContextProvider = ({ value, children }) => createElement(Context.Provider, { value }, children);
+`,
+      ...at("docs", installed("react-helmet-async", "export const HelmetProvider = ({ children }) => children;\n")),
       // What the stand-in for a page's router comes from.
       "docs/node_modules/react-router-dom/package.json": '{ "type": "module", "exports": "./index.js" }',
       "docs/node_modules/react-router-dom/index.js": "export const MemoryRouter = ({ children }) => children;\n",
-      "docs/Go.tsx": `export default () => <p>{void window.docusaurus.prefetch("/next")}Go</p>;\n`,
+      "docs/Go.tsx": `import { useContext, useEffect, useState } from "react";
+import { Context } from "@docusaurus/core/lib/client/routeContext";
+import config from "@generated/docusaurus.config";
+export default () => {
+  const [width, setWidth] = useState(0);
+  const { future, themeConfig } = config;
+  const all = [useContext(Context).plugin.name, typeof future.experimental_router, themeConfig.navbar.items.length];
+  useEffect(() => {
+    if (all.join() !== "native,undefined,1") throw new Error(all.join());
+    void fetch("/logo.svg").then(({ ok }) => { if (!ok) document.body.textContent = ""; });
+  }, []);
+  return <p onClick={() => setWidth(1)}>{void window.docusaurus.prefetch("/next")}Go{width}</p>;
+};
+`,
       "electron/package.json": JSON.stringify({ dependencies: { vue: "*" }, devDependencies: { electron: "*" } }),
       "electron/src/preload/index.ts": `contextBridge.exposeInMainWorld("api", {});\n`,
       "electron/Ping.vue": `<script setup>\nwindow.api.ping();\n</script>\n<template><p>Ping</p></template>\n`,
@@ -292,7 +315,7 @@ export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><Stat
         "Wrapped in providers from @clerk/nextjs.",
       ],
       ["gatsby/Hero.tsx pass", "The data of Gatsby's static queries is made up."],
-      ["docs/Go.tsx pass", onlyApp("docusaurus")],
+      ["docs/Go.tsx pass", expect.stringMatching(/^Without the navbar's links/), onlyApp("docusaurus")],
       ["electron/Ping.vue pass", onlyApp("api")],
       ["auth/Hello.tsx pass", "The signed-in user of next-auth is made up."],
       ["legacy/Table.jsx pass"],
@@ -520,16 +543,46 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
   return <img src={logo!.src} />;
 }
 `,
+      "routes.ts": "export default [{ path: '/' }] as any[];\n",
+      "Menu.tsx": `import routes from "./routes";
+export default function Menu() {
+  routes.map((route) => {
+    route.items.map(String);
+  });
+  return <p>Menu</p>;
+}
+`,
+      "Named.tsx": `import { gone } from "./routes";\nexport default () => <p>{(gone as any)()}</p>;\n`,
       "Logo.tsx": "export default ({ logo }: { logo: string }) => <img src={(logo as any).file.url} />;\n",
       "broken/package.json": manifest({ react: "*" }),
       "broken/120fps.setup.tsx": `export const setup = () => { throw new Error("no store"); };\n`,
       "broken/Card.tsx": "export default () => <p>Card</p>;\n",
       "vue/package.json": manifest({ vue: "*" }),
       "vue/Pay.vue": `<template>\n  <p v-if="false" @click="$router.push('/pay')" />\n</template>\n<script setup>\nfunction pay() { window.router.push("/pay"); }\nconst router = { replace() {} };\nrouter.replace("/");\n</script>\n`,
+      "next/package.json": manifest({ next: "*", react: "*" }),
+      "next/Page.tsx": `import { cookies } from "next/headers";\nexport default () => <p>{(cookies() as any).get("id")}</p>;\n`,
       "vue/Total.vue": "<script setup>\nnull.total;\n</script>\n<template><p>Total</p></template>\n",
     });
-    const names = ["Outlet.tsx", "Redirect.tsx", "Null.tsx", "Click.tsx", "Effect.tsx", "Early.tsx", "Logo.tsx"];
-    const others = ["Cart.tsx", "Loud.tsx", "broken/Card.tsx", "vue/Pay.vue", "vue/Total.vue", "vue/Boxes.vue"];
+    const names = [
+      "Outlet.tsx",
+      "Redirect.tsx",
+      "Null.tsx",
+      "Click.tsx",
+      "Effect.tsx",
+      "Early.tsx",
+      "Logo.tsx",
+      "Menu.tsx",
+      "Named.tsx",
+    ];
+    const others = [
+      "Cart.tsx",
+      "Loud.tsx",
+      "broken/Card.tsx",
+      "vue/Pay.vue",
+      "vue/Total.vue",
+      "vue/Boxes.vue",
+      "next/Page.tsx",
+    ];
     const { reports, output } = await measure(root, ...names, ...others);
     const said = Object.fromEntries(reports.map(({ file, error }) => [file, `${error?.message} → ${error?.fix}`]));
     for (const [file, message] of [
@@ -539,7 +592,13 @@ export default function Early({ logo }: { logo: null }) {${"\n".repeat(6)}  rows
       ["Click.tsx", /^It renders nothing on its own\./],
       ["Cart.tsx", /^It renders nothing with what useCart gives it here\. .*120fps\.setup\.tsx/],
       ["Effect.tsx", /^It renders nothing, and line 5 leads to another page if !window\.opener\./],
-      ["Early.tsx", /→ No prop is used there/],
+      ["Early.tsx", /→ No prop is used there, so/],
+      ["Menu.tsx", /→ No prop is used there\. Check whether routes of "\.\/routes" holds what line 4 expects\.$/],
+      ["next/Page.tsx", /^It runs on the server \("cookies\(\.\.\.\)\.get is not a function"\), so/],
+      [
+        "Named.tsx",
+        /^Module '"\.\/routes"' has no exported member 'gone'\..* → Correct the import, or export it there\.$/,
+      ],
       ["Logo.tsx", /→ Give it real props .*--init/],
       ["Loud.tsx", /^"Cannot load data:… PASS 'Loud\.tsx' x{100,162}…"/],
       ["vue/Boxes.vue", /FancyBox, x-tag/],
@@ -702,6 +761,7 @@ export default function Themed() {
       ["Mode.jsx", undefined, undefined, undefined],
       ["Title.jsx", "render", '"No texts yet"', 2],
     ]);
+    expect(byName(reports)[1]?.error?.fix, output).toMatch(/ made-up values for size: .* --init$/);
     expect(code, output).toBe(2);
   });
 });

@@ -150,6 +150,8 @@ export interface BundleInput {
   /** What the made-up props take from packages and files of the project. */
   libraries: string[];
   providers: Provider[];
+  /** What answers and fills its contexts and stores with made-up data, once it showed nothing without. */
+  data?: Provider[];
   /** Values for variables nothing sets, used once the component did not load without them. */
   madeUp?: Record<string, string>;
   shell?: Map<string, string>;
@@ -173,6 +175,8 @@ export interface Provider {
   without?: string;
   imports: string;
   wrap: string;
+  /** What it imports of a file that does not export it. */
+  exposes?: { file: string; name: string };
 }
 
 export interface Bundle {

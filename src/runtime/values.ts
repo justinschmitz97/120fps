@@ -2,7 +2,7 @@
 const LIST =
   /(items|options|data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
 const TEXT =
-  /^(name|title|label|text|value|content|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
+  /^(name|title|label|text|value|content|body|bio|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
 const NUMBER =
   /(count|total|price|amount|balance|quantity|qty|index|size|progress|percent|score|rating|average|(percent|us|cover|(?<![a-z]))age|width|height|length|page|pages|step|max|min|duration|delay)$/i;
 const DATE_WORD =
@@ -18,7 +18,7 @@ export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQAB
 const FLAG =
   /^(is|has|can|should|show|hide)[A-Z]|^(disabled|loading|active|checked|selected|open|error|completed|done)$/;
 /** Calls the harness, React and Vue make to find out what an object is. */
-const PROBED =
+export const PROBED =
   /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
 
 export function looksLikeDate(name: string): boolean {
@@ -28,8 +28,13 @@ export function looksLikeDate(name: string): boolean {
   );
 }
 
+/** What a server leaves out at the end, which else never comes, and what shows a failure. */
+export const UNSET = /^next(?![a-z])|[cC]ursor$|^has_?([nN]ext|[mM]ore)|([eE]rror|[fF]ailure)s?$|[fF]ailed$/;
+/** Marks what comes from a server, a store or a context; holds the names that were asked for. */
+const DATA = Symbol("data");
+
 /** The literals the code compares a name with. */
-type Compared = Record<string, string[]>;
+export type Compared = Record<string, string[]> & { [DATA]?: Set<string> };
 
 const DAY_MS = 864e5;
 /** What the end or the beginning of a name says about its value. */
@@ -52,6 +57,8 @@ const BY_NAME: [names: { test(name: string): boolean }, value: (index: number, n
 /** What `name` says about a value; `list` when the code calls a list method on it; `depth` counts the values around it. */
 export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 0, compared: Compared = {}): unknown {
   const name = camelCase(key);
+  compared[DATA]?.add(key);
+  if (compared[DATA] && UNSET.test(name)) return undefined;
   if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
   if (name === "children") return "Text";
   const literals = !list && Object.hasOwn(compared, key) && compared[key];
@@ -65,6 +72,11 @@ export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 
   if (known) return known(index, name);
   const text = isQuery ? "" : `${name} ${index + 1}`;
   return !isQuery && TEXT.test(name) ? text : unknownValue(text, name, index, depth, compared);
+}
+
+/** The same in place of what a server, a store or a context has. */
+export function anyData(key: string, index = 0, list?: boolean, depth = 0, compared: Compared = {}): unknown {
+  return anyValue(key, index, list, depth, { ...compared, [DATA]: (window.__fps.madeUp ??= new Set()) });
 }
 
 /** `messages` may be texts as well as objects, so an item is both. */

@@ -1,12 +1,15 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts = require("typescript");
 import type { Alias, Plugin, PluginOption, Rollup } from "vite";
 import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin } from "./asset-plugins.js";
 import { adviseAlternative } from "./entry.js";
-import { captured, filesIn, pathIn, source } from "./files.js";
+import { extensionPlugins } from "./extensions.js";
+import { captured, filesIn, pathIn, RUNTIME, source } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { LEGACY, SESSIONS, STAND_INS } from "./stand-ins.js";
+import { nodesIn, parseText } from "./syntax.js";
 import { NothingToMeasure, type Project } from "./types.js";
 
 /** What frameworks and webpack setups do that a plain Vite build does not. */
@@ -19,6 +22,7 @@ export const shimPlugins = (project: Project, notes: string[], file: string): Pl
   fontPlugin(notes),
   serverActionPlugin(notes),
   hostPlugin(project, notes),
+  extensionPlugins(project),
 ];
 
 /** In stylesheets webpack accepts `~package/file` and the paths of the tsconfig; Vite only asks aliases there. */
@@ -58,6 +62,19 @@ export function routeOf(file: string, root: string) {
   return { path: `/${address}`, params: Object.fromEntries(params) };
 }
 
+/** React would take the page's own `<html>` and `<body>` for these, look for its root above them and never stop. */
+function withoutPageTags(code: string, id: string): string {
+  const tags = nodesIn(parseText(id, code), (node) => ts.isJsxOpeningLikeElement(node) || ts.isJsxClosingElement(node));
+  let result = code;
+  for (const { tagName } of tags)
+    // As long as before, so that the rest keeps its place.
+    if (/^(html|body)$/.test(tagName.getText()))
+      result = `${result.slice(0, tagName.getStart())}div ${result.slice(tagName.end)}`;
+  return result;
+}
+
+const INLINE_SCRIPTS = `import ${source(path.join(RUNTIME, "inline-scripts.js"))};`;
+
 function standInPlugin(project: Project, notes: string[], file: string): Plugin {
   const { dependencies, root } = project;
   const route = routeOf(file, root);
@@ -94,7 +111,9 @@ function standInPlugin(project: Project, notes: string[], file: string): Plugin 
         notes.push("The data of Gatsby's static queries is made up.");
       if (/<style\s+jsx\b/.test(code))
         notes.push("Built without the scoped styles of <style jsx>, so they apply to the whole page here.");
-      return null;
+      const inline = /<script\b[^>]*\bdangerouslySetInnerHTML/.test(code) ? INLINE_SCRIPTS : "";
+      const isPage = /\.[jt]sx?$/.test(id) && /<(html|body)[\s>]/.test(code);
+      return inline || isPage ? { code: inline + (isPage ? withoutPageTags(code, id) : code), map: null } : null;
     },
   };
 }
@@ -106,7 +125,11 @@ function docusaurusPlugin({ root }: Project): Plugin {
   const generated: Record<string, string> = {
     "docusaurus.config": `import config from ${source(path.join(root, "docusaurus.config"))};
 const { navbar, ...rest } = config.themeConfig ?? {};
-export default { ...config, themeConfig: { colorMode: {}, docs: { sidebar: {} }, metadata: [], ...rest, navbar: { items: [], ...navbar } } };`,
+const all = navbar?.items ?? [];
+// Such a link leads where only the plugin for the docs knows.
+const items = all.filter(({ type }) => !/^doc/.test(type));
+if (items.length < all.length) window.__fps.notes.push("Without the navbar's links to the docs, since only a build of the site knows where they lead.");
+export default { ...config, future: config.future ?? {}, themeConfig: { colorMode: {}, docs: { sidebar: {} }, metadata: [], ...rest, navbar: { ...navbar, items } } };`,
     other: `export default { currentLocale: "en", localeConfigs: { en: { direction: "ltr", htmlLang: "en" } } };`,
   };
   return {
@@ -116,10 +139,14 @@ export default { ...config, themeConfig: { colorMode: {}, docs: { sidebar: {} },
       const [, area, name = ""] =
         (docusaurus && id.match(/^@(site|theme|docusaurus|generated)(?:-original|-init)?\/(.+)/)) || [];
       if (!area) return null;
-      if (id === "@generated/router") return this.resolve("react-router-dom", `${docusaurus}/package.json`);
+      const own = { router: "react-router-dom", helmet: "react-helmet-async" }[name];
+      if (area === "generated" && own) return this.resolve(own, `${docusaurus}/package.json`);
       if (area === "generated") return `\0${id}`;
-      for (const folder of area === "theme" && classic ? themes : [root, `${docusaurus}/lib/client/exports`]) {
-        const found = await this.resolve(path.join(folder, name), importer);
+      const folders = area === "theme" ? themes : [root, `${docusaurus}/lib/client/exports`];
+      // Older versions and other themes have less around a page.
+      const names = /^(Theme|Layout\/)Provider$/.test(name) ? [name, "Root"] : [name];
+      for (const file of names.flatMap((one) => folders.map((folder) => path.join(folder, one)))) {
+        const found = await this.resolve(file, importer);
         if (found) return found;
       }
     },

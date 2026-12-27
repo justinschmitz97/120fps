@@ -1,7 +1,7 @@
 import { HangError, type Stage } from "./browser.js";
 import type { Thrown } from "./failure.js";
 import { FAR_TOO_SLOW, MAX_NODES } from "./limits.js";
-import { ENDLESS_LOOP, UserError, type Report } from "./types.js";
+import { UserError, type Report } from "./types.js";
 
 /** What the harness draws for it is nothing but the providers. */
 const EMPTY_SCENE = -1;
@@ -11,7 +11,7 @@ export type Scenes = Awaited<ReturnType<Stage["addScenes"]>>;
 export type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>>;
 
 /** Mounts every scene a few times. The first `fallbacks` scenes are attempts at one and the same thing. */
-export async function tryScenes(stage: Stage, { names, fallbacks }: Scenes, report: Report) {
+export async function tryScenes(stage: Stage, { names, fallbacks }: Scenes, report: Report, advice: string) {
   const healthy: Tried[] = [];
   const page = { stage, empty: await emptyNodes(stage) };
   // Only the reason if nothing renders, since these may have nothing to do with the component.
@@ -28,7 +28,7 @@ export async function tryScenes(stage: Stage, { names, fallbacks }: Scenes, repo
       page.stage = await page.stage.reopen();
       const at = await page.stage.stuckAt(() => page.stage.step("render", index));
       if (!healthy.length)
-        throw new UserError("Rendering it takes over 15 s or never ends.", { kind: "hang", at, fix: ENDLESS_LOOP });
+        throw new UserError("Rendering it takes over 15 s or never ends.", { kind: "hang", at, fix: advice });
       const place = at ? `, see line ${at.line}` : "";
       report.notes.push(`Scene "${name}" takes over 15 s to render or never ends${place}.`);
       page.stage = await page.stage.reopen();

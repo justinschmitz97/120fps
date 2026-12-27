@@ -25,7 +25,7 @@ export async function nuxtStyleOptions(vite: Vite, { root }: Project, notes: str
   }
 }
 
-interface Origin {
+export interface Origin {
   from: string;
   name: string;
 }
@@ -143,8 +143,8 @@ function contentPlugin({ imports, components }: Known, code: string): Plugin {
   return { name: "120fps:nuxt", enforce: "pre", load: (id) => contents[id]?.join("\n") };
 }
 
-/** Runs on compiled .vue files, where a component in the template has become a call. */
-function autoImportPlugin({ imports, components }: Known): Plugin {
+/** Runs on compiled .vue files, where a component in the template has become a call. `after`: what follows a name that is used. */
+export function autoImportPlugin({ imports, components }: Known, after = "\\("): Plugin {
   const handler = (code: string, id: string) => {
     // Components of a Nuxt module count on the auto-imports as well.
     const isOthers = /^\0|node_modules(?!.*\.vue(\?|$))|type=style/.test(id);
@@ -163,11 +163,11 @@ function autoImportPlugin({ imports, components }: Known): Plugin {
       .replace(/\b_ctx\.(\w+)/g, (access, name: string) => use(name, imports.get(name)) ?? access);
     for (const [local, origin] of imports) {
       const isDeclared = new RegExp(
-        `(function|const|let|var|class|as)\\s+${local}\\b|import\\s[^;]*?[{,\\s]${local}[\\s,}][^;]*?from`,
+        `(function|const|let|var|class|as)\\s+(?:[{[][^=]*)?\\b${local}\\b|import\\s[^;]*?[{,\\s]${local}[\\s,}][^;]*?from`,
       );
-      if (new RegExp(`(?<![.\\w$])${local}\\(`).test(code) && !isDeclared.test(code)) use(local, origin, local);
+      if (new RegExp(`(?<![.\\w$])${local}${after}`).test(code) && !isDeclared.test(code)) use(local, origin, local);
     }
     return added.size ? { code: `${[...added].join(" ")} ${resolved}`, map: null } : null;
   };
-  return { name: "120fps:nuxt-auto-imports", transform: { order: "post", handler }, enforce: "pre" };
+  return { name: "120fps:auto-imports", transform: { order: "post", handler }, enforce: "pre" };
 }
