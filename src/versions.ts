@@ -63,6 +63,8 @@ export class Versions {
 
   /** Controls that only the old version has. */
   readonly gone: string[] = [];
+  /** Controls that work by now and did nothing in the old version. */
+  readonly idle: string[] = [];
   readonly budgetOf = (kind: MetricKind) => this.budgets[kind] ?? DEFAULT_BUDGETS[kind];
   /** Where the old version had a file that is somewhere else by now. */
   readonly origin = (file: string) => this.changes?.origin(file) ?? file;
@@ -165,7 +167,7 @@ export class Versions {
     else if (!at)
       notes.push(`${metric} throws inside a library, maybe since the app around it is missing, ${useless}: ${message}`);
     else {
-      const fix = "Fix the exception; the numbers for this step are not usable.";
+      const fix = "Fix the exception, then measure again.";
       const title = `${metric} throws: ${message || "an error without a message"}`;
       findings.push({ id: "error", metric, ms: 0, title, fix, at });
     }

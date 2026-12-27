@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { declarationsFor, SYNTAX_ONLY } from "./app-shell.js";
-import { captured, contentOf, RUNTIME, source as quoted, sourceFiles } from "./files.js";
+import { captured, contentOf, pathIn, RUNTIME, source as quoted, sourceFiles } from "./files.js";
 import { valueOf } from "./made-up-data.js";
 import { codeProgram } from "./program.js";
 import { SCRIPT } from "./svelte-props.js";
@@ -131,14 +131,15 @@ export function parentOf({ file, project, providers }: BundleInput, at = { file,
     .map(([name]) => name);
   if (!setters.length) return;
   const calls = new RegExp(`(?<!function )\\b(${setters.join("|")})\\(`);
-  const from = sourceFiles("**/*.svelte", project.root).find((one) => {
+  const found = sourceFiles("**/*.svelte", project.root).find((one) => {
     const text = readFileSync(one, "utf8");
     return (
       one !== file && !/\+(page|layout)/.test(one) && calls.test(text) && /\{@render\s+children\b|<slot\b/.test(text)
     );
   });
+  const from = found && pathIn(project.root, found);
   if (!from || providers.some((one) => one.from === from)) return;
-  return { from, imports: `import __Parent from ${quoted(from)};`, wrap: "(_, around) => around(__Parent, {})" };
+  return { from, imports: `import __Parent from ${quoted(found)};`, wrap: "(_, around) => around(__Parent, {})" };
 }
 
 function parse(code: string) {

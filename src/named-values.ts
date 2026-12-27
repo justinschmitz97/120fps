@@ -24,8 +24,12 @@ const TEXTS: [name: Pick<RegExp, "test">, alone: string, inList?: string][] = [
   [{ test: looksLikeDate }, `"2024-01-01T12:00:00.000Z"`],
   [/colou?r$/i, `"#3366ff"`],
   [/email/i, `"user@example.com"`, "`user${i}@example.com`"],
+  [/uuid$|^guid$/i, `"00000000-0000-4000-8000-000000000000"`, "`00000000-0000-4000-8000-${100000000000 + i}`"],
+  [/(zip|postal)(_?code)?$/i, `"10001"`, "`${10001 + i}`"],
+  [/^ip(Address)?$|Ip(Address)?$/, `"192.0.2.1"`, "`192.0.2.${i % 255}`"],
+  [/version$/i, `"1.2.3"`, "`1.2.${i}`"],
   // Whatever refers to another entry has to find it: ids count up, references stay among the first ones.
-  [/^(id|uuid)$|order$/i, `"id-0"`, "`id-${i}`"],
+  [/^id$|order$/i, `"id-0"`, "`id-${i}`"],
   [REFERENCE, `"id-0"`, "`id-${i % 3}`"],
 ];
 

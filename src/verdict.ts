@@ -54,7 +54,11 @@ export function conclude(report: Report, files: string[], changes?: Overlay): vo
   // Keys only matter when something renders again, which a server component never does.
   const found = report.findings.filter(({ id }) => id !== "remount" || !report.notes.includes(SERVER_ONLY));
   if (changes) for (const finding of found) finding.status ??= "new";
-  report.findings = mergeFindings(found, failing);
+  // Loading is part of no step, so next to a failing number or another cause its advice only misleads.
+  const hasOther = failing.length > 0 || found.some(({ id }) => id !== "heavy-import");
+  const isTold = ({ id, status }: Finding) =>
+    id !== "heavy-import" || !hasOther || status === "new" || status === "fixed";
+  report.findings = mergeFindings(found.filter(isTold), failing);
   const isBug = ({ id, at, ms }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at && ms);
   // Next to an older version the causes of a metric fail through its number, the rest when it is new.
   const isAdded = ({ id, metric, ms, status }: Finding) =>

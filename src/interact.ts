@@ -93,7 +93,7 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const isForeign = (kind === "hover" || one.isGesture) && !locateCode(stage, one.code);
     // Libraries listen for gestures on every button they draw.
     if (isForeign && one.isGesture) continue;
-    const why = one.reason ?? (isForeign ? "only a library listens to it" : undefined);
+    const why = one.reason ?? (isForeign ? "no code of yours listens to it" : undefined);
     if (!why) {
       const isInRow = one.place.includes("*") || kind === "hover";
       controls.set(one.id, { ...spot, kind, key, look: one.look, code: one.code, isInRow });
@@ -124,6 +124,8 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
   else await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
   if (interaction.text) await withLimit(stage.page.keyboard.type(interaction.text), interaction.name);
   await stage.run(() => window.__fps.settle(true));
+  const hasNoFocus = () => document.activeElement === document.body;
+  if (interaction.text && (await stage.run(hasNoFocus))) return "it loses the focus while somebody types";
   return true;
 }
 

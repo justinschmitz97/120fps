@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { firstExisting, nearest, posix } from "./files.js";
 import { importFile, importPackage, packageDirectory, readPackage } from "./packages.js";
+import { whileLoading } from "./stale.js";
 import { UserError, type BundleInput, type Overlay, type Project } from "./types.js";
 
 const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.${ext}`);
@@ -70,7 +71,8 @@ async function tailwind3Config(
   const names = ["ts", "js", "cjs", "mjs"].map((extension) => `tailwind.config.${extension}`);
   const file = firstExisting(root, names);
   // Tailwind's own loader reads more TypeScript than Node does.
-  const config = file ? (await importFile(path.join(tailwind, "loadConfig.js")))(file) : {};
+  const load = file && (await importFile(path.join(tailwind, "loadConfig.js")));
+  const config = load ? whileLoading(() => load(file)) : {};
   const { content = [] } = config;
   const old = overlay?.scripts().map(({ content, extension }) => ({ raw: content, extension })) ?? [];
   const files = [content.files ?? content, scanned, old].flat();

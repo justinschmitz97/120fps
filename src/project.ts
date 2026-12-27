@@ -2,6 +2,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { moduleEndings } from "./component-files.js";
 import { firstExisting, nearest } from "./files.js";
+import { keep } from "./stale.js";
 import type { Project } from "./types.js";
 
 export const NEXT_CONFIGS = ["js", "mjs", "ts", "mts"].map((ext) => `next.config.${ext}`);
@@ -19,9 +20,19 @@ export function findSetup(file: string, project: Project): string | undefined {
 
 export const nuxtConfig = (root: string) => firstExisting(root, ["nuxt.config.ts", "nuxt.config.js"]);
 
-/** Without listing the files it includes, which takes half a second for a whole project. */
-export const parseTsconfig = (file: string, config = ts.readConfigFile(file, ts.sys.readFile).config ?? {}) =>
-  ts.parseJsonConfigFileContent(config, { ...ts.sys, readDirectory: () => [] }, path.dirname(file));
+const HOST: ts.ParseConfigHost = {
+  ...ts.sys,
+  // Listing the files it includes takes half a second for a whole project.
+  readDirectory: () => [],
+  readFile(file) {
+    // Stylesheets are kept, and its paths decide what they are made of.
+    keep(file);
+    return ts.sys.readFile(file);
+  },
+};
+
+export const parseTsconfig = (file: string, config = ts.readConfigFile(file, HOST.readFile).config ?? {}) =>
+  ts.parseJsonConfigFileContent(config, HOST, path.dirname(file));
 
 /** Where `paths` and `baseUrl` of the nearest tsconfig or jsconfig may point for this specifier. */
 export function mappedPaths(specifier: string, importer: string): string[] {

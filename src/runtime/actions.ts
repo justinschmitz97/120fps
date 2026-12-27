@@ -99,9 +99,11 @@ const isWide = (element: Element) =>
 function freeSpot(element: Element, isInside = false) {
   const spots = [0.5, 0.1, 0.9].flatMap((x) => [0.5, 0.1, 0.9].map((y) => spotOn(element, x, y)));
   if (isInside) spots.unshift(...[...element.children].map((child) => spotOn(child)));
-  const free = spots.filter((spot) => element.contains(topmost(spot)));
   const inside = (spot: (typeof spots)[0]) => topmost(spot)?.closest("a,button,input,select,textarea") ?? element;
   const covering = topmost(spotOn(element))?.localName ?? "something";
+  // A button in there is a control of its own, while the field of a select may fill its box unseen.
+  const isOther = (one: Element) => one !== element && element.contains(one) && one.matches("a[href],button");
+  const free = spots.filter((spot) => element.contains(topmost(spot)) && !isOther(inside(spot)));
   return free.find((spot) => inside(spot) === element) ?? free[0] ?? `${covering} covers it`;
 }
 
@@ -127,20 +129,12 @@ const EVENTS = new Map([
   ["hover", /^(mouse|pointer)(enter|over|move)/],
   ["press", /^(key|submit)/],
 ]);
-/** What tells a key from others in the code of a handler. */
-const KEY_NAMES: Record<string, RegExp> = {
-  Enter: /Enter|\b13\b/,
-  Escape: /Esc|\b27\b/,
-  ArrowDown: /Arrow|\b40\b/,
-  ArrowRight: /Arrow|\b39\b/,
-  ArrowUp: /Arrow|\b38\b/,
-};
-let compare = () => ({ hasChanged: false, isWide: false, codes: [] as string[], unsure: [] as string[] });
+let compare = () => ({ hasChanged: false, isWide: false, isBlind: false, codes: [] as string[] });
 /** Whether the action that `watch` was called for had an effect, and the code of what handled it, on its control and around it. */
 export const effect = () => compare();
 
 /** From now on it notes what changes, apart from what does so without being asked. */
-export async function watch({ kind, path, key = "" }: Omit<Target, "label">): Promise<void> {
+export async function watch({ kind, path }: Pick<Target, "kind" | "path">): Promise<void> {
   const isKey = kind === "press";
   const handlers = handlersAround(elementAt(path), kind);
   // A full field takes no more letters, so its handler never hears of them.
@@ -163,22 +157,25 @@ export async function watch({ kind, path, key = "" }: Omit<Target, "label">): Pr
     const hasFocus = isKey && element === document.activeElement;
     return `${Array.from(attributes, (one) => one.value)} ${[value, checked, moved, hasFocus, shadowRoot?.innerHTML]}`;
   };
-  const look = () => new Map(Array.from(document.querySelectorAll("*"), (one) => [one, stateOf(one)]));
+  const look = () =>
+    new Map<Node, string>([
+      ...Array.from(document.querySelectorAll("*"), (one) => [one, stateOf(one)] as const),
+      [document, JSON.stringify([localStorage, sessionStorage, document.cookie])],
+    ]);
   const first = look();
   await settle();
   const [before, restless] = [look(), new Set(drawn)];
   compare = () => {
     observer.disconnect();
     unlisten.call(window, "input", hear, true);
-    const isEffect = ([one, state]: [Element, string]) =>
+    const isRestless = ([one, state]: [Node, string]) => first.get(one) !== state;
+    const isEffect = ([one, state]: [Node, string]) =>
       before.has(one) && state !== before.get(one) && first.get(one) === before.get(one);
-    // One that asks for other keys may have nothing to do with this one.
-    const isFor = (code: string) =>
-      !isKey || !/\b(key|code|keyCode|which)\b/.test(code) || !!KEY_NAMES[key]?.test(code);
-    const heard = isHeard ? handlers : [];
+    // What is drawn there, or on top of what moves by itself, nobody can tell apart.
+    const isBlind = !!document.body.querySelector("canvas") || restless.size > 0 || [...before].some(isRestless);
     const hasChanged = drawn.size > restless.size || [...look()].some(isEffect);
     const control = kind === "click" && elementAt(path);
-    return { hasChanged, isWide: !!control && isWide(control), codes: heard.filter(isFor), unsure: heard };
+    return { hasChanged, isWide: !!control && isWide(control), isBlind, codes: isHeard ? handlers : [] };
   };
 }
 

@@ -105,6 +105,8 @@ export class ValueWriter {
     if (checker.isTupleType(type) || checker.isArrayType(type)) return this.listOrTuple(type, name, within);
     if (type.getProperty("$$typeof")) return ICON;
     const [signature] = type.getCallSignatures();
+    // Svelte's, which only its compiler may call.
+    if (signature && nameOf(type) === "Snippet") return TEXT_ELEMENT;
     if (signature)
       return this.callback(signature.getReturnType(), name, within.length < MAX_DEPTH ? next : () => undefined);
     return this.knownObject(type, within, next) ?? this.objectValue(type, within, next);

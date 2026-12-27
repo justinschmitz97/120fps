@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
+import type { Stage } from "../src/browser.js";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
-import { shareOfFramework } from "../src/profile.js";
+import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
-import type { Finding } from "../src/types.js";
-import { mergeFindings, toMetric } from "../src/verdict.js";
+import type { Finding, Report } from "../src/types.js";
+import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
 
 // The rules that no run shows for certain, since its numbers differ from those of the next one.
@@ -100,6 +101,12 @@ it.each([
   ["another package behind the same file", "new", heavy("chart.js"), heavy("moment")],
   ["the same package on a busy machine", "remaining", { ...heavy("antd"), ms: 95 }, heavy("antd")],
   ["the same function on a busy machine", "new", { ...wasted("Row"), ms: 95 }, wasted("Row")],
+  [
+    "the same package imported from another file",
+    "remaining",
+    { ...heavy("moment"), at: { file: "Box.tsx", line: 3 } },
+    heavy("moment"),
+  ],
   ["a package that became smaller", "remaining", heavy("moment", 310), heavy("moment")],
   [
     "a package of some megabytes",
@@ -114,6 +121,17 @@ it.each([
   const found = withStatus([after], [before], origin).map(({ status, title }) => [status, title]);
   const isGone = status === "new" && after.ms === before.ms;
   expect(found).toEqual([[status, after.title], ...(isGone ? [["fixed", before.title]] : [])]);
+});
+
+it.each([
+  ["is told when nothing else is found", ["moment"], [heavy("moment")]],
+  ["is left out next to another cause", ["row"], [heavy("moment"), cause("wasted-renders", "row")]],
+  ["is told when a change adds it", ["row", "moment"], [{ ...heavy("moment"), status: "new" }, wasted("row", 1)]],
+  ["is told when a change removes it", ["row", "moment"], [{ ...heavy("moment"), status: "fixed" }, wasted("row", 1)]],
+] satisfies [string, string[], Finding[]][])("load time %s", (_, told, findings) => {
+  const report = { metrics: [], notes: [], findings } as unknown as Report;
+  conclude(report, []);
+  expect(report.findings.map(({ title }) => told.find((name) => title.includes(name)))).toEqual(told);
 });
 
 it("lists a function once, with the metric it costs the most, or the first one when they are close", () => {
@@ -196,4 +214,47 @@ it.each([
 ])("takes the share of the framework %s", (_, rounds, share) => {
   const seen = rounds.map(([rendering = 0, total = 0]) => ({ rendering, total }));
   expect(shareOfFramework(seen)).toBeCloseTo(share, 5);
+});
+
+it("counts the time on a line that calls a slow function to that function", async () => {
+  const code = [
+    "function work(rows) {",
+    "  return rows.sort();",
+    "}",
+    "export function Table({ rows }) {",
+    "  const title = String(work(rows));",
+    "  return title + rows.join();",
+    "}",
+  ].join("\n");
+  const node = (id: number, functionName: string, lineNumber: number, ticks: [line: number, ticks: number][]) => ({
+    id,
+    callFrame: { functionName, lineNumber, columnNumber: 0, url: "http://localhost/entry.js", scriptId: "1" },
+    children: id === 1 ? [2] : [],
+    positionTicks: ticks.map(([line, ticks]) => ({ line, ticks })),
+  });
+  // A tenth is the own work of Table, on its last line.
+  const nodes = [
+    node(1, "Table", 3, [
+      [5, 30],
+      [6, 10],
+    ]),
+    node(2, "work", 0, [[2, 60]]),
+  ];
+  const samples = [...Array<number>(40).fill(1), ...Array<number>(60).fill(2)];
+  const made = { nodes, samples, timeDeltas: samples.map(() => 1000), startTime: 0, endTime: 1 };
+  const stage = {
+    cdp: { send: async (method: string) => (method === "Profiler.stop" ? { profile: made } : {}) },
+    device: { factor: 1 },
+    bundle: {
+      packages: new Map(),
+      framework: {},
+      locate: (_: string, line: number) => ({ file: "Table.jsx", line: line + 1 }),
+      sourceOf: () => code,
+    },
+  } as unknown as Stage;
+  const { functions } = await profile(stage, async () => {}, undefined, 0.2);
+  expect(functions.map(({ name, share }) => [name, Number(share.toFixed(2))])).toEqual([
+    ["work", 0.9],
+    ["Table", 0.1],
+  ]);
 });
