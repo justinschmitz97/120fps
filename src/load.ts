@@ -15,7 +15,7 @@ import { mappedPaths } from "./project.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
-import { emptyNodes, nodesOf, tryScenes, type Tried } from "./try-scenes.js";
+import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
 import { NothingToMeasure, UserError, type BundleInput, type Location, type Overlay, type Report } from "./types.js";
 
 export interface Mounted {
@@ -227,7 +227,8 @@ export class Loader {
       const empty = await emptyNodes(stage);
       await stage.takeErrors();
       stage.scene = names.indexOf(this.report.scene);
-      const nodes = await nodesOf(stage, stage.scene, empty);
+      await stage.step("render", stage.scene);
+      const nodes = await stage.run(() => window.__fps.domNodes());
       const [error] = await stage.takeErrors();
       const isEmpty = nodes <= empty && nodes <= (await emptyNodes(stage));
       return { stage, nodes, input, problem: error?.message ?? (isEmpty ? "it renders nothing." : "") };

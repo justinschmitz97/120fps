@@ -436,17 +436,19 @@ onMounted(() => {
     ]);
   });
 
-  it("shows a Vue component without what waits for an answer that never comes, in both versions, and says so", async () => {
+  it.each(["nuxt", "vue"])("never hides a component of %s behind a child that awaits, in both versions", async (app) => {
     const page = (text: string, name: string) =>
       `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
     const child = (awaited: string) =>
       `<script setup>\nawait ${awaited};\n</script>\n<template><b>Child</b></template>\n`;
     const root = tempDir({
-      "package.json": manifest({ vue: "*" }),
+      "package.json": manifest({ [app]: "*" }),
       "Icon.vue": child(`fetch("/icon.json")`),
-      "Rows.vue": child("null"),
+      "Rows.vue": child("scheduler.postTask(() => {}, { delay: 100 })"),
+      "Late.vue": child("new Promise((done) => setTimeout(done, 5000))"),
       "Held.vue": page("Old", "Icon"),
       "Page.vue": page("Old", "Rows"),
+      "Slow.vue": page("Old", "Late"),
       "store.ts": "export const useStore = () => ({ clients: [] as string[] });\n",
       "Table.vue": `<script setup lang="ts">
 import { computed } from "vue";
@@ -458,8 +460,11 @@ const page = computed(() => store.clients.slice(0, 5));
 `,
     });
     commitAll(root);
-    write(root, { "Held.vue": page("New", "Icon"), "Page.vue": page("New", "Rows") });
-    const { reports, output } = await measure(root, "Held.vue", "Page.vue", "Table.vue", "--vs", "HEAD");
+    write(root, { "Held.vue": page("New", "Icon"), "Page.vue": page("New", "Rows"), "Slow.vue": page("New", "Late") });
+    const remedy = " To measure the rest, stub what it waits for or reads in 120fps.setup.ts.";
+    const without = (name: string) =>
+      `Measured without <${name}>: what awaits in its setup shows only inside a <Suspense>, once that is done.`;
+    const { reports, output } = await measure(root, "Held.vue", "Page.vue", "Slow.vue", "Table.vue", "--vs", "HEAD");
     expect(
       reports.map((report) => [report.domNodes, ...shown(report)]),
       output,
@@ -467,10 +472,11 @@ const page = computed(() => store.clients.slice(0, 5));
       [
         2,
         "Held.vue pass",
-        "Measured without <Icon>: an answer that a setup awaits never comes.",
+        without("Icon"),
         "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /icon.json.",
       ],
-      [3, "Page.vue pass"],
+      app === "nuxt" ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
+      [2, "Slow.vue pass", without("Late") + remedy],
       [
         2,
         "Table.vue pass",

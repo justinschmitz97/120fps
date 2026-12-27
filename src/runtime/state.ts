@@ -72,6 +72,8 @@ export interface Adapter {
   gaps(): { waitsFor: string[]; awaits: string[]; hasOthers: boolean; lists: { empty: number; filled: number } };
   /** Whether nothing shows until something in it that awaits is done. */
   isHeld?(): boolean;
+  /** Shows the rest without what is not done yet. */
+  letGo?(): void;
   /** What is on the page, for the largest parts and the longest list. Of React and of what keeps its vnode on the root that is known. */
   tree?(): PageNode;
   /** Handlers of an element that listeners on it do not show; those of React are known. */

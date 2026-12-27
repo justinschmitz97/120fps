@@ -38,7 +38,7 @@
   - page busy > 0.4 s: size as system reports it
 - shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
   parts, unless something threw or a request is open
-  - Vue, part awaits in its setup and a request is open: ≤ 0.3 s
+- Vue, `<Suspense>` pending: mount counts once it is done, ≤ 0.3 s
   - spinner without height, single pulsing block ≤ 60 px wide: not one
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing; async component: name, runs on server

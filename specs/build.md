@@ -275,9 +275,9 @@
   - Vue Router installed and app's own not applied: empty router
   - `push` + `replace` stay on page, unknown route name resolves to `/`
   - Nuxt: `$route`, `$router`, `$config`, `$colorMode`
-  - `<Suspense>` around it, so that what awaits in its setup shows
-    - still nothing after first mount, since an answer never comes: without it,
-      note names parts that are missing
+  - setup that awaits, and all components in Nuxt: `<Suspense>` around it
+    - Nuxt, still pending 0.3 s after a mount: from then on without it
+  - child that awaits and does not show: named in note
   - Quasar CLI: Quasar with all its components, `quasar.css`
 - lazily loaded pages of route tables: left out
   - component shows `RouterView`: kept

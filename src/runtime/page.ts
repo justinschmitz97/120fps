@@ -1,6 +1,6 @@
 // The last of the scripts: what node and the harness call in the page.
 import { aim, choose, dropPoint, effect, watch } from "./actions.js";
-import { finishAnimations, idle, isSettled, postTask, settle } from "./clock.js";
+import { finishAnimations, idle, isSettled, postTask, settle, startTimer } from "./clock.js";
 import { startRecording, stopRecording } from "./commits.js";
 import { findControls } from "./controls.js";
 import { report } from "./errors.js";
@@ -29,6 +29,17 @@ export type Action = keyof Pick<Adapter, "render" | "update" | "unmount">;
 async function step(action: Action, scene = 0, size?: Size): Promise<void> {
   await run(action, scene, size);
   await settle();
+  await arrive();
+}
+
+/** Until what awaits in it is there, nothing else shows either: soon it goes on without. */
+async function arrive(isStill = false): Promise<void> {
+  const { adapter } = fps;
+  if (!adapter.isHeld?.()) return;
+  const deadline = performance.now() + 300;
+  while (adapter.isHeld() && performance.now() < deadline) await new Promise((done) => startTimer(done, 10));
+  adapter.letGo?.();
+  await settle(isStill);
 }
 
 /** Mounts it anew for what is measured next. Nobody looks at the empty page in between. */
@@ -38,6 +49,7 @@ async function remount(scene: number): Promise<void> {
   if (!isSettled()) await settle();
   await run("render", scene);
   await settle(true);
+  await arrive(true);
 }
 
 async function run(action: Action, scene: number, size?: Size): Promise<void> {

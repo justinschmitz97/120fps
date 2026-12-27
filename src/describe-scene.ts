@@ -107,7 +107,7 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   const { size: requests } = stage.network.requests;
   const [missing] = [
     isMissing && `Only ${lacks} was measured.`,
-    without && `Measured without ${without}: an answer that a setup awaits never comes.`,
+    without && `Measured without ${without}: what awaits in its setup shows only inside a <Suspense>, once that is done.`,
     waitsFor.length && "Of what a <Suspense> holds, only the fallback was measured.",
     !lacks && still && !isMeant(input) && `It still shows ${still}, so what comes after that was not measured.`,
     !lacks && hasNoRows(scene, input, !!requests) && "A list in it has no rows here, so none was measured.",
