@@ -1,3 +1,5 @@
+import type { Sample } from "./types.js";
+
 // Every number that decides a verdict or a finding. README.md and specs/ name the same ones.
 
 /** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 120 fps, and what users still feel as instant. */
@@ -66,3 +68,20 @@ export const IDLE_CHANGES = 30;
 /** Of its frames in which a loop changes the page. */
 export const LOOP_SHARE = 0.9;
 export const HEAVY = { bytes: 300_000, ms: 5 };
+
+export interface Costly {
+  cost: Sample;
+  fails: boolean;
+  relevantMs: number;
+  /** The total of the fastest round. */
+  fastest: number;
+}
+
+/** What a cause has to cost in this metric. */
+export function limitOf({ cost: { total }, fails, relevantMs, fastest }: Costly): number {
+  const least = Math.max(fails ? CAUSE.failing : CAUSE.passing, relevantMs, total * CAUSE.share);
+  // Most of a metric that fails counts, however little that is: else a smaller cause would stand in its place.
+  if (fails) return Math.min(least, total * UNEXPLAINED);
+  // In one that passes, a busy moment must not lift a cause over a limit that it never reaches in a quiet one.
+  return (least * total) / fastest;
+}

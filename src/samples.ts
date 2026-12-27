@@ -12,6 +12,8 @@ export function summarize(samples: Sample[]): Sample {
   return { total: of("total"), script: of("script"), layout: of("layout"), layouts: of("layouts") };
 }
 
+export const fastestOf = (samples: Sample[]) => Math.min(...samples.map(({ total }) => total));
+
 export function spreadOf(samples: Sample[]): number {
   const sorted = samples.map(({ total }) => total).sort((a, b) => a - b);
   const [low = 0, high = 0] = [Math.floor(sorted.length / 4), Math.ceil(sorted.length * 0.75) - 1].map(

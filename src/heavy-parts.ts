@@ -10,7 +10,7 @@ import { elementsOf, lineOf } from "./syntax.js";
 import type { Candidate, Location, Sample } from "./types.js";
 
 /** What the framework, the browser and packages spend on the longest list, when that is most of the page; what a function of the project takes for its items is a cause of its own. */
-export function costOfList(stage: Stage, list: Overview, { shares, rendering }: Profiled, cost: Sample): number {
+function costOfList(stage: Stage, list: Overview, { shares, rendering }: Profiled, cost: Sample): number {
   const { count, weight, size, codes } = list;
   if (count <= LONG_LIST || weight < size / 2) return 0;
   const inItems = codes.reduce((sum, { name, code }) => {
@@ -21,6 +21,20 @@ export function costOfList(stage: Stage, list: Overview, { shares, rendering }: 
   const drawing = cost.total - cost.script + cost.script * rendering;
   const ms = (drawing * weight) / size + cost.script * Math.min(inItems, 1 - rendering);
   return ms < cost.total * NOTABLE_SHARE ? 0 : ms;
+}
+
+/** The causes together with the longest list, when that costs enough to explain what they do not. */
+export function withLongList(
+  stage: Stage,
+  causes: Candidate[],
+  list: Overview,
+  profiled: Profiled,
+  cost: Sample,
+  owners: (Component | undefined)[],
+): Candidate[] {
+  const ms = costOfList(stage, list, profiled, cost);
+  if (!ms) return causes;
+  return [...causes.filter(({ id }) => id !== "large-dom"), { ...describeLargeDom(stage, cost, list, owners), ms }];
 }
 
 /** How the project may write what a library calls `SelectItem` or `@lib/core/SelectItem`: `<Select.Item>` as well. */

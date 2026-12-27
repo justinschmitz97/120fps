@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { looksChanged, withStatus } from "../src/compare.js";
+import { limitOf } from "../src/limits.js";
 import { bytesOf } from "../src/memory.js";
 import { closeCalls } from "../src/report.js";
 import type { Finding } from "../src/types.js";
@@ -107,4 +108,14 @@ it.each([
   ],
 ])("reads the memory of one process from %s", (_, rows) => {
   expect(bytesOf(123, rows)).toBe(1368 * 1024);
+});
+
+it.each([
+  ["a twentieth of one that fails", 100, true, 5],
+  ["1 ms in one that fails", 10, true, 1],
+  ["half of one that fails with next to nothing", 1.2, true, 0.6],
+  ["in one that passes, as much as the fastest round would still show", 30, false, 7.5],
+])("wants a cause to cost %s", (_, total, fails, limit) => {
+  const [cost] = samples(total);
+  expect(limitOf({ cost: cost!, fails, relevantMs: 1, fastest: (total * 2) / 3 })).toBeCloseTo(limit);
 });

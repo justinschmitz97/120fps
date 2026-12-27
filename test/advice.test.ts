@@ -162,7 +162,12 @@ export default function Card() {
   const HEAVY = `const end = performance.now() + 60;\nwhile (performance.now() < end);\nconst text = ["${"x".repeat(400_000)}"];\nexport const z = { object: () => text.length }; export const Table = () => text.length; export default z; export const object = () => text.length;`;
   it("names what of a large package an import could leave out", () =>
     expectCauses(
-      { ...react({ big: "*" }), ...installed("big", HEAVY) },
+      {
+        ...react({ big: "*" }),
+        ...installed("big", HEAVY, { type: "module", exports: { ".": "./index.js", "./*": "./*.js" } }),
+        "node_modules/big/col.js": "export const Column = () => 1;\n",
+        "node_modules/big/sheet.js": 'export { Table } from "./index.js";\n',
+      },
       {
         Handler: [
           `import * as z from "big";\nexport default () => <button onClick={async () => {\n  document.title = z.object();\n}}>Save</button>;\n`,
@@ -171,6 +176,10 @@ export default function Card() {
         Loading: [
           `import {\n  Table,\n} from "big";\nexport const width = Table();\nexport default () => <p>{width}</p>;\n`,
           [["heavy-import", 'from "big"', /→ This needs Table to show up, so move the part with it/]],
+        ],
+        Files: [
+          `import { Column } from "big/col";\nimport { Table } from "big/sheet";\nexport default () => <p>{Table() + Column()}</p>;\n`,
+          [["heavy-import", 'from "big/col"', /→ This needs Column, Table to show up/]],
         ],
         Whole: [
           `import type { Row } from "big";\nimport * as z from "big";\nconst pick = (all) => Object.keys(all);\nexport const all = pick(z);\nexport default () => <p>{all}</p>;\n`,

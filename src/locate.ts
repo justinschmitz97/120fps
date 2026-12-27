@@ -95,10 +95,8 @@ export function findImport({ files, sourceOf }: Bundle, target: string) {
   );
   const [first] = found;
   // Of components with a file each in the package nobody knows which one is the large one.
-  const alike = found.filter(
-    ({ at, names }) => at.file === first?.at.file && names.every((name) => /^[A-Z]/.test(name)),
-  );
-  const names = alike.length > 1 ? alike.flatMap(({ names }) => names) : (first?.names ?? []);
+  const all = found.filter(({ at }) => at.file === first?.at.file).flatMap(({ names }) => names);
+  const names = all.every((name) => /^[A-Z]/.test(name)) ? all : (first?.names ?? []);
   return found.find(({ takesAll }) => takesAll) ?? (first && { ...first, names });
 }
 

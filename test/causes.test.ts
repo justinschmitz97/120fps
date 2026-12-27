@@ -675,7 +675,7 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
           [["remount", "styled.li", /→ Move this call to the top level/]],
         ],
         Provider: [
-          `import { createContext, memo, useContext } from "react";\n${LIST}const Money = createContext(null);\nconst Unit = createContext(null);\nconst unit = {};\nconst Row = memo(({ id }) => <li>{useContext(Money).unit}{id}</li>);\nexport default function List() {\n  return (\n    <Unit.Provider value={unit}>\n      <input value="a" readOnly />\n      <Money value={{ unit: 1 }}>\n        {ids.map((id) => <Row key={id} id={id} />)}\n      </Money>\n    </Unit.Provider>\n  );\n}\n`,
+          `import { createContext, memo, useContext } from "react";\n${LIST.replace("600", "3000")}const Money = createContext(null);\nconst Unit = createContext(null);\nconst unit = {};\nconst Row = memo(({ id }) => <li>{useContext(Money).unit}{id}</li>);\nexport default function List() {\n  return (\n    <Unit.Provider value={unit}>\n      <input value="a" readOnly />\n      <Money value={{ unit: 1 }}>\n        {ids.map((id) => <Row key={id} id={id} />)}\n      </Money>\n    </Unit.Provider>\n  );\n}\n`,
           [["wasted-renders", "<Money value", /: Money gets a new value on every render/]],
         ],
         FromPackage: [

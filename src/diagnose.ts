@@ -1,7 +1,7 @@
 import { adviseOn, STYLE_ADVICE } from "./advice.js";
 import type { Stage } from "./browser.js";
-import { costOfList, describeLargeDom, findPackages } from "./heavy-parts.js";
-import { CAUSE, LARGE_DOM, NOTABLE_SHARE, STYLES_SHARE, THRASHING, UNEXPLAINED } from "./limits.js";
+import { describeLargeDom, findPackages, withLongList } from "./heavy-parts.js";
+import { LARGE_DOM, limitOf, NOTABLE_SHARE, STYLES_SHARE, THRASHING, UNEXPLAINED, type Costly } from "./limits.js";
 import { findCode, functionAt, lineIn } from "./locate.js";
 import { placeOf, profile, type HotFunction, type Profiled } from "./profile.js";
 import { findRenderProblems, findRowProblems, IN_PLACE, READS_LAYOUT, type Component } from "./renders.js";
@@ -14,14 +14,7 @@ export interface Work {
   work(stage: Stage): Promise<unknown>;
 }
 
-interface Subject extends Work {
-  cost: Sample;
-  fails: boolean;
-  relevantMs: number;
-}
-
-export const limitOf = ({ cost, fails, relevantMs }: Omit<Subject, "prepare" | "work">) =>
-  Math.max(fails ? CAUSE.failing : CAUSE.passing, relevantMs, cost.total * CAUSE.share);
+type Subject = Work & Costly;
 
 export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const { name, cost: measured, fails, prepare, work } = subject;
@@ -65,16 +58,13 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     const share = shown.reduce((sum, type) => sum + (components[type]?.scriptShare ?? 0), 0);
     causes.push(...findSameProps(components[self], reactMs + share * script, cost));
   }
-  const listMs = isUnexplained() && list ? costOfList(stage, list, profiled, cost) : 0;
-  if (list && listMs) {
-    const described = describeLargeDom(stage, cost, list, [components[list.type], components[self]]);
-    causes = [...causes.filter(({ id }) => id !== "large-dom"), { ...described, ms: listMs }];
-  }
+  if (isUnexplained() && list)
+    causes = withLongList(stage, causes, list, profiled, cost, [components[list.type], components[self]]);
   if (isUnexplained()) causes.push(...findPackages(stage, page, profiled, { ...cost, total: unexplained() }, name));
   const split = `${causes.length ? "All of" : "No single cause for"} ${name}: ${breakDown(cost)}`;
   return {
     causes: causes.map((candidate) => ({ ...candidate, metric: name })),
-    ...(!listMs && isUnexplained(causes.filter(({ id }) => id !== "large-dom")) && { rest: split }),
+    ...(isUnexplained(causes.filter(({ id }) => id !== "large-dom")) && { rest: split }),
   };
 }
 
