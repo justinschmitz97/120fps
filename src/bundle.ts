@@ -6,7 +6,7 @@ import { environment } from "./env.js";
 import { contentOf, onlyFor, OWN, packageOf, pathOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { findGlobalImports } from "./global-styles.js";
-import { keepFiles, queue } from "./guard.js";
+import { duringBuild, keepFiles, queue } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
 import { buildOld, ignoredFiles } from "./old-build.js";
@@ -31,7 +31,7 @@ import { bundlerConfig, userConfig, type OwnConfig } from "./user-config.js";
 
 /** `notes` are filled even when the build fails: what it left out may be the reason. */
 export const bundle = (input: BundleInput, notes: string[] = []) =>
-  build(input, notes).catch((error) => {
+  duringBuild(() => build(input, notes)).catch((error) => {
     const failure = explain(error, input);
     if (!(failure instanceof NothingToMeasure)) failure.details.kind ??= "build";
     throw failure;

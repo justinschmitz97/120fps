@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync } from "node:fs";
 import type { Device } from "./browser.js";
 import { argument, COMMAND, relative } from "./command.js";
+import { writtenByBuilds } from "./guard.js";
 import { HELP, parseCommand } from "./options.js";
 import * as format from "./report.js";
 import { closeBrowser, measureAll } from "./run.js";
@@ -57,6 +58,14 @@ function exitCode(reports: Report[], targets: Target[], isNamed: boolean): numbe
   return verdicts.has("error") || isMissing || isEmpty ? 2 : 0;
 }
 
+/** Apart from the results, which may go into a file. */
+async function tellWritten(): Promise<void> {
+  const files = await writtenByBuilds();
+  const names = files.length > 5 ? [...files.slice(0, 5), `${files.length - 5} more`] : files;
+  const why = "A plugin or config starts a program that writes there, which 120fps cannot hold back.";
+  if (files.length) toStderr(`Changed while your build ran: ${names.join(", ")}. ${why} See git status.\n`);
+}
+
 async function writeSidecars(targets: Target[]): Promise<number> {
   const { writeSidecar } = await import("./sidecar.js");
   let code = 0;
@@ -102,7 +111,7 @@ main()
   })
   .then(async (code) => {
     // Everything is printed by now.
-    await closeBrowser(device);
+    await Promise.all([device && tellWritten(), closeBrowser(device)]);
     // A pipe may still be busy with a long report.
     toStdout("", () => exit(code));
   });

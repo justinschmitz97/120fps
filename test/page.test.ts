@@ -12,6 +12,7 @@ import {
   manifest,
   measure,
   reasons,
+  run,
   shown,
   tempDir,
   write,
@@ -254,6 +255,28 @@ export default {};
       expect(names.map((name) => readFileSync(path.join(folder, name), "utf8"))).toEqual(["a", "b", "c"]);
       expect(["other.txt", "own.txt"].filter((name) => existsSync(path.join(folder, name)))).toEqual([]);
     }
+  });
+
+  it("names the files that a program which its build starts has changed", async () => {
+    const root = tempDir({
+      ...react(),
+      ".gitignore": "node_modules\nmade.log\n",
+      "Card.tsx": "export default () => <p>Card</p>;\n",
+      "routes.txt": "a",
+      // Without the options of 120fps, Node.js is a program like any other.
+      "vite.config.mjs": `import { execFileSync } from "node:child_process";
+const write = 'for (const name of ["routes.txt", "types.txt", "made.log"]) fs.writeFileSync(name, "changed")';
+execFileSync(process.execPath, ["-e", write], { cwd: import.meta.dirname, env: { ...process.env, NODE_OPTIONS: "", KEPT_BY_120FPS: "" } });
+export default {};
+`,
+    });
+    commitAll(root);
+    write(root, { "Card.tsx": "export default () => <b>Card</b>;\n", "mine.txt": "" });
+    const { code, stderr, output } = await run(root, ["Card.tsx"]);
+    expect(stderr, output).toMatch(
+      /^Changed while your build ran: routes\.txt, types\.txt\. A plugin or config starts/m,
+    );
+    expect(code, output).toBe(0);
   });
 
   it("stands in for what only a server, a login or the framework's build would give", async () => {

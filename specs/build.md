@@ -127,6 +127,8 @@
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
   - also in Node programs they start; not in workers or other programs
+    - what others wrote meanwhile: named at the end on `stderr`, if Git does not
+      ignore it; not undone
   - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step,
   also for `import()` that fails only on the page
