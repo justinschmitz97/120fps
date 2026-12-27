@@ -6,7 +6,7 @@ import type { Overview } from "./runtime/lists.js";
 import type { Commit, Rebuilt, RenderRecord } from "./runtime/state.js";
 import { elementsOf, lineOf, loopsAround, runsAlways } from "./syntax.js";
 import type { Candidate, Location, Sample } from "./types.js";
-import { ENDLESS_RENDERS } from "./limits.js";
+import { ENDLESS_RENDERS, MOST } from "./limits.js";
 
 export interface Component {
   name: string;
@@ -130,7 +130,7 @@ export function findRowProblems(stage: Stage, { shared }: Overview, script: numb
   const found = shared.flatMap(({ tag, prop, count, others }): Candidate[] => {
     const isPassed = ({ isItem, text }: { isItem: boolean; text: string }) => isItem && text.includes(` :${prop}=`);
     const [item, another] = findTags(stage.bundle, tag).filter(isPassed);
-    if (!item || another || others > count / 2) return [];
+    if (!item || another || others > count * MOST) return [];
     const [value, key] = [prop, "key"].map((name) => new RegExp(` :${name}="([^"]*)`).exec(item.text)?.[1]);
     const title = `${tag} re-renders ${count - others}× with nothing new to show: all get a new \`${prop}\``;
     const fix = `Pass each ${tag} only what it shows of it, like :active="${key} === ${value}": Vue renders every row whose props change.`;

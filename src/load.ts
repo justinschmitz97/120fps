@@ -138,7 +138,14 @@ export class Loader {
 
   private oldFiles({ file, stories, sidecar }: BundleInput, changes = this.changes): Overlay | undefined {
     if (!changes || changes.get(file) === null) return;
-    return { ...changes, get: (name) => (name === stories || name === sidecar ? undefined : changes.get(name)) };
+    // Both versions get the props and the scenes of today.
+    const isOld = (name: string) => name !== stories && name !== sidecar;
+    const { get, read } = changes;
+    return {
+      ...changes,
+      get: (name) => (isOld(name) ? get(name) : undefined),
+      read: (name) => (isOld(name) ? read(name) : undefined),
+    };
   }
 
   /** Once with made-up data in place of what a server, a store or a context would give it, if that shows the component. */

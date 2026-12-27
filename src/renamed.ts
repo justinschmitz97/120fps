@@ -50,7 +50,12 @@ export function withNewName(changes: Overlay, file: string, name: string): Overl
   const [now, other] = exportsIn(file, readFileSync(file, "utf8"));
   if (another || other || now?.name !== name || !old?.local || old.name === name) return;
   const renamed = `${code}\nexport { ${old.local} as ${name} };\n`;
-  return { ...changes, get: (one) => (path.normalize(one) === file ? renamed : changes.get(one)) };
+  const isRenamed = (one: string) => path.normalize(one) === file;
+  return {
+    ...changes,
+    get: (one) => (isRenamed(one) ? renamed : changes.get(one)),
+    read: (one) => (isRenamed(one) ? Buffer.from(renamed) : changes.read(one)),
+  };
 }
 
 /** What a file exports that may be a component, and its name in there. */
