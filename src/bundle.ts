@@ -6,7 +6,7 @@ import { environment } from "./env.js";
 import { contentOf, packageOf, pathIn, pathOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { findGlobalImports, sheetsOfApp } from "./global-styles.js";
-import { keepFiles, queue, restored } from "./guard.js";
+import { keepFiles, queue, REPLACED, restored } from "./guard.js";
 import { ENTRY, harnessPlugin, type Reachable } from "./harness.js";
 import { nuxtPlugins } from "./nuxt.js";
 import { buildOld, ignoredFiles } from "./old-build.js";
@@ -106,7 +106,7 @@ async function build(input: BundleInput, notes: string[]): Promise<Bundle> {
     if (app) notes.push(`Styled like ${pathIn(project.workspace, app)}, which uses this package.`);
     if (restored.size)
       notes.push(
-        `Your build runs a command that writes ${[...restored].sort().join(", ")}: put back as it was before.`,
+        `Your build runs a command that writes ${[...restored].sort().join(", ")}: all is as before again, and what it wrote is in ${REPLACED}.`,
       );
     const publicDir = own.publicDir || ("@docusaurus/core" in project.dependencies ? "static" : "public");
     return assemble(output, input, reachable, notes, path.resolve(project.appRoot, publicDir));

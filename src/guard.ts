@@ -5,6 +5,7 @@ import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isFile } from "./files.js";
+import { KEPT } from "./scratch.js";
 
 const roots: string[] = [];
 const created: string[] = [];
@@ -74,8 +75,9 @@ function guard(owner: object, name: string, position: number, instead: Instead):
   Reflect.set(owner, name, guarded);
 }
 
-/** Files that got their content back after a command of the build had written to them. */
+/** What a command of the build had written, and what is there again as it was before. */
 export const restored = new Set<string>();
+export const REPLACED = path.join(KEPT, "replaced");
 /** Node programs have the guards above, and Git is asked for the commit. */
 const HARMLESS = /^("[^"]*[\\/]|\S*[\\/])?(git|node)(\.exe)?"?(\s[^&|;>]*)?$/;
 let isRestoring = false;
@@ -120,21 +122,30 @@ function unsaved(root: string): Map<string, Buffer | undefined> | undefined {
 }
 
 function restore(root: string, before: Map<string, Buffer | undefined>): void {
-  const after = unsaved(root) ?? new Map<string, undefined>();
-  for (const name of new Set([...before.keys(), ...after.keys()])) {
+  const after = unsaved(root);
+  const folders = [...before.keys()].filter((name) => name.endsWith("/"));
+  const isListed = (name: string, ...args: string[]) =>
+    gitIn(root, "ls-files", ...args, "--", `:(literal)${name}`).length > 0;
+  for (const name of after ? new Set([...before.keys(), ...after.keys()]) : []) {
     const file = path.join(root, name);
-    let content = before.get(name);
-    if (before.has(name) ? !content || after.get(name)?.equals(content) : isCreated(file)) continue;
-    try {
-      content ??= gitIn(root, "cat-file", "--filters", `:./${name}`);
-    } catch {
-      // Git has never seen it.
-      created.push(file);
-      continue;
-    }
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
+    const known = before.get(name);
+    if (before.has(name) ? !known || after?.get(name)?.equals(known) : isCreated(file)) continue;
+    // Git names the ignored files of a folder one by one as soon as it holds something new.
+    const wasInFolder = folders.some((folder) => name.startsWith(folder));
+    if (wasInFolder && !isListed(name, "--others", "--exclude-standard")) continue;
+    const isTracked = isListed(name);
+    // A folder or a submodule.
+    if (existsSync(file) ? !isFile(file) : !known && !isTracked) continue;
+    const content = known ?? (isTracked ? gitIn(root, "cat-file", "--filters", `:./${name}`) : undefined);
+    // Whoever saved a file at that very moment finds it there.
+    const copy = path.join(REPLACED, name);
+    fs.mkdirSync(path.dirname(copy), { recursive: true, mode: 0o700 });
+    if (existsSync(file)) fs.copyFileSync(file, copy);
     restored.add(name);
+    if (content) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+    } else created.push(file);
   }
 }
 

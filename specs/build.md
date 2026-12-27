@@ -122,9 +122,11 @@
   - existing files stay unchanged, new ones deleted at exit
   - also in Node programs they start, not in workers
   - other program run by `execSync`, `execFileSync`, `spawnSync`, in a Git
-    repository: once done, tracked, new and ignored files get their content
-    back, with note
-    - left out: files ≥ 10 MB, files in ignored folders, `git` commands
+    repository: once done, tracked, untracked and ignored files get their
+    content back, new ones are deleted at exit, with note
+    - its versions: `TEMP/120fps-kept/replaced`
+    - left out: files ≥ 10 MB, folders that are ignored as a whole, submodules,
+      `git` commands
   - other program started without waiting for it: not covered
   - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step

@@ -295,6 +295,7 @@ while (performance.now() < end);
   it("leaves uncommitted work as it is when a command of the build writes over it", async () => {
     const config = `import { execSync } from "node:child_process";
 execSync("echo export default null > made.js");
+execSync("echo new > logs/made.txt");
 for (const name of ["clean.txt", "edited.txt", "staged.txt", "new.txt", ".env.local"]) execSync("echo lost > " + name);
 export default {};
 `;
@@ -302,10 +303,14 @@ export default {};
       "clean.txt": "clean\n",
       "edited.txt": "old\n",
       "staged.txt": "old\n",
-      ".gitignore": ".env.local\n",
+      ".gitignore": ".env.local\n*.log\n",
     };
     const root = commitAll(tempDir({ ...react(), ...files, "vite.config.js": config, "Card.tsx": PLAIN }));
-    const work = { "edited.txt": "edited\n", "staged.txt": "staged\n", "new.txt": "new\n", ".env.local": "A=1\n" };
+    const work = {
+      ...{ "edited.txt": "edited\n", "staged.txt": "staged\n", "new.txt": "new\n", ".env.local": "A=1\n" },
+      // A folder of its own to Git, until the command adds a file that is not ignored.
+      "logs/a.log": "kept\n",
+    };
     write(root, { ...work, "Card.tsx": `import "./made.js";\n${PLAIN}` });
     git(root, "add", "staged.txt");
     const state = () => [
@@ -318,9 +323,13 @@ export default {};
     expect(reports[0], output).toMatchObject({
       verdict: "pass",
       notes: [
-        "Your build runs a command that writes .env.local, clean.txt, edited.txt, new.txt, staged.txt: put back as it was before.",
+        expect.stringMatching(
+          /^Your build runs a command that writes \.env\.local, clean\.txt, edited\.txt, logs\/made\.txt, made\.js, new\.txt, staged\.txt: all is as before again, .* is in .*replaced\.$/,
+        ),
       ],
     });
+    const [, folder = ""] = / is in (.*)\.$/.exec(reports[0]!.notes[0]!) ?? [];
+    expect(readFileSync(path.join(folder, "clean.txt"), "utf8")).toMatch("lost");
   });
 
   it("sees an edit between two measurements of the same process", async () => {
