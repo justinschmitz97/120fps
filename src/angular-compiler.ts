@@ -5,9 +5,11 @@ import { pathToFileURL } from "node:url";
 import type tsc from "typescript";
 import type { Plugin, ResolvedConfig } from "vite";
 import { appOf, polyfillsOf, usesZone, withoutPages, type AngularApp } from "./angular-app.js";
+import { componentIn } from "./angular-props.js";
 import { nearest, onlyFor, packageOf, posix } from "./files.js";
 import { hashOf, Kept } from "./kept.js";
 import { importFile, installing, packageDirectory, readPackage } from "./packages.js";
+import { syntaxError } from "./syntax.js";
 import { UserError, type BundleInput } from "./types.js";
 
 const CLI = "@angular/compiler-cli";
@@ -27,7 +29,7 @@ interface Compiled {
 const linked = new Kept<{ code: string; map: any }>("angular", 200_000_000);
 
 /** Compiles with the project's Angular. A file alone takes a few milliseconds; what that cannot do, like a template with a mistake or `@defer`, takes the whole program. */
-export async function angularCompiler(input: BundleInput): Promise<Plugin> {
+export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
   const { file, project, overlay, development } = input;
   const app = appOf(project);
   const cli = packageDirectory(CLI, project.root);
@@ -109,14 +111,19 @@ export async function angularCompiler(input: BundleInput): Promise<Plugin> {
   async function emit(file: string) {
     const sourceIn = ({ program }: Compiled) => program.getSourceFile(posix(file));
     const single = await compile([file], alone);
-    const isFailing = () =>
-      single.compiler.getDiagnosticsForFile(sourceIn(single), 1).some(({ category }: tsc.Diagnostic) => category === 1);
-    const isWhole = single.isDeferring || /@defer\b/.test(read(file) ?? "") || isFailing();
-    const used = isWhole
-      ? await (whole ??= compile([input.file, ...(named ? angular.readConfiguration(named).rootNames : [])], options))
-      : single;
+    const [broken] = single.program.getSyntacticDiagnostics(sourceIn(single));
+    if (broken) throw syntaxError(file, broken);
+    if (path.relative(file, input.file) === "") await checkTemplate();
+    const errorsIn = (one: Compiled): tsc.Diagnostic[] =>
+      one.compiler.getDiagnosticsForFile(sourceIn(one), 1).filter(({ category }: tsc.Diagnostic) => category === 1);
+    const isWhole = single.isDeferring || /@defer\b/.test(read(file) ?? "") || errorsIn(single).length > 0;
+    const all = () => [input.file, ...(named ? angular.readConfiguration(named).rootNames : [])];
+    const used = isWhole ? await (whole ??= compile(all(), options)) : single;
     const source = sourceIn(used) ?? sourceIn(single);
     if (!source) return null;
+    // Angular leaves a class with such a mistake as it is; those above are about types only.
+    const mistake = isWhole && errorsIn(used).find(({ code }) => /^-99[1-6]/.test(`${code}`));
+    if (mistake) throw syntaxError(path.normalize(mistake.file?.fileName ?? file), mistake);
     let [code, map] = ["", ""];
     const { before = [], ...others } = used.transformers;
     const write = (name: string, text: string) => void (name.endsWith(".map") ? (map = text) : (code = text));
@@ -136,6 +143,16 @@ export async function angularCompiler(input: BundleInput): Promise<Plugin> {
       map: { ...parsed, sources },
       moduleType: "js" as const,
     };
+  }
+
+  /** A file alone does not say that its template has a mistake, and shows what is left of it. */
+  async function checkTemplate() {
+    const { template } = componentIn(input.file, read(input.file) ?? "", input.exportName, read);
+    const { parseTemplate } = await import(pathToFileURL(fromCli.resolve("@angular/compiler")).href);
+    const [error] = parseTemplate(template.text, template.file, {}).errors ?? [];
+    if (!error) return;
+    const at = { file: template.file, line: template.line + error.span.start.line + 1 };
+    throw new UserError(`Syntax error: ${error.msg.replace(/ in \S+@\d+:\d+$/, "")}`, { kind: "build", at });
   }
 
   async function link(code: string, file: string) {
@@ -164,7 +181,7 @@ export async function angularCompiler(input: BundleInput): Promise<Plugin> {
     return result;
   }
 
-  return {
+  const compiling: Plugin = {
     name: "120fps:angular",
     enforce: "pre",
     config: () => ({
@@ -204,19 +221,28 @@ export async function angularCompiler(input: BundleInput): Promise<Plugin> {
         return profiled ? { code: text, map: null } : null;
       },
     ),
-    async renderChunk(code) {
-      if (!esbuild) return null;
-      // Zone.js does not notice what comes after a native await. Angular's own build leaves both out, too.
-      const supported = { "async-await": !hasZone, "object-rest-spread": false };
-      const result = await esbuild.transform(code, {
-        supported,
-        sourcemap: "external",
-        keepNames: false,
-        legalComments: "none",
-      });
-      return { code: result.code, map: result.map };
+  };
+  // Zone.js does not notice what comes after a native await. Angular's own build replaces both, too.
+  const supported = { "async-await": !hasZone, "object-rest-spread": false };
+  const lowering: Plugin = {
+    name: "120fps:angular-lowering",
+    enforce: "pre",
+    transform: {
+      filter: { id: /\.(ts|m?js)$/, code: hasZone ? /\.\.\.|\basync\b/ : /\.\.\./ },
+      async handler(code, id) {
+        const tsconfigRaw = {
+          compilerOptions: { experimentalDecorators: true, useDefineForClassFields: !!options.useDefineForClassFields },
+        };
+        const loader = id.endsWith(".ts") ? "ts" : "js";
+        const how = { loader, supported, tsconfigRaw, sourcefile: id, sourcemap: "external", logLevel: "silent" };
+        return esbuild.transform(code, how).catch(({ errors: [{ text, location }] }: any) => {
+          const at = { file: path.normalize(id), line: location?.line ?? 1 };
+          throw new UserError(`Syntax error: ${text}`, { kind: "build", at });
+        });
+      },
     },
   };
+  return esbuild ? [compiling, lowering] : [compiling];
 }
 
 const loadPathsOf = (app?: AngularApp): string[] =>

@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { Plugin } from "vite";
-import { angularApp, angularShell, appOf, filesNamed, moduleOf, polyfillsOf } from "../angular-app.js";
-import { angularCompiler } from "../angular-compiler.js";
+import { angularApp, angularShell, appOf, filesNamed, missingIn, moduleOf, polyfillsOf } from "../angular-app.js";
+import { angularPlugins } from "../angular-compiler.js";
 import { componentIn, inputsAsProps } from "../angular-props.js";
-import { contentOf, posix, sourceFiles } from "../files.js";
+import { posix, sourceFiles } from "../files.js";
 import { silent } from "../made-up-data.js";
-import type { BundleInput, Provider } from "../types.js";
+import type { Bundle, BundleInput, Location, Provider } from "../types.js";
 import { ANGULAR } from "./facts.js";
 import type { Framework, KnownProvider } from "./index.js";
 
@@ -37,14 +36,12 @@ export const angular: Framework = {
   mounts: /\bbootstrap(Application|Module)\s*\(/,
   layouts: [],
   appRoot: (file, workspace) => angularApp(path.dirname(file), workspace)?.folder,
-  plugins: async (input): Promise<Plugin[]> => [await angularCompiler(input)],
+  plugins: angularPlugins,
   imports: `import * as core from "@angular/core"; import * as browser from "@angular/platform-browser"; import { APP_BASE_HREF } from "@angular/common";`,
   given: () => "core, browser, APP_BASE_HREF",
   propsOf(file, source, _, requested) {
     const component = componentIn(file, source, requested);
-    const { template, templateUrl, exportName } = component;
-    const html = template ?? contentOf(path.resolve(path.dirname(file), templateUrl ?? "")) ?? "";
-    return { code: inputsAsProps(source, component, html), exportName };
+    return { code: inputsAsProps(source, component), exportName: component.exportName };
   },
   h: "const h = (tag, props, text) => Object.assign(document.createElement(tag), props, { textContent: text });",
   known: KNOWN,
@@ -60,6 +57,41 @@ export const angular: Framework = {
       importer,
     }));
   },
+  asksFor: missingIn,
+  parentOf(message, input) {
+    const { key, file, isService } = missingIn(message, input) ?? {};
+    if (!key || !file || !isService || input.providers.some(({ from }) => from === key)) return;
+    return {
+      from: key,
+      imports: `import { ${key} as __${key} } from ${JSON.stringify(posix(file))};`,
+      wrap: `(add) => add(__${key})`,
+    };
+  },
+  findRow,
+  // What holds others comes first.
+  kinds: [
+    [/^(computed|linkedSignal)$/, "computed"],
+    [/^(effect|afterRenderEffect|after(Next|Every)?Render|ngAfter(View|Content)Init)$/, "effect"],
+    [/^(constructor|ngOnInit)$/, "setup"],
+  ],
+  describe(name, at, { sourceOf }) {
+    const base = path.basename(at.file);
+    if (/_Template_.*_listener$/.test(name))
+      return { name: `A handler in the template of ${base}`, at, kind: "callback" };
+    if (/_Template$/.test(name)) return { name: `The template of ${base}`, at };
+    const line = sourceOf(at.file).split("\n")[at.line - 1] ?? "";
+    if (name === "<instance_members_initializer>")
+      return { name: `The fields of a class in ${base}`, at, kind: "setup" };
+    if (/^\s*constructor\b|\bclass \w/.test(line)) return { name: `The constructor of ${name}`, at, kind: "setup" };
+  },
+  advise(_, { name, hook }) {
+    if (name.startsWith("The template"))
+      return "Compute this once in a computed(), for all rows of a list: the template runs again on every change detection.";
+    if (/\.(ngDoCheck|ngAfter(View|Content)Checked)$/.test(name))
+      return "Angular calls it on every change detection, whatever changed: do this only where the value it needs is set, or in a computed().";
+    if (hook === "setup")
+      return "It runs before the component shows: move what is the same for every instance out of the class, and what can wait into afterNextRender().";
+  },
   words: {
     provide: (key, value) => `const providers = [{ provide: ${key}, useValue: ${value} }]`,
     install: "const providers = [ … ]",
@@ -70,6 +102,27 @@ export const angular: Framework = {
       `The template calls ${name} on every change detection: keep the result in a computed() or a field, for a list one for all rows.`,
   },
 };
+
+/** `<tr>` in an `@for` or with an `*ngFor`. */
+function findRow({ files, sourceOf }: Bundle, tag: string): { at: Location } | undefined {
+  for (const file of files) {
+    const source = sourceOf(file);
+    for (const { 0: element, index } of source.matchAll(new RegExp(`<${tag}(?=[\\s/>])[^>]*`, "g"))) {
+      const loop = /\*ngFor\b/.test(element) ? index : enclosingLoop(source.slice(0, index));
+      if (loop >= 0) return { at: { file, line: source.slice(0, loop).split("\n").length } };
+    }
+  }
+}
+
+/** Where the last `@for` starts whose block is still open at the end of this text. */
+function enclosingLoop(text: string): number {
+  const loops = [...text.matchAll(/@for\s*\(/g)].reverse();
+  const isOpen = ({ index }: { index: number }) => {
+    const inside = text.slice(index);
+    return inside.split("{").length > inside.split("}").length;
+  };
+  return loops.find(isOpen)?.index ?? -1;
+}
 
 /** A component without `imports` of its own gets what its template uses from the module that declares it. */
 function declaring({ file, project, exportName }: BundleInput): Provider[] {

@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { bodyAround, declarationsFor, type AppFile } from "./app-shell.js";
-import { contentOf, filesIn, nearest, posix } from "./files.js";
+import { contentOf, filesIn, nearest, posix, sourceFiles } from "./files.js";
 import { nodesIn } from "./syntax.js";
-import type { Project } from "./types.js";
+import type { BundleInput, Project } from "./types.js";
 
 /** What angular.json, or Nx's project.json, says of the app that shows a component. */
 export interface AngularApp {
@@ -104,6 +104,24 @@ export function angularShell({ tree, checker }: AppFile): string | undefined {
       `export const __wrap = (add) => add(${providers});`,
     ].join("\n");
   }
+}
+
+/** What an error says nobody provides: a class or the constant that holds a token, and the file of the project that has it. */
+export function missingIn(message: string, { file: measured, project }: BundleInput) {
+  const [, token, name = ""] = /No provider (?:found )?for `?(?:InjectionToken ([^`!]+)|_?(\w+))/.exec(message) ?? [];
+  if (!token && !name) return;
+  const text = token?.trim().replace(/\W/g, "\\$&");
+  const declared = new RegExp(
+    text
+      ? `(\\w+)\\s*(?::[^=;]*)?=\\s*new InjectionToken\\b[^(]*\\(\\s*["'\`]${text}["'\`]`
+      : `\\bexport (?:abstract )?class (${name})\\b`,
+  );
+  for (const file of [measured, ...sourceFiles("**/*.ts", project.root)]) {
+    const source = readFileSync(file, "utf8");
+    const [, key] = declared.exec(source) ?? [];
+    if (key) return { key, file, isService: !token && /@(Injectable|Service)\(/.test(source) };
+  }
+  return { key: token ?? name };
 }
 
 /** The file of the module that declares a component, which knows what its template may use. */

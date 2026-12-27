@@ -47,6 +47,8 @@ export interface Framework extends Facts {
   arrange(given: Record<"shells" | "providers" | "data", Provider[]>, input: BundleInput): Provider[];
   /** The parent that a part asks for by an error, when the project or a library has it. */
   parentOf?(message: string, input: BundleInput, at?: Location): Provider | undefined;
+  /** What an error names that nobody provides. */
+  asksFor?(message: string, input: BundleInput): { key: string; file?: string } | undefined;
   /** What this file of the app puts around its pages: a script that exports `__wrap` as a provider, or for a file with markup another one with a slot. */
   shell?(file: AppFile, project: Project): string | undefined;
   /** The folder of the app that shows this file, where that is not the one with the package.json. */

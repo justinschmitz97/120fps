@@ -53,7 +53,7 @@ export function explainError(message: string, input: BundleInput, at?: Location)
     const prepare = "nuxt" in project.dependencies ? "If Nuxt auto-imports it, run: npx nuxi prepare. Else: " : "";
     return `Nothing here defines ${undefinedName}, which your app's build or a plugin does. ${prepare}${where} with globalThis.${undefinedName} = FILL_IN;`;
   }
-  const context = at && contextAt(message, at, project);
+  const context = project.framework.asksFor?.(message, input) ?? (at && contextAt(message, at, project));
   if (context) return provideContext(context, where, project);
   return MISSING_PROVIDER.test(message) ? adviseProvider(message, where, project, at) : undefined;
 }
@@ -62,7 +62,7 @@ const snippet = (where: string, name: string, from: string, code: string) =>
   `${where} and replace FILL_IN:${from && `\n    import { ${name} } from ${JSON.stringify(from)};`}
     export ${code};`;
 
-type Context = NonNullable<ReturnType<typeof contextAt>>;
+type Context = { key: string; field?: string; file?: string };
 
 function provideContext({ key, field, file }: Context, where: string, { framework, root }: Project): string {
   const value = field ? `{ ${field}: FILL_IN }` : "FILL_IN";

@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts = require("typescript");
+import { contentOf } from "./files.js";
 import { NothingToMeasure } from "./types.js";
 import { PROPS } from "./frameworks/facts.js";
 
@@ -10,8 +11,7 @@ export interface AngularComponent {
   name: string;
   node: ts.ClassDeclaration;
   isStandalone?: boolean;
-  template?: string;
-  templateUrl?: string;
+  template: { file: string; text: string; line: number };
 }
 
 const simplified = (name: string) => name.toLowerCase().replace(/[^a-z0-9]|component$/g, "");
@@ -28,7 +28,12 @@ const field = (object: ts.Expression | undefined, name: string) =>
 const textOf = (node?: ts.Expression) => (node && ts.isStringLiteralLike(node) ? node.text : undefined);
 
 /** The component to measure: the one asked for, else the one with the name of the file. */
-export function componentIn(file: string, source: string, requested?: string): AngularComponent {
+export function componentIn(
+  file: string,
+  source: string,
+  requested?: string,
+  read: (file: string) => string | undefined = contentOf,
+): AngularComponent {
   const base = path.basename(file);
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const all = tree.statements.filter(ts.isClassDeclaration).flatMap((node) => {
@@ -39,10 +44,11 @@ export function componentIn(file: string, source: string, requested?: string): A
     const isListed = new RegExp(`\\bexport\\s*\\{[^}]*\\b${name}\\b`).test(source);
     if (!options || !(has(ts.SyntaxKind.ExportKeyword) || isListed)) return [];
     const standalone = field(options, "standalone")?.getText();
-    return {
-      ...{ exportName: isDefault ? "default" : name, name, node, isStandalone: standalone && standalone === "true" },
-      ...{ template: textOf(field(options, "template")), templateUrl: textOf(field(options, "templateUrl")) },
-    } as AngularComponent;
+    const [inline, url] = ["template", "templateUrl"].map((name) => field(options, name));
+    const from = path.resolve(path.dirname(file), textOf(url) ?? "");
+    const line = inline ? tree.getLineAndCharacterOfPosition(inline.getStart()).line : 0;
+    const template = url ? { file: from, text: read(from) ?? "", line } : { file, text: textOf(inline) ?? "", line };
+    return [{ exportName: isDefault ? "default" : name, name, node, isStandalone: standalone === "true", template }];
   });
   const [stem = ""] = base.split(".");
   const component = requested
@@ -61,7 +67,7 @@ export function componentIn(file: string, source: string, requested?: string): A
 }
 
 /** Its inputs as the props of a function, whose body says what the class and the template do with them. */
-export function inputsAsProps(source: string, { name, node }: AngularComponent, template: string): string {
+export function inputsAsProps(source: string, { name, node, template }: AngularComponent): string {
   const parameters = node.typeParameters ? `<${node.typeParameters.map(() => "any").join()}>` : "";
   const inputs = node.members.flatMap((member) => {
     const name = member.name?.getText();
@@ -81,7 +87,7 @@ export function inputsAsProps(source: string, { name, node }: AngularComponent, 
         (ts.isPropertyDeclaration(member) && !!member.exclamationToken);
     return [{ name, alias, fallback: fallback?.getText(), isRequired }];
   });
-  const slot = /<ng-content\s*\/?>/.test(template);
+  const slot = /<ng-content\s*\/?>/.test(template.text);
   const bound = inputs.map(({ alias, name, fallback }) => {
     const key = /^\w+$/.test(alias) ? alias : JSON.stringify(alias);
     const local = key === name ? name : `${key}: ${name}`;
@@ -92,7 +98,7 @@ export function inputsAsProps(source: string, { name, node }: AngularComponent, 
       `${JSON.stringify(alias)}${isRequired ? "" : "?"}: __fps.In<${name}${parameters}["${input}"]>;`,
   );
   const names = inputs.map(({ name }) => name).join("|");
-  const body = `${node.members.map((one) => one.getText()).join("\n")}\n${template}`
+  const body = `${node.members.map((one) => one.getText()).join("\n")}\n${template.text}`
     .replaceAll("*/", "* /")
     .replaceAll("this.", "");
   // An input that is a signal is read by calling it.
