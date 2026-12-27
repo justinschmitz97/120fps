@@ -20,7 +20,7 @@ export function readPackage(directory: string): Record<string, any> {
 }
 
 export function checkInstalled(project: Project): void {
-  const needed = [project.isPreact ? "preact" : project.framework];
+  const needed: string[] = [project.framework.packages[0]];
   // Every build for it takes files from there.
   if ("@docusaurus/core" in project.dependencies) needed.push("@docusaurus/core");
   const name = needed.find((one) => !packageDirectory(one, project.root));

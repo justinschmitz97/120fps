@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
+import { isMarkup } from "./component-files.js";
 import { describeScene, isMeant } from "./describe-scene.js";
 import { madeUpEnv } from "./env.js";
 import { ACTS, explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
@@ -163,7 +164,7 @@ export class Loader {
     this.themes = themes;
     // What the measured component puts around its own content must not come twice.
     const shell = new Map([...found].filter(([file]) => path.resolve(file) !== path.resolve(input.file)));
-    const plugins = new Map([...shell].filter(([file]) => !file.endsWith(".vue")));
+    const plugins = new Map([...shell].filter(([file]) => !isMarkup(file)));
     // A wrapper around the root may need more of the app than the plugins do.
     for (const attempt of plugins.size === shell.size ? [shell] : [shell, plugins])
       try {

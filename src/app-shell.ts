@@ -16,7 +16,7 @@ export const SYNTAX_ONLY: ts.CompilerOptions = { allowJs: true, noResolve: true,
 export function findAppShell(project: Project): { shell?: Map<string, string>; themes: Themes } {
   const entry = findEntry(project);
   // The index of a library renders nothing itself; its components' providers are not an app's.
-  const isLibrary = entry && project.framework === "react" && !/<[A-Za-z]/.test(readFileSync(entry, "utf8"));
+  const isLibrary = entry && project.framework.id === "react" && !/<[A-Za-z]/.test(readFileSync(entry, "utf8"));
   const start = isLibrary ? findPreview(project) : entry;
   const inside = entry && !isLibrary ? localImports(entry, project) : [];
   const files = [...new Set([start ?? "", ...inside])];
@@ -29,7 +29,7 @@ export function findAppShell(project: Project): { shell?: Map<string, string>; t
     const tree = program.getSourceFile(file);
     // The layout wraps the page in <Providers>, and this file is where that comes from.
     if (tree && checker.getSymbolsInScope(tree, ts.SymbolFlags.Value).some(({ name }) => present.has(name))) continue;
-    const inScript = project.framework === "vue" ? vueShell : reactShell;
+    const inScript = project.framework.id === "vue" ? vueShell : reactShell;
     const source = tree
       ? inScript(tree, checker, present, themes)
       : /\bapp\.vue$/i.test(file) && vueWrapper(readFileSync(file, "utf8"), project.root);

@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts = require("typescript");
+import { isMarkup } from "./component-files.js";
 import { createProgram } from "./program.js";
 import { findProject } from "./project.js";
 import { nodesIn, parse } from "./syntax.js";
@@ -60,7 +61,7 @@ interface Written {
 }
 
 function tagsIn(bundle: Bundle, file: string, source: ts.SourceFile): Written[] {
-  if (!file.endsWith(".vue"))
+  if (!isMarkup(file))
     return nodesIn(source, ts.isJsxOpeningLikeElement).map(({ tagName, attributes: { properties } }) => {
       const props = properties.flatMap((one) => (ts.isJsxAttribute(one) ? one.name.getText() : []));
       return { tag: tagName.getText(), props: props.length === properties.length ? props : undefined };

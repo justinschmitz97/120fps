@@ -1,15 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
-import { ancestors, firstExisting, MODULE, nearest } from "./files.js";
+import { moduleEndings } from "./component-files.js";
+import { ancestors, captured, firstExisting, nearest } from "./files.js";
+import { FRAMEWORKS, type Framework } from "./frameworks/index.js";
 import { packageDirectory, readPackage } from "./packages.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
-const LIBRARIES: Record<string, string> = {
-  react: "React",
-  vue: "Vue",
-  nuxt: "Vue",
-  preact: "Preact",
+/** What 120fps knows by name only. */
+const OTHERS: Record<string, string> = {
   "solid-js": "Solid",
   svelte: "Svelte",
   "@angular/core": "Angular",
@@ -33,44 +32,47 @@ export function findProject(file: string): Project {
   // An Nx app has a config, but shares the package.json at the top.
   const marks = ["package.json", ...VITE_CONFIGS, ...NEXT_CONFIGS];
   const root = path.dirname(nearest(path.dirname(file), marks, { workspace }) ?? path.join(workspace, "package.json"));
-  const library = libraryOf(file, dependencies);
-  if (!/^(React|Preact|Vue)$/.test(library))
+  const framework = frameworkOf(file, dependencies);
+  if (typeof framework === "string") {
+    const known = new Intl.ListFormat("en-GB").format(FRAMEWORKS.map(({ name }) => name));
     throw new NothingToMeasure(
-      `${path.basename(file)} is written for ${library}. 120fps measures React, Preact and Vue components.`,
+      `${path.basename(file)} is written for ${framework}. 120fps measures ${known} components.`,
     );
-  const vue = library === "Vue" && packageDirectory("vue", root);
-  const version = vue ? readPackage(vue).version : (dependencies.vue ?? "");
-  if (/^\D*2\./.test(version)) throw new UserError(`This project has Vue ${version}. 120fps needs Vue 3.`);
-  return {
-    root,
-    appRoot: root,
-    workspace,
-    dependencies,
-    framework: library === "Vue" ? "vue" : "react",
-    isPreact: library === "Preact",
-    viteConfig: firstExisting(root, VITE_CONFIGS),
-  };
+  }
+  const { name, oldest } = framework;
+  const [id] = framework.packages;
+  const installed = oldest && packageDirectory(id, root);
+  const version = installed ? readPackage(installed).version : (dependencies[id] ?? "");
+  const [, major] = /^\D*(\d+)\./.exec(version) ?? [];
+  if (oldest && Number(major) < oldest)
+    throw new UserError(`This project has ${name} ${version}. 120fps needs ${name} ${oldest}.`);
+  return { root, appRoot: root, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
 }
 
-function libraryOf(file: string, dependencies: Project["dependencies"]): string {
-  const [, own] = file.match(/\.(vue|svelte|astro)$/) ?? [];
-  if (own) return own.replace(/^./, (letter) => letter.toUpperCase());
+/** Only the name of one that is not supported. */
+function frameworkOf(file: string, dependencies: Project["dependencies"]): Framework | string {
+  const ending = path.extname(file).slice(1);
+  const written = FRAMEWORKS.find((one) => ending && one.ending === ending);
+  if (written) return written;
+  if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
+  const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const [, imported] =
-    source.match(/(?:\bfrom\s+["']|@jsxImportSource\s+)(react|vue|preact|solid-js|lit)(?![\w-])/) ?? [];
+  const imported = captured(source, /(?:\bfrom\s+["']|@jsxImportSource\s+)((?:@[\w-]+\/)?[\w-]+)/g);
+  const named = imported.find((name) => names.includes(name)) ?? names.find((name) => name in dependencies) ?? "react";
   // Through an alias, React's imports lead to Preact.
-  if (imported === "react" && "preact" in dependencies && !("react" in dependencies)) return "Preact";
-  return LIBRARIES[imported ?? Object.keys(LIBRARIES).find((name) => name in dependencies) ?? ""] ?? "React";
+  const isPreact = named === "react" && "preact" in dependencies && !("react" in dependencies);
+  const own = isPreact ? "preact" : named;
+  return FRAMEWORKS.find(({ packages }) => packages.includes(own)) ?? OTHERS[own] ?? own;
 }
 
-export const setupName = ({ framework }: { framework: string }) => `120fps.setup.${framework === "vue" ? "ts" : "tsx"}`;
+export const setupName = ({ framework }: Pick<Project, "framework">) => `120fps.setup.${framework.h ? "ts" : "tsx"}`;
 
-export const setupPlace = (project: { framework: string }) => `${setupName(project)} next to your package.json`;
+export const setupPlace = (project: Pick<Project, "framework">) => `${setupName(project)} next to your package.json`;
 export const elsewhere = (project: Project) => `Set that up in ${setupPlace(project)}.`;
 
 /** The provider wrapper for this component: the nearest `120fps.setup.*` up to the workspace root. */
 export function findSetup(file: string, project: Project): string | undefined {
-  const names = MODULE.map((ext) => `120fps.setup.${ext}`);
+  const names = moduleEndings().map((ext) => `120fps.setup.${ext}`);
   return nearest(path.dirname(file), names, project);
 }
 
@@ -106,6 +108,6 @@ export function sidecarStem(file: string, exportName?: string): string {
 }
 
 export function findSidecar(file: string, kind: "120fps" | "stories", exportName?: string): string | undefined {
-  const names = MODULE.map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
+  const names = moduleEndings().map((ext) => `${sidecarStem(file, exportName)}.${kind}.${ext}`);
   return firstExisting(path.dirname(file), names);
 }

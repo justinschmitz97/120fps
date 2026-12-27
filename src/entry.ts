@@ -1,7 +1,8 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { argument, COMMAND } from "./command.js";
-import { captured, filesIn, firstExisting, isFile, modulesAt, SCRIPT } from "./files.js";
+import { modulesAt } from "./component-files.js";
+import { captured, filesIn, firstExisting, isFile, SCRIPT } from "./files.js";
 import { findProject } from "./project.js";
 import type { Project } from "./types.js";
 
@@ -42,14 +43,14 @@ export function fromHtml(project: Project, pattern: RegExp, directories = [""]):
 }
 
 export function findEntry(project: Project): string | undefined {
-  const { root, appRoot } = project;
+  const { root, appRoot, framework } = project;
   const [script] = fromHtml(project, /<script[^>]+src=["']([^"']+)["']/g);
   // A layout below a route group or a locale takes the place of the root layout.
   const [nested] = globSync("{,src/}app/{[[]*,(*}/layout.{tsx,jsx,js}", { cwd: root });
   return (
     script ??
     firstMatch(appRoot, ENTRIES) ??
-    (nested ? path.join(root, nested) : firstMatch(root, [...ENTRIES, "{,app/}app.vue", PREVIEW]))
+    (nested ? path.join(root, nested) : firstMatch(root, [...ENTRIES, ...(framework.entries ?? []), PREVIEW]))
   );
 }
 

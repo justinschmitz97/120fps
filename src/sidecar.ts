@@ -13,7 +13,7 @@ export function writeSidecar(file: string, exportName?: string): string {
   const { dir, ext } = path.parse(file);
   const name = sidecarStem(file, exportName);
   const project = findProject(file);
-  const isVue = project.framework === "vue";
+  const isVue = project.framework.id === "vue";
   const sidecar = path.join(dir, `${name}.120fps${ext === ".vue" ? ".ts" : ext}`);
   if (existsSync(sidecar))
     throw new UserError(`${path.basename(sidecar)} already exists. Edit the props in it, or delete it first.`);

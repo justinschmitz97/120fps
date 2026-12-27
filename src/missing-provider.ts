@@ -27,7 +27,7 @@ export function missingParent(message: string): { name?: string; asking?: string
 /** The app has that parent at hand, and its props can be made up like any others. */
 export function ownProvider(message: string, input: BundleInput, at?: Location): Provider | undefined {
   const { file, project, providers } = input;
-  if (project.framework === "vue") return vueParent(message, input);
+  if (project.framework.id === "vue") return vueParent(message, input);
   // The hook that finds its context empty usually shares a module with the component that fills it.
   const from = at && contextAt(message, at, project) ? at : undefined;
   const { name = from && "Provider", asking = from && hookAt(from) } = missingParent(message);

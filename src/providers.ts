@@ -174,7 +174,7 @@ export function allProviders({ file, project, setup, shell, providers, overlay, 
       ? silent(`import shell${index} from ${JSON.stringify(shellId(file))};`, `(app, around) => around(shell${index})`)
       : silent(`import { __wrap as shell${index} } from ${JSON.stringify(shellId(file))};`, `shell${index}`),
   );
-  if (project.framework !== "vue") return [...providers, ...shells, ...known];
+  if (project.framework.id !== "vue") return [...providers, ...shells, ...known];
   // Last, so that the setup file wins over the app.
   if (setup) shells.push(silent("", "(app) => setup.install?.(app)"));
   const { dependencies, root } = project;

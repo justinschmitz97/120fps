@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { changesSince } from "./changes.js";
 import { argument, COMMAND } from "./command.js";
-import { isBeside, isComponent } from "./component-files.js";
+import { componentEndings, isBeside, isComponent, markupEndings } from "./component-files.js";
 import { filesIn, isFile, posix } from "./files.js";
 import { mainBranch } from "./git.js";
 import { UserError, type Overlay } from "./types.js";
@@ -117,7 +117,8 @@ function expand(target: string): Target[] {
   if (files.some((file) => !isBeside(file))) return files.map((file) => ({ file }));
   if (!isPattern) throw doesNotExist(name, exportName);
   const example = exampleFile();
-  throw new UserError(`No component in ${name}. Looked for .tsx, .jsx, .vue, and .js with JSX.`, {
+  const endings = ["tsx", "jsx", ...markupEndings()].map((ending) => `.${ending}`);
+  throw new UserError(`No component in ${name}. Looked for ${endings.join(", ")}, and .js with JSX.`, {
     fix: example ? `Name a component: ${COMMAND} ${example}` : "Run 120fps where your components are.",
   });
 }
@@ -134,7 +135,7 @@ function doesNotExist(name: string, exportName?: string): UserError {
 }
 
 const sourcesIn = (folder: string) =>
-  globSync("**/*.{tsx,jsx,vue,js,svelte,astro}", {
+  globSync(`**/*.{${componentEndings()},svelte,astro}`, {
     cwd: folder,
     exclude: (entry) => entry === "node_modules",
   }).filter((name) => isFile(path.join(folder, name)));

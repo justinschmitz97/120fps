@@ -136,7 +136,7 @@ const flatten = (given: object, prefix = ""): [name: string, code: string][] =>
   );
 
 export async function vuePlugins({ file, project }: BundleInput, own?: Plugin[]): Promise<Plugin[]> {
-  if (project.framework !== "vue") return [];
+  if (project.framework.id !== "vue") return [];
   // Projects on webpack, Rspack or the Vue CLI do not have it, and Nuxt has it several packages deep.
   const vue = own ? undefined : (await import(new URL("./vendor/plugin-vue.js", import.meta.url).href)).default;
   // Left to itself it looks the compiler up from the root, where a Nuxt project has no Vue.

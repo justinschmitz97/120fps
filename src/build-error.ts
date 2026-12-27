@@ -1,5 +1,6 @@
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { markupEndings } from "./component-files.js";
 import { contentOf, filesIn, firstExisting, pathIn, pathOf, posix } from "./files.js";
 import { installing, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
@@ -38,7 +39,7 @@ const lineOf = (file: string, texts: string[]) =>
 export function failOnMissingSheet(logged: string, project: Project): void {
   const [, specifier, directory] = plainText(logged).match(/resolve `@import "(.+)"` from (.+)/) ?? [];
   if (!specifier || !directory) return;
-  const error = unresolvedImport(specifier, filesIn(directory, "*.{css,s[ac]ss,less,vue}"), project);
+  const error = unresolvedImport(specifier, filesIn(directory, `*.{css,s[ac]ss,less,${markupEndings()}}`), project);
   const importer = pathIn(project.root, error.details.at?.file ?? directory);
   throw Object.assign(error, { message: `${importer}: ${error.message}` });
 }

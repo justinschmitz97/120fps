@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import type { UserConfig } from "vite";
+import { markupEndings } from "./component-files.js";
 import { captured, sourceFiles } from "./files.js";
 import type { Project } from "./types.js";
 
@@ -61,7 +62,7 @@ export function secretsAbove(file: string): string[] {
 
 /** A value for each variable the sources read, for when the component does not load without. */
 export function madeUpEnv({ workspace }: Project): Record<string, string> {
-  const names = sourceFiles("**/*.{ts,tsx,js,jsx,mjs,vue}", workspace).flatMap((file) => [
+  const names = sourceFiles(`**/*.{ts,tsx,js,jsx,mjs,${markupEndings()}}`, workspace).flatMap((file) => [
     ...captured(readFileSync(file, "utf8"), /[Ee]nv\.([A-Z][A-Z0-9_]+)/g),
   ]);
   return Object.fromEntries(

@@ -1,5 +1,27 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { SCRIPT } from "./files.js";
+import { FRAMEWORKS } from "./frameworks/index.js";
+
+/** What files with script and markup end with. */
+export const markupEndings = () => FRAMEWORKS.flatMap(({ ending }) => ending ?? []);
+export const isMarkup = (file: string) => markupEndings().includes(path.extname(file).slice(1));
+
+export const moduleEndings = () => [...SCRIPT, ...markupEndings()];
+export const modulesAt = (stem: string) => [
+  ...moduleEndings().flatMap((ext) => [`${stem}.${ext}`, `${stem}/index.${ext}`]),
+  stem,
+];
+
+const marksOfScripts = () => FRAMEWORKS.flatMap(({ marks }) => marks ?? []);
+/** What files with a component may end with. */
+export const componentEndings = () => [
+  "tsx",
+  "jsx",
+  ...markupEndings(),
+  "js",
+  ...(marksOfScripts().length ? ["ts"] : []),
+];
 
 /** Tests, stories and files for 120fps, which sit next to a component. */
 export const isBeside = (file: string) => /\.(test|spec|stories|120fps)\.|120fps\.setup/.test(path.basename(file));
@@ -19,10 +41,12 @@ export function isInOutput(file: string, root: string): boolean {
   return existsSync(path.join(parent, "package.json")) || !isAmongSources(parent);
 }
 
-/** Whether to measure a file found below `root`; `.js` only when it contains JSX. */
+/** Whether to measure a file found below `root`; `.js` and `.ts` only when it contains a component. */
 export function isComponent(file: string, root: string): boolean {
   const inRoot = path.relative(root, file);
   if (/(^|[\\/])(__tests__|__mocks__|node_modules|\.next|\.nuxt)[\\/]/.test(inRoot) || isBeside(file)) return false;
   if (isInOutput(file, root)) return false;
-  return /\.(tsx|jsx|vue)$/.test(file) || (file.endsWith(".js") && /<\/[\w.]*>|\/>/.test(readFileSync(file, "utf8")));
+  if (/\.[jt]sx$/.test(file) || isMarkup(file)) return true;
+  const marks = [...(file.endsWith(".js") ? [/<\/[\w.]*>|\/>/] : []), ...marksOfScripts()];
+  return marks.length > 0 && /\.[jt]s$/.test(file) && marks.some((mark) => mark.test(readFileSync(file, "utf8")));
 }

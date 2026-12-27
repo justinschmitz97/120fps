@@ -1,3 +1,4 @@
+import type { Framework } from "./frameworks/index.js";
 import type { DEFAULT_BUDGETS } from "./limits.js";
 
 /** The one of the project, or the one that comes with 120fps. */
@@ -114,9 +115,7 @@ export interface Project {
   /** Topmost package.json that still belongs to the same repository. */
   workspace: string;
   dependencies: Record<string, string>;
-  framework: "react" | "vue";
-  /** Runs on Preact, which stands in for React. */
-  isPreact: boolean;
+  framework: Framework;
   viteConfig?: string;
 }
 

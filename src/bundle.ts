@@ -149,15 +149,17 @@ function defaults({ project, development }: BundleInput, env: ReturnType<typeof 
       // Packages keep their readable errors behind this condition.
       ...(development && { conditions: ["module", "browser", mode] }),
       alias: [
-        ...(project.isPreact ? [{ find: /^react(-dom)?(?=\/|$)/, replacement: "preact/compat" }] : []),
+        ...(project.framework.name === "Preact"
+          ? [{ find: /^react(-dom)?(?=\/|$)/, replacement: "preact/compat" }]
+          : []),
         ...(project.viteConfig || "nuxt" in project.dependencies ? [] : [webpackStyleImports]),
       ],
       ...(!project.viteConfig && { tsconfigPaths: true }),
     },
     // Vue's JSX is its plugin's, and an older one sets `esbuild`, which Vite ignores next to `oxc`.
-    ...((project.framework !== "vue" || !project.viteConfig) && {
+    ...((project.framework.id !== "vue" || !project.viteConfig) && {
       oxc: {
-        ...(project.framework !== "vue" && { jsx: AUTOMATIC_JSX }),
+        ...(project.framework.id !== "vue" && { jsx: AUTOMATIC_JSX }),
         // Next.js and Babel drop an import of nothing but types, whatever the tsconfig says.
         ...(!project.viteConfig && { typescript: { onlyRemoveTypeImports: false } }),
       },
@@ -186,7 +188,7 @@ const fixedConfig = (project: Project): InlineConfig => ({
       input: ENTRY,
       moduleTypes: { ".js": "jsx" },
       // Without it, `.js` follows the tsconfig, which may leave the JSX in.
-      ...(project.framework !== "vue" && { transform: { jsx: AUTOMATIC_JSX } }),
+      ...(project.framework.id !== "vue" && { transform: { jsx: AUTOMATIC_JSX } }),
       // One icon from a package of thousands loads that icon only.
       experimental: { lazyBarrel: true },
       shimMissingExports: true,

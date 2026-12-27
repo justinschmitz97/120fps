@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { isMarkup } from "./component-files.js";
 import { captured, isFile } from "./files.js";
 import { linesOf } from "./git.js";
 import { readPackage } from "./packages.js";
@@ -20,7 +21,7 @@ function keysOf(file: string): string[] {
   const manifest = directory ? readPackage(directory) : undefined;
   const isEntry = manifest?.name && (name === "index" || JSON.stringify(manifest).includes(`/${name}.`));
   // Vue files are imported with and without their extension.
-  const keys = [file, ...(file.endsWith(".vue") ? [file.slice(0, -4)] : [])].map((own) => keyOf(own));
+  const keys = [file, ...(isMarkup(file) ? [path.join(dir, name)] : [])].map((own) => keyOf(own));
   const published = Object.entries(manifest?.exports ?? {})
     .filter(([, target]) => JSON.stringify(target).includes(`/${name}.`))
     .map(([subpath]) => keyOf(subpath));
@@ -39,27 +40,27 @@ function keysFor(specifier: string, importer: string): string[] {
   if (isPackage && !isRelative) return own;
   const target = isRelative ? path.resolve(path.dirname(importer), specifier) : specifier;
   // Sass leaves out the extension.
-  const isShort = (isSheet || importer.endsWith(".vue")) && !path.extname(specifier);
+  const isShort = (isSheet || isMarkup(importer)) && !path.extname(specifier);
   const keys = [keyOf(target), ...(isShort ? [keyOf(target, true)] : [])];
   return [...own, ...keys.map((name) => (isRelative ? name : `/${path.basename(name)}`))];
 }
 
 export function readImports(top: string) {
   const names = linesOf(top, "ls-files", "-co", "--exclude-standard", "--exclude=node_modules/");
-  const read = (pattern: RegExp) =>
+  const read = (isWanted: (name: string) => boolean) =>
     names
-      .filter((name) => pattern.test(name) && !/(^|\/)node_modules\//.test(name))
+      .filter((name) => isWanted(name) && !/(^|\/)node_modules\//.test(name))
       .map((name) => path.join(top, name))
       .filter(isFile)
       .map((file): [string, string] => [file, readFileSync(file, "utf8")]);
-  const sources = new Map(read(/\.([cm]?[jt]sx?|vue|css|s[ac]ss|less|html)$/));
+  const sources = new Map(read((name) => isMarkup(name) || /\.([cm]?[jt]sx?|css|s[ac]ss|less|html)$/.test(name)));
   const importers = new Map<string, Set<string>>();
   const add = (key: string, importer: string) =>
     importers.get(key)?.add(importer) ?? importers.set(key, new Set([importer]));
   for (const [importer, source] of sources)
     for (const [quoted] of source.matchAll(/(?<=['"])[^'"\n]+(?=['"])/g))
       for (const key of keysFor(quoted.replace(/\?.*/, ""), importer)) add(key, importer);
-  const isAutoImporting = read(/(^|\/)package\.json$/).some(([, source]) =>
+  const isAutoImporting = read((name) => /(^|\/)package\.json$/.test(name)).some(([, source]) =>
     /"(nuxt|unplugin-auto-import|unplugin-vue-components)"/.test(source),
   );
   const autoNames = isAutoImporting ? addAutoImports(sources, add) : () => [];
@@ -94,7 +95,7 @@ function addAutoImports(sources: Map<string, string>, add: (key: string, importe
   const names = new Set([...sources.keys()].filter(isShared).flatMap(namesIn));
   const plain = (tag: string) => `<${tag.replaceAll("-", "").toLowerCase()}`;
   for (const [file, source] of sources) {
-    if (file.endsWith(".vue")) for (const tag of captured(source, /<([a-z][\w-]*)(?=[\s/>])/gi)) add(plain(tag), file);
+    if (isMarkup(file)) for (const tag of captured(source, /<([a-z][\w-]*)(?=[\s/>])/gi)) add(plain(tag), file);
     if (!STYLES.test(file)) for (const word of source.match(/\w+/g) ?? []) if (names.has(word)) add(`${word}()`, file);
   }
   return (file: string): string[] => {

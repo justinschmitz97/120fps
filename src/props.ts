@@ -41,7 +41,7 @@ export function synthesizeProps(
 ): Synthesized {
   const isVue =
     file.endsWith(".vue") ||
-    (project.framework === "vue" && !requested && /\bexport\s+default\s*\{/.test(contentOf(file) ?? ""));
+    (project.framework.id === "vue" && !requested && /\bexport\s+default\s*\{/.test(contentOf(file) ?? ""));
   const entry = posix(isVue ? `${file}.${/\.(vue|ts)$/.test(file) ? "ts" : "tsx"}` : file);
   const program = createProgram(entry, project, overlay, isVue ? file : undefined);
   const checker = program.getTypeChecker();

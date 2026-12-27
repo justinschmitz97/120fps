@@ -3,9 +3,10 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Alias, Plugin, PluginOption, Rollup } from "vite";
 import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin } from "./asset-plugins.js";
+import { isMarkup } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { extensionPlugins } from "./extensions.js";
-import { captured, filesIn, pathIn, RUNTIME, source } from "./files.js";
+import { captured, filesIn, pathIn, pathOf, RUNTIME, source } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { LEGACY, SESSIONS, STAND_INS } from "./stand-ins.js";
@@ -31,7 +32,7 @@ export const webpackStyleImports: Alias = {
   find: /^~(?=[@\w])|^(?=[@\w#~])/,
   replacement: "",
   customResolver: async function (this: Rollup.PluginContext, id: string, importer?: string) {
-    if (!importer || !/\.(css|s[ac]ss|less|vue)(\?|$)/.test(importer)) return null;
+    if (!importer || !(isMarkup(pathOf(importer)) || /\.(css|s[ac]ss|less)(\?|$)/.test(importer))) return null;
     const found = await Promise.all([id, ...mappedPaths(id, importer)].map((target) => this.resolve(target, importer)));
     return found.find(Boolean);
   } as never,
@@ -183,7 +184,7 @@ function hostPlugin({ dependencies, root }: Project, notes: string[]): Plugin {
       if (!isUsed || id.startsWith("\0") || !/^\s*(import|export|<)/m.test(code)) return null;
       notes.push(`Only the real app has ${globals.join(" and ")}. Here a stand-in that answers nothing replaces it.`);
       const added = `import "${GLOBALS}";`;
-      return { code: id.endsWith(".vue") ? code.replace(/<script\b[^>]*>/, `$&${added}`) : added + code, map: null };
+      return { code: isMarkup(id) ? code.replace(/<script\b[^>]*>/, `$&${added}`) : added + code, map: null };
     },
   };
 }

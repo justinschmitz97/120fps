@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Plugin, PluginOption } from "vite";
+import { markupEndings } from "./component-files.js";
 import { filesIn, posix } from "./files.js";
 import { exportsOf } from "./import-graph.js";
 import { autoImportPlugin, type Origin } from "./nuxt.js";
@@ -13,8 +14,7 @@ export const extensionPlugins = (project: Project): PluginOption[] => [
 ];
 
 /** WXT imports its own functions, those of the framework and what these folders export wherever a name is used. */
-async function wxtImports({ root, framework }: Project): Promise<Plugin> {
-  const from = framework === "vue" ? "vue" : "react";
+async function wxtImports({ root, framework: { id: from } }: Project): Promise<Plugin> {
   const names = Object.keys((await importPackage(from, root)) ?? {}).filter((name) => /^[a-z]/.test(name));
   const imports = new Map<string, Origin>(names.map((name) => [name, { from, name }]));
   for (const [name, module] of [
@@ -22,7 +22,10 @@ async function wxtImports({ root, framework }: Project): Promise<Plugin> {
     ["useAppConfig", "wxt/utils/app-config"],
   ] as const)
     imports.set(name, { from: module, name });
-  for (const file of filesIn(root, "{,src/}{components,composables,hooks,utils}/{*,*/index}.{ts,tsx,js,jsx,vue}"))
+  for (const file of filesIn(
+    root,
+    `{,src/}{components,composables,hooks,utils}/{*,*/index}.{ts,tsx,js,jsx,${markupEndings()}}`,
+  ))
     for (const [local, name] of exportsOf(file)) imports.set(local, { from: posix(file), name });
   imports.delete("default");
   return autoImportPlugin({ imports, components: new Map() }, "\\s*[(.,)]");

@@ -285,7 +285,7 @@ function describe(bundle: Stage["bundle"], name: string, at: Location): { name: 
   }
   if (name.includes("._cache.")) return { name: `A handler in the template of ${base}`, at, kind: CALLBACK };
   const node = functionNode(bundle, at, name);
-  const known = node && kindOf(node, bundle.framework === "vue");
+  const known = node && kindOf(node, bundle.framework.id === "vue");
   const owner = node && ts.isClassLike(node.parent) && node.parent.name;
   // The callback of `watch(…, { immediate: true })` is called "watch.immediate".
   if (name && !name.startsWith("watch.")) return { name: owner ? `${owner.text}.${name}` : name, at, kind: known };

@@ -1,9 +1,10 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { COMMAND } from "./command.js";
-import { isBeside, isComponent, isInOutput } from "./component-files.js";
+import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
 import { packageOf, posix } from "./files.js";
+import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
 import { findProject } from "./project.js";
@@ -45,7 +46,9 @@ export function changesSince(ref: string, example: () => string | undefined = ()
     overlay: overlayOf(top, base, oldNames),
     components,
     affected: () => usersOf([...others, ...components], top),
-    leftOut: present.filter((file) => /\.(tsx|jsx|vue)$/.test(file) && !isBeside(file) && isInOutput(file, top)),
+    leftOut: present.filter(
+      (file) => (/\.[jt]sx$/.test(file) || isMarkup(file)) && !isBeside(file) && isInOutput(file, top),
+    ),
     uncomparable: present.filter((file) => FOR_EVERYTHING.test(file)),
   };
 }
@@ -81,7 +84,7 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
     changed: [...oldNames.keys()].map((name) => path.join(top, name)),
     scripts() {
       const names = new Set([...oldNames.values()].filter((name) => name !== null));
-      const scripts = [...names].filter((name) => /\.(vue|[mc]?[jt]sx?|html|mdx?)$/.test(name));
+      const scripts = [...names].filter((name) => isMarkup(name) || /\.([mc]?[jt]sx?|html|mdx?)$/.test(name));
       const unread = scripts.filter((name) => !contents.has(name));
       for (const [name, content] of contentsAt(top, base, unread)) contents.set(name, content);
       return scripts.map((name) => ({ content: contents.get(name) ?? "", extension: path.extname(name).slice(1) }));
@@ -107,15 +110,6 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
 const FOR_EVERYTHING =
   /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
 
-const MOUNTS = /\b(createRoot|hydrateRoot|createApp|createSSRApp)\s*\(|ReactDOM\.(render|hydrate)\(|\brender\(\s*</;
-
-/** Files around whatever page is open, which are empty without one, and what those pages are called from there. */
-const SHELLS: [shell: RegExp, pages: RegExp][] = [
-  [/[\\/]layout\.[jt]sx?$/, /(^|[\\/])page\.[jt]sx?$/],
-  [/[\\/](_app|_document|__root)\.[jt]sx?$/, /^(?!api[\\/]).*\.[jt]sx?$/],
-  [/[\\/](root\.[jt]sx|app\.vue)$/, /^(routes|pages)[\\/]/],
-];
-
 function reach(start: string[], next: (file: string) => string[]): string[] {
   const found = new Set(start);
   for (const one of found) for (const other of next(one)) found.add(other);
@@ -125,8 +119,9 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
 /** Follows imports by name, which is quick and good enough to pick what to measure. */
 function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
   const { sources, importersOf } = readImports(top);
+  const layouts = FRAMEWORKS.flatMap((one) => one.layouts);
   const pagesOf = (file: string) => {
-    const [, pages] = SHELLS.find(([shell]) => shell.test(file)) ?? [];
+    const [, pages] = layouts.find(([layout]) => layout.test(file)) ?? [];
     const folder = path.dirname(file) + path.sep;
     const isPage = (one: string) => one !== file && one.startsWith(folder) && pages?.test(one.slice(folder.length));
     // The start page has the shortest address.
@@ -134,10 +129,10 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
   };
   // A dialog may mount itself as well, but then components import it.
   const isEntry = (file: string) =>
-    MOUNTS.test(sources.get(file) ?? "") &&
+    FRAMEWORKS.some(({ mounts }) => mounts.test(sources.get(file) ?? "")) &&
     !reach([file], importersOf).some((one) => one !== file && isComponent(one, top));
   const isMeasurable = (file: string) =>
-    isComponent(file, top) && !isEntry(file) && (file.endsWith(".vue") || !pagesOf(file).length);
+    isComponent(file, top) && !isEntry(file) && (isMarkup(file) || !pagesOf(file).length);
   /** A stylesheet that an app loads outside of any component shows on its pages and on what its entry renders. */
   const rootsOf = (loader: string) => {
     try {

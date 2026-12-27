@@ -91,7 +91,7 @@ function wrappersOf({ project, shell, setup, providers }: BundleInput): string[]
 
 /** Vue draws an empty tag for a component it does not know, which costs nothing and shows nothing. */
 function describeUnregistered({ nodes, unknown }: Tried, { project, file }: BundleInput): string[] {
-  if (project.framework !== "vue" || !unknown.length) return [];
+  if (project.framework.id !== "vue" || !unknown.length) return [];
   const source = readFileSync(file, "utf8");
   const names = [...new Set(unknown)].map((tag) => source.match(new RegExp(`<(${tag})\\b`, "i"))?.[1] ?? tag);
   const message = `Not registered, so only empty tags: ${names.join(", ")}.`;

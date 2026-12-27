@@ -17,7 +17,6 @@ export const sourceFiles = (pattern: string, directory: string): string[] =>
   filesIn(directory, pattern, (inner) => /^(node_modules|dist|build|\..+)$/.test(path.basename(inner)));
 
 export const SCRIPT = ["tsx", "ts", "jsx", "js", "mts", "mjs"];
-export const MODULE = [...SCRIPT, "vue"];
 
 /** Where the code that runs in the page lies. */
 export const RUNTIME = path.join(path.dirname(fileURLToPath(import.meta.url)), "runtime");
@@ -32,11 +31,6 @@ export const source = (file: string) => JSON.stringify(posix(file));
 export const pathOf = (id: string) => id.replace(/\?.*/s, "");
 
 export const packageOf = (id: string) => posix(id).match(/.*\/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
-
-export const modulesAt = (stem: string) => [
-  ...MODULE.flatMap((ext) => [`${stem}.${ext}`, `${stem}/index.${ext}`]),
-  stem,
-];
 
 export const captured = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].flatMap(([, found]) => found ?? []);

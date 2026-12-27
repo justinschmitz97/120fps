@@ -3,6 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Stage } from "./browser.js";
 import { argument, COMMAND } from "./command.js";
+import { markupEndings } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { captured, contentOf, pathIn, sourceFiles } from "./files.js";
 import { packageDirectory, packageNameOf } from "./packages.js";
@@ -167,7 +168,7 @@ function runsAtMount(node: ts.Node, calls: ts.CallExpression[]): boolean {
 function emptyBecause(file: string, project: Project): string | undefined {
   const text = readFileSync(file, "utf8");
   if (/<(nuxt-?page|router-?view|outlet)\b/i.test(text)) {
-    const pages = sourceFiles("**/{pages,views,routes}/**/*.{vue,tsx,jsx}", project.root);
+    const pages = sourceFiles(`**/{pages,views,routes}/**/*.{${markupEndings()},tsx,jsx}`, project.root);
     const page = pages.find((name) => name !== file && /\b(index|home)\w*\.\w+$/i.test(name)) ?? pages[0];
     return `It only shows the page of a route, and none is open here. Measure a page${page ? `: ${COMMAND} ${argument(page)}` : "."}`;
   }

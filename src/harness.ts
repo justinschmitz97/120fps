@@ -1,7 +1,8 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
-import { contentOf, firstExisting, isFile, modulesAt, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
+import { isMarkup, modulesAt } from "./component-files.js";
+import { contentOf, firstExisting, isFile, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
 import { exposing } from "./made-up-data.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./program.js";
@@ -52,8 +53,8 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
       if (id.startsWith(MISSING)) return `throw new Error("Cannot find module '${id.slice(MISSING.length)}'");`;
       const shell = shells.get(id);
       if (shell) return { code: shell, ...(/\.js\?/.test(id) && { moduleType: "jsx" }) };
-      const changed = /\.(vue|[mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id) ? overlay?.get(path.normalize(id)) : null;
-      return changed ?? withSourceMap(id, project);
+      const isSource = isMarkup(id) || /\.([mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id);
+      return (isSource ? overlay?.get(path.normalize(id)) : null) ?? withSourceMap(id, project);
     },
     generateBundle() {
       const queue = [...this.getModuleIds()]
@@ -180,7 +181,7 @@ function sourceOf(id: string, importer: string): string | undefined {
 
 function entrySource(input: BundleInput, styleCount: number): string {
   const { file, project, exportName, setup, stories, sidecar, libraries, frame } = input;
-  const isVue = project.framework === "vue";
+  const isVue = project.framework.id === "vue";
   const providers = allProviders(input);
   const parts = Object.entries({ module: file, setup, stories, sidecar }).filter(([, target]) => target);
   const name = JSON.stringify(exportName);

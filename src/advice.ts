@@ -46,7 +46,7 @@ export function adviseOn(stage: Stage, hot: HotFunction, metric = "mount") {
   const fix = best?.fix ?? fallbackAdvice(stage, hot, metric, source, source.split("\n")[line - at.line] ?? "");
   return {
     isKnown: !!best,
-    fix: stage.bundle.framework === "vue" ? fix.replace(MEMO, "computed") : fix,
+    fix: stage.bundle.framework.id === "vue" ? fix.replace(MEMO, "computed") : fix,
     at: { ...at, line: best?.line ?? line },
   };
 }
@@ -75,7 +75,7 @@ function fallbackAdvice(stage: Stage, hot: HotFunction, metric: string, source: 
   if (BY_HOOK[hook]) return BY_HOOK[hook];
   if (name.endsWith(".render"))
     return `Keep its last result with the input on the instance and do this again only for another input, or move it out of the class if it never changes.`;
-  const isComponent = /^(use)?[A-Z]\w*$/.test(name) && !hook && stage.bundle.framework !== "vue";
+  const isComponent = /^(use)?[A-Z]\w*$/.test(name) && !hook && stage.bundle.framework.id !== "vue";
   return isComponent ? adviseComponent(stage, hot, metric, line) : adviseFunction(stage, hot, metric, source);
 }
 
@@ -104,7 +104,7 @@ function adviseFunction(stage: Stage, { name, hook, via }: HotFunction, metric: 
   if (hook && metric === "update")
     return `Its ${hook} runs again although nothing changed: keep what it depends on the same between renders.`;
   if (hook) return `It is in a ${hook} already, so make it do less, or prepare the result where the data is loaded.`;
-  return stage.bundle.framework === "vue"
+  return stage.bundle.framework.id === "vue"
     ? `The template calls ${it} on every render: use a computed in its place, for a list one for all rows.`
     : `Call ${it} once: at the top level of the module if its input never changes, else in a ${MEMO}, for a list one for all rows.`;
 }

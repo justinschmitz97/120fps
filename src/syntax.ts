@@ -1,4 +1,5 @@
 import ts = require("typescript");
+import { isMarkup } from "./component-files.js";
 import type { Bundle, Location } from "./types.js";
 
 type Element = ts.JsxOpeningLikeElement;
@@ -14,9 +15,9 @@ export function once<Answer>(bundle: Bundle, question: string, find: () => Answe
 }
 
 export function parseText(file: string, text: string): ts.SourceFile {
-  const outside = file.endsWith(".vue") ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
+  const outside = isMarkup(file) ? /(^|<\/script>)[^]*?(<script[^>]*>|$)/g : /$^/;
   const code = text.replace(outside, (part) => part.replace(/./g, " "));
-  return ts.createSourceFile(file.replace(/vue$/, "ts"), code, ts.ScriptTarget.Latest, true);
+  return ts.createSourceFile(isMarkup(file) ? `${file}.ts` : file, code, ts.ScriptTarget.Latest, true);
 }
 export const parse = (bundle: Bundle, file: string) => once(bundle, file, () => parseText(file, bundle.sourceOf(file)));
 

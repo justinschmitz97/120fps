@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
+import { isMarkup } from "./component-files.js";
 import { packageDirectory } from "./packages.js";
 import { elementsOf, functionNode, isItem, lineOf, once } from "./syntax.js";
 import type { Bundle, Location } from "./types.js";
@@ -62,7 +63,7 @@ export function findTags(bundle: Bundle, tag: string, owner?: Location) {
   return (owner ? [owner] : bundle.files.map((file) => ({ file, line: 0 }))).flatMap((scope) => {
     const { file } = scope;
     const code = bundle.sourceOf(file);
-    const inTemplate = [...(file.endsWith(".vue") ? code.matchAll(pattern) : [])].map(({ index, 0: text }) => {
+    const inTemplate = [...(isMarkup(file) ? code.matchAll(pattern) : [])].map(({ index, 0: text }) => {
       return { at: lineIn({ file, line: 1 }, code, index), hasKey: true, isItem: /\sv-for=/.test(text), text };
     });
     const inJsx = elementsOf(bundle, scope, (name) => name === tag).map((element) => {
@@ -113,7 +114,7 @@ export function adviseLighterImport(statement: ReturnType<typeof findImport>, bu
   const used = names.join(", ") || `"${from}"`;
   if (existsSync(path.join(packageDirectory(from, path.dirname(at.file)) ?? "", `${names[0]}.js`)))
     return `Import ${used} from a file of its own, like "${from}/${names[0]}": "${from}" always comes whole.`;
-  const lazily = `into a file of its own and load that with ${bundle.framework === "vue" ? "defineAsyncComponent(() => import(…))" : "lazy(() => import(…))"}`;
+  const lazily = `into a file of its own and load that with ${bundle.framework.id === "vue" ? "defineAsyncComponent(() => import(…))" : "lazy(() => import(…))"}`;
   // A component, a hook, or what is called while the file loads.
   if (names.some((name) => /^(use)?[A-Z]/.test(name) || new RegExp(`^\\S.*= ${name}\\b`, "m").test(source)))
     return `This needs ${used} to show up, so move the part with it ${lazily}.`;

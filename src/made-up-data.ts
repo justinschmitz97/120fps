@@ -29,11 +29,11 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
   const isAsking = [...requests].some((request) => request.startsWith("GET "));
   // What it does not ask for itself or through a module, it does not ask for.
   if (!isAsking && !/^\s*import\s/m.test(text)) return [];
-  const isVue = project.framework === "vue";
+  const isVue = project.framework.id === "vue";
   const program = isVue ? undefined : ts.createProgram([file], compilerOptions(file, project));
   const own = program?.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
   const code = own?.map(({ text }) => text).join("\n") ?? text;
-  const library = `@tanstack/${project.framework}-query`;
+  const library = `@tanstack/${project.framework.id}-query`;
   const hasQueries = /\buse\w*Quer(y|ies)\b/.test(code) && packageDirectory(library, path.dirname(file));
   const hasStore = /["']react-redux["']/.test(code) && packageDirectory("react-redux", path.dirname(file));
   const contexts = program ? contextsOf(program, file) : [];
