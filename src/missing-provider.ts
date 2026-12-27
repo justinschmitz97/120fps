@@ -4,7 +4,7 @@ import ts = require("typescript");
 import { targetOf } from "./component.js";
 import { posix, sourceFiles } from "./files.js";
 import { packageDirectory, packageEntry } from "./packages.js";
-import { compilerOptions } from "./program.js";
+import { compilerOptions, createHost, resolveModule } from "./program.js";
 import { librariesOf, synthesizeProps } from "./props.js";
 import type { BundleInput, Location, Project, Provider } from "./types.js";
 
@@ -49,7 +49,16 @@ export const isProvider = (name: string) => /Provider$/.test(name);
 
 /** The parent in the module that the part comes from; a project's DropdownMenuItem says MenuItem and belongs to its DropdownMenu. */
 export function parentInReach(parent: string, part: string, file: string, project: Project) {
-  const program = ts.createProgram([file], compilerOptions(file, project));
+  const options = { ...compilerOptions(file, project), noLib: true };
+  const host = createHost(options, project);
+  host.resolveModuleNameLiterals = (literals, importer, redirected, options, source) =>
+    literals.map((literal) => {
+      // What a package takes from others is at hand only if it passes that on.
+      const isAtHand = !importer.includes("/node_modules/") || ts.isExportDeclaration(literal.parent);
+      if (!isAtHand) return { resolvedModule: undefined };
+      return resolveModule(literal, importer, options, host, source, redirected);
+    });
+  const program = ts.createProgram([file], options, host);
   const checker = program.getTypeChecker();
   const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
   for (const source of sources.reverse())
