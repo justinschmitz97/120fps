@@ -61,10 +61,11 @@ function isVisible(element: Element): boolean {
   return hasSize && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
 }
 
+const boxAround = (element: Element | null): Element | null =>
+  element && (handlerOf(element, POINTER) ? element : boxAround(outsideOf(element)));
+
 /** Some libraries make the field of a select transparent, and the box around it is what gets clicked. */
 function boxesOfSelects(): Set<Element | null> {
-  const boxAround = (element: Element | null): Element | null =>
-    element && (handlerOf(element, POINTER) ? element : boxAround(outsideOf(element)));
   const fields = elementsIn(document, "[role=combobox]");
   const transparent = fields.filter((field) => field.checkVisibility() && !isVisible(field));
   return new Set(transparent.map((field) => boxAround(outsideOf(field))));
@@ -126,12 +127,15 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
   return [`type ${letter}`, ...arrows, ...opens, ...(hasEnter ? ["press Enter"] : [])];
 }
 
-/** Of a custom element it is the button inside that gets clicked, and tells its host. */
+/** Of a custom element it is the button inside that gets clicked, and tells its host; of a select in there it is the field, which tells its box. */
 function isShell(element: Element): boolean {
-  const inner =
-    element.shadowRoot && elementsIn(element.shadowRoot, "button,a[href],input,select,textarea,summary,label");
+  const { shadowRoot } = element;
+  const css = shadowRoot ? "button,a[href],input,select,textarea,summary,label" : "[role=combobox]";
+  const inner = shadowRoot || hostOf(element) ? elementsIn(shadowRoot ?? element, css) : [];
   const isControl = (one: Element) => isVisible(one) && (!(one instanceof HTMLLabelElement) || !!one.control);
-  return !!inner?.some((one) => isControl(one) && sizeOf(one) > sizeOf(element) / 2);
+  const boxOf = (one: Element) => (one.matches("[role=combobox]") && boxAround(one)) || one;
+  // A label above and a hint below take up to two thirds.
+  return inner.some((one) => isControl(one) && sizeOf(boxOf(one)) > sizeOf(element) / 3);
 }
 
 /** `clientWidth` is 0 for inline elements, and that is what custom elements are unless they say otherwise. */
@@ -140,13 +144,21 @@ function sizeOf(element: Element): number {
   return width * height;
 }
 
+/** A label in a web component that no `for` ties to its field, so that it sets the focus itself. */
+const isNaming = (label: Element | null) =>
+  !!label?.id &&
+  !!hostOf(label) &&
+  elementsIn(label.getRootNode() as ShadowRoot, `[aria-labelledby~="${CSS.escape(label.id)}"]`).some((one) =>
+    one.matches(FIELDS),
+  );
+
 function isClicked(element: Element, role: string): boolean {
   if (isShell(element)) return false;
   if ((element.matches("button,a[href],input") || ROLES.test(role)) && reactsToClick(element)) return true;
   if (element.matches("summary,input[type=checkbox],input[type=radio]")) return true;
   // What lies around a dialog only watches for clicks next to it, and a label passes them on to its field.
   const label = (hostOf(element) ? element.closest("label") : element) as HTMLLabelElement | null;
-  const isAround = element.matches("[role=presentation],[tabindex='-1'],form") || !!label?.control;
+  const isAround = element.matches("[role=presentation],[tabindex='-1'],form") || !!label?.control || isNaming(label);
   return !isAround && !!handlerOf(element, POINTER);
 }
 

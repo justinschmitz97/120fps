@@ -635,6 +635,39 @@ export default function Page() {
     });
   });
 
+  it("open the select of a web component once, by its field, and pick from what fades in", async () => {
+    const root = tempDir({
+      ...react(),
+      "Pick.tsx": `import { useState } from "react";
+class Select120 extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = \`<style>:host, .box, .field { display: block; width: 200px } .box { padding: 12px 0 }</style>
+      <label id="name">Color</label>
+      <div class="box"><input class="field" role="combobox" readonly aria-labelledby="name"></div>
+      <p>The one of the door</p>
+      <div role="listbox" hidden><div role="option">Red</div></div>\`;
+    const [label, box, list] = ["label", ".box", "[role=listbox]"].map((css) => root.querySelector<HTMLElement>(css)!);
+    label!.addEventListener("click", () => root.querySelector("input")!.focus());
+    box!.addEventListener("mousedown", () => {
+      list!.hidden = false;
+      list!.animate([{ opacity: 0 }, { opacity: 1 }], 900);
+    });
+    list!.addEventListener("mouseup", () => (root.querySelector("input")!.value = "Red"));
+  }
+}
+customElements.define("select-120", Select120);
+export default function Pick() {
+  const [count, setCount] = useState(0);
+  return <div><select-120 onClick={() => setCount(count + 1)} /><p>{count}</p></div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    expect(stepsOf(reports), output).toEqual({ "Pick.tsx": [['click "Color"', 'click "Color" → click "Red"'], []] });
+  });
+
   it("read the page as before when a shadow root is closed or comes late", async () => {
     const root = tempDir({
       ...react(),

@@ -75,12 +75,17 @@ function shownInParts(element: Element): string {
   return parts.map((one) => (isClosed && one.nodeName !== "SUMMARY" ? "" : shownIn(one))).join("");
 }
 
+const rootsIn = (target: Document | Element): ShadowRoot[] =>
+  hasShadow ? elementsIn(target).flatMap(({ shadowRoot }) => shadowRoot ?? []) : [];
+
+/** The document only tells of those outside of shadow roots. */
+export const animations = (): Animation[] => [document, ...rootsIn(document)].flatMap((root) => root.getAnimations());
+
 /** Follows changes in shadow roots, too, which report to nobody outside. */
 export function observeAll(
   observer: MutationObserver,
   target: Document | Element,
   options: MutationObserverInit,
 ): void {
-  const roots = hasShadow ? elementsIn(target).flatMap(({ shadowRoot }) => shadowRoot ?? []) : [];
-  for (const root of [target, ...roots]) observer.observe(root, { subtree: true, ...options });
+  for (const root of [target, ...rootsIn(target)]) observer.observe(root, { subtree: true, ...options });
 }
