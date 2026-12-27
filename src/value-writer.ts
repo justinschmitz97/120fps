@@ -3,6 +3,7 @@ import { captured, posix } from "./files.js";
 import { namedNumber, namedString } from "./named-values.js";
 import { packageDirectory, packageEntry } from "./packages.js";
 import { BLANK, ICON, type PropCode } from "./prop-code.js";
+import { UNREAD } from "./program.js";
 import { UNSET } from "./runtime/values.js";
 
 /** The packages and files whose exports a scene list takes with `lib(from)`. */
@@ -28,6 +29,8 @@ type Next = (type: ts.Type, name?: string) => string | undefined;
 
 export const listsIn = (source: string) => source.split("Array.from(").length;
 export const isOptional = (property: ts.Symbol) => !!(property.flags & ts.SymbolFlags.Optional);
+/** The page's own, which nobody can make up, and no data with a field like it. */
+const isPageNode = ({ symbol }: ts.Type) => symbol?.name === "Node" && isInFile(symbol, UNREAD).includes(true);
 const nameOf = (type: ts.Type) => (type.aliasSymbol ?? type.symbol)?.name ?? "";
 /** A tree one level deep is enough to render the recursive part. */
 const isRecursive = (type: ts.Type, seen: ts.Type[]) => seen.filter((outer) => outer === type).length > 1;
@@ -105,8 +108,7 @@ export class ValueWriter {
     if (primitive) return next(primitive);
     if (checker.isTupleType(type) || checker.isArrayType(type)) return this.listOrTuple(type, name, within);
     if (type.getProperty("$$typeof")) return ICON;
-    // A node of the page, which nobody can make up.
-    if (type.getProperty("nodeName")) return this.untyped(name, within.length);
+    if (isPageNode(type)) return this.untyped(name, within.length);
     if (type.getProperty("_$litType$")) return TEXT_ELEMENT;
     const [signature] = type.getCallSignatures();
     // Svelte's, which only its compiler may call.

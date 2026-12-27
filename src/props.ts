@@ -149,6 +149,9 @@ class SceneWriter {
       const isError = /error(s|_?message)?$/i.test(name);
       if (canMiss && ((SKIPPED.test(name) && !isError) || !isOwn)) continue;
       const type = this.checker.getNonNullableType(this.checker.getTypeOfSymbol(property));
+      // Text in it is for the styles, a list of pupils is data.
+      if (canMiss && name === "class" && [type, ...choicesOf(type)].some(({ flags }) => flags & ts.TypeFlags.String))
+        continue;
       const value =
         type.flags & ts.TypeFlags.Never
           ? this.values.untyped(name)
