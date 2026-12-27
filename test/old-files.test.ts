@@ -53,6 +53,7 @@ const KINDS: Record<string, Kind> = {
     reads("styled()", 'import "./c.css";'),
     { "c.css": '@import "./part.css";\n' },
   ],
+  "a sheet as text": ["inline.css", sheet, reads("css", 'import css from "./inline.css?inline";')],
   "a text": ["text.txt", String, reads("text", 'import text from "./text.txt?raw";')],
   "an image": ["dot.png", String, reads('atob(dot.split(",")[1]!)', 'import dot from "./dot.png";')],
   "a worker": [
@@ -85,6 +86,14 @@ describe("the old version gets as it was", { timeout: 600_000 }, () => {
   it.each(Object.keys(KINDS))("%s", (kind) => {
     const { verdict, metrics } = said[`Card${Object.keys(KINDS).indexOf(kind)}.tsx`]!;
     expect([verdict, metrics[0]!.change], output).toEqual(["fail", "slower"]);
+  });
+
+  it("and a sheet as text that has not changed", async () => {
+    const card = 'import css from "./part.css?inline";\nexport default () => <p>{css.length}</p>;\n';
+    const root = commitAll(tempDir({ ...react(), "Card.tsx": card, "part.css": sheet("fast") }));
+    write(root, { "Card.tsx": card.replace("<p>", '<p title="new">') });
+    const { reports, output } = await measure(root, "Card.tsx", "--vs", "HEAD");
+    expect(reports[0]!.metrics[0]!.change, output).toBe("same");
   });
 
   it("sheets that have another name by now", async () => {
