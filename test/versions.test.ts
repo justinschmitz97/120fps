@@ -137,7 +137,9 @@ export default function Form() {
     // Slower, but far from the budget.
     const { metrics: clicks, notes } = of("Form.tsx");
     expect(clicks.at(-1), output).toMatchObject({ name: 'click "Submit"', change: "slower", fails: true });
-    expect(notes, output).toEqual(['click "Submit" is compared with click "Send", which was in its place.']);
+    expect(onEveryMachine(notes), output).toEqual([
+      'click "Submit" is compared with click "Send", which was in its place.',
+    ]);
     // Neither its text nor what it does has anything in common with the old one.
     expect(of("Swap.tsx").verdict, output).toBe("pass");
     expect(of("Swap.tsx").metrics.at(-1)).toMatchObject({ name: 'click "Export"', before: null });
@@ -191,7 +193,9 @@ export default function Form() {
       { name: 'click "Open"', before: null, fails: false },
       { name: 'click "Count"', change: "slower", fails: true },
     ]);
-    expect(notes, output).toEqual(['Not compared, since it did nothing in the old version: click "Open".']);
+    expect(onEveryMachine(notes), output).toEqual([
+      'Not compared, since it did nothing in the old version: click "Open".',
+    ]);
   });
 
   it("asks the old version again before it calls a cause new", async () => {

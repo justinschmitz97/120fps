@@ -169,11 +169,12 @@ function record(root: Fiber): Commit {
   return commit;
 }
 
-/** State set in an effect is due at once, unlike a transition or an answer from the server. */
-function markCause(root: Fiber): void {
+/** State set in an effect is due at once, unlike a transition or an answer from the server. Returns whether that was not known yet. */
+function markCause(root: Fiber): boolean {
   const URGENT_LANES = 63;
   const commit = fps.commits?.at(-1);
-  if (commit && root.pendingLanes & URGENT_LANES) commit.causesNext = true;
+  if (!commit || commit.causesNext) return false;
+  return (commit.causesNext = (root.pendingLanes & URGENT_LANES) > 0);
 }
 
 const hook = {
@@ -193,7 +194,10 @@ const hook = {
     deleted = [];
     markCause(root);
   },
-  onPostCommitFiberRoot: (_id: number, root: Fiber) => markCause(root),
+  onPostCommitFiberRoot(_id: number, root: Fiber) {
+    // Users see this render before the next one. Here a frame may come too late for that, and then both are laid out as one.
+    if (markCause(root)) document.body.getBoundingClientRect();
+  },
 };
 Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook });
 
