@@ -324,6 +324,9 @@
   also in the script of a `.vue` file
 - missing provider: names context | key | library provider, prints setup file
   with `FILL_IN` where value is unknown
+  - also for `static contextType`, and for a project hook with a provider
+    beside it whose value the failing line reads
+  - renders nothing: names the context the file reads, the guarded one first
   - `useLoaderData`: setup with a router whose loader returns real data
 - error thrown by the setup file: says so
 - error in a file that imports `*.macro` | `*/macro`, project's Babel plugins
