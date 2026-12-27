@@ -49,6 +49,7 @@ const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
 const MAX_GAP = 5000;
+const LIMIT_MS = 5000;
 /** With fewer samples a share is chance: of a small step, a starved machine takes three per round in place of twenty. */
 const FEW_SAMPLES = 30;
 
@@ -71,13 +72,17 @@ export async function profile(
   let rounds = 0;
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: SAMPLE_MICROSECONDS });
-  for (; rounds < MAX_ROUNDS * patience() && seen.total < ENOUGH_MICROSECONDS * patience(); rounds++) {
+  const deadline = Date.now() + LIMIT_MS;
+  for (; needsMore(); rounds++) {
     await prepare(stage);
     seen.add(await runProfiler(stage, () => work(stage)));
   }
-  function patience() {
+  function needsMore(): boolean {
     const isOpen = rounds < least || (rounds < USUAL_ROUNDS && seen.hasSlow(limit / 2));
-    return isOpen || seen.isUnclear ? 4 : Number(seen.hasSlow(limit));
+    const patience = isOpen || seen.isFew || seen.isClose ? 4 : Number(seen.hasSlow(limit));
+    // A slow or busy machine takes a sample per round or none, so what counts there is how many it has.
+    const isAllowed = seen.isFew ? !rounds || Date.now() < deadline : rounds < MAX_ROUNDS * patience;
+    return isAllowed && seen.total < ENOUGH_MICROSECONDS * patience;
   }
   await cdp.send("Profiler.disable");
   return seen.result((time) => (time / rounds / 1000) * factor);
@@ -105,13 +110,17 @@ class Seen {
     private readonly limit: number,
   ) {}
 
+  /** Nine of a function at the limit are expected after enough samples, so it cannot have been missed. */
+  get isFew(): boolean {
+    return this.samples < (this.limit && Math.min(FEW_SAMPLES, 9 / this.limit));
+  }
+
   /** Close to the limit it takes more to be on the same side every time: within three standard deviations of what so many samples see. */
-  get isUnclear(): boolean {
+  get isClose(): boolean {
     const limit = this.total * this.limit;
-    const isClose = ({ time }: Entry) => Math.abs(time - limit) < 3 * Math.sqrt(limit * SAMPLE_MICROSECONDS);
-    // Nine of a function at the limit are expected by then, so it cannot have been missed.
-    const enough = this.limit && Math.min(FEW_SAMPLES, 9 / this.limit);
-    return this.samples < enough || [...this.hot.values()].some(isClose);
+    // The fewer there are, the more time each one stands for.
+    const deviation = Math.sqrt((limit * this.total) / this.samples);
+    return [...this.hot.values()].some(({ time }) => Math.abs(time - limit) < 3 * deviation);
   }
 
   hasSlow(limit: number): boolean {
