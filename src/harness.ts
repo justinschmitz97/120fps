@@ -70,7 +70,7 @@ export function harnessPlugin(input: BundleInput, styles: Import[], reachable: R
       const broken =
         /\.json$/.test(id) && !/^\s*(export|import|const|var|let|module)\b/.test(code) && jsonError(id, code);
       if (broken) throw broken;
-      const exports = exposing(posix(id), input.data);
+      const exports = exposing(posix(id), code, input.data);
       const isRouteTable = !showsPages && ROUTE_TABLE.test(code);
       if (!exports && !isRouteTable) return null;
       const shown = isRouteTable ? code.replace(ROUTE_PAGE, "async () => ({ render: () => null })") : code;
@@ -202,7 +202,7 @@ function entrySource(input: BundleInput, styleCount: number): string {
 import { start } from ${source(path.join(RUNTIME, "vue.js"))};
 await start({ vue, ${given}, isNuxt: ${"nuxt" in project.dependencies}, install: [${wraps}] });`
       : `import * as React from "react";
-import { anyValue as any } from ${source(path.join(RUNTIME, "values.js"))};
+import { anyData, anyValue as any } from ${source(path.join(RUNTIME, "values.js"))};
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { start } from ${source(path.join(RUNTIME, "react.js"))};

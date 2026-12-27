@@ -1,8 +1,7 @@
 import type { Any } from "./state.js";
-import { anyValue, PROBED } from "./values.js";
+import { anyData, PROBED, UNSET, type Compared } from "./values.js";
 
-type Compared = Record<string, string[]>;
-/** A place that has data once the app runs: `answer` makes up what goes there under a name. */
+/** Makes up what a place has under a name once the app runs. */
 type Answer = (name: string) => unknown;
 
 /** `note` is what the report says as soon as one of these values is used. */
@@ -10,7 +9,7 @@ export function answering(compared: Compared, note: string): Answer {
   return (name) => {
     const { notes } = window.__fps;
     if (!notes.includes(note)) notes.push(note);
-    return anyValue(name, 0, undefined, 0, compared);
+    return anyData(name, 0, undefined, 0, compared);
   };
 }
 
@@ -31,49 +30,62 @@ export function answerQueries({ prototype }: Any, answer: Answer): void {
   };
 }
 
-/** What only reads something gets JSON; the project's own files are there, and nothing is sent anywhere. */
-function answerTo(method: string, address: string | URL, answer: Answer): unknown {
-  const { pathname } = new URL(address, location.href);
-  return /^get$/i.test(method) && !/\.\w+$/.test(pathname) ? answer(nameIn(pathname.split("/"))) : undefined;
-}
+/** Per second; far more than any page asks for. */
+const MAX_ANSWERS = 500;
 
+/** What reads something gets JSON; the project's own files are there, and nothing is sent anywhere. */
 export function answerRequests(answer: Answer): void {
-  const { fetch, XMLHttpRequest: Request } = window;
+  const { fetch, JSON, Request, Response, XMLHttpRequest } = window;
+  const { parse } = JSON;
+  const answers = new Map<string, unknown>();
+  let [count, since] = [0, 0];
+  /** The browser answers this address by itself, with a text that stands for the made-up value. */
+  const addressOf = (method: string, asked: string | URL): string | undefined => {
+    const { href, pathname } = new URL(asked, location.href);
+    if (!/^get$/i.test(method) || /\.\w+$/.test(pathname)) return;
+    const now = performance.now();
+    if (now - since > 1000) [count, since] = [0, now];
+    // A loop that waits for another answer than the made-up one would never end.
+    if (++count > MAX_ANSWERS) return;
+    const text = JSON.stringify({ madeUp: href });
+    if (!answers.has(text)) answers.set(text, answer(nameIn(pathname.split("/"))));
+    return `data:application/json,${encodeURIComponent(text)}`;
+  };
+  JSON.parse = (text, reviver) => (answers.has(text) ? answers.get(text) : parse(text, reviver));
+  Response.prototype.json = async function () {
+    return JSON.parse(await this.text());
+  };
   window.fetch = async (input, options) => {
-    const { url, method } = new window.Request(input, options);
-    const data = answerTo(method, url, answer);
-    if (data === undefined) return fetch(input, options);
-    const response = new Response("{}");
-    return Object.assign(response, { json: async () => data, clone: () => response });
+    const { url, method } = input instanceof Request ? input : { url: input, method: "GET" };
+    const address = addressOf(options?.method ?? method, url);
+    return address ? fetch(address, { signal: options?.signal }) : fetch(input, options);
   };
-  window.XMLHttpRequest = class extends Request {
-    private data: unknown;
-    override open(method: string, address: string | URL, ...rest: unknown[]): void {
-      this.data = answerTo(method, address, answer);
-      (super.open as Function)(method, address, ...rest);
-    }
-    override send(body?: XMLHttpRequestBodyInit): void {
-      if (this.data === undefined) return super.send(body);
-      const fields = { readyState: 4, status: 200, statusText: "OK", response: this.data, responseText: this.data };
-      for (const [name, value] of Object.entries(fields)) Object.defineProperty(this, name, { value });
-      for (const name of ["readystatechange", "load", "loadend"])
-        queueMicrotask(() => this.dispatchEvent(new ProgressEvent(name)));
-    }
+  const { open } = XMLHttpRequest.prototype;
+  XMLHttpRequest.prototype.open = function (method: string, url: string | URL, ...rest: unknown[]) {
+    (open as Function).call(this, method, addressOf(method, url) ?? url, ...rest);
   };
+  const { get } = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, "response") as PropertyDescriptor;
+  Object.defineProperty(XMLHttpRequest.prototype, "response", {
+    get() {
+      const response = get?.call(this);
+      return this.responseType === "json" ? JSON.parse(JSON.stringify(response)) : response;
+    },
+  });
 }
 
 const isUnset = (value: unknown, key: string) =>
-  value == null ||
-  value === false ||
-  (Array.isArray(value) && !value.length) ||
-  (value === true && /loading|pending|fetching/i.test(key));
+  !UNSET.test(key) &&
+  (value == null ||
+    (Array.isArray(value) && !value.length) ||
+    (value === true && /loading|pending|fetching/i.test(key)));
 
 const isPlain = (value: unknown): value is Any =>
   typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
 
 /** Around the component: what the app has in the context, with made-up values where nothing is set yet. */
-export function fillContext(React: Any, context: Any, name: string, made: Any) {
-  const { notes } = window.__fps;
+export function fillContext(React: Any, context: Any, name: string, made: Any, keys: string[]) {
+  // An old version may not have it yet.
+  if (!context) return (node: unknown) => node;
   function Filled({ children }: { children: unknown }) {
     const value = React.useContext(context);
     const filled = React.useMemo(() => {
@@ -81,57 +93,50 @@ export function fillContext(React: Any, context: Any, name: string, made: Any) {
       const unset = isPlain(value) && isPlain(made) ? Object.keys(made).filter((key) => isUnset(value[key], key)) : [];
       return unset.length ? { ...value, ...Object.fromEntries(unset.map((key) => [key, made[key]])) } : value;
     }, [value]);
-    const note = `Values of ${name} are made up, since nothing sets them here.`;
-    if (filled !== value && !notes.includes(note)) notes.push(note);
+    if (filled !== value) {
+      const note = `Values of ${name} are made up, since nothing sets them here.`;
+      const { notes, madeUp = new Set() } = window.__fps;
+      if (!notes.includes(note)) notes.push(note);
+      for (const key of keys) madeUp.add(key);
+      window.__fps.madeUp = madeUp;
+    }
     return React.createElement(context.Provider, { value: filled }, children);
   }
   return (node: unknown) => React.createElement(Filled, null, node);
 }
 
-/** A Redux state that has a value wherever the component looks. An error stays unset, or it would take the place of the rest. */
-function filledState(state: object, answer: Answer): object {
-  const made = new Map<string | symbol, unknown>();
-  // A copy, since the state is frozen and a proxy must not answer for a frozen field.
-  return new Proxy({ ...state } as Any, {
-    get(own, key) {
-      const value = own[key];
-      if (typeof key === "symbol" || PROBED.test(key) || /error/i.test(key)) return value;
-      if (value === false || (!isPlain(value) && !isUnset(value, key))) return value;
-      if (!made.has(key)) made.set(key, isPlain(value) ? filledState(value, answer) : answer(key));
-      return made.get(key);
-    },
-  });
-}
-
-/** For `useSelector`, around the component. */
+/** For `useSelector`, around the component: a Redux state that has a value wherever the component looks. */
 export function fillStore(React: Any, context: Any, answer: Answer) {
+  // As in a store, a value stays the same object until something changes it.
+  const made = new Map<string, unknown>();
+  const filled = new WeakMap<object, object>();
+  const fill = (state: Any, path: string): object => {
+    // A copy, since the state is frozen and a proxy must not answer for a frozen field.
+    const proxy = new Proxy({ ...state } as Any, {
+      get(own, key) {
+        const value = own[key];
+        if (typeof key === "symbol" || PROBED.test(key)) return value;
+        const place = `${path}.${key}`;
+        if (isPlain(value)) return filled.get(value) ?? fill(value, place);
+        if (!isUnset(value, key)) return value;
+        if (!made.has(place)) made.set(place, answer(key));
+        return made.get(place);
+      },
+    });
+    filled.set(state, proxy);
+    return proxy;
+  };
   function Filled({ children }: { children: unknown }) {
     const value = React.useContext(context);
-    const filled = React.useMemo(() => {
+    const withData = React.useMemo(() => {
       if (!value) return value;
-      const states = new WeakMap<object, object>();
       const getState = () => {
         const state = value.store.getState();
-        if (!states.has(state)) states.set(state, filledState(state, answer));
-        return states.get(state);
+        return filled.get(state) ?? fill(state, "");
       };
       return { ...value, getServerState: getState, store: { ...value.store, getState } };
     }, [value]);
-    return React.createElement(context.Provider, { value: filled }, children);
+    return React.createElement(context.Provider, { value: withData }, children);
   }
   return (node: unknown) => React.createElement(Filled, null, node);
-}
-
-/** Lists that the app loads into its Pinia stores when it starts. */
-export function fillStores(app: Any, getActivePinia: () => Any, compared: Compared): void {
-  const pinia = getActivePinia();
-  if (!pinia._a) app.use(pinia);
-  pinia.use(({ store }: Any) => {
-    const empty = Object.keys(store.$state).filter(
-      (key) => Array.isArray(store.$state[key]) && !store.$state[key].length,
-    );
-    for (const key of empty) store.$state[key] = anyValue(key, 0, true, 0, compared);
-    if (empty.length)
-      window.__fps.notes.push(`Made up, since they are empty here: ${empty.join(", ")} of the store ${store.$id}.`);
-  });
 }

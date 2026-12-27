@@ -2,19 +2,17 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { targetOf } from "./component.js";
-import { posix, RUNTIME, source } from "./files.js";
+import { captured, posix, RUNTIME, source } from "./files.js";
 import { packageDirectory } from "./packages.js";
 import { compilerOptions } from "./program.js";
 import { setupName } from "./project.js";
 import { comparedLiterals, PropCode } from "./prop-code.js";
 import { librariesOf } from "./props.js";
 import { silent } from "./providers.js";
+import { UNSET } from "./runtime/values.js";
 import type { BundleInput, Project, Provider } from "./types.js";
 import { ValueWriter } from "./value-writer.js";
 
-/** What the report says once such data is in use. */
-export const HAS_MADE_UP_DATA =
-  /^(What (requests ask for|the Redux store does not have yet) is|Values of \w+ are) made up|^Made up, since|loader's data\.$/;
 /** How many hooks deep a context may be read. */
 const MAX_DEPTH = 3;
 
@@ -25,40 +23,42 @@ interface Context {
   value: string;
 }
 
-/** For a component that shows nothing without its app: answers to its requests, lists in its stores, values in its contexts. */
-export function madeUpData({ file, project }: BundleInput): Provider[] {
+/** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. */
+export function madeUpData({ file, project }: BundleInput, requests: Set<string>): Provider[] {
+  const text = readFileSync(file, "utf8");
+  const isAsking = [...requests].some((request) => request.startsWith("GET "));
+  // What it does not ask for itself or through a module, it does not ask for.
+  if (!isAsking && !/^\s*import\s/m.test(text)) return [];
   const isVue = project.framework === "vue";
   const program = isVue ? undefined : ts.createProgram([file], compilerOptions(file, project));
   const own = program?.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
-  // `user.role === "ADMIN"` in one of them says what a role looks like.
-  const compared = comparedLiterals(own?.map(({ text }) => text).join("\n") ?? readFileSync(file, "utf8"));
-  const note = `What requests ask for is made up, since no server answers here. For real data, stub fetch in ${setupName(project)}.`;
+  const code = own?.map(({ text }) => text).join("\n") ?? text;
   const library = `@tanstack/${project.framework}-query`;
-  const hasQueries = packageDirectory(library, path.dirname(file));
-  const hasStores = isVue && packageDirectory("pinia", path.dirname(file));
-  const storeNote = "What the Redux store does not have yet is made up. For real data, dispatch it in the setup() of ";
+  const hasQueries = /\buse\w*Quer(y|ies)\b/.test(code) && packageDirectory(library, path.dirname(file));
+  const hasStore = /["']react-redux["']/.test(code) && packageDirectory("react-redux", path.dirname(file));
+  const contexts = program ? contextsOf(program, file) : [];
+  if (!isAsking && !hasQueries && !hasStore && !contexts.length) return [];
+  const setup = setupName(project);
+  const answering = (what: string, remedy: string) =>
+    `__data.answering(__compared, ${JSON.stringify(`${what} is made up${remedy} ${setup}.`)})`;
   const imports = [
     `import * as __data from ${source(path.join(RUNTIME, "made-up-data.js"))};`,
     hasQueries ? `import { QueryClient as __Queries } from "${library}";` : "",
-    hasStores ? `import { getActivePinia as __pinia } from "pinia";` : "",
-    `const __compared = ${compared}; const __answer = __data.answering(__compared, ${JSON.stringify(note)}); __data.answerRequests(__answer);`,
+    // `user.role === "ADMIN"` says what a role looks like.
+    `const __compared = ${comparedLiterals(code)}; const __answer = ${answering("What requests ask for", ", since no server answers here. For real data, stub fetch in")}; __data.answerRequests(__answer);`,
     hasQueries ? "__data.answerQueries(__Queries, __answer);" : "",
   ];
-  const wrap = isVue
-    ? `(app) => { ${hasStores ? "__data.fillStores(app, __pinia, __compared);" : ""} }`
-    : "(node) => node";
-  const contexts = program ? contextsOf(program, file) : [];
   const redux = silent(
     `import { ReactReduxContext as __Redux } from "react-redux";`,
-    `__data.fillStore(React, __Redux, __data.answering(__compared, ${JSON.stringify(`${storeNote}${setupName(project)}.`)}))`,
+    `__data.fillStore(React, __Redux, ${answering("What the Redux store does not have yet", ". For real data, dispatch it in the setup() of")})`,
   );
   return [
-    silent(imports.join("\n"), wrap),
-    ...(!isVue && packageDirectory("react-redux", path.dirname(file)) ? [redux] : []),
+    silent(imports.join("\n"), isVue ? "() => {}" : "(node) => node"),
+    ...(hasStore && !isVue ? [redux] : []),
     ...contexts.map(({ name, from, value }, index) => ({
       ...silent(
         `import { ${path.isAbsolute(from) ? exposed(name) : name} as __context${index} } from ${JSON.stringify(from)};`,
-        `__data.fillContext(React, __context${index}, "${name}", ${value})`,
+        `__data.fillContext(React, __context${index}, "${name}", ((any) => (${value}))(anyData), ${JSON.stringify(captured(value, /"(\w+)":/g))})`,
       ),
       exposes: { file: from, name },
     })),
@@ -67,11 +67,11 @@ export function madeUpData({ file, project }: BundleInput): Provider[] {
 
 /** One field after the other like props, so that the lists are as long and no field is left out. */
 function valueOf(type: ts.Type, name: string, checker: ts.TypeChecker, file: string): string | undefined {
-  const writer = new ValueWriter(checker, path.dirname(file), new PropCode(type));
+  const writer = new ValueWriter(checker, path.dirname(file), new PropCode(type), undefined, true);
   const isUsable = (value: string | undefined) => value !== undefined && !librariesOf(value).length;
   const isObject = type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection) && !type.getCallSignatures().length;
   const hasFields = isObject && !checker.isArrayType(type) && !/^(Date|Map|Set|URL)$/.test(type.symbol?.name);
-  const fields = (hasFields ? type.getProperties() : [])
+  const fields = (hasFields ? type.getProperties().filter((field) => !UNSET.test(field.name)) : [])
     .map((field) => [field.name, checker.getNonNullableType(checker.getTypeOfSymbol(field))] as const)
     .map(([name, field]) => [name, writer.value(field, name)] as const)
     .filter(([, value]) => isUsable(value));
@@ -98,10 +98,15 @@ export function loaderData(file: string, project: Project): string | undefined {
 }
 
 const exposed = (name: string) => `__${name}120fps`;
-/** Most modules export a hook and keep the context itself to themselves. */
-export const exposing = (file: string, data: Provider[] = []): string =>
+/** Most modules export a hook and keep the context itself to themselves; an old version may not have it yet. */
+export const exposing = (file: string, code: string, data: Provider[] = []): string =>
   data
-    .flatMap(({ exposes }) => (exposes?.file === file ? `export { ${exposes.name} as ${exposed(exposes.name)} };` : []))
+    .flatMap(({ exposes: { name } = { name: "" }, exposes }) => {
+      if (exposes?.file !== file) return [];
+      return new RegExp(`\\b${name}\\b`).test(code)
+        ? `export { ${name} as ${exposed(name)} };`
+        : `export const ${exposed(name)} = undefined;`;
+    })
     .join("\n");
 
 /** The contexts that the file reads itself or through its hooks. */

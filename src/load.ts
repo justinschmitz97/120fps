@@ -10,7 +10,6 @@ import { madeUpData } from "./made-up-data.js";
 import { isProvider, ownProvider } from "./missing-provider.js";
 import { librariesOf, synthesizeProps, type Synthesized } from "./props.js";
 import { addKnownProvider } from "./providers.js";
-import type { Any } from "./runtime/state.js";
 import { isClearlySlower } from "./samples.js";
 import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
 import { NothingToMeasure, UserError, type BundleInput, type Location, type Overlay, type Report } from "./types.js";
@@ -19,15 +18,8 @@ export interface Mounted {
   stage: Stage;
   nodes: number;
   input: BundleInput;
+  lacks?: string;
 }
-
-/** Vue apps load the lists of their stores when they start. */
-const hasEmptyStores = (stage: Stage) =>
-  stage.run(() => {
-    const { __vue_app__: app } = document.querySelector("#root") as unknown as { __vue_app__?: Any };
-    const stores: object[] = Object.values(app?.config.globalProperties.$pinia?.state.value ?? {});
-    return stores.some((store) => Object.values(store).some((value) => Array.isArray(value) && !value.length));
-  });
 
 /** How many times the elements of the first scene another one needs, so that the first looks like a small variant. */
 const MUCH_LARGER = 2;
@@ -58,9 +50,8 @@ export class Loader {
       if (input.development) return this.load({ ...input, development: false });
       const chosen = this.choose(healthy, input);
       if (chosen) {
-        const isWaiting = chosen.waitsFor.length || (chosen.lacks && !isMeant(input));
-        const better =
-          (isWaiting || (await hasEmptyStores(stage))) && (await this.loadWithData(input, stage, chosen.nodes));
+        const isWaiting = chosen.waitsFor.length || /^(nothing|a loading state)$/.test(chosen.lacks ?? "");
+        const better = isWaiting && !isMeant(input) && (await this.loadWithData(input, stage));
         if (better) {
           await stage.close();
           return better;
@@ -70,7 +61,7 @@ export class Loader {
           ...{ input, made, report },
           ...{ themes: this.themes, isEmptyInApp: !!this.emptyInApp },
         });
-        return { stage, nodes: chosen.nodes, input };
+        return { stage, nodes: chosen.nodes, input, lacks: chosen.lacks };
       }
     }
     await stage.close();
@@ -89,20 +80,22 @@ export class Loader {
     throw explainFailure(attempt, this.emptyInApp);
   }
 
-  /** Once with made-up data in place of what a server, a store or a context would give it, if that shows more. */
-  private async loadWithData(input: BundleInput, { gaps }: Stage, nodes = 0): Promise<Mounted | undefined> {
-    // Whoever writes a setup file or a scene of their own decides what is there.
-    if (input.data || input.setup || input.sidecar) return;
+  /** Once with made-up data in place of what a server, a store or a context would give it, if that shows the component. */
+  private async loadWithData(input: BundleInput, { gaps, network, device }: Stage): Promise<Mounted | undefined> {
+    // Whoever writes a setup file, a story or a scene of their own decides what is there.
+    if (input.data || input.setup || input.sidecar || input.stories) return;
     const { report } = this;
     const { notes } = report;
     // What it asked for without an answer is what it now gets.
     report.notes = notes.filter((note) => !gaps.includes(note));
     try {
-      const mounted = await this.load({ ...input, data: madeUpData(input) });
-      if (mounted.nodes > nodes) return mounted;
-      await mounted.stage.close();
-    } catch (error) {
-      if (!(error instanceof UserError)) throw error;
+      const data = madeUpData(input, network.requests);
+      const mounted = data.length ? await this.load({ ...input, data }) : undefined;
+      if (mounted && !mounted.lacks && (await mounted.stage.run(() => window.__fps.madeUp?.size))) return mounted;
+      await mounted?.stage.close();
+    } catch {
+      // However it fails, the first try has said what the component does by itself.
+      device.failure = undefined;
     }
     report.notes = notes;
   }

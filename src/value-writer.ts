@@ -3,6 +3,7 @@ import { posix } from "./files.js";
 import { namedNumber, namedString } from "./named-values.js";
 import { packageDirectory, packageEntry } from "./packages.js";
 import { BLANK, ICON, type PropCode } from "./prop-code.js";
+import { UNSET } from "./runtime/values.js";
 
 export const TEXT_ELEMENT = `h("span", null, "Text")`;
 export const OPEN =
@@ -50,6 +51,8 @@ export class ValueWriter {
     private readonly code: PropCode,
     /** For a prop whose type nobody has written down. */
     private readonly loaderData?: () => string | undefined,
+    /** For what a server or a context holds. */
+    private readonly isData = false,
   ) {}
 
   private get index(): string {
@@ -71,7 +74,7 @@ export class ValueWriter {
     if (flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return this.untyped(name, depth);
     if (type.isStringLiteral() || type.isNumberLiteral()) return JSON.stringify(type.value);
     if (flags & ts.TypeFlags.BooleanLiteral) return checker.typeToString(type);
-    if (flags & ts.TypeFlags.Boolean) return String(OPEN.test(name));
+    if (flags & ts.TypeFlags.Boolean) return String(!this.isData && OPEN.test(name));
     if (flags & ts.TypeFlags.TemplateLiteral) {
       const filled = checker.typeToString(type).replace(/\$\{[^}]+\}/g, "16");
       return JSON.stringify(filled.replaceAll("`", ""));
@@ -181,7 +184,7 @@ export class ValueWriter {
     if (within.length >= MAX_DEPTH) return this.untyped("item", within.length);
     const properties = checker.getPropertiesOfType(type);
     const fields = properties.slice(0, 40).flatMap((property) => {
-      if (property.name.startsWith("__@")) return [];
+      if (property.name.startsWith("__@") || (this.isData && UNSET.test(property.name))) return [];
       const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
       // Without its `labels`, Chart.js draws nothing of a chart's data.
       const isExtra = isFromPackage(property) && property.name !== "labels";

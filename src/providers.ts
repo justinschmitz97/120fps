@@ -166,21 +166,23 @@ export const shellId = (file: string) =>
   posix(file.endsWith(".vue") ? path.join(path.dirname(file), "120fps-shell.vue") : `${file}?120fps-shell`);
 
 /** With the app's own ones, the entry's outermost, and those Vue does without when missing, so that no error asks for them. */
-export function allProviders({ file, project, setup, shell, providers, data = [] }: BundleInput): Provider[] {
+export function allProviders({ file, project, setup, shell, providers, overlay, data = [] }: BundleInput): Provider[] {
+  // An old version may not have the module of a context yet.
+  const known = data.filter(({ exposes }) => !exposes || overlay?.get(path.normalize(exposes.file)) !== null);
   const shells = [...(shell?.keys() ?? [])].map((file, index) =>
     file.endsWith(".vue")
       ? silent(`import shell${index} from ${JSON.stringify(shellId(file))};`, `(app, around) => around(shell${index})`)
       : silent(`import { __wrap as shell${index} } from ${JSON.stringify(shellId(file))};`, `shell${index}`),
   );
-  if (project.framework !== "vue") return [...providers, ...shells, ...data];
+  if (project.framework !== "vue") return [...providers, ...shells, ...known];
   // Last, so that the setup file wins over the app.
   if (setup) shells.push(silent("", "(app) => setup.install?.(app)"));
   const { dependencies, root } = project;
-  if ("nuxt" in dependencies) return [...shells, ...providers, ...data, NUXT];
+  if ("nuxt" in dependencies) return [...shells, ...providers, ...known, NUXT];
   return [
     ...shells,
     ...providers,
-    ...data,
+    ...known,
     ...(nearest(root, ["node_modules/vue-router"], project) ? [vueRouter(project, file)] : []),
     ...("@quasar/app-vite" in dependencies ? [QUASAR] : []),
   ];
@@ -201,7 +203,7 @@ export function addKnownProvider(message: string, { project, file, providers }: 
       TEXTS: () => JSON.stringify(texts ?? {}),
       PATH: () => JSON.stringify(route),
       ROUTES: () => JSON.stringify(["./_layout.tsx", ...expoRoutes(project.root)]),
-      LOADED: () => loaderData(file, project) ?? 'any("loader")',
+      LOADED: () => `((any) => (${loaderData(file, project) ?? 'any("loader")'}))(anyData)`,
     };
     // In one go, since a text of the app may hold such a word, too.
     const wrap = known.wrap.replace(/TEXTS|PATH|ROUTES|LOADED/g, (word) => values[word]?.() ?? word);

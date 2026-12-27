@@ -66,6 +66,17 @@ if (browser.pages > 1 && !globalThis.isOver) { globalThis.isOver = true; await b
     ]);
   });
 
+  it("opens no second page for a component that shows nothing and asks for nothing", async () => {
+    const root = tempDir({
+      ...react(),
+      "Card.tsx": "export default ({ isOff = true }: { isOff?: boolean }) => (isOff ? null : <p>Card</p>);\n",
+    });
+    const opens = `process.getBuiltinModule("fs").writeSync(2, "page opened;");`;
+    const { stderr } = await run(root, ["Card.tsx"], driving(opens));
+    // The first one takes the speed of the machine.
+    expect(stderr.match(/page opened;/g)).toHaveLength(2);
+  });
+
   /** The work that stands for the speed of a machine; a mid-range phone takes 13 ms for it. */
   const LIST = `import { useLayoutEffect } from "react";
 export default function List() {

@@ -263,18 +263,25 @@
 
 ## made-up data
 
-- when: nothing shows, only a loading state, login or empty message does, or a
-  Pinia store holds an empty list
-  - not with setup file or sidecar; kept only if more elements show
+- when: nothing or only a loading state shows, and component made a GET, uses
+  TanStack Query or `react-redux`, or reads a React context
+  - not with setup file, sidecar or story, nor for `Skeleton.tsx` and the like
+  - kept only if data was read and nothing is missing then; else first try
+    stays, with its notes and its reason
 - each with a note
   - TanStack Query: every query has data from the start
-  - GET by `fetch` | `XMLHttpRequest`, path without file extension: JSON
-    - others stay unanswered
+  - GET by `fetch` | `XMLHttpRequest`, path without file extension: JSON, same
+    object per address
+    - others stay unanswered, also beyond 500 per second
   - React contexts the component reads, ≤ 3 hooks deep: fields of the type that
     nothing sets; also contexts their module keeps to itself
-  - Redux: what `useSelector` reads and state does not hold; not `*error*`
-  - Pinia: empty lists
-- step that throws with it: note, number not usable, no finding
+  - Redux: what `useSelector` reads and state does not hold; same object until
+    state sets it
+- never set: `next*`, `*cursor`, `hasNext*`, `hasMore*`, `*error(s)`,
+  `*failure`, `*failed`; flags: false
+- step that throws on a line with a made-up name: note, number not usable, no
+  finding
+- `--vs`: old version gets the same; contexts it does not have are left out
 - data of a route's `loader` | `clientLoader`: by its return type, in
   `useLoaderData` and prop `loaderData`
 
