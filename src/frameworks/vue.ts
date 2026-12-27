@@ -78,6 +78,7 @@ export const vue: Framework = {
     return captured(css, /["']([^"'\s,]+)["']/g).map((specifier) => ({ specifier, importer }));
   },
   // What holds others comes first: a computed may be called `created`.
+  reads: /[\\/]@vue[\\/]reactivity[\\/]/,
   kinds: [
     [/^computed\w*$/, "computed"],
     [/^watch/, "watcher"],

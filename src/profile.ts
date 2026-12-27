@@ -6,6 +6,7 @@ import { posix } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
 import { CLEAR_SHARE } from "./limits.js";
 import { functionNode, once, rolesOf } from "./syntax.js";
+import type { Framework } from "./frameworks/index.js";
 import type { Location } from "./types.js";
 
 export interface HotFunction {
@@ -155,8 +156,10 @@ class Seen {
     // By line, since the top level of all packages is a single function of the bundle.
     for (const { at, time } of spent) if (at) add(packages, importOf(at.external ?? posix(at.file)), time);
 
-    const stack: Frame[] = [];
-    for (let one: Node | undefined = node; one; one = parents.get(one.id)) stack.push(this.frameOf(one));
+    const whole: Frame[] = [];
+    for (let one: Node | undefined = node; one; one = parents.get(one.id)) whole.push(this.frameOf(one));
+    const stack = fromReader(whole, bundle.framework);
+    const isFramework = frameworkIn(bundle.framework);
     const ours = stack.filter((frame) => frame.at && !isFramework(frame));
     for (const place of new Set(ours.map(({ place }) => place))) add(this.inclusive, place, time);
     const innermost = stack.find((frame) => frame.at) ?? stack[0];
@@ -227,15 +230,29 @@ function add<Key>(times: Map<Key, number>, key: Key, time: number): void {
 const ranked = <Key>(times: Map<Key, number>, whole: number) =>
   [...times].map(([key, time]): [Key, number] => [key, time / whole]).sort(([, a], [, b]) => b - a);
 
-const isFramework = ({ at }: Frame) => at?.external !== REACTIVITY && isCore(at?.external ?? "");
+const frameworkIn =
+  ({ reads }: Framework) =>
+  ({ at }: Frame) =>
+    isCore(at?.external ?? "") && !reads?.test(at?.file ?? "");
+
+/** Vue goes through all fields of a value that a deep watcher watches. */
+const isTraversal = ({ name, at }: Frame) => name === "traverse" && at?.external === REACTIVITY;
+
+/** Without what reading a reactive value calls, since that time counts to the function that reads. */
+function fromReader(stack: Frame[], { reads }: Framework): Frame[] {
+  const own = stack.findIndex(({ at }) => at && !at.external);
+  const before = stack.slice(0, Math.max(0, own)).findLastIndex(({ at }) => at);
+  const isRead = !!reads?.test(stack[before]?.at?.file ?? "") && !stack.some(isTraversal);
+  return isRead ? stack.slice(before) : stack;
+}
 
 /** The innermost function of the project before the framework, for a stack that starts with the innermost call. */
 function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefined {
+  const isFramework = frameworkIn(bundle.framework);
   const own = stack.findIndex((frame) => isFramework(frame) || (frame.at && !frame.at.external));
   const innermost = stack[own];
   if (!innermost || isFramework(innermost)) {
-    const isDeep = stack.some(({ name, at }) => name === "traverse" && at?.external === REACTIVITY);
-    const at = isDeep && once(bundle, "deep watcher", () => deepWatcher(bundle));
+    const at = stack.some(isTraversal) && once(bundle, "deep watcher", () => deepWatcher(bundle));
     return at ? { name: `The deep watcher in ${path.parse(at.file).base}`, at, hook: "deep watcher" } : undefined;
   }
   const end = stack.findIndex((frame, index) => index > own && isFramework(frame));
@@ -249,7 +266,7 @@ function findCulprit(stack: Frame[], bundle: Stage["bundle"]): Culprit | undefin
   if (!culprit) return;
   const { name, at } = culprit;
   const library = stack.slice(0, own).findLast(({ at }) => at?.external)?.at?.external;
-  const hook = callers.find(({ kind }) => HOOKS.includes(kind ?? ""));
+  const hook = callers.find(({ kind = CALLBACK }) => ![CALLBACK, HANDLER].includes(kind));
   return {
     name,
     at,
@@ -310,9 +327,9 @@ const textBefore = (node: ts.Node) =>
   node.getSourceFile().text.slice(ts.findAncestor(node, ts.isStatement)?.getStart(), node.getStart()).trimEnd();
 
 const CALLBACK = "callback";
-const HOOKS = ["effect", "useMemo", "computed", "setup", "watcher"];
+const HANDLER = "event handler";
 const KINDS: [RegExp, string][] = [
   [/^use\w*Effect$/, "effect"],
   [/^useMemo$/, "useMemo"],
-  [/^on[A-Z]/, "event handler"],
+  [/^on[A-Z]/, HANDLER],
 ];

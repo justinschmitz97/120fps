@@ -20,13 +20,13 @@ export interface AppFile {
 export const SYNTAX_ONLY: ts.CompilerOptions = { allowJs: true, noResolve: true, noLib: true, types: [] };
 
 /** Reads the providers around the app's root: for its entry file and what that imports, a module that wraps any component. */
-export function findAppShell(project: Project): { shell?: Map<string, string>; themes: Themes } {
+export function findAppShell(project: Project, measured: string): { shell?: Map<string, string>; themes: Themes } {
   const entry = findEntry(project);
   // The index of a library renders nothing itself; its components' providers are not an app's.
   const isLibrary = entry && !project.framework.h && !/<[A-Za-z]/.test(readFileSync(entry, "utf8"));
   const start = isLibrary ? findPreview(project) : entry;
   const inside = entry && !isLibrary ? localImports(entry, project) : [];
-  const files = [...new Set([start ?? "", ...inside])];
+  const files = [...new Set([start ?? "", ...inside, ...(project.framework.layoutsOf?.(measured, project) ?? [])])];
   const program = ts.createProgram(files, SYNTAX_ONLY);
   const checker = program.getTypeChecker();
   const sources = new Map<string, string>();

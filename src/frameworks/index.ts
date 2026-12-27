@@ -49,8 +49,14 @@ export interface Framework extends Facts {
   parentOf?(message: string, input: BundleInput, at?: Location): Provider | undefined;
   /** What this file of the app puts around its pages: a script that exports `__wrap` as a provider, or for a file with markup another one with a slot. */
   shell?(file: AppFile, project: Project): string | undefined;
+  /** Besides the app's entry and what that imports, the files around this one in the app, outermost first. */
+  layoutsOf?(file: string, project: Project): string[];
   /** Global styles that no import names. */
   styles?(project: Project): Import[];
+  /** Where the loop is that draws the rows `<tag>`, for a page that only has elements and no components. */
+  findRow?(bundle: Bundle, tag: string): { at: Location } | undefined;
+  /** Its files that answer when code reads a reactive value: their time counts for the function that reads. */
+  reads?: RegExp;
   /** What a function is, by the name of the call or option that holds it: effect, computed, setup, watcher, callback. */
   kinds?: [holder: RegExp, kind: string][];
   /** For a function in a profile that only the compiler's output has. */
@@ -65,6 +71,8 @@ export interface Framework extends Facts {
     install?: string;
     /** What it exports to make a tag known, where that takes more than an import. */
     register?(tag: string): string;
+    /** What the update is, where a parent never renders again with the same props. */
+    update?: string;
     /** What keeps a computed value, after "in a". */
     memo: string;
     /** Where to end what a component starts, before "call …" or "remove …". */
