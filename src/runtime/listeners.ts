@@ -38,7 +38,7 @@ export function handlersOf(target: object): [name: string, handler: unknown][] {
       typeof value === "function" ? [[name.replace(/^on/, "").toLowerCase(), value]] : [],
     ),
     ...(fps.adapter.handlers?.(target) ?? []),
-    // Where React listens to everything on behalf of its elements, that says nothing.
-    ...(native.length < 30 ? native : []),
+    // Where a framework listens on behalf of its elements, that says nothing.
+    ...(native.length < 30 && (target as Element).id !== "root" ? native : []),
   ];
 }

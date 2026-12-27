@@ -64,23 +64,24 @@ const snippet = (where: string, name: string, from: string, code: string) =>
 
 type Context = NonNullable<ReturnType<typeof contextAt>>;
 
-function provideContext({ key, field, file }: Context, where: string, { framework, root }: Project): string {
+function provideContext({ key, field, file }: Context, where: string, project: Project): string {
+  const { framework, root } = project;
   const value = field ? `{ ${field}: FILL_IN }` : "FILL_IN";
   const place = file && pathIn(root, file);
   const isExported = !file || new RegExp(`export\\b[^;=]*\\b${key}\\b`).test(readFileSync(file, "utf8"));
   const needs = `Nothing here provides ${key}${place ? ` of ${place}` : ""}.${isExported ? "" : " Export it there."}`;
-  const code = framework.words.provide(key, value);
+  const code = framework.words.provide(key, value, project);
   return `${needs} ${snippet(where, key, place ? `./${place.replace(/\.[jt]sx?$/, "")}` : "", code)}`;
 }
 
 function adviseProvider(message: string, where: string, project: Project, at?: Location): string {
-  const { install } = project.framework.words;
+  const { install, around } = project.framework.words;
   if (install) return `It needs a plugin or a value from your app. ${where} that adds it: export ${install}`;
   const hook = at && hookAt(at);
   const library = hook ? parentInReach("Provider", hook, at.file, project) : undefined;
   const name = library?.name ?? missingParent(message).name;
   if (!name)
     return `It needs a provider that your app has around it. ${where} whose default export puts it around its children.`;
-  const code = `default ({ children }) => <${name} {...FILL_IN}>{children}</${name}>`;
+  const code = around?.(name) ?? `default ({ children }) => <${name} {...FILL_IN}>{children}</${name}>`;
   return `It needs ${name}. ${snippet(where, name, library?.from ?? "FILL_IN", code)}`;
 }

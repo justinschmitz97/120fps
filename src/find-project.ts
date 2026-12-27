@@ -4,7 +4,7 @@ import ts = require("typescript");
 import { ancestors, captured, firstExisting, nearest } from "./files.js";
 import { FRAMEWORKS, type Framework } from "./frameworks/index.js";
 import { packageDirectory, packageNameOf, readPackage } from "./packages.js";
-import { NEXT_CONFIGS } from "./project.js";
+import { NEXT_CONFIGS, parseTsconfig } from "./project.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 /** What 120fps knows by name only. */
@@ -55,14 +55,22 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
   const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const [present, another] = names.filter((name) => name in dependencies);
   const named =
     importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name)) ??
-    names.find((name) => name in dependencies) ??
+    (another && names.find((name) => name === jsxSource(file))) ??
+    present ??
     "react";
   // Through an alias, React's imports lead to Preact.
   const isPreact = named === "react" && "preact" in dependencies && !("react" in dependencies);
   const own = isPreact ? "preact" : named;
   return FRAMEWORKS.find(({ packages }) => packages.includes(own)) ?? OTHERS[own] ?? own;
+}
+
+/** Whose JSX the nearest tsconfig says that the file has; Storybook brings React into projects that have none of it. */
+function jsxSource(file: string): string {
+  const config = ts.findConfigFile(path.dirname(file), ts.sys.fileExists);
+  return packageNameOf((config && parseTsconfig(config).options.jsxImportSource) || "");
 }
 
 /** Svelte's components are all in `.svelte`, and any file of a Nuxt app may import from it. */

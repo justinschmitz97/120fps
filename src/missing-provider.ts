@@ -74,8 +74,10 @@ export function contextAt(message: string, { file, line }: Location, project: Pr
     return /\bthrow\b/.test(failing) && new RegExp(`\\b${variable}\\b`).test(`${lines[line - 2]} ${failing}`);
   };
   const reads = lines.map((text) => text.match(CONTEXT_READ));
+  // Solid 2 throws at the read itself.
+  const isAtRead = /^"?Context has no provider/.test(message) || /\b(useContext|use|inject)\(/.test(subject);
   const [, , key] =
-    (/\b(useContext|use|inject)\(/.test(subject)
+    (isAtRead
       ? reads.slice(line - 1).find(Boolean)
       : reads.slice(0, line).findLast((read) => read?.[1] && isMissing(read[1]))) ?? [];
   if (!key || /^["']/.test(key)) return key ? { key, field } : undefined;

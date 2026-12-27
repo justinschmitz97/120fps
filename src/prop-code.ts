@@ -5,7 +5,7 @@ import { captured } from "./files.js";
 export const BLANK = /^(|none|empty|loading|pending|idle|error|hidden|disabled|closed)$/i;
 /** Props that change what a component is, or that only repeat another prop. */
 export const SKIPPED =
-  /^(ref|key|as|asChild|render|component|className|classNames|style|sx|css|slots?|slotProps|default[A-Z].*|data-.*|aria-.*|dangerouslySetInnerHTML|errors?|errorMessage|(?!on[A-Z]|show|with)\w+(Error|_error)(Message)?)$/;
+  /^(ref|key|as|asChild|render|component|class|classList|className|classNames|style|sx|css|slots?|slotProps|default[A-Z].*|data-.*|aria-.*|dangerouslySetInnerHTML|errors?|errorMessage|(?!on[A-Z]|show|with)\w+(Error|_error)(Message)?)$/;
 export const ICON = `(p) => h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", className: p.className }, h("circle", { cx: 8, cy: 8, r: 6 }))`;
 
 export class PropCode {

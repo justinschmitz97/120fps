@@ -12,7 +12,7 @@ export const TEXT_ELEMENT = `h("span", null, "Text")`;
 export const OPEN =
   /^((is|default)?(open(ed)?|visible|shown?|expanded)|(open|show)(Modal|Popover)|is\w+(Open|Visible))$/i;
 
-const COMPONENT_TYPE = /^((Function|Functional|Define)?Component|Component(Type|Class)|FC|ElementType)$/;
+const COMPONENT_TYPE = /^((Function|Functional|Define|Parent|Void|Flow|Valid)?Component|Component(Type|Class)|FC|ElementType)$/;
 const MAX_DEPTH = 5;
 const TEXT_LIKE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.Index;
 const NOTHING =
@@ -254,7 +254,10 @@ function exportedValue({ symbol }: ts.Type): string | undefined {
 }
 
 function canBeText(type: ts.Type, members: ts.Type[]): boolean {
-  const isElement = members.some(({ symbol }) => symbol?.name === "ReactElement");
+  const holds = (name: string) => members.some(({ symbol }) => symbol?.name === name);
+  const isElement = holds("ReactElement");
+  // Of Solid, whose own union has numbers in it as well.
+  if (holds("ArrayElement")) return true;
   if (isElement && members.some((member) => member.flags & ts.TypeFlags.String)) return true;
   return /^(ReactNode|ReactChild|VNodeChild|Slot)$/.test(nameOf(type));
 }

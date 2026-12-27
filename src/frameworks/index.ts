@@ -60,11 +60,15 @@ export interface Framework extends Facts {
   /** Parts of messages. */
   words: {
     /** What a setup file exports to give a value to a context or an injection key. */
-    provide(key: string, value: string): string;
+    provide(key: string, value: string, project: Project): string;
+    /** What it exports to put a provider around the children, where they are more than a parameter. */
+    around?(provider: string): string;
     /** What it exports to add something to the app, where a component around the children cannot do that. */
     install?: string;
     /** What it exports to make a tag known, where that takes more than an import. */
     register?(tag: string): string;
+    /** What the update is, where a parent never renders again with the same props. */
+    update?: string;
     /** What keeps a computed value, after "in a". */
     memo: string;
     /** Where to end what a component starts, before "call …" or "remove …". */
