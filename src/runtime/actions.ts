@@ -1,6 +1,17 @@
 import { finishAnimations, settle } from "./clock.js";
 import { handlersOf, listen, unlisten } from "./listeners.js";
 import { labelOf } from "./look.js";
+import {
+  closestTo,
+  elementsIn,
+  focused,
+  isWithin,
+  observeAll,
+  outsideOf,
+  parentOf,
+  partsOf,
+  topmostAt,
+} from "./shadow.js";
 import { fps } from "./state.js";
 
 /** Checks of the form's own code only show in its errors, so what a field is called decides first. */
@@ -12,7 +23,7 @@ const TEXTS = [
 ];
 
 const elementAt = (path: number[]) =>
-  path.reduce<Element | undefined>((parent, index) => parent?.children[index], document.body);
+  path.reduce<Element | undefined>((parent, index) => parent && partsOf(parent)[index], document.body);
 
 function announce(field: Element): void {
   for (const event of ["input", "change"]) field.dispatchEvent(new Event(event, { bubbles: true }));
@@ -61,7 +72,7 @@ export async function aim({ path, kind, key = "", label, isInside }: Target) {
   const found = elementAt(path);
   if (!found || labelOf(found).replace(/\S*\d\S*/g, "") !== label) return;
   // An earlier control can leave the whole form waiting for an answer.
-  if (found.closest(":disabled,[aria-disabled=true]")) return;
+  if (closestTo(found, ":disabled,[aria-disabled=true]")) return;
   await fillInAround(found as HTMLInputElement, kind, key);
   const element = elementAt(path) ?? found;
   const { form, formNoValidate } = found as HTMLInputElement;
@@ -86,21 +97,21 @@ async function fillInAround(control: HTMLInputElement, kind: string, key: string
 function focus(element: Element, kind: string) {
   (element as HTMLElement).focus();
   // Of a list or dialog that cannot have the focus itself, something inside has it.
-  const inner = element.querySelector<HTMLElement>("input,select,textarea,button,a,[tabindex]");
-  if (kind === "press" && document.activeElement !== element) inner?.focus();
+  const [inner] = elementsIn(element, "input,select,textarea,button,a,[tabindex]") as HTMLElement[];
+  if (kind === "press" && focused() !== element) inner?.focus();
   return spotOn(element);
 }
 
-const topmost = ({ x, y }: ReturnType<typeof spotOn>) => document.elementFromPoint(x, y);
+const topmost = ({ x, y }: ReturnType<typeof spotOn>) => topmostAt(x, y);
 /** One listener may serve all that a wide row holds, and do nothing for a click beside it. */
 const isWide = (element: Element) =>
   !!element.childElementCount && !element.matches("a,button,label,[role]") && topmost(spotOn(element)) === element;
 
 function freeSpot(element: Element, isInside = false) {
   const spots = [0.5, 0.1, 0.9].flatMap((x) => [0.5, 0.1, 0.9].map((y) => spotOn(element, x, y)));
-  if (isInside) spots.unshift(...[...element.children].map((child) => spotOn(child)));
-  const free = spots.filter((spot) => element.contains(topmost(spot)));
-  const inside = (spot: (typeof spots)[0]) => topmost(spot)?.closest("a,button,input,select,textarea") ?? element;
+  if (isInside) spots.unshift(...partsOf(element).map((child) => spotOn(child)));
+  const free = spots.filter((spot) => isWithin(topmost(spot), element));
+  const inside = (spot: (typeof spots)[0]) => closestTo(topmost(spot), "a,button,input,select,textarea") ?? element;
   const covering = topmost(spotOn(element))?.localName ?? "something";
   return free.find((spot) => inside(spot) === element) ?? free[0] ?? `${covering} covers it`;
 }
@@ -117,7 +128,8 @@ export function choose(path: number[]): void {
 /** Onto the first of its list, the first one onto the last: where it lands, the order is another. */
 export function dropPoint(path: number[]) {
   const element = elementAt(path);
-  const { firstElementChild: first, lastElementChild: last } = element?.parentElement ?? document.body;
+  const items = partsOf((element && parentOf(element)) ?? document.body);
+  const [first, last] = [items[0], items.at(-1)];
   const other = (element === first ? last : first) ?? document.body;
   const { x, y, width, height } = other.getBoundingClientRect();
   return { x: x + width / 2, y: y + height / 2 + (other === element ? 80 : 0) };
@@ -155,15 +167,15 @@ export async function watch({ kind, path, key = "" }: Omit<Target, "label">): Pr
     for (const { type, target, addedNodes, removedNodes } of records)
       if (type !== "childList" || removedNodes.length || ![...addedNodes].every(isRipple)) drawn.add(target);
   });
-  observer.observe(document, { subtree: true, childList: true, characterData: true });
+  observeAll(observer, document, { childList: true, characterData: true });
   // A click moves the focus by itself, a key only when somebody reads it. The browser scrolls the page for both.
   const stateOf = (element: Element) => {
-    const { attributes, value, checked, scrollTop, scrollLeft, shadowRoot } = element as HTMLInputElement;
+    const { attributes, value, checked, scrollTop, scrollLeft } = element as HTMLInputElement;
     const moved = element !== document.documentElement && [scrollTop, scrollLeft];
-    const hasFocus = isKey && element === document.activeElement;
-    return `${Array.from(attributes, (one) => one.value)} ${[value, checked, moved, hasFocus, shadowRoot?.innerHTML]}`;
+    const hasFocus = isKey && element === focused();
+    return `${Array.from(attributes, (one) => one.value)} ${[value, checked, moved, hasFocus]}`;
   };
-  const look = () => new Map(Array.from(document.querySelectorAll("*"), (one) => [one, stateOf(one)]));
+  const look = () => new Map(elementsIn(document).map((one) => [one, stateOf(one)]));
   const first = look();
   await settle();
   const [before, restless] = [look(), new Set(drawn)];
@@ -184,7 +196,7 @@ export async function watch({ kind, path, key = "" }: Omit<Target, "label">): Pr
 
 function handlersAround(control: Element | undefined, kind: string): string[] {
   const handlers = [];
-  for (let at: Element | null | undefined = control; at; at = at.parentElement) handlers.push(...handlersOf(at));
+  for (let at: Element | null | undefined = control; at; at = outsideOf(at)) handlers.push(...handlersOf(at));
   // The button of a library calls what the project gave it.
   let fiber = Object.entries(control ?? {}).find(([name]) => name.startsWith("__reactFiber$"))?.[1];
   for (; fiber; fiber = fiber.return) handlers.push(...handlersOf({ __reactProps$: fiber.memoizedProps }));

@@ -1,29 +1,32 @@
+import { elementsIn, textOf } from "./shadow.js";
 import { fps } from "./state.js";
 
 /** Elements on the page; text without any element counts as one. */
 export function domNodes(): number {
-  const elements = document.querySelectorAll("body *:not(script,style,link,template)").length - 1;
-  return elements || Number(!!document.body.innerText.trim());
+  const elements = elementsIn(document.body, ":not(script,style,link,template)").length - 1;
+  return elements || Number(!!textOf(document.body).trim());
 }
 
 const WAITS = `[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [role="progressbar"]:not([aria-valuenow])`;
 // Vuetify keeps one in every field that has no height until something loads.
 const has = (css: string, minWidth = 0) =>
-  [...document.querySelectorAll(css)].some((it) => {
+  elementsIn(document, css).some((it) => {
     const { width, height } = it.getBoundingClientRect();
     return it.checkVisibility({ checkOpacity: true }) && height > 0 && width > minWidth;
   });
 
 /** What says next to the rest of the component that something is yet to come. */
 export function stillShows(): string | undefined {
-  const lines = document.body.innerText.split("\n").map((line) => line.trim());
+  const lines = textOf(document.body)
+    .split("\n")
+    .map((line) => line.trim());
   const line = lines.find((line) => /^(loading|please wait)\b([\w ]{0,30}(…|\.{3})|)$/i.test(line));
   return line ? `"${line}"` : has(WAITS) ? "a spinner or skeleton" : undefined;
 }
 
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
 export function lacks(): string | undefined {
-  const text = document.body.innerText.trim();
+  const text = textOf(document.body).trim();
   // A single small one is the light next to something that is live.
   const isPulsing =
     has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
@@ -31,7 +34,7 @@ export function lacks(): string | undefined {
   if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
     return "a loading state";
   // A frame around the root is the app's.
-  if (!text && ![...document.querySelectorAll("body :not(#root)")].some(isPainted)) return "nothing";
+  if (!text && !elementsIn(document.body, ":not(#root)").some(isPainted)) return "nothing";
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
@@ -53,7 +56,7 @@ function isPainted(element: Element): boolean {
 
 /** Elements no browser knows: what Vue makes of a component that is not registered. */
 export function unknownTags(): string[] {
-  return [...document.querySelectorAll("body *:not(svg, svg *)")]
+  return elementsIn(document.body, ":not(svg, svg *)")
     .filter((element) => element instanceof HTMLUnknownElement || element.localName.includes("-"))
     .flatMap(({ localName }) => (customElements.get(localName) ? [] : [localName]));
 }
@@ -65,7 +68,8 @@ const CONTAINERS = "dialog,[role$=dialog],[role=listbox],[role=menu],[role=tabli
 export function labelOf(element: Element): string {
   const field = element as HTMLInputElement;
   const ids = element.getAttribute("aria-labelledby")?.split(" ") ?? [];
-  const labelledBy = ids.map((id) => document.getElementById(id)?.textContent).join(" ");
+  const root = element.getRootNode() as Document | ShadowRoot;
+  const labelledBy = ids.map((id) => root.getElementById(id)?.textContent).join(" ");
   // A list, a dialog or an editor is not called by everything in it.
   const isContainer = element.matches(`${CONTAINERS},select,[contenteditable]`);
   const text =
@@ -86,7 +90,7 @@ export function labelOf(element: Element): string {
 
 /** What is read, with its blocks apart, or how its icon is called. SVG elements have no innerText. */
 function textIn(element: Element): string | null | undefined {
-  const text = (element as Partial<HTMLElement>).innerText ?? element.textContent;
+  const text = element instanceof HTMLElement ? textOf(element).trim() : element.textContent;
   const icon = element.querySelector("img[alt],svg[aria-label],svg title");
   return text || icon?.getAttribute("alt") || icon?.getAttribute("aria-label") || icon?.textContent;
 }

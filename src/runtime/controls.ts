@@ -1,6 +1,7 @@
 import { finishAnimations } from "./clock.js";
 import { handlersOf } from "./listeners.js";
 import { labelOf } from "./look.js";
+import { closestTo, elementsIn, outsideOf, parentOf, partsOf } from "./shadow.js";
 
 const POINTER = /^(click|(pointer|mouse)(down|up)|touchstart)$/;
 const HOVER = /^(mouse|pointer)(enter|over|move)/;
@@ -29,28 +30,28 @@ const handlerOf = (target: EventTarget, names: RegExp) => handlersOf(target).fin
 
 /** Where nobody listens, a click would only measure the browser. */
 const reactsToClick = (element: Element | null): boolean =>
-  !!element && (!!handlerOf(element, POINTER) || reactsToClick(element.parentElement));
+  !!element && (!!handlerOf(element, POINTER) || reactsToClick(outsideOf(element)));
 
 /** Leaves out which row of a list it is, so that the same control in every row has the same place. */
 function placeFinder() {
   // Once for all, since thousands of rows ask for the same ones.
-  const byTag = (parent: Element) => [parent, Map.groupBy(parent.children, ({ tagName }) => tagName)] as const;
-  const children = new Map(Array.from(document.querySelectorAll("*"), byTag));
+  const byTag = (parent: Element) => [parent, Map.groupBy(partsOf(parent), ({ tagName }) => tagName)] as const;
+  const children = new Map(elementsIn(document).map(byTag));
   const placeOf = (element: Element, isRow = false): string => {
-    const { className, childElementCount, parentElement, tagName } = element;
-    if (element === document.body || !parentElement) return "";
-    const siblings = children.get(parentElement)?.get(tagName) ?? [];
+    const { className, childElementCount, tagName } = element;
+    const parent = element === document.body ? null : parentOf(element);
+    if (!parent) return "";
+    const siblings = children.get(parent)?.get(tagName) ?? [];
     const looksLike = (one: Element) => className === one.className && childElementCount === one.childElementCount;
     const isList = siblings.length > 8 || (isRow && siblings.length > 2 && siblings.every(looksLike));
-    return `${placeOf(parentElement, true)}>${tagName}${isList ? "*" : siblings.indexOf(element)}`;
+    return `${placeOf(parent, true)}>${tagName}${isList ? "*" : siblings.indexOf(element)}`;
   };
   return placeOf;
 }
 
 function pathOf(element: Element): number[] {
-  const { parentElement } = element;
-  if (element === document.body || !parentElement) return [];
-  return [...pathOf(parentElement), [...parentElement.children].indexOf(element)];
+  const parent = element === document.body ? null : parentOf(element);
+  return parent ? [...pathOf(parent), partsOf(parent).indexOf(element)] : [];
 }
 
 function isVisible(element: Element): boolean {
@@ -63,10 +64,10 @@ function isVisible(element: Element): boolean {
 /** Some libraries make the field of a select transparent, and the box around it is what gets clicked. */
 function boxesOfSelects(): Set<Element | null> {
   const boxAround = (element: Element | null): Element | null =>
-    element && (handlerOf(element, POINTER) ? element : boxAround(element.parentElement));
-  const fields = [...document.querySelectorAll("[role=combobox]")];
+    element && (handlerOf(element, POINTER) ? element : boxAround(outsideOf(element)));
+  const fields = elementsIn(document, "[role=combobox]");
   const transparent = fields.filter((field) => field.checkVisibility() && !isVisible(field));
-  return new Set(transparent.map(({ parentElement }) => boxAround(parentElement)));
+  return new Set(transparent.map((field) => boxAround(outsideOf(field))));
 }
 
 function scrollsOn(element: Element): string[] {
@@ -105,8 +106,10 @@ function actionsOn(element: Element, isBox: boolean): string[] {
 }
 
 /** Around a field of a chat or a search: what waits for Enter without a form. */
-const isSentAround = ({ parentElement: around }: Element): boolean =>
-  !!around && (/Enter|\b13\b/.test(String(handlerOf(around, /^key/))) || isSentAround(around));
+const isSentAround = (field: Element): boolean => {
+  const around = outsideOf(field);
+  return !!around && (/Enter|\b13\b/.test(String(handlerOf(around, /^key/))) || isSentAround(around));
+};
 
 function typingIn(field: Element, role: string, arrows: string[], hasEnter: boolean): string[] {
   const { type = "", inputMode } = field as HTMLInputElement;
@@ -115,7 +118,15 @@ function typingIn(field: Element, role: string, arrows: string[], hasEnter: bool
   return [`type ${letter}`, ...arrows, ...opens, ...(hasEnter ? ["press Enter"] : [])];
 }
 
+/** Of a custom element it is the button inside that gets clicked, and tells its host. */
+function isShell(element: Element): boolean {
+  const sizeOf = (one: Element) => one.clientWidth * one.clientHeight;
+  const inner = element.shadowRoot && elementsIn(element.shadowRoot, "button,a[href],input,select,textarea,summary");
+  return !!inner?.some((control) => sizeOf(control) > sizeOf(element) / 2);
+}
+
 function isClicked(element: Element, role: string): boolean {
+  if (isShell(element)) return false;
   if ((element.matches("button,a[href],input") || ROLES.test(role)) && reactsToClick(element)) return true;
   if (element.matches("summary,input[type=checkbox],input[type=radio]")) return true;
   // What lies around a dialog only watches for clicks next to it, and a label passes them on to its field.
@@ -161,7 +172,8 @@ function handlerFor(action: string, element: Element, target: Element): unknown 
 }
 
 /** The first text next to it that belongs to no other control, from at most three elements further out. */
-function wordsAround({ parentElement: around }: Element, depth = 3): string | undefined {
+function wordsAround(element: Element, depth = 3): string | undefined {
+  const around = parentOf(element);
   if (!around || !depth) return;
   const texts = document.createTreeWalker(around, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
@@ -206,12 +218,12 @@ export async function findControls() {
   const placeOf = placeFinder();
   const boxes = boxesOfSelects();
   const found = new Map<string, Found>();
-  for (const element of document.body.querySelectorAll("*")) {
-    if (element.closest("[aria-hidden=true],[inert]")) continue;
+  for (const element of elementsIn(document.body)) {
+    if (closestTo(element, "[aria-hidden=true],[inert]")) continue;
     // Behind a styled checkbox is often a hidden one, and the label is what gets clicked.
     const control = element instanceof HTMLLabelElement ? element.control : null;
     const target = control?.matches("[type=checkbox],[type=radio]") && !isVisible(control) ? control : element;
-    const isDisabled = !!target.closest(":disabled,[aria-disabled=true]");
+    const isDisabled = !!closestTo(target, ":disabled,[aria-disabled=true]");
     const actions = isDisabled
       ? []
       : [...dragsOn(element), ...actionsOn(target, boxes.has(target)), ...gesturesOn(element)];
