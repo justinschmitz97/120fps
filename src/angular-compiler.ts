@@ -39,7 +39,7 @@ const emitted = new Kept<Emitted>("angular-files", 50_000_000);
 const linked = new Kept<{ code: string; map: any }>("angular", 200_000_000);
 
 /** Compiles with the project's Angular. A file alone takes a few milliseconds; what that cannot do, like a template with a mistake or `@defer`, takes the whole program. */
-export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
+export async function angularPlugins(input: BundleInput, _own: unknown, notes: string[]): Promise<Plugin[]> {
   const { file, project, overlay, development } = input;
   const app = appOf(project);
   const cli = packageDirectory(CLI, project.root);
@@ -217,6 +217,10 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
     return result;
   }
 
+  const packages = { findFileUrl: inPackage(project.root) };
+  const sass = overlay
+    ? { importers: [sheetsIn(loadPathsOf(app), read), packages] }
+    : { loadPaths: loadPathsOf(app), importers: [packages] };
   const compiling: Plugin = {
     name: "120fps:angular",
     enforce: "pre",
@@ -231,8 +235,8 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       },
       css: {
         preprocessorOptions: {
-          scss: { importers: [sheetsIn(loadPathsOf(app), read), { findFileUrl: inPackage(project.root) }] },
-          sass: { importers: [sheetsIn(loadPathsOf(app), read), { findFileUrl: inPackage(project.root) }] },
+          scss: sass,
+          sass,
           less: { paths: loadPathsOf(app) },
         },
       },
@@ -273,6 +277,12 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
             useDefineForClassFields: options.useDefineForClassFields ?? true,
           },
         };
+        if (!esbuild) {
+          const note = `What comes after an await in ${path.basename(id)} may be missing: Zone.js does not notice it without esbuild, which Angular's own build uses. ${installing("esbuild", project).fix}`;
+          const isOwn = posix(id).startsWith(posix(project.workspace)) && !packageOf(id);
+          if (hasZone && isOwn && /\bawait\b/.test(code)) notes.push(note);
+          return null;
+        }
         const loader = id.endsWith(".ts") ? "ts" : "js";
         const how = { loader, supported, tsconfigRaw, sourcefile: id, sourcemap: "external", logLevel: "silent" };
         return esbuild.transform(code, how).catch(({ errors: [{ text, location }] }: any) => {
@@ -282,22 +292,26 @@ export async function angularPlugins(input: BundleInput): Promise<Plugin[]> {
       },
     },
   };
-  return esbuild ? [compiling, lowering] : [compiling];
+  return [compiling, lowering];
 }
 
-/** Finds what Sass imports by a name in these folders. Given only the folders, it reads the disk itself, also for the old version. */
+/** Finds what Sass imports by a name in these folders, for the old version: given only the folders, Sass reads the disk. */
 function sheetsIn(folders: string[], read: (file: string) => string | undefined) {
-  const filesOf = (place: string) => {
+  const filesOf = (place: string, only: string[]) => {
     const { dir, base } = path.parse(place);
     // In the order of Sass: what it built itself, a `tone.css` beside `_tone.scss`, comes last.
     const named = (names: string[]) =>
-      ["", ".scss", ".sass", ".css"].flatMap((ending) => names.map((name) => path.join(dir, name + ending)));
+      [...only, "", ".scss", ".sass", ".css"].flatMap((ending) => names.map((name) => path.join(dir, name + ending)));
     return [...named([base, `_${base}`]), ...named([`${base}/_index`, `${base}/index`])];
   };
   return {
-    canonicalize(url: string) {
-      const places = url.startsWith("file:") ? [fileURLToPath(url)] : folders.map((folder) => path.join(folder, url));
-      const found = places.flatMap(filesOf).find((file) => /\.(s[ac]ss|css)$/.test(file) && read(file) !== undefined);
+    canonicalize(url: string, { fromImport }: { fromImport: boolean }) {
+      const name = decodeURI(url);
+      const places = url.startsWith("file:") ? [fileURLToPath(url)] : folders.map((folder) => path.join(folder, name));
+      const only = fromImport ? [".import.scss", ".import.sass"] : [];
+      const found = places
+        .flatMap((place) => filesOf(place, only))
+        .find((file) => /\.(s[ac]ss|css)$/.test(file) && read(file) !== undefined);
       return found ? pathToFileURL(found) : null;
     },
     load(url: URL) {

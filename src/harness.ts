@@ -17,7 +17,7 @@ import {
   source,
 } from "./files.js";
 import { exposing } from "./made-up-data.js";
-import { installing, packageDirectory, packageEntry, packageNameOf, readPackage } from "./packages.js";
+import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./syntax.js";
 import { noteProgress } from "./progress.js";
 import { mappedPaths } from "./project.js";
@@ -129,7 +129,11 @@ async function resolveForEntry(context: Rollup.PluginContext, id: string, { file
   const found = await context.resolve(id, file);
   // The project's alias for a package has been applied once already and may match its own result.
   const isFound = found && path.isAbsolute(found.id);
-  return (isFound ? found : await context.resolve(id, ENTRY)) ?? fromWorkspace(id, project);
+  if (isFound) return found;
+  // What a made-up value needs may be a package that pnpm keeps for others.
+  const hidden = packageDirectory(packageNameOf(id), project.root);
+  const inHidden = () => hidden && context.resolve(id, path.join(hidden, "package.json"));
+  return (await context.resolve(id, ENTRY)) ?? (await inHidden()) ?? fromWorkspace(id, project);
 }
 
 /** For the project's own files what Vite does not know: old places, aliases of frameworks, packages that are not built. */
@@ -182,15 +186,14 @@ function deletedFile(id: string, importer: string, overlay: Overlay): string | u
 
 const versionOf = (name: string, from: string) => readPackage(packageDirectory(name, from) ?? from).version;
 
-/** React, or what made-up values need, for a package that only lists it as a peer: a copy the workspace installed, for react-dom one that fits its React. */
+/** React for a package that only lists it as a peer: a copy the workspace installed, for react-dom one that fits its React. */
 function fromWorkspace(id: string, { root, workspace }: Project): string | null {
-  const name = packageNameOf(id);
+  const [name = ""] = id.split("/");
   const copies = globSync(`{,*/*/}node_modules/{,.pnpm/${name}@*/node_modules/}${name}`, { cwd: workspace });
   const from = [...copies.map((copy) => path.join(workspace, copy, "../..")), root];
   const fitting = from.find((copy) => versionOf(name, copy) === versionOf("react", root));
   const directory = packageDirectory(name, fitting ?? from[0] ?? root);
-  if (!directory) return null;
-  return id === name ? packageEntry(directory) : path.join(directory, `${id.slice(name.length + 1)}.js`);
+  return directory ? path.join(directory, `${id.slice(name.length + 1) || "index"}.js`) : null;
 }
 
 /** A workspace sibling whose declared entry is not built yet: use its sources. */

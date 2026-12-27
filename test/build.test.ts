@@ -8,9 +8,9 @@ import { at, type Files, installed, manifest, measure, OUTSIDE, reportsOf, run, 
 const MISSING = { "pnpm-lock.yaml": "", ...react({ "@acme/listed": "*" }) };
 
 /** In the folder of pnpm, where the project does not find it, with an entry that is no `index.js`. */
-const hidden = (name: string, type: string, code: string): Files =>
+const hidden = (name: string, type: string, entry: object, code: string): Files =>
   at(`node_modules/.pnpm/node_modules/${name}`, {
-    "package.json": `{ "types": "./index.d.ts", "exports": { ".": { "default": "./dist/main.mjs" } } }`,
+    "package.json": JSON.stringify({ types: "./index.d.ts", ...entry }),
     "index.d.ts": `export declare class ${type} { last: T; from: string }`,
     "dist/main.mjs": code,
   });
@@ -735,8 +735,18 @@ export const compile = async (css, { base, customCssResolver }) => {
 import type { FormControl } from "../.pnpm/node_modules/@angular/forms/index";
 export interface Feed { entries: Observable<string>; search: FormControl<string> }
 `,
-          ...hidden("rxjs", "Observable<T>", "export const of = (last) => ({ last, from: 'rxjs' });"),
-          ...hidden("@angular/forms", "FormControl<T>", "export class FormControl { from = 'forms' }"),
+          ...hidden(
+            "rxjs",
+            "Observable<T>",
+            { module: "./dist/main.mjs" },
+            "export const of = (last) => ({ last, from: 'rxjs' });",
+          ),
+          ...hidden(
+            "@angular/forms",
+            "FormControl<T>",
+            { exports: { ".": { default: "./dist/main.mjs" } } },
+            "export class FormControl { from = 'forms' }",
+          ),
           "src/Card.tsx": `import type { Feed } from "feeds";
 export default function Card({ feed }: { feed: Feed }) {
   const from = [feed.entries.from, feed.search.from].join();

@@ -175,12 +175,15 @@ function router({ file, project }: BundleInput, name: string): Provider {
 function declaring(input: BundleInput, { name, node }: AngularComponent): Provider[] {
   const { file, project, overlay } = input;
   if (/\bstandalone\s*:\s*true|\bimports\s*:/.test(node.getText())) return [];
-  const around = foldersUpTo(project.workspace, path.dirname(file)).flatMap((folder) => filesIn(folder, "*.ts"));
-  const read = readIn(input);
   // Also one that is gone by now.
   const old = overlay?.changed.filter((one) => one.endsWith(".ts")) ?? [];
+  const around = foldersUpTo(project.workspace, path.dirname(file)).flatMap((folder) => [
+    ...filesIn(folder, "*.ts"),
+    ...old.filter((one) => path.dirname(one) === folder),
+  ]);
+  const read = readIn(input);
   const module =
-    moduleOf(name, [...old, ...around], read) ?? moduleOf(name, sourceFiles("**/*.ts", project.workspace), read);
+    moduleOf(name, [...around, ...old], read) ?? moduleOf(name, sourceFiles("**/*.ts", project.workspace), read);
   return module && path.resolve(module) !== path.resolve(file)
     ? [silent(`import ${JSON.stringify(posix(module))};`, "() => {}")]
     : [];

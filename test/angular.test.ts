@@ -14,6 +14,7 @@ import {
   tempDir,
   write,
   type Files,
+  OUTSIDE,
 } from "./files.js";
 import type { Report } from "../src/types.js";
 
@@ -22,11 +23,11 @@ const PACKAGES = path.join(PROJECT, "node_modules");
 const isInstalled = existsSync(path.join(PACKAGES, "@angular/core"));
 
 /** The project next to this file with other files in it; `left`: packages it does not have. */
-function project(files: Files, left: string[] = [], dependencies: Files = {}): string {
+function project(files: Files, left: string[] = [], dependencies: Files = {}, parent?: string): string {
   const { dependencies: own, devDependencies } = JSON.parse(readFileSync(path.join(PROJECT, "package.json"), "utf8"));
   const all = Object.entries<string>({ ...own, ...devDependencies, ...dependencies });
   const kept = Object.fromEntries(all.filter(([name]) => !left.includes(name)));
-  const root = tempDir({ "package.json": manifest(kept) });
+  const root = tempDir({ "package.json": manifest(kept) }, parent);
   for (const name of ["angular.json", "tsconfig.json", "src"])
     cpSync(path.join(PROJECT, name), path.join(root, name), { recursive: true });
   mkdirSync(path.join(root, "node_modules/@angular"), { recursive: true });
@@ -328,6 +329,29 @@ export class List {
     // It, its heading, and three rows with an <i> each.
     expect(reports[0]!.domNodes, output).toBe(8);
   });
+
+  it(
+    "says what may be missing with Zone.js, but without the esbuild of Angular's build",
+    { timeout: 300_000 },
+    async () => {
+      const config = JSON.parse(readFileSync(path.join(PROJECT, "angular.json"), "utf8"));
+      config.projects.shop.architect.build.options.polyfills = ["zone.js"];
+      const wait = "async ngOnInit() { await null; }";
+      const files = {
+        "angular.json": JSON.stringify(config),
+        "src/app/Waits.ts": card({ members: wait }),
+        "src/app/Plain.ts": card({}),
+      };
+      // Every folder of this repository finds an esbuild.
+      const root = project(files, ["esbuild", "@angular/build"], {}, OUTSIDE);
+      const { reports, output } = await measure(root, "src/app/Waits.ts", "src/app/Plain.ts", ...PATIENT);
+      const notes = reports.map((one) => one.notes.filter((note) => /esbuild/.test(note)));
+      expect(notes, output).toEqual([
+        [expect.stringMatching(/^What comes after an await in Waits\.ts may be missing/)],
+        [],
+      ]);
+    },
+  );
 
   it(
     "stands in for what only an open dialog gets, and for a service nobody provides",
@@ -694,7 +718,7 @@ export class Parent {
       const row = card({ template: "<i>1</i>" }).replace("class Card", "class Row");
       const toned = (color: string) =>
         sees(`getComputedStyle(this.host.nativeElement).color`, color, {
-          options: `styles: \`@use "tone"; :host { color: tone.$tone; }\`,`,
+          options: `styles: \`@use "tone"; @import "my paper"; :host { color: tone.$tone; background: $paper; }\`,`,
           members: "host = inject(core.ElementRef);",
         });
       const late = (from: string) =>
@@ -703,9 +727,27 @@ export class Parent {
           uses: "Row",
           template: "<p>Late</p>@defer (on immediate) {<app-card />}",
         });
+      // Two modules, each with a class of the same name.
+      const area = (folder: string, version: string): Files => ({
+        [`src/app/${folder}/parent.ts`]: parent("", "", `<h2>${version}</h2><${folder}-row />`, "standalone: false,"),
+        [`src/app/${folder}/row.ts`]: `import { Component } from "@angular/core";
+@Component({ selector: "${folder}-row", standalone: false, template: "<i>1</i>" })
+export class Row {}
+`,
+        [`src/app/${folder}/${folder}.module.ts`]: `import { NgModule } from "@angular/core";
+import { Parent } from "./parent";
+import { Row } from "./row";
+export const version = "${version}";
+@NgModule({ declarations: [Parent, Row] })
+export class AreaModule {}
+`,
+      });
       const before = {
         "src/styles/_tone.scss": "$tone: rgb(1, 1, 1);\n",
         "src/styles/tone.css": "p { color: red }\n",
+        "src/styles/_my paper.import.scss": "$paper: white;\n",
+        ...area("admin", "old"),
+        ...area("orders", "old"),
         "src/app/Toned.ts": toned("rgb(1, 1, 1)"),
         "src/app/Moved.ts": parent("Row", "./row", "<app-card />", "standalone: false,").replace(
           /import . Row .*\n/,
@@ -726,6 +768,8 @@ export class MovedModule {}
       rmSync(path.join(root, "src/app/moved.module.ts"));
       rmSync(path.join(root, "src/app/kid.ts"));
       write(root, {
+        ...area("admin", "new"),
+        ...area("orders", "new"),
         "src/styles/_tone.scss": "$tone: rgb(2, 2, 2);\n",
         "src/app/Toned.ts": toned("rgb(2, 2, 2)"),
         "src/app/Moved.ts": parent("Row", "./row", "<app-card />", "imports: [Row],").replace(
@@ -735,7 +779,7 @@ export class MovedModule {}
         "src/app/Late.ts": late("./child"),
         "src/app/child.ts": row,
       });
-      const names = ["src/app/Toned.ts", "src/app/Moved.ts", "src/app/Late.ts"];
+      const names = ["src/app/Toned.ts", "src/app/Moved.ts", "src/app/Late.ts", "src/app/orders/parent.ts"];
       const { reports, output } = await measure(root, ...names, "--vs", "HEAD");
       for (const { file, verdict, metrics, notes } of reports) {
         expect([file, verdict, typeof metrics[0]?.before], output).toEqual([file, "pass", "number"]);

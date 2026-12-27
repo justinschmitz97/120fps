@@ -30,6 +30,7 @@
 - helpers of decorators: in each file, whatever `noEmitHelpers` says
 - `async` and object spread lowered with project's esbuild; `async` only with
   Zone.js
+  - no esbuild with Zone.js: note for a file with `await`
 - routes: pages and guards blanked, so no page is in the bundle
 - errors with file and line: TypeScript syntax, template syntax, also of a child
 
@@ -45,7 +46,8 @@
   - default `<ng-content>`: text
 - component of a module: its module, nearest first in the workspace, is loaded
   for what the template uses
-  - `--vs`: version before with its own module, also a deleted one
+  - `--vs`: version before with its own module, also a deleted one; per folder
+    what is there first, then what is gone, changed files of other folders last
 - sidecar `Card.120fps.ts`: inputs, or component around it
 
 ## measuring
