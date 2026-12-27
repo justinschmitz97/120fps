@@ -266,7 +266,7 @@ export default function Example() {
         [["leak", "addEventListener("]],
       ],
       Bars: [
-        'export default () => <div><style>{"@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }"}</style>{Array.from({ length: 500 }, (_, i) => <b key={i}>{i}</b>)}</div>;\n',
+        'export default () => <div><style>{"@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }"}</style>{Array.from({ length: 1500 }, (_, i) => <b key={i}>{i}</b>)}</div>;\n',
         [["idle-work", "", /→ No JavaScript runs/]],
       ],
       Spinner: [
