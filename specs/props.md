@@ -19,18 +19,28 @@ First match wins:
 - preview's decorators, loaders, `initialGlobals`: not run, with note
 - broken story: skipped; none renders → made up props, with note
 - made up props throw or render nothing → required props only → every
-  optional boolean `true`
+  optional boolean `true` → optional errors set
 - `--json` `given`: excerpt of props used, ≤ 1 kB; absent when scene is component
 - `Card` shows no text and nothing painted, file has ≥ 2 more exports
-  `Card…`: `skip`, names parts + file to write
+  `Card…`: put together as in the file of the project that uses most of them
+  - parts, plain elements, texts, literal props; `value` gets one value,
+    `open` and its kind are on
+  - other components: their content; below `asChild` a button
+    - imports of this file only, not of another with its name
+  - `props` names that file; note names parts that do not show at first
+  - no such file, or it throws: `skip`, names parts + file to write
+  - `.vue`: parts are the files of the folder that start with its name, like
+    `tabs/TabsList.vue`
 - same when a lone made-up `ReactNode` text is all it shows and parts are named
   `…Content`, `…Item`, `…Header`, `…Title`, `…Trigger`, `…Fallback`
-  - whatever else it is given; a control or an image on the page: measured
+  - whatever else it is given; a control or an image on the page: measured,
+    unless `aria-hidden`
   - mount ≥ 10 ms: measured
 
 ## made up values
 
-- strings and numbers follow prop name: `email`, `year`, `createdAt`, …
+- strings and numbers follow prop name: `email`, `year`, `createdAt`, `uuid`,
+  `zipCode`, `ipAddress`, `version`, …
   - snake_case reads like camelCase
   - `query`, `search`, `filter`, `keyword` text: empty, so rows stay
   - `amount`, `price`, `total`, `cost`, `balance`, `qty`, `min`, `max` as
@@ -79,6 +89,8 @@ First match wins:
 - compared literals are given: `x === "a"`, `switch (x) { case "a": }`,
   `xs.includes("a")` for a plural name
   - list items take them in turn; blank ones and `id`, `key`, `length` not
+- file with `@shopify/hydrogen`: `<Money data={x} />` and amounts of a cart are
+  objects, amount as text, `USD`
 - rest: guessed from name, else value that answers any property
   - list items do both: `message 1` as text, and any field that is read
   - field `entries` of such a value: a list, not the method of arrays
@@ -88,7 +100,7 @@ First match wins:
 ## which export
 
 - default, else name of file, else first that is no provider
-- `Route` of TanStack Router: component its options name
+- `Route` of TanStack Router: component its options name, else `shellComponent`
   - none → skip
 - function returning function or plain object literal: no component
 

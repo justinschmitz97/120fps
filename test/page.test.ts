@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { react } from "./apps.js";
+import { describePlaces, react, VUE } from "./apps.js";
 import {
   at,
   byName,
@@ -12,6 +12,7 @@ import {
   manifest,
   measure,
   reasons,
+  run,
   shown,
   tempDir,
   write,
@@ -25,6 +26,37 @@ export default function Example() {
   return <p>Example</p>;
 }
 `;
+
+const madeUp = (name: string) => `The signed-in user and other data of ${name} are made up.`;
+const onlyApp = (name: string) => `Only the real app has ${name}. Here a stand-in that answers nothing replaces it.`;
+const UI = `import { createContext, createElement, useContext } from "react";
+export const Theme = createContext();
+export const Store = createContext();
+export const StoreProvider = ({ store, children }) => createElement(Store.Provider, { value: store }, children);
+export const ThemeProvider = ({ theme, children }) => createElement(Theme.Provider, { value: theme }, children);
+export const CacheProvider = ({ children }) => children;
+export const AuthProvider = () => null;
+export const CssBaseline = () => (document.body.setAttribute("data-base", "on"), null);
+export const GlobalStyle = () => (useContext(Theme).color, null);
+export const Router = ({ children }) => {
+  if (useContext(Router.Inside)) throw new Error("a router inside a router");
+  return createElement(Router.Inside.Provider, { value: true }, children);
+};
+Router.Inside = createContext(false);
+`;
+const THEMED = { "package.json": manifest({ react: "*", ui: "*" }), ...installed("ui", UI) };
+const sees = (check: string) =>
+  `import { useContext, useEffect } from "react";
+import { Store, Theme } from "ui";
+export default function Card() {
+  const [store, theme] = [useContext(Store), useContext(Theme)];
+  useEffect(() => {
+    if (!(${check})) throw new Error(\`\${store} \${theme}\`);
+  }, []);
+  return <p>Card</p>;
+}
+`;
+const from = (file: string) => `Wrapped in providers from ${file}.`;
 
 describe.concurrent("a page", { timeout: 600_000 }, () => {
   it("says what is on the page in place of the component its users see", async () => {
@@ -66,6 +98,10 @@ export default () => <ul>{([] as string[]).map((name) => <li key={name}>{name}</
 export const FrameTitle = () => <b>Title</b>;
 export const FrameBody = () => <p>Body</p>;
 `,
+      "Choice.tsx": `import type { ReactNode } from "react";
+export const Choice = ({ children }: { children?: ReactNode }) => <p>{children}<input aria-hidden="true" /></p>;
+export const ChoiceItem = () => <b>One</b>;
+`,
       "Meter.tsx": `import { useEffect, useLayoutEffect, useRef } from "react";
 export default function Meter() {
   const isOver = useRef(false);
@@ -102,7 +138,7 @@ export const SheetContent = () => <p>Content</p>;
       "Marquee.tsx": `import { useState, type ReactNode } from "react";
 export function Marquee({ children }: { children: ReactNode }) {
   useState(() => {
-    for (const end = performance.now() + 12; performance.now() < end; );
+    for (const end = performance.now() + 8; performance.now() < end; );
   });
   return <div style={{ background: "tomato" }}>{children}</div>;
 }
@@ -172,6 +208,7 @@ export default function Tasks() {
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
       ["Broken.tsx error 0", '"no rows" 3'],
+      ["Choice.tsx skip 0", "Choice alone is an empty frame for its parts ChoiceItem."],
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
@@ -251,11 +288,41 @@ export default {};
     }
   });
 
-  it("stands in for what only a server, a login or the framework's build would give", async () => {
+  it("names the files that a program which its build starts has changed", async () => {
     const root = tempDir({
-      "actions/package.json": manifest({ react: "*" }),
-      // Every form of export; what "./db" is, no browser ever learns.
-      "actions/api.ts": `"use server";
+      ...react(),
+      ".gitignore": "node_modules\nmade.log\n",
+      "Card.tsx": "export default () => <p>Card</p>;\n",
+      "routes.txt": "a",
+      // Without the options of 120fps, Node.js is a program like any other.
+      "vite.config.mjs": `import { execFileSync } from "node:child_process";
+const write = 'for (const name of ["routes.txt", "types.txt", "made.log"]) fs.writeFileSync(name, "changed")';
+execFileSync(process.execPath, ["-e", write], { cwd: import.meta.dirname, env: { ...process.env, NODE_OPTIONS: "", KEPT_BY_120FPS: "" } });
+export default {};
+`,
+    });
+    commitAll(root);
+    write(root, { "Card.tsx": "export default () => <b>Card</b>;\n", "mine.txt": "" });
+    // Nobody can tell when the file behind it changed.
+    try {
+      symlinkSync("loop", path.join(root, "loop"));
+    } catch {
+      // Windows does not let everybody make one.
+    }
+    const { code, stderr, output } = await run(root, ["Card.tsx"]);
+    expect(stderr, output).toMatch(
+      /^Changed while this ran: routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
+    );
+    expect(code, output).toBe(0);
+  });
+
+  describePlaces("stands in for what only a server, a login or the framework's build would give", {
+    "server actions in every form of export": {
+      "actions/Actions.tsx": [
+        {
+          "package.json": manifest({ react: "*" }),
+          // Every form of export; what "./db" is, no browser ever learns.
+          "api.ts": `"use server";
 import { db } from "./db";
 async function a() { db(); }
 const b = async () => {};
@@ -265,17 +332,25 @@ export { d } from "./more";
 export * from "./rest";
 export default async function save() {}
 `,
-      "actions/more.ts": "export const d = async () => {};\n",
-      "actions/rest.ts": "export const e = async () => {};\n",
-      "actions/Actions.tsx": `import save, { a, renamed, c, d, e } from "./api";
+          "more.ts": "export const d = async () => {};\n",
+          "rest.ts": "export const e = async () => {};\n",
+          "Actions.tsx": `import save, { a, renamed, c, d, e } from "./api";
 export default function Actions() {
   if ([save, a, renamed, c, d, e].some((one) => typeof one !== "function")) throw new Error("an export is missing");
   return <p>Actions</p>;
 }
 `,
-      "next/package.json": manifest({ next: "*", react: "*" }),
-      "next/fonts/a.woff2": "",
-      "next/Fonts.tsx": `import { useEffect, useRef } from "react";
+        },
+        "pass",
+        expect.stringMatching(/^Server actions are stubbed: /),
+      ],
+    },
+    "fonts of next/font": {
+      "next/Fonts.tsx": [
+        {
+          "package.json": manifest({ next: "*", react: "*" }),
+          "fonts/a.woff2": "",
+          "Fonts.tsx": `import { useEffect, useRef } from "react";
 import { Source_Sans_3 as Sans } from "next/font/google";
 import localFont from "next/font/local";
 const sans = Sans({ variable: "--font-sans", weight: "700" });
@@ -291,13 +366,19 @@ export default function Fonts() {
   return <p ref={text} className={\`\${sans.className} \${sans.variable}\`}>Fonts</p>;
 }
 `,
-      "clerk/package.json": manifest({ "@clerk/nextjs": "*", "@inertiajs/react": "*", react: "*" }),
-      // Its hooks need its provider, and that waits for the script from the network.
-      ...at(
-        "clerk",
-        installed(
-          "@clerk/nextjs",
-          `import { createContext, createElement, useContext } from "react";
+        },
+        "pass",
+        expect.stringMatching(/show in a fallback font: Source Sans 3\./),
+      ],
+    },
+    "a signed-in user that needs a provider": {
+      "clerk/Account.tsx": [
+        {
+          "package.json": manifest({ "@clerk/nextjs": "*", "@inertiajs/react": "*", react: "*" }),
+          // Its hooks need its provider, and that waits for the script from the network.
+          ...installed(
+            "@clerk/nextjs",
+            `import { createContext, createElement, useContext } from "react";
 const Loaded = createContext(null);
 export const ClerkProvider = ({ publishableKey, children }) => createElement(Loaded.Provider, { value: publishableKey && window.Clerk }, children);
 const useClerk = () => { const clerk = useContext(Loaded); if (!clerk) throw new Error("useClerk can only be used within the <ClerkProvider /> component"); return clerk; };
@@ -305,52 +386,84 @@ export const useUser = () => ({ user: useClerk().user });
 export const useOrganization = () => ({ organization: useClerk().organization });
 export const useSignIn = () => useClerk().__internal_state.signInSignal();
 `,
-        ),
-      ),
-      ...at("clerk", installed("@inertiajs/react", 'export const Link = "a";\n')),
-      // Clerk loads after Inertia, and is still the first in the report.
-      "clerk/Name.tsx": `import { useOrganization, useSignIn, useUser } from "@clerk/nextjs";
+          ),
+          ...installed("@inertiajs/react", 'export const Link = "a";\n'),
+          // Clerk loads after Inertia, and is still the first in the report.
+          "Name.tsx": `import { useOrganization, useSignIn, useUser } from "@clerk/nextjs";
 export default () => {
   const { user } = useUser();
   return <b title={useSignIn().signIn.status}>{user.firstName} {user.createdAt.getFullYear()} {useOrganization().organization.name}</b>;
 };
 `,
-      "clerk/Account.tsx": `import { Link, usePage } from "@inertiajs/react";
+          "Account.tsx": `import { Link, usePage } from "@inertiajs/react";
 import Name from "./Name";
 export default () => <Link href={usePage().url}><Name />{usePage().props.auth.user.name}</Link>;
 `,
-      "auth/package.json": manifest({ "next-auth": "*", react: "*" }),
-      "auth/node_modules/next-auth/package.json": '{ "type": "module", "exports": { "./react": "./react.js" } }',
-      "auth/node_modules/next-auth/react.js":
-        "export const useSession = () => undefined;\nexport const SessionProvider = ({ children }) => children;\n",
-      "auth/Hello.tsx": `import { useSession } from "next-auth/react";
+        },
+        "pass",
+        madeUp("@clerk/nextjs"),
+        madeUp("@inertiajs/react"),
+        "Wrapped in providers from @clerk/nextjs.",
+      ],
+    },
+    "a signed-in user of a hook without a provider": {
+      "auth/Hello.tsx": [
+        {
+          "package.json": manifest({ "next-auth": "*", react: "*" }),
+          "node_modules/next-auth/package.json": '{ "type": "module", "exports": { "./react": "./react.js" } }',
+          "node_modules/next-auth/react.js":
+            "export const useSession = () => undefined;\nexport const SessionProvider = ({ children }) => children;\n",
+          "Hello.tsx": `import { useSession } from "next-auth/react";
 export default () => useSession().data?.user && <p>Hello</p>;
 `,
-      "legacy/package.json": manifest({ react: "*", "regenerator-runtime": "*" }),
-      "legacy/node_modules/regenerator-runtime/package.json": "{}",
-      "legacy/node_modules/regenerator-runtime/runtime.js": "globalThis.regeneratorRuntime = {};\n",
-      "legacy/Table.jsx": "const kept = regeneratorRuntime;\nexport default () => <p>{typeof kept}</p>;\n",
-      "gatsby/package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
-      "gatsby/Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
+        },
+        "pass",
+        "The signed-in user of next-auth is made up.",
+      ],
+    },
+    "what an old build puts on every page": {
+      "legacy/Table.jsx": [
+        {
+          "package.json": manifest({ react: "*", "regenerator-runtime": "*" }),
+          "node_modules/regenerator-runtime/package.json": "{}",
+          "node_modules/regenerator-runtime/runtime.js": "globalThis.regeneratorRuntime = {};\n",
+          "Table.jsx": "const kept = regeneratorRuntime;\nexport default () => <p>{typeof kept}</p>;\n",
+        },
+        "pass",
+      ],
+    },
+    "queries and images of Gatsby": {
+      "gatsby/Hero.tsx": [
+        {
+          "package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
+          "Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
 import { StaticImage } from "gatsby-plugin-image";
 export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><StaticImage src="a.png" alt="a" /></p>;
 `,
-      "docs/package.json": manifest({ "@docusaurus/core": "*", react: "*" }),
-      "docs/node_modules/@docusaurus/core/package.json": "{}",
-      "docs/docusaurus.config.js":
-        'export default { title: "Docs", themeConfig: { navbar: { items: [{ type: "docSidebar" }, { label: "Blog" }] } } };\n',
-      "docs/static/logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
-      "docs/node_modules/@docusaurus/core/lib/client/theme-fallback/Root/index.js":
-        "export default ({ children }) => children;\n",
-      "docs/node_modules/@docusaurus/core/lib/client/routeContext.js": `import { createContext, createElement } from "react";
+        },
+        "pass",
+        "The data of Gatsby's static queries is made up.",
+      ],
+    },
+    "the config, the routes and the static files of Docusaurus": {
+      "docs/Go.tsx": [
+        {
+          "package.json": manifest({ "@docusaurus/core": "*", react: "*" }),
+          "node_modules/@docusaurus/core/package.json": "{}",
+          "docusaurus.config.js":
+            'export default { title: "Docs", themeConfig: { navbar: { items: [{ type: "docSidebar" }, { label: "Blog" }] } } };\n',
+          "static/logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+          "node_modules/@docusaurus/core/lib/client/theme-fallback/Root/index.js":
+            "export default ({ children }) => children;\n",
+          "node_modules/@docusaurus/core/lib/client/routeContext.js": `import { createContext, createElement } from "react";
 export const Context = createContext(null);
 export const RouteContextProvider = ({ value, children }) => createElement(Context.Provider, { value }, children);
 `,
-      ...at("docs", installed("react-helmet-async", "export const HelmetProvider = ({ children }) => children;\n")),
-      // What the stand-in for a page's router comes from.
-      "docs/node_modules/react-router-dom/package.json": '{ "type": "module", "exports": "./index.js" }',
-      "docs/node_modules/react-router-dom/index.js": "export const MemoryRouter = ({ children }) => children;\n",
-      "docs/Go.tsx": `import { useContext, useEffect, useState } from "react";
+          ...installed("react-helmet-async", "export const HelmetProvider = ({ children }) => children;\n"),
+          // What the stand-in for a page's router comes from.
+          "node_modules/react-router-dom/package.json": '{ "type": "module", "exports": "./index.js" }',
+          "node_modules/react-router-dom/index.js": "export const MemoryRouter = ({ children }) => children;\n",
+          "Go.tsx": `import { useContext, useEffect, useState } from "react";
 import { Context } from "@docusaurus/core/lib/client/routeContext";
 import config from "@generated/docusaurus.config";
 export default () => {
@@ -364,31 +477,23 @@ export default () => {
   return <p onClick={() => setWidth(1)}>{void window.docusaurus.prefetch("/next")}Go{width}</p>;
 };
 `,
-      "electron/package.json": JSON.stringify({ dependencies: { vue: "*" }, devDependencies: { electron: "*" } }),
-      "electron/src/preload/index.ts": `contextBridge.exposeInMainWorld("api", {});\n`,
-      "electron/Ping.vue": `<script setup>\nwindow.api.ping();\n</script>\n<template><p>Ping</p></template>\n`,
-    });
-    const files = ["actions/Actions.tsx", "next/Fonts.tsx", "clerk/Account.tsx", "gatsby/Hero.tsx"];
-    const others = ["auth/Hello.tsx", "legacy/Table.jsx"];
-    const { reports, output } = await measure(root, ...files, "docs/Go.tsx", "electron/Ping.vue", ...others);
-    const madeUp = (name: string) => `The signed-in user and other data of ${name} are made up.`;
-    const onlyApp = (name: string) =>
-      `Only the real app has ${name}. Here a stand-in that answers nothing replaces it.`;
-    expect(reports.map(shown), output).toEqual([
-      ["actions/Actions.tsx pass", expect.stringMatching(/^Server actions are stubbed: /)],
-      ["next/Fonts.tsx pass", expect.stringMatching(/show in a fallback font: Source Sans 3\./)],
-      [
-        "clerk/Account.tsx pass",
-        madeUp("@clerk/nextjs"),
-        madeUp("@inertiajs/react"),
-        "Wrapped in providers from @clerk/nextjs.",
+        },
+        "pass",
+        expect.stringMatching(/^Without the navbar's links/),
+        onlyApp("docusaurus"),
       ],
-      ["gatsby/Hero.tsx pass", "The data of Gatsby's static queries is made up."],
-      ["docs/Go.tsx pass", expect.stringMatching(/^Without the navbar's links/), onlyApp("docusaurus")],
-      ["electron/Ping.vue pass", onlyApp("api")],
-      ["auth/Hello.tsx pass", "The signed-in user of next-auth is made up."],
-      ["legacy/Table.jsx pass"],
-    ]);
+    },
+    "what the preload script of Electron gives": {
+      "electron/Ping.vue": [
+        {
+          "package.json": JSON.stringify({ dependencies: { vue: "*" }, devDependencies: { electron: "*" } }),
+          "src/preload/index.ts": `contextBridge.exposeInMainWorld("api", {});\n`,
+          "Ping.vue": `<script setup>\nwindow.api.ping();\n</script>\n<template><p>Ping</p></template>\n`,
+        },
+        "pass",
+        onlyApp("api"),
+      ],
+    },
   });
 
   it("gives a Nuxt component what `nuxi prepare` wrote, and stands in for the running app", async () => {
@@ -402,7 +507,7 @@ export default () => {
       "app/.nuxt/ui/button.ts": 'export default "button";\n',
       "app/.nuxt/tsconfig.json": `{ "compilerOptions": { "paths": { "#build/*": ["./*"] } } }`,
       "app/.nuxt/app.config.mjs": 'export default { title: "shop" };\n',
-      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig, useAsyncData } from '#app/nuxt';
+      "app/.nuxt/imports.d.ts": `export { defineAppConfig, useThing, useAppConfig, useNuxtApp, useAsyncData } from '#app/nuxt';
 export { cn } from '../utils/cn';
 export { useI18n, useLocalePath } from '../../node_modules/@nuxtjs/i18n/dist/runtime/composables/index';
 `,
@@ -436,11 +541,24 @@ onMounted(() => {
   <carousel /><NuxtImg alt="x" /><NuxtWelcome /><Rows />
 </template>
 `,
+      "app/pages/Latest.vue": `<script setup>
+const language = useNuxtApp().$i18n.locale.value;
+const { results } = await $fetch("/api/" + language);
+</script>
+<template><ul><li v-for="{ title } in results" :key="title">{{ title }}</li></ul></template>
+`,
       "app/pages/Extra.vue": "<template><div><ExtraCard /><p>a</p><p>b</p></div></template>\n",
     });
-    const { reports, output } = await measure(root, "app/pages/index.vue", "app/pages/Extra.vue");
+    const { reports, output } = await measure(
+      root,
+      ...["index", "Latest", "Extra"].map((name) => `app/pages/${name}.vue`),
+    );
     expect(reports.map(shown), output).toEqual([
       ["app/pages/index.vue pass"],
+      [
+        "app/pages/Latest.vue pass",
+        "What requests ask for is made up, since no server answers here. For real data, stub $fetch in 120fps.setup.ts.",
+      ],
       [
         "app/pages/Extra.vue pass",
         "Not registered, so only empty tags: ExtraCard. Nuxt finds components when it prepares. Run: npx nuxi prepare",
@@ -497,100 +615,125 @@ const page = computed(() => store.clients.slice(0, 5));
         2,
         "Table.vue pass",
         "A list in it has no rows here, so none was measured. To measure the rest, stub what it waits for or reads in 120fps.setup.ts.",
+        "Both versions build to the same code, so only one was measured.",
       ],
     ]);
   });
 
-  it("wraps a component in what its app has around the root, without what only the running app knows", async () => {
-    const ui = `import { createContext, createElement, useContext } from "react";
-export const Theme = createContext();
-export const Store = createContext();
-export const StoreProvider = ({ store, children }) => createElement(Store.Provider, { value: store }, children);
-export const ThemeProvider = ({ theme, children }) => createElement(Theme.Provider, { value: theme }, children);
-export const CacheProvider = ({ children }) => children;
-export const AuthProvider = () => null;
-export const CssBaseline = () => (document.body.setAttribute("data-base", "on"), null);
-export const GlobalStyle = () => (useContext(Theme).color, null);
-export const Router = ({ children }) => {
-  if (useContext(Router.Inside)) throw new Error("a router inside a router");
-  return createElement(Router.Inside.Provider, { value: true }, children);
-};
-Router.Inside = createContext(false);
-`;
-    const react = { "package.json": manifest({ react: "*", ui: "*" }), ...installed("ui", ui) };
-    const card = (check: string) =>
-      `import { useContext, useEffect } from "react";
-import { Store, Theme } from "ui";
-export default function Card() {
-  const [store, theme] = [useContext(Store), useContext(Theme)];
-  useEffect(() => {
-    if (!(${check})) throw new Error(\`\${store} \${theme}\`);
-  }, []);
-  return <p>Card</p>;
-}
-`;
+  it("asks for a scene of a part that has a file of its own and nothing in it", async () => {
     const root = tempDir({
-      ...at("theme", {
-        ...react,
-        // The theme is a parameter of the app, so it stays out, and with it the styles that read it.
-        "src/main.jsx": `import { StoreProvider, ThemeProvider, GlobalStyle } from "ui";
+      ...VUE,
+      "tabs/Tabs.vue": "<template><section><slot /></section></template>\n",
+      "tabs/Tabs.120fps.vue": `<script setup>\nimport Tabs from "./Tabs.vue";\n</script>\n<template><Tabs><b>One</b></Tabs></template>\n`,
+      "tabs/TabsList.vue": `<template><div style="background: tan"><slot /></div></template>\n`,
+      "tabs/TabsTrigger.vue": "<template><button><slot /></button></template>\n",
+    });
+    const { reports, output } = await measure(root, "tabs");
+    expect(
+      byName(reports).map(({ verdict, error }) => [verdict, error?.message ?? ""]),
+      output,
+    ).toEqual([
+      ["pass", ""],
+      ["skip", "TabsList alone is an empty part that belongs to Tabs, TabsTrigger."],
+      ["pass", ""],
+    ]);
+  });
+
+  describePlaces("wraps a component in what its app has around the root, without what only the running app knows", {
+    "a store, without the theme that is a parameter of the app": {
+      "theme/src/Card.jsx": [
+        {
+          ...THEMED,
+          // The theme is a parameter of the app, so it stays out, and with it the styles that read it.
+          "src/main.jsx": `import { StoreProvider, ThemeProvider, GlobalStyle } from "ui";
 export default function App({ brand }) {
   return <StoreProvider store="shop"><ThemeProvider theme={brand}><GlobalStyle /><Page /></ThemeProvider></StoreProvider>;
 }
 `,
-        "src/Card.jsx": card('store === "shop" && theme === undefined'),
-      }),
-      ...at("branches", {
-        ...react,
-        "src/main.jsx": `import { ThemeProvider, CacheProvider, CssBaseline } from "ui";
+          "src/Card.jsx": sees('store === "shop" && theme === undefined'),
+        },
+        "pass",
+        "Measured without the ThemeProvider of src/main.jsx, so the app's theme is missing.",
+        from("src/main.jsx"),
+      ],
+    },
+    "the theme of the branch that asks for less": {
+      "branches/src/Card.jsx": [
+        {
+          ...THEMED,
+          "src/main.jsx": `import { ThemeProvider, CacheProvider, CssBaseline } from "ui";
 const themes = { ltr: "ltr", rtl: "rtl" };
 export default function App({ isRtl }) {
   return isRtl ? <CacheProvider><ThemeProvider theme={themes.rtl}><Page /></ThemeProvider></CacheProvider> : <ThemeProvider theme={themes.ltr}><CssBaseline /><Page /></ThemeProvider>;
 }
 `,
-        "src/Card.jsx": card('theme === "ltr" && document.body.dataset.base'),
-      }),
-      ...at("own", {
-        ...react,
-        "src/index.jsx": `import { ThemeProvider } from "ui";
+          "src/Card.jsx": sees('theme === "ltr" && document.body.dataset.base'),
+        },
+        "pass",
+        from("src/main.jsx"),
+      ],
+    },
+    "an app that brings its own router": {
+      "own/src/App.jsx": [
+        {
+          ...THEMED,
+          "src/index.jsx": `import { ThemeProvider } from "ui";
 import App from "./App";
 export default () => <ThemeProvider theme="dark"><App /></ThemeProvider>;
 `,
-        // Its router comes once, although the app renders it.
-        "src/App.jsx": `import { Router } from "ui";\nexport default () => <Router><p>App</p></Router>;\n`,
-      }),
-      ...at("gate", {
-        ...react,
-        "src/main.jsx": `import { AuthProvider } from "ui";\nexport default () => <AuthProvider><Page /></AuthProvider>;\n`,
-        "src/Card.jsx": "export default () => <p>Card</p>;\n",
-      }),
-      // The router of an app shows a bar until its first page is there, and that may be any moment now.
-      ...at("bar", {
-        "package.json": manifest({ vue: "*" }),
-        "src/main.js": `import { createApp } from "vue";
+          // Its router comes once, although the app renders it.
+          "src/App.jsx": `import { Router } from "ui";\nexport default () => <Router><p>App</p></Router>;\n`,
+        },
+        "pass",
+        from("src/index.jsx"),
+      ],
+    },
+    "a provider that shows nothing": {
+      "gate/src/Card.jsx": [
+        {
+          ...THEMED,
+          "src/main.jsx": `import { AuthProvider } from "ui";\nexport default () => <AuthProvider><Page /></AuthProvider>;\n`,
+          "src/Card.jsx": "export default () => <p>Card</p>;\n",
+        },
+        "pass",
+        expect.stringMatching(/^Measured without what the app .* 120fps\.setup\.tsx\.$/),
+      ],
+    },
+    "a router that shows a bar until its page is there": {
+      "bar/src/Card.vue": [
+        {
+          // The router of an app shows a bar until its first page is there, and that may be any moment now.
+          "package.json": manifest({ vue: "*" }),
+          "src/main.js": `import { createApp } from "vue";
 import App from "./App.vue";
 import { showBar } from "./bar.js";
 createApp(App).use({ install: showBar }).mount("#app");
 `,
-        "src/bar.js": `export function showBar() {
+          "src/bar.js": `export function showBar() {
   const bar = document.body.appendChild(document.createElement("div"));
   bar.innerHTML = "<i></i><i></i>";
   const hide = () => document.querySelector("p") && bar.remove();
   new MutationObserver(hide).observe(document.body, { childList: true, subtree: true });
 }
 `,
-        "src/App.vue": "<template><p>App</p></template>\n",
-        "src/Card.vue": "<template><p>Card</p></template>\n",
-      }),
-      ...at("vue", {
-        "package.json": manifest({ vue: "*" }),
-        "src/main.js": `import { createApp } from "vue";
+          "src/App.vue": "<template><p>App</p></template>\n",
+          "src/Card.vue": "<template><p>Card</p></template>\n",
+        },
+        "pass",
+        from("src/main.js"),
+      ],
+    },
+    "a component around the page, and a global of the app": {
+      "vue/src/Price.vue": [
+        {
+          "package.json": manifest({ vue: "*" }),
+          "src/main.js": `import { createApp } from "vue";
 import App from "./App.vue";
 const app = createApp(App);
 app.config.globalProperties.$money = (value) => value + " EUR";
 app.mount("#app");
 `,
-        "src/App.vue": `<script setup>
+          "src/App.vue": `<script setup>
 import { computed } from "vue";
 import LocaleProvider from "./LocaleProvider.vue";
 import Page from "./Page.vue";
@@ -598,32 +741,19 @@ const size = computed(() => 1);
 </script>
 <template><div><LocaleProvider locale="de" :size="size"><Page /></LocaleProvider></div></template>
 `,
-        "src/LocaleProvider.vue": `<script setup>\nimport { provide } from "vue";\nconst props = defineProps(["locale"]);\nprovide("locale", props.locale);\n</script>\n<template><slot /></template>\n`,
-        "src/Page.vue": "<template><p>page</p></template>\n",
-        "src/Price.vue": `<script setup>
+          "src/LocaleProvider.vue": `<script setup>\nimport { provide } from "vue";\nconst props = defineProps(["locale"]);\nprovide("locale", props.locale);\n</script>\n<template><slot /></template>\n`,
+          "src/Page.vue": "<template><p>page</p></template>\n",
+          "src/Price.vue": `<script setup>
 import { inject } from "vue";
 if (inject("locale") !== "de") throw new Error("no locale");
 </script>
 <template><p>{{ $money(2) }}</p></template>
 `,
-      }),
-    });
-    const cards = ["theme/src/Card.jsx", "branches/src/Card.jsx", "gate/src/Card.jsx", "bar/src/Card.vue"];
-    const files = [...cards, "own/src/App.jsx", "vue/src/Price.vue"];
-    const { reports, output } = await measure(root, ...files);
-    const from = (file: string) => `Wrapped in providers from ${file}.`;
-    expect(reports.map(shown), output).toEqual([
-      [
-        "theme/src/Card.jsx pass",
-        "Measured without the ThemeProvider of src/main.jsx, so the app's theme is missing.",
-        from("src/main.jsx"),
+        },
+        "pass",
+        from("src/main.js"),
       ],
-      ["branches/src/Card.jsx pass", from("src/main.jsx")],
-      ["gate/src/Card.jsx pass", expect.stringMatching(/^Measured without what the app .* 120fps\.setup\.tsx\.$/)],
-      ["bar/src/Card.vue pass", from("src/main.js")],
-      ["own/src/App.jsx pass", from("src/index.jsx")],
-      ["vue/src/Price.vue pass", from("src/main.js")],
-    ]);
+    },
   });
 
   it("says why a component shows nothing or throws, and what to do", async () => {
@@ -879,9 +1009,8 @@ export default function Themed() {
     ]);
     const [, , styled, themed, timers] = byName(reports);
     expect([...styled!.findings, ...themed!.findings]).toEqual([]);
-    const [soon, late] = ["Soon", "Late"].map((name) => timers!.metrics.find((one) => one.name === `click "${name}"`));
-    expect(soon?.total, reasons(timers!)).toBeGreaterThan(100);
-    expect(late?.total, reasons(timers!)).toBeLessThan(50);
+    expect(timers!.metrics.at(-1), reasons(timers!)).toMatchObject({ name: 'click "Soon"', fails: true });
+    expect(timers!.untried).toMatchObject([{ control: 'click "Late"' }]);
   });
 
   it("reports what throws or never ends while rendering, says what a number of a package means, and goes on", async () => {

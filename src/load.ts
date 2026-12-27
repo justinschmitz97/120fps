@@ -3,7 +3,7 @@ import path from "node:path";
 import { findAppShell, type Themes } from "./app-shell.js";
 import { HangError, type Stage } from "./browser.js";
 import { isMarkup } from "./component-files.js";
-import { describeScene, needsData } from "./describe-scene.js";
+import { describeScene, isFrame, needsData } from "./describe-scene.js";
 import { localImports } from "./entry.js";
 import { madeUpEnv } from "./env.js";
 import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
@@ -14,6 +14,7 @@ import { isProvider } from "./missing-provider.js";
 import { mappedPaths } from "./project.js";
 import { synthesizeProps, type Synthesized } from "./props.js";
 import { librariesOf } from "./value-writer.js";
+import { putTogether } from "./put-together.js";
 import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
 import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
@@ -83,6 +84,10 @@ export class Loader {
           await stage.close();
           return better;
         }
+        if (isFrame(chosen, { input, made })) {
+          await stage.close();
+          return this.loadTogether(explainFailure({ input, stage, made, report }), input);
+        }
         stage.scene = chosen.index;
         await describeScene(stage, scenes, chosen, {
           ...{ input, made, report },
@@ -102,9 +107,22 @@ export class Loader {
     const changes = this.nextAttempt(input, !!scenes, error, at);
     // Development mode has done its work once its message is known; a later one may need it again.
     if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
-    const withData = scenes && (await this.loadWithData(input, stage));
+    const withData = scenes && (await this.loadWithData(input, stage, true));
     if (withData) return withData;
-    throw explainFailure(attempt, this.emptyInApp);
+    return this.loadTogether(explainFailure(attempt, this.emptyInApp), input);
+  }
+
+  /** A set of parts shows nothing by itself, but may do so the way the project uses it. */
+  private async loadTogether(failure: UserError, input: BundleInput): Promise<Mounted> {
+    const isSet = failure instanceof NothingToMeasure && this.made.parts?.length;
+    const together = isSet && !input.sidecar && !input.stories ? putTogether(input) : undefined;
+    if (!together) throw failure;
+    try {
+      return await this.load({ ...input, sidecar: together.id, together });
+    } catch (error) {
+      if (!(error instanceof UserError)) throw error;
+      throw failure;
+    }
   }
 
   /** The old version is built meanwhile. Nothing is timed before both are there. */
@@ -120,11 +138,22 @@ export class Loader {
 
   private oldFiles({ file, stories, sidecar }: BundleInput, changes = this.changes): Overlay | undefined {
     if (!changes || changes.get(file) === null) return;
-    return { ...changes, get: (name) => (name === stories || name === sidecar ? undefined : changes.get(name)) };
+    // Both versions get the props and the scenes of today.
+    const isOld = (name: string) => name !== stories && name !== sidecar;
+    const { get, read } = changes;
+    return {
+      ...changes,
+      get: (name) => (isOld(name) ? get(name) : undefined),
+      read: (name) => (isOld(name) ? read(name) : undefined),
+    };
   }
 
   /** Once with made-up data in place of what a server, a store or a context would give it, if that shows the component. */
-  private async loadWithData(input: BundleInput, { gaps, network, device }: Stage): Promise<Mounted | undefined> {
+  private async loadWithData(
+    input: BundleInput,
+    { gaps, network, device }: Stage,
+    isNothing = false,
+  ): Promise<Mounted | undefined> {
     // Whoever writes a setup file, a story or a scene of their own decides what is there.
     if (input.data || input.setup || input.sidecar || input.stories) return;
     const { report } = this;
@@ -132,7 +161,7 @@ export class Loader {
     // What it asked for without an answer is what it now gets.
     report.notes = first.notes.filter((note) => !gaps.includes(note));
     try {
-      const data = madeUpData(input, network.requests);
+      const data = madeUpData(input, network.requests, isNothing);
       const mounted = data.length ? await this.load({ ...input, data }) : undefined;
       if (mounted && !mounted.lacks && (await mounted.stage.run(() => window.__fps.madeUp?.size))) return mounted;
       await mounted?.stage.close();

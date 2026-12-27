@@ -1,5 +1,5 @@
 import path from "node:path";
-import { withLimit, type Stage } from "./browser.js";
+import type { Stage } from "./browser.js";
 import { locateCode } from "./locate.js";
 import { findReworded } from "./renamed.js";
 import type { Report } from "./types.js";
@@ -93,7 +93,7 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const isForeign = (kind === "hover" || one.isGesture) && !locateCode(stage, one.code);
     // Libraries listen for gestures on every button they draw.
     if (isForeign && one.isGesture) continue;
-    const why = one.reason ?? (isForeign ? "only a library listens to it" : undefined);
+    const why = one.reason ?? (isForeign ? "no code of yours listens to it" : undefined);
     if (!why) {
       const isInRow = one.place.includes("*") || kind === "hover";
       controls.set(one.id, { ...spot, kind, key, look: one.look, code: one.code, isInRow });
@@ -121,9 +121,11 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
   const point = await stage.run((target) => window.__fps.aim(target), { path, kind, key, label, isInside });
   if (typeof point !== "object") return point ?? false;
   if (interaction.kind === "hover") hoverPoints.set(stage, [point.x, point.y]);
-  else await withLimit(stage.page.mouse.move(point.x, point.y), interaction.name);
-  if (interaction.text) await withLimit(stage.page.keyboard.type(interaction.text), interaction.name);
+  else await stage.untilHung(stage.page.mouse.move(point.x, point.y), interaction.name);
+  if (interaction.text) await stage.untilHung(stage.page.keyboard.type(interaction.text), interaction.name);
   await stage.run(() => window.__fps.settle(true));
+  const hasNoFocus = () => document.activeElement === document.body;
+  if (interaction.text && (await stage.run(hasNoFocus))) return "it loses the focus while somebody types";
   return true;
 }
 
@@ -142,6 +144,6 @@ export async function perform(stage: Stage, interaction: Interaction): Promise<v
     if (drop) await mouse.move(drop.x, drop.y, { steps: 5 });
     await mouse.up();
   };
-  await withLimit(act(), interaction.name);
+  await stage.untilHung(act(), interaction.name);
   await stage.run(() => window.__fps.settle());
 }

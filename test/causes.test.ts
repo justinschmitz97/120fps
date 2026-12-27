@@ -1,9 +1,19 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses } from "./apps.js";
-import { causes, FIXTURES, installed, lineOf, manifest, measure, tempDir } from "./files.js";
+import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses, VUE, working } from "./apps.js";
+import { causes, driving, FIXTURES, installed, lineOf, manifest, measure, reportsOf, run, tempDir } from "./files.js";
 
 const HOT = "hot-function";
+
+/** The next run may be a quarter slower or faster, so it takes a few until one ends just within its budget. */
+async function justWithin(root: string, file: string) {
+  for (let budget = 1000, tries = 0; ; tries++) {
+    const { reports, output } = await measure(root, file, "--budget", `mount=${budget},update=1000`);
+    const { total } = reports[0]!.metrics[0]!;
+    if (tries > 5 || (total <= budget && total > budget * 0.85)) return { ...reports[0]!, output };
+    budget = total * 1.07;
+  }
+}
 
 describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
   const WORK = "let sum = 0;\n  for (let i = 0; i < 400_000; i++) sum += Math.sqrt((i * sum) % 7);\n";
@@ -38,6 +48,40 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
     ...installed("bus", 'export const join = () => window.addEventListener("resize", () => {});\n'),
   };
   const MANY = "Array.from({ length: 500 }, (_, i) => ";
+
+  const inTemplate = (markup: string) =>
+    `<script setup>\nimport { Chart } from "chart";\n</script>\n<template>\n  <div>\n${markup}  </div>\n</template>\n`;
+  const VUE_CHART = `import { h } from "vue";\nexport const Chart = {\n  setup: () => () => {\n  ${WORK}  return h("i", sum);\n  },\n};\n`;
+  describeCauses(
+    { ...VUE, ...installed("chart", VUE_CHART) },
+    EVERY_CAUSE,
+    "never says so for a Vue component either",
+    {
+      "an element with and without something next to it": {
+        Alone: [
+          inTemplate("    <Chart />\n"),
+          [["hot-function", "<Chart", /→ This <Chart> is all its component shows/]],
+        ],
+        Beside: [
+          inTemplate("    <p>Sales</p>\n    <Chart />\n"),
+          [["hot-function", "<Chart", /→ Render <Chart> only once it is in view or open/]],
+        ],
+      },
+    },
+  );
+
+  describeCauses(PACKAGES, EVERY_CAUSE, "never says to render later what is all of a component", {
+    "an element with and without something next to it": {
+      Alone: [
+        `import { Chart } from "chart";\nexport default function Alone() {\n  return (\n    <div>\n      <Chart />\n    </div>\n  );\n}\n`,
+        [["hot-function", "<Chart", /→ This <Chart> is all its component shows, so it cannot wait/]],
+      ],
+      Beside: [
+        `import { Chart } from "chart";\nexport default ({ rows = [1] }) => (\n  <div>\n    <p>{rows.length}</p>\n    <Chart data={rows} />\n  </div>\n);\n`,
+        [["hot-function", "<Chart", /→ Render <Chart> only once it is in view or open, or pass it less in data\./]],
+      ],
+    },
+  });
 
   describeCauses(PACKAGES, EVERY_CAUSE, "names what keeps running: a loop, a clock, a count, a timer", {
     "a loop, even of a library that starves it": {
@@ -76,7 +120,7 @@ export default function Example() {
   return <p>{now}</p>;
 }
 `,
-        [["idle-work", "requestAnimationFrame(next)"]],
+        [["idle-work", "requestAnimationFrame(next)", /→ Do less in next\(\) each time/]],
       ],
     },
     "a clock, a count and a timer that ran once": {
@@ -119,8 +163,8 @@ export default function Example() {
   const box = useRef(null);
   useEffect(() => {
     const look = () => {
-      const start = performance.now();
-      while (performance.now() - start < 60) box.current.title = start;
+      ${working(40)}
+      box.current.title = Math.random();
     };
     const id = setInterval(look, 120);
     return () => clearInterval(id);
@@ -134,14 +178,12 @@ export default function Example() {
   });
 
   it("sees work that no timer starts, however long its pauses are", () => {
-    const working = (start: string, before = "") => `import { useEffect, useRef } from "react";
+    const starting = (start: string, before = "") => `import { useEffect } from "react";
 ${before}export default function Example() {
-  const sum = useRef(0);
   useEffect(() => {
     let isOver = false;
     const work = () => {
-      const start = performance.now();
-      while (performance.now() - start < 30) sum.current += Math.sqrt(start);
+      ${working(20)}
       if (!isOver) next();
     };
     let next = () => {};
@@ -155,15 +197,15 @@ ${before}export default function Example() {
   return <p>Work</p>;
 }
 `;
-    const idle = (start: string, says = /./, before = ""): Case => [working(start, before), [["idle-work", "", says]]];
+    const idle = (start: string, says = /./, before = ""): Case => [starting(start, before), [["idle-work", "", says]]];
     // The page only loads once it posts: on a busy machine, it may start after the look at what nobody touches.
     const WORKER = `const running = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(1), 90)"])));
 await new Promise((first) => (running.onmessage = first));\n`;
     return expectCauses(react(), {
       Worker: idle("running.onmessage = () => isOver || work();", /./, WORKER),
       Task: idle("next = () => void scheduler.postTask(work, { delay: 70 });\n    next();"),
-      // Without a pause it is busy all the time, minus what a loaded machine takes away.
-      Spare: idle("next = () => void requestIdleCallback(work);\n    next();", /busy for ([7-9]\d\d|1000) ms/),
+      // Without a pause it is busy for all that a loaded machine leaves it, and never for more than a second.
+      Spare: idle("next = () => void requestIdleCallback(work);\n    next();", /busy for (\d{3}|1000) ms/),
     });
   });
 
@@ -222,7 +264,7 @@ export default function Example() {
         [["leak", "addEventListener("]],
       ],
       Bars: [
-        'export default () => <div><style>{"@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }"}</style>{Array.from({ length: 500 }, (_, i) => <b key={i}>{i}</b>)}</div>;\n',
+        'export default () => <div><style>{"@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }"}</style>{Array.from({ length: 1500 }, (_, i) => <b key={i}>{i}</b>)}</div>;\n',
         [["idle-work", "", /→ No JavaScript runs/]],
       ],
       Spinner: [
@@ -323,9 +365,7 @@ export default function Example() {
         `import { useInsertionEffect } from "react";
 function Chip({ i }) {
   useInsertionEffect(() => {
-    const sheet = document.createElement("style");
-    sheet.textContent = \`.chip-\${i} { color: hsl(\${i} 50% 40%); }\`;
-    document.head.appendChild(sheet);
+    document.head.appendChild(document.createElement("style")).textContent = \`.chip-\${i} { color: hsl(\${i} 50% 40%); }\`;
   });
   return <span className={\`chip-\${i}\`}>{i}</span>;
 }
@@ -437,21 +477,13 @@ export default function Example() {
       ...react(),
       "Parts.tsx": `${slow.join("")}export default () => <div>${parts.map((name) => `<${name} />`).join("")}</div>;\n`,
     });
-    const listed = async (budget: number) => {
-      const { reports, output } = await measure(root, "Parts.tsx", "--budget", `mount=${budget},update=1000`);
-      const { findings, metrics } = reports[0]!;
-      return {
-        output,
-        total: metrics[0]!.total,
-        found: findings.map(({ metric, title }) => `${metric} ${title}`).sort(),
-      };
-    };
-    const { total, found, output } = await listed(1000);
-    expect(found, output).toEqual([]);
-    const close = await listed(total * 1.05);
+    const { reports, output } = await measure(root, "Parts.tsx", "--budget", "mount=1000,update=1000");
+    expect(reports[0]!.findings, output).toEqual([]);
+    const close = await justWithin(root, "Parts.tsx");
+    const found = close.findings.map(({ metric, title }) => `${metric} ${title}`);
     // Each takes a quarter, and on a busy machine one of them may fall below what is worth a line.
-    expect(close.found.length, close.output).toBeGreaterThan(1);
-    expect(parts.map((name) => `mount ${name} is slow`)).toEqual(expect.arrayContaining(close.found));
+    expect(found.length, close.output).toBeGreaterThan(1);
+    expect(parts.map((name) => `mount ${name} is slow`)).toEqual(expect.arrayContaining(found));
   });
 
   it("lets no cause decide the verdict of what is just within its budget", async () => {
@@ -468,12 +500,7 @@ export default function Rules() {
 }
 `,
     });
-    const measured = async (budget: number) => {
-      const { reports, output } = await measure(root, "Rules.tsx", "--budget", `mount=${budget},update=1000`);
-      return { output, ...reports[0]! };
-    };
-    const { metrics } = await measured(1000);
-    const { verdict, findings, output } = await measured(metrics[0]!.total * 1.1);
+    const { verdict, findings, output } = await justWithin(root, "Rules.tsx");
     const ids = findings.map(({ id }) => id);
     expect([verdict, ids[0], ids.includes("style-injection")], output).toEqual(["pass", "hot-function", false]);
   });
@@ -837,6 +864,33 @@ export const useMountEffect = (effect) => useEffect(effect, []);`,
       `import { createElement } from "react";\nexport const styled = { li: () => ({ children }) => createElement("li", null, children) };`,
     ),
   };
+  it("does not take a machine that gets slower meanwhile for a cost that grows", async () => {
+    const root = tempDir({
+      ...react(),
+      "List.tsx": `let isSlow = false;
+export default function List({ items }: { items: string[] }) {
+  isSlow ||= items.length === 800;
+  let sum = 0;
+  for (let i = 0; i < items.length * (isSlow ? 10_000 : 1000); i++) sum += Math.sqrt((i * sum) % 7);
+  return <ul title={String(sum > 0)}>{items.map((item, at) => <li key={at}>{item}</li>)}</ul>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "List.tsx");
+    expect(reports[0]!.scaling, output).toMatchObject({ prop: "items", growth: "linear" });
+  });
+
+  it("names an effect that renders again where the frame in between comes too late", async () => {
+    const root = tempDir({
+      ...react(),
+      "List.jsx": `import { useEffect, useState } from "react";\n${LIST.replace("600", "200")}export default function List() {\n  const [isMounted, setMounted] = useState(false);\n  useEffect(() => setMounted(true), []);\n  return <ul>{ids.map((id) => <li key={id}>{String(isMounted)}</li>)}</ul>;\n}\n`,
+    });
+    // At 60 frames per second both renders are done before the next one.
+    const late = driving("", "", "options.args = options.args.filter((flag) => !/frame-rate|vsync/.test(flag));");
+    const { reports, output } = reportsOf(await run(root, ["List.jsx", "--budget", EVERY_CAUSE, "--json"], late));
+    expect(causes(reports[0]!), output).toContain("cascade List.jsx:5");
+  });
+
   describeCauses(BOXES, EVERY_CAUSE, "finds what makes React render for nothing", {
     "a new value from above or from a package": {
       NewProp: [

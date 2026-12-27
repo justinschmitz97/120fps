@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { unescape } from "node:querystring";
 import type { Request, Route } from "playwright-core";
-import { isFile } from "./files.js";
 import { setupName } from "./project.js";
 import { PIXEL } from "./runtime/values.js";
 import type { Bundle } from "./types.js";
@@ -67,8 +65,7 @@ export class Network {
       return route.fulfill({ contentType: "text/html", body: this.bundle.html, headers });
     }
     const name = unescape(pathname);
-    const file = path.join(this.bundle.publicDir, name);
-    const asset = isOwn && (this.bundle.assets.get(name) ?? (isFile(file) && readFileSync(file)));
+    const asset = isOwn && (this.bundle.assets.get(name) ?? this.bundle.publicFile(name));
     if (asset) {
       const contentType = CONTENT_TYPES[path.extname(pathname)] ?? "application/octet-stream";
       // Without the header Chrome does not start a worker under the policy of the page.

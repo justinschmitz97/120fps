@@ -137,7 +137,9 @@ export default function Form() {
     // Slower, but far from the budget.
     const { metrics: clicks, notes } = of("Form.tsx");
     expect(clicks.at(-1), output).toMatchObject({ name: 'click "Submit"', change: "slower", fails: true });
-    expect(notes, output).toEqual(['click "Submit" is compared with click "Send", which was in its place.']);
+    expect(onEveryMachine(notes), output).toEqual([
+      'click "Submit" is compared with click "Send", which was in its place.',
+    ]);
     // Neither its text nor what it does has anything in common with the old one.
     expect(of("Swap.tsx").verdict, output).toBe("pass");
     expect(of("Swap.tsx").metrics.at(-1)).toMatchObject({ name: 'click "Export"', before: null });
@@ -156,6 +158,44 @@ export default function Form() {
     expect(wasted.map(({ status, title }) => `${status} ${title.split(" ")[0]}`)).toEqual(["new Cell"]);
     // Nothing of a server component renders again, so its list needs no keys.
     expect(of("server/app/Menu.tsx").findings, output).toEqual([]);
+  });
+
+  it("compares a control that is repaired by now only where the old one did the same", async () => {
+    const form = (field: string, inside: string, dead: string, count: string) => `import { useState } from "react";
+const busy = (ms: number) => { for (const end = performance.now() + ms; performance.now() < end; ); };
+interface Props { text: string; onText(text: string): void }
+${field}
+export default function Form() {
+  const [text, setText] = useState("");
+  const [count, setCount] = useState(0);
+  if (text.length > 2) busy(40);
+  ${inside}
+  return (
+    <div>
+      <City text={text} onText={setText} />
+      <button onClick={() => { ${dead} }}>Open</button>
+      <button onClick={() => { ${count} }}>Count</button>
+      <p>{count}</p>
+    </div>
+  );
+}
+`;
+    const city = `const City = ({ text, onText }: Props) =>
+  <input aria-label="City" value={text} onChange={(event) => onText(event.target.value)} />;`;
+    const { output, of } = await compare(
+      // Made anew by each render, the field loses the focus after the first letter.
+      { "Form.tsx": form("", city, "if (count < 0) setCount(1);", "setCount(count + 1);") },
+      { "Form.tsx": form(city, "", "busy(12); setCount(9);", "busy(12); setCount(count + 1);") },
+    );
+    const { metrics, notes } = of("Form.tsx");
+    expect(metrics.slice(2), output).toMatchObject([
+      { name: 'type "City"', before: expect.any(Number), change: "same" },
+      { name: 'click "Open"', before: null, fails: false },
+      { name: 'click "Count"', change: "slower", fails: true },
+    ]);
+    expect(onEveryMachine(notes), output).toEqual([
+      'Not compared, since it did nothing in the old version: click "Open".',
+    ]);
   });
 
   it("asks the old version again before it calls a cause new", async () => {
@@ -250,7 +290,7 @@ onMounted(() => {
 `,
   });
   const part = (own: string) => ({
-    "name.ts": `export const name = "${own}";\n`,
+    "name.ts": `export const name = globalThis.missing ?? "${own}";\n`,
     "Part.tsx": `import { name } from "./name";
 export function Part() {
   if (name !== "${own}") throw new Error("a file of the other version");
@@ -461,6 +501,35 @@ export default function Menu() {
       // It had this name all along, next to a constant.
       ["pass", "same"],
     ]);
+  });
+
+  it("measures only one of two versions that build to the same code", async () => {
+    const card = (comment: string, type: string) => `import { useEffect, useState } from "react";
+${comment}export default function Card({ size }: { size?: ${type} }) {
+  const [isOver, enter] = useState(false);
+  useEffect(() => addEventListener("resize", () => {}), []);
+  return <div><p onClick={() => { throw new Error("known"); }}>{String(!size)}</p><b onMouseEnter={() => enter(!isOver)}>{String(isOver)}</b></div>;
+}
+`;
+    const part = (comment: string) =>
+      `<script setup>\n${comment}const text = "Card";\n</script>\n<template><p>{{ text }}</p></template>\n<style scoped>p { color: red }</style>\n`;
+    const { of, output } = await compare(
+      { "Card.tsx": card("", "number"), "Text.tsx": "export default () => <p>a</p>;\n" },
+      { "Card.tsx": card("/**\n * Shows a size.\n */\n", "string"), "Text.tsx": "export default () => <p>b</p>;\n" },
+    );
+    const root = commitAll(tempDir({ ...VUE, "Part.vue": part("") }));
+    write(root, { "Part.vue": part("// Said twice.\n") });
+    const { reports } = await measure(root, "Part.vue", "--vs", "HEAD");
+    const SAME = "Both versions build to the same code, so only one was measured.";
+    for (const { verdict, notes, metrics } of [of("Card.tsx"), reports[0]!]) {
+      expect([verdict, onEveryMachine(notes)], output).toEqual(["pass", [SAME]]);
+      expect(metrics.map(({ change, before }) => [change, before])).toEqual(
+        metrics.map(({ total }) => ["same", total]),
+      );
+    }
+    // What throws or leaks did so before, too.
+    expect(of("Card.tsx").findings.map(({ id, status }) => `${status} ${id}`)).toEqual(["remaining leak"]);
+    expect(of("Text.tsx").notes, output).not.toContain(SAME);
   });
 
   it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {

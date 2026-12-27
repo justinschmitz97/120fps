@@ -302,6 +302,37 @@ export const routeTree = rootRoute.addChildren([page.update({ id: "/page" })]);
         setup("<ThemeContext.Provider value={FILL_IN}>"),
       ],
     },
+    "what a class reads, a project's hook gives, or nothing is shown without": {
+      classes: [
+        {
+          ...react(),
+          "src/theme.ts": `import { createContext } from "react";\n${THEME}`,
+          "src/Card.tsx": `import { Component } from "react";\nimport { ThemeContext } from "./theme";\nexport default class Card extends Component {\n  static contextType = ThemeContext;\n  render() {\n    return <p>{(this.context as any).color}</p>;\n  }\n}\n`,
+        },
+        "error",
+        setup("ThemeContext of src/theme.ts", "<ThemeContext.Provider value={{ color: FILL_IN }}>"),
+      ],
+      hooked: [
+        {
+          ...react(),
+          "src/api.ts": `import { createContext, useContext, createElement } from "react";\nconst Api = createContext({ baseUrl: "" });\nexport const ApiProvider = ({ children }: any) => createElement(Api.Provider, { value: { baseUrl: "http://a.test" } }, children);\nexport const useApi = () => useContext(Api);\n`,
+          "src/Card.tsx": `import { useApi } from "./api";\nexport default () => {\n  const { baseUrl } = useApi();\n  return <p>{new URL("/users", baseUrl).href}</p>;\n};\n`,
+        },
+        "error",
+        setup("It needs ApiProvider.", `import { ApiProvider } from "./src/api";`),
+      ],
+      empty: [
+        {
+          ...react(),
+          "src/theme.ts": `import { createContext } from "react";\nexport const ListContext = createContext({ rows: [] as string[], isAdmin: false });\n`,
+          "src/Card.tsx": `import { useContext } from "react";\nimport { ListContext } from "./theme";\nexport default () => {\n  const { rows, isAdmin } = useContext(ListContext);\n  return isAdmin ? <p>{rows}</p> : null;\n};\n`,
+        },
+        "skip",
+        expect.stringMatching(
+          /^It renders nothing with what ListContext gives it here\.[^]*<ListContext\.Provider value=\{\{ rows: FILL_IN, isAdmin: FILL_IN \}\}>/,
+        ),
+      ],
+    },
     "what a library, a loader, a global or an injection wants": {
       library: [
         {

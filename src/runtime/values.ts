@@ -17,9 +17,9 @@ export const QUERY = /^(query|search|filter|keyword|q)(Text|Term|String)?$|(Quer
 export const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const FLAG =
   /^(is|has|can|should|show|hide)[A-Z]|^(disabled|loading|active|checked|selected|open|error|completed|done)$/;
-/** Calls the harness, React and Vue make to find out what an object is. */
+/** Calls the harness, React, Vue and Lit make to find out what an object is. */
 export const PROBED =
-  /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^__/;
+  /^(\$\$typeof|then|toJSON|nodeType|prototype|constructor|ref|isReactComponent|contextTypes|displayName|propTypes)$|^_[_$]/;
 
 export function looksLikeDate(name: string): boolean {
   return (
@@ -51,7 +51,7 @@ const BY_NAME: [names: { test(name: string): boolean }, value: (index: number, n
   [/(url|website|href)$/i, (index) => `https://example.com/${index}`],
   [/^(id|key)$|(_id|Id)$/, (index) => `id-${index}`],
   [/colou?r$/i, () => "#3366ff"],
-  [/currency$/i, () => "USD"],
+  [/currency(_?code)?$/i, () => "USD"],
 ];
 
 /** What `name` says about a value; `list` when the code calls a list method on it; `depth` counts the values around it. */
@@ -62,12 +62,14 @@ export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 
   if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
   if (name === "children") return "Text";
   const literals = !list && Object.hasOwn(compared, key) && compared[key];
-  if (literals) return literals[index % literals.length];
+  if (literals && literals.length) return literals[index % literals.length];
   // Code that walks a tree would never get to the end of one that grows while it is read.
   const length = depth ? (depth < 3 ? 3 : 0) : 20;
   const itemName = name.replace(/s$/, "") || name;
   if (list) return Array.from({ length }, (_, item) => itemValue(itemName, item, depth + 1, compared));
   const isQuery = QUERY.test(name);
+  // Money of Shopify, whose amount is a text.
+  if (literals) return unknownValue("3", name, index, depth, { ...compared, amount: ["3"] });
   const [, known] = BY_NAME.slice(0, isQuery ? 2 : undefined).find(([names]) => names.test(name)) ?? [];
   if (known) return known(index, name);
   const text = isQuery ? "" : `${name} ${index + 1}`;

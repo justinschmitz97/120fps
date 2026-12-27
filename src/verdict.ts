@@ -1,6 +1,6 @@
 import { compareSamples } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
-import { ALMOST_AS_MUCH, ALWAYS_FAILS, DEFAULT_BUDGETS, OVER_BUDGET } from "./limits.js";
+import { ALMOST_AS_MUCH, ALWAYS_FAILS, DEFAULT_BUDGETS, MIN_ROUNDS, OVER_BUDGET } from "./limits.js";
 import { hasBudget } from "./report.js";
 import { spreadOf, summarize } from "./samples.js";
 import type { Budgets, Finding, Metric, MetricKind, Overlay, Report, Sample } from "./types.js";
@@ -14,7 +14,9 @@ export interface Sampled {
 
 export function toMetric({ name, kind, after, before }: Sampled, budgets: Partial<Budgets>): Metric {
   const { total, layout } = summarize(after);
-  const comparison = before.length > 2 ? compareSamples(after, before) : undefined;
+  // The same samples stand for two versions with the same code, however few they are.
+  const isKnown = before.length >= MIN_ROUNDS.alone || before === after;
+  const comparison = isKnown ? compareSamples(after, before) : undefined;
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
   const isOver = hasBudget({ kind, ...comparison }, budgets) && total > budget * OVER_BUDGET;
   const fails = comparison?.change === "slower" || isOver;
@@ -54,7 +56,11 @@ export function conclude(report: Report, files: string[], changes?: Overlay): vo
   // Keys only matter when something renders again, which a server component never does.
   const found = report.findings.filter(({ id }) => id !== "remount" || !report.notes.includes(SERVER_ONLY));
   if (changes) for (const finding of found) finding.status ??= "new";
-  report.findings = mergeFindings(found, failing);
+  // Loading is part of no step, so next to a failing number or another cause its advice only misleads.
+  const hasOther = failing.length > 0 || found.some(({ id }) => id !== "heavy-import");
+  const isTold = ({ id, status }: Finding) =>
+    id !== "heavy-import" || !hasOther || status === "new" || status === "fixed";
+  report.findings = mergeFindings(found.filter(isTold), failing);
   const isBug = ({ id, at, ms }: Finding) => ALWAYS_FAILS.includes(id) || (id === "idle-work" && at && ms);
   // Next to an older version the causes of a metric fail through its number, the rest when it is new.
   const isAdded = ({ id, metric, ms, status }: Finding) =>

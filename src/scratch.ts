@@ -13,6 +13,9 @@ export function remove(folder: string): void {
   }
 }
 
+/** About 40 MB: what 120fps and some ten projects load. Each run adds the project's config, which Vite gives another name every time. */
+const MAX_COMPILED = 4000;
+
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -23,6 +26,12 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** The temp folders of a process. */
+export const scratchOf = (pid = 0): string[] =>
+  readdirSync(tmpdir())
+    .filter((name) => name.startsWith(`120f${pid}-`))
+    .map((name) => path.join(tmpdir(), name));
+
 /** A temp folder for this run, which a later one removes if it was killed. Short, for the socket paths of macOS. */
 export function useScratch(): string {
   const temp = tmpdir();
@@ -30,10 +39,9 @@ export function useScratch(): string {
     const pid = Number(/^120f(\d+)-/.exec(name)?.[1]);
     if (pid && !isAlive(pid)) remove(path.join(temp, name));
   }
-  // Each run adds the project's config, which Vite gives another name every time.
   const cache = path.join(temp, "120fps-compile-cache");
   for (const version of existsSync(cache) ? readdirSync(cache) : [])
-    if (readdirSync(path.join(cache, version)).length > 10_000) remove(path.join(cache, version));
+    if (readdirSync(path.join(cache, version)).length > MAX_COMPILED) remove(path.join(cache, version));
   const own = mkdtempSync(path.join(temp, `120f${process.pid}-`));
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = own;
   return own;

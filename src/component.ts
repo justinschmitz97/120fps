@@ -4,7 +4,7 @@ import { adviseAlternative } from "./entry.js";
 import { NothingToMeasure, UserError, type Project } from "./types.js";
 
 const isComponentName = (name: string) => /^[A-Z]/.test(name) && !/^[A-Z0-9]+_/.test(name);
-const simplified = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+export const simplified = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** `export const Route = createFileRoute("/")({ component: Home })` of TanStack Router → the object. */
 function routeOptions({ valueDeclaration }: ts.Symbol): ts.ObjectLiteralExpression | undefined {
@@ -42,8 +42,11 @@ function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.Typ
   const route = routeOptions(target);
   if (route) {
     const names = route.properties.flatMap(({ name }) => name ?? []);
-    const component = names.find((name) => name.getText() === "component");
-    return component && checker.getTypeAtLocation(component);
+    // The root of TanStack Start may have nothing but the shell around its pages.
+    const component = ["component", "shellComponent"].flatMap(
+      (key) => names.find((name) => name.getText() === key) ?? [],
+    );
+    return component[0] && checker.getTypeAtLocation(component[0]);
   }
   // Asked for even when the name says no: a union lists its members in the order TypeScript first sees them.
   const type = checker.getTypeOfSymbol(target);

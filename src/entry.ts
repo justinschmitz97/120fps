@@ -1,7 +1,7 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { argument, COMMAND } from "./command.js";
-import { modulesAt } from "./component-files.js";
+import { isMeasurable, isSelfContained, modulesAt, showsMarkup } from "./component-files.js";
 import { captured, filesIn, firstExisting, isFile, SCRIPT } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
 import type { Project } from "./types.js";
@@ -28,7 +28,7 @@ export const firstMatch = (directory: string, patterns: string[]): string | unde
 
 /** Next.js has none, though one may be left from before. */
 export const findPage = ({ appRoot, dependencies }: Project) =>
-  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html"]);
+  "next" in dependencies ? undefined : firstExisting(appRoot, ["index.html", "public/index.html", "src/app.html"]);
 
 export const findPreview = ({ root }: Project) => firstMatch(root, [PREVIEW]);
 
@@ -61,18 +61,26 @@ export function adviseAlternative(file: string, project: Project): string {
   const files = new Set([file]);
   // A Set is walked to its end, so this follows what the imports import.
   for (const one of files) for (const next of localImports(one, project)) files.add(next);
-  const isClient = (one: string) => /^\s*["']use client["']/m.test(readFileSync(one, "utf8"));
-  const client = [...files].find(isClient);
+  files.delete(file);
+  const rendered = [...files].map((one): [string, string] => [one, readFileSync(one, "utf8")]);
+  const clients = rendered.filter(([, text]) => /^\s*["']use client["']/m.test(text));
+  const isSure = (one: [string, string]) => isSelfContained(...one);
+  const [client] = clients.find(isSure) ?? clients.find((one) => isMeasurable(...one) && showsMarkup(one[1])) ?? [];
   if (client) return `Measure a client component it renders: ${COMMAND} ${argument(client)}`;
-  return "next" in project.dependencies
+  const [other] = rendered.find(isSure) ?? [];
+  if (other) return `Measure a component it renders: ${COMMAND} ${argument(other)}`;
+  return "next" in project.dependencies && !clients.length
     ? "It renders no client component of your own, so there is nothing to measure here."
     : "Measure the client components it renders.";
 }
 
-export function localImports(entry: string, { appRoot }: Project): string[] {
-  return captured(readFileSync(entry, "utf8"), /from\s+["']([^"']+)["']/g).flatMap((specifier) => {
-    const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
-    const names = modulesAt(specifier.replace(/^[@~]\//, "")).filter((name) => /\.\w+$/.test(name));
-    return [path.dirname(entry), ...roots].map((base) => firstExisting(base, names, isFile)).find(Boolean) ?? [];
-  });
+export function localImports(entry: string, project: Project): string[] {
+  const specifiers = captured(readFileSync(entry, "utf8"), /from\s+["']([^"']+)["']/g);
+  return specifiers.flatMap((specifier) => localImport(specifier, entry, project) ?? []);
+}
+
+export function localImport(specifier: string, importer: string, { appRoot }: Project): string | undefined {
+  const roots = specifier.startsWith(".") ? [] : ["src", "app", ""].map((folder) => path.join(appRoot, folder));
+  const names = modulesAt(specifier.replace(/^[@~]\//, "")).filter((name) => /\.\w+$/.test(name));
+  return [path.dirname(importer), ...roots].map((base) => firstExisting(base, names, isFile)).find(Boolean);
 }

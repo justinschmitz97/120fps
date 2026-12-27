@@ -2,14 +2,27 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { isMarkup, modulesAt } from "./component-files.js";
-import { contentOf, firstExisting, isFile, onlyFor, OWN, packageOf, pathOf, posix, RUNTIME, source } from "./files.js";
+import { oldSource } from "./old-files.js";
+import {
+  contentOf,
+  firstExisting,
+  isFile,
+  onlyFor,
+  OWN,
+  packageOf,
+  pathIn,
+  pathOf,
+  posix,
+  RUNTIME,
+  source,
+} from "./files.js";
 import { exposing } from "./made-up-data.js";
 import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { jsonError } from "./syntax.js";
 import { noteProgress } from "./progress.js";
 import { mappedPaths } from "./project.js";
 import { allProviders, shellId } from "./providers.js";
-import { NothingToMeasure, UserError, type BundleInput, type Import, type Overlay, type Project } from "./types.js";
+import { NothingToMeasure, type BundleInput, type Import, type Overlay, type Project } from "./types.js";
 
 /** For each module the project file that leads to it and what that file imports for it. */
 export type Reachable = Map<string, { importer: string; through: string }>;
@@ -32,6 +45,7 @@ export function harnessPlugin(
   const { file, project, overlay, frame } = input;
   const shells = new Map([...(input.shell ?? [])].map(([from, code]) => [shellId(from), code]));
   if (frame) shells.set(frame.id, frame.source);
+  if (input.together) shells.set(input.together.id, input.together.code);
   const showsPages = /router-?view/i.test(overlay?.get(file) ?? readFileSync(file, "utf8"));
   return {
     name: "120fps",
@@ -46,11 +60,13 @@ export function harnessPlugin(
       const { kind } = options as { kind?: string };
       // Not found here may still be found below; what nothing finds fails the build.
       const find: Find = (target, kind) => this.resolve(target, importer, { kind } as object).catch(() => null);
-      if (id.startsWith(".prisma/") && !(await find(id)))
-        throw new UserError("Prisma's client is not generated. Run npx prisma generate, then measure again.");
       if (!importer) return null;
-      if (id === "react-native")
-        throw new NothingToMeasure(`${path.basename(importer)} uses React Native, which runs in no browser by itself.`);
+      if (id === "react-native") {
+        const inPackage = pathIn(project.workspace, project.root);
+        const fix = `To measure it as it runs on the web, install react-native-web${inPackage && ` in ${inPackage}`}.`;
+        const why = `${path.basename(importer)} uses React Native, which runs in no browser by itself.`;
+        throw new NothingToMeasure(why, { fix });
+      }
       if (importer.includes("node_modules") && kind === "require-call")
         return (await find(id, kind)) ?? `${MISSING}${id}`;
       return resolveSource(find, id, path.normalize(importer), input, modules);
@@ -62,8 +78,7 @@ export function harnessPlugin(
       if (id.startsWith(MISSING)) return `throw new Error("Cannot find module '${id.slice(MISSING.length)}'");`;
       const shell = shells.get(id);
       if (shell) return { code: shell, ...(/\.js\?/.test(id) && { moduleType: "jsx" }) };
-      const isSource = isMarkup(id) || /\.([mc]?[jt]sx?|css|s[ac]ss|less|json)$/.test(id);
-      return (isSource ? overlay?.get(path.normalize(id)) : null) ?? withSourceMap(id, project);
+      return oldSource(id, overlay) ?? withSourceMap(id, project);
     }),
     generateBundle() {
       const queue = [...this.getModuleIds()]

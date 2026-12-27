@@ -15,12 +15,18 @@
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
 - `.js` counts as component only when it contains JSX
+- no git, component or `package.json` here: says to run in the project folder
 - missing file or folder: error names the closest existing one
   - same path in several folders: names up to 5
 - folder or glob without component: error names a component that exists
-- named file without component: names a component that imports it
-  - also for a skip without a next step
-  - never one without an export (app entry) or with an async one
+- named file without component, or a `skip` without a next step: names a
+  component
+  - that imports it, first one that shows something by itself
+    - never one without an export (app entry) or with an async one
+  - else, and for server code: the nearest that shows something by itself
+  - never columns, config or data: a script has to export a component
+  - by itself: own markup, one component; no `children`, `await`, server module
+    or hook that is not React's
 - same target twice: measured once; `#Export` of folder or glob: refused
 - targets run one after another in one browser
 
@@ -73,10 +79,11 @@
     line of the project, style rules added each time, > 50,000 DOM nodes
   - with old version: metric slower, over explicit `--budget`, or `new` finding
     outside the metrics' causes, see comparing
-- `skip`: no component, set of parts, async server component, server-only code,
+- `skip`: no component, set of parts nobody uses, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
   or broken without the change too; further cases: see comparing
-  - async server component: names a component file it renders
+  - code of a server: names a client component it renders, else another one that
+    shows something by itself
 - `error`: component fails to build or mount, or 120fps itself fails
 - one broken component never stops others
 - no file named: no changed component is started after 4 min, no user of
@@ -157,8 +164,10 @@
     words under 8 letters, `disabled`, `production`, `development`, host names
   - other names: also kept under 6 chars and words under 12 letters
   - name says secret (`*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in `AUTH`,
-    `COOKIE`, `CREDENTIALS`, `DSN`): else masked from 4 chars, unless part of
-    the name
+    `COOKIE`, `CREDENTIALS`, `DSN`, `LOGIN`): else masked from 4 chars, unless
+    part of the name
+  - `*HOOK`: masked from 6 chars, host names too
+  - value with digit, letter and sign: masked from 4 chars
   - `*_PASSWORD`, `*_PASS`, `*_PWD`, `*_SECRET`: numbers and words too; kept
     only under 4 chars, `true`, `false`, `test`, `root`, `admin`, part of name
   - password inside an address of `.env*`: also masked alone, same rule
@@ -172,7 +181,7 @@
   `packageManager`, if 120fps is installed there
 - browser files go to `TEMP/120f<pid>-…`; removed at end, after a hard kill
   by the next run
-- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied at 10,000 files, about 90 MB
+- compiled code of 120fps: `TEMP/120fps-compile-cache`, emptied at 4,000 files, about 40 MB
 - `TEMP/120fps-kept`: results for the next run; over the limit the oldest go
   - `old-builds`, 20 MB: see comparing
   - `react-compiler`, 10 MB: one per file content, path, options and versions of

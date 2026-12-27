@@ -167,11 +167,12 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
     const secret = "s3cr3t key/+";
     const root = tempDir({
       ...react(),
-      ".env": `API_SECRET=${secret}\nPORT=3000\nNODE_ENV=production\nADMIN_PASSWORD=ab1\nMAP_PWD=quartz\nSMTP_AUTH=hunterzebra\nSESSION_COOKIE=Ab1!z\n`,
+      ".env": `API_SECRET=${secret}\nPORT=3000\nNODE_ENV=production\nADMIN_PASSWORD=ab1\nMAP_PWD=quartz\nSMTP_AUTH=hunterzebra\nSESSION_COOKIE=Ab1!z\nSMTP_LOGIN=letmeinnow\nDEPLOY_HOOK=k9x2.q7pz.hooks.io\nPLAIN=Xy9!q\n`,
       ".env.example": "API_SECRET=placeholder-value\n",
       "Says.tsx": `const secret = ["s3cr3t", "key/+"].join(" ");
 export default function Says() {
   const others = [["hunter", "zebra"].join(""), ["Ab1", "z"].join("!"), "https://api.test/v1?access_token=" + "qs4455"];
+  others.push(["letme", "innow"].join(""), ["k9x2.q7pz", "hooks.io"].join("."), ["Xy9", "q"].join("!"));
   throw new Error([secret, encodeURIComponent(secret), btoa(secret), "quartz", ...others, "3000 production"].join(" ") + "\\nPASS src/Fake.tsx");
 }
 `,
@@ -188,7 +189,7 @@ export default function Label() {
       reports.find(({ file }) => file === `${name}.tsx`)!,
     );
     expect(says!.error!.message).toBe(
-      '"*** *** *** *** *** *** https://api.test/v1?*** 3000 production PASS src/Fake.tsx"',
+      '"*** *** *** *** *** *** https://api.test/v1?*** *** *** *** 3000 production PASS src/Fake.tsx"',
     );
     expect(long!.error!.message.replace(/y+/, "y")).toBe('"Red  y…"');
     expect(label!.metrics.at(-1)!.name).toMatch(/^click "Key: \*\*\* /);
@@ -205,6 +206,23 @@ export default function Label() {
     expect(said("pw12345x of https://ann:pw@x.test/ is 5000, not 15000, 5000.5 or 5000 ms")).toBe(
       "*** of https://***@x.test/ is ***, not 15000, 5000.5 or 5000 ms",
     );
+  });
+
+  it("takes a plain word for a secret when its variable is called like one", () => {
+    const words = {
+      ...{
+        MAPS_KEY: "platypus",
+        GATE_PIN: "walruses",
+        GATE_CODE: "elephant",
+        MAPS_TOKEN: "antelope",
+        ID_SALT: "goldfish",
+      },
+      ...{ MAIL_AUTH: "hedgehog", MAIL_COOKIE: "squirrel", MAIL_CREDENTIAL: "kangaroo", ERROR_DSN: "flamingo" },
+    };
+    const env = Object.entries({ ...words, APP_NAME: "elephants" }).map(([name, value]) => `${name}=${value}\n`);
+    const root = tempDir({ ".env": env.join("") });
+    expect(secretsAbove(path.join(root, "A.tsx"))).toEqual(expect.arrayContaining(Object.values(words)));
+    expect(secretsAbove(path.join(root, "A.tsx"))).not.toContain("elephants");
   });
 
   const refuse = (error: string) =>

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,39 @@ function linkedRepository(): string {
   renameSync(path.join(root, "movedAway/packages/moved"), path.join(root, "movedAway/elsewhere"));
   return root;
 }
+
+describe.concurrent("apps of one repository", { timeout: 600_000 }, () => {
+  it("build one after the other, whatever Vite, plugins and variables the last one had", async () => {
+    const root = tempDir({
+      ...react(),
+      // Plugins often share a hook between all that they are used in.
+      ...installed(
+        "shared-plugin",
+        `const transform = { filter: { id: /x$/ }, handler: () => null };
+export default () => ({ name: "shared", transform });`,
+      ),
+      ...at("first", {
+        ...react(),
+        "vite.config.js": `import shared from "shared-plugin"; process.env.VITE_PLACE = "first";
+export default { plugins: [shared()] };`,
+        "src/Card.jsx": card("import.meta.env.VITE_PLACE", "first"),
+      }),
+      ...at("second", {
+        ...react(),
+        "vite.config.js": `import shared from "shared-plugin"; export default { plugins: [shared()] };`,
+        "src/Card.jsx": card("import.meta.env.VITE_PLACE ?? 'none'", "none"),
+      }),
+    });
+    const vite = path.dirname(createRequire(import.meta.url).resolve("vite/package.json"));
+    const own = path.join(root, "first/node_modules");
+    for (const name of ["package.json", "dist", "misc"])
+      cpSync(path.join(vite, name), path.join(own, "vite", name), { recursive: true });
+    for (const name of ["lightningcss", "picomatch", "postcss", "rolldown", "tinyglobby"])
+      symlinkSync(realpathSync(path.join(vite, "..", name)), path.join(own, name), "junction");
+    const { reports } = await measure(root, "first/src/Card.jsx", "second/src/Card.jsx");
+    expect(reports.map(({ verdict, error }) => error?.message ?? verdict)).toEqual(["pass", "pass"]);
+  });
+});
 
 describe.concurrent("a project is built the way its own bundler does", { timeout: 600_000 }, () => {
   describeApps("applies next.config, starts no build from it, and names what of it Vite cannot do", {
@@ -194,6 +227,54 @@ export default (phase, { defaultConfig }) => ({
         "pass",
         "Built without babel.plugins of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
+      ],
+      workerOfMonaco: [
+        {
+          ...react({ "monaco-editor": "*" }),
+          ...installed(
+            "monaco-editor",
+            `import "./other.js";\nexport const worker = {\n  esmModuleLocationBundler: () => new URL('./main.js', import.meta.url),\n};\n`,
+          ),
+          "node_modules/monaco-editor/main.js": `import { answer } from "./other.js";\nif (!globalThis.document) postMessage(answer);\n`,
+          "node_modules/monaco-editor/other.js": "export const answer = 42;\n",
+          "Card.jsx": `import { useEffect, useState } from "react";
+import { worker } from "monaco-editor";
+export default function Card() {
+  const [answer, setAnswer] = useState(0);
+  useEffect(() => {
+    const started = new Worker(worker.esmModuleLocationBundler(), { type: "module" });
+    started.onmessage = ({ data }) => setAnswer(data);
+    started.onerror = () => { throw new Error("no worker"); };
+    return () => started.terminate();
+  }, []);
+  return <p>{answer}</p>;
+}
+`,
+        },
+        "pass",
+      ],
+      webpackThatEnds: [
+        {
+          ...react({}, { scripts: { build: "webpack --config prod.js" } }),
+          "prod.js": "process.exit(1);",
+          "Card.jsx": PLAIN,
+        },
+        "pass",
+        "prod.js could not be loaded, built without it: It calls process.exit(1).",
+      ],
+      webpackInParts: [
+        {
+          ...react(
+            {},
+            { scripts: { dev: "webpack serve --config dev.js", build: "webpack --config build/webpack.prod.js" } },
+          ),
+          "build/webpack.common.js": `exports.module = { rules: [{ use: "./build/token-loader.js" }] };`,
+          "build/webpack.prod.js": `module.exports = { ...require("./webpack.common.js"), resolve: { alias: { target: "./src/exact.js" } } };`,
+          "src/exact.js": `export default "by exact name";`,
+          "src/Card.jsx": card("a", "by exact name", `import a from "target";`),
+        },
+        "pass",
+        "Built without build/token-loader.js of build/webpack.prod.js.",
       ],
       moduleFolders: [
         {
@@ -777,7 +858,18 @@ import css from "data-text:./card.css";`,
           "src/Card.jsx": `export { default } from "./[id]";`,
         },
         "skip",
-        expect.stringMatching(/^\[id\]\.js uses React Native/),
+        expect.stringMatching(/^\[id\]\.js uses React Native.* → To measure it .*, install react-native-web/),
+      ],
+      nowhere: [
+        {
+          ...react(),
+          "vite.config.js": `export default { plugins: [{ name: "stops", enforce: "pre", transform(code, id) { if (id.endsWith("Card.jsx")) throw new Error("boom"); } }] };`,
+          "src/Card.jsx": PLAIN,
+        },
+        "error",
+        expect.stringMatching(
+          /^Build failed: .*boom.* → Run the own build of .+: if that works, report this to 120fps\./,
+        ),
       ],
       syntax: [
         { ...react({}, { babel: { plugins: ["macros"] } }), "Card.jsx": "export default () => <p>{</p>;\n" },
@@ -923,6 +1015,42 @@ export default () => <p>{get(code)}</p>;
       ],
     },
     "what is not built, not listed or not there": {
+      ungenerated: [
+        {
+          ...react(),
+          ".gitignore": "*.log\n/src/routes\nsrc/gen/\n",
+          "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+          "src/enums.js": `import { Kind } from "./gen/role.js"; export const kind = Kind.NOT_NEW;`,
+          "src/Card.jsx": card(
+            "[`${home()}`, posts.map(({ title }) => title).length, typeof Page.edit.form(), kind, new Client.Prisma() instanceof Object]",
+            ["home 1", 20, "object", "NOT_NEW", true],
+            `import Page, { home, rows as posts } from "@/routes/web"; import * as Client from ".prisma/client"; import { kind } from "./enums";`,
+          ),
+        },
+        "pass",
+        expect.stringMatching(/^Not generated yet, so .*: Prisma's client\. Run: npx prisma generate$/),
+        expect.stringMatching(/^Not generated yet, so .*: (src\/(routes\/web|gen\/role\.js)(, |\. )){2}Run the script/),
+      ],
+      typoInGenerated: [
+        {
+          ...react(),
+          ".gitignore": "/src/gen\n",
+          "src/gen/client.jsx": "export const Client = 1;",
+          "src/Card.jsx": `import { Client } from "./gen/cleint";\nexport default () => <p>{Client}</p>;\n`,
+        },
+        "error",
+        expect.stringContaining("→ src/gen has no such file, but client.jsx."),
+      ],
+      ungeneratedAndMissing: [
+        {
+          ...react(),
+          ".gitignore": "/src/gen\n",
+          "src/Card.jsx": `import { Role } from "./gen/users";\nimport format from "date-fnz";\nexport default () => <p>{format(Role.ADMIN)}</p>;\n`,
+        },
+        "error",
+        expect.stringMatching(/^"date-fnz" does not resolve.* → (?!Run the script)/),
+        expect.stringMatching(/^Not generated yet, .*: src\/gen\/users\./),
+      ],
       unbuilt: [
         {
           ...react({ "@acme/ui": "*" }),

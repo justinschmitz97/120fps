@@ -22,6 +22,9 @@ onMounted(() => {
 </script>
 <template><p class="card">compiled by the root</p></template>
 ${rest}`;
+/** About so many milliseconds of work. A loop that waits for the clock gets less of it done, the busier the machine is. */
+export const working = (ms: number) =>
+  `{ let sum = 1; for (let i = 0; i < ${ms * 50_000}; i++) sum += Math.sqrt((i * sum) % 7); globalThis.sum = sum; }`;
 export const PLAIN = "export default () => <p>Card</p>;\n";
 /** What the browser makes of the styles of an element. */
 export const styled = (property: string, selector = ".card") =>
@@ -73,7 +76,7 @@ export async function expectAll(apps: Apps): Promise<void> {
 }
 
 /** A test for each topic, and before them one run over everything that the topics have. */
-function describeTopics<Case, Result>(
+export function describeTopics<Case, Result>(
   title: string,
   topics: Record<string, Record<string, Case>>,
   run: (cases: Record<string, Case>) => Promise<Result>,
@@ -94,6 +97,23 @@ export const describeApps = (title: string, topics: Record<string, Apps>) =>
 
 export const describeAppsIn = (root: () => string, title: string, topics: Record<string, Apps>) =>
   describeTopics(title, topics, (apps) => saidOf(apps, root()), expectSaid);
+
+/** Like `describeApps`, for components of any name: by "project/file", the files of the project and what is said. */
+export const describePlaces = (title: string, topics: Record<string, Apps>) =>
+  describeTopics(
+    title,
+    topics,
+    (places) => {
+      const files = Object.entries(places).map(([place, [own]]) => at(place.split("/")[0]!, own));
+      return measure(tempDir(Object.assign({}, ...files)), ...Object.keys(places));
+    },
+    ({ reports, output }, places) => {
+      for (const [place, [, verdict, ...said]] of Object.entries(places)) {
+        const report = reports.find(({ file }) => file === place)!;
+        expect(shown(report), output).toEqual([`${place} ${verdict}`, ...said]);
+      }
+    },
+  );
 
 /** What is expected of a finding: its id, a text at its place ("" for none, "file | text" in another file), and what it says. */
 type Cause = [id: string, text: string, says?: RegExp];
@@ -119,7 +139,7 @@ function expectFound(
   cases: Record<string, Case>,
 ): void {
   const problems = Object.entries(cases).flatMap(([name, [, causes, wrong = []]]) => {
-    const { findings, error, file: own } = reports.find(({ file }) => file === `${name}.${extension}`)!;
+    const { findings, error, notes, file: own } = reports.find(({ file }) => file === `${name}.${extension}`)!;
     const said = findings.map(({ id, at, title, fix }) => `${id} ${at?.file}:${at?.line} ${title} → ${fix}`);
     const isSaid = (cause: string | Cause) => {
       if (typeof cause === "string") return said.some((one) => one.startsWith(cause));
@@ -133,7 +153,7 @@ function expectFound(
     };
     const missing = causes.filter((cause) => !isSaid(cause));
     const unwanted = wrong.filter(isSaid);
-    return missing.length || unwanted.length ? [{ name, missing, unwanted, said, error }] : [];
+    return missing.length || unwanted.length ? [{ name, missing, unwanted, said, error, notes }] : [];
   });
   expect(problems).toEqual([]);
 }

@@ -82,6 +82,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     const root = tempDir({
       "package.json": manifest({ react: "*" }),
       "lib/format.tsx": "export const format = 1;\n",
+      "0/Link.tsx": `export default () => <a href="/lib/format">format</a>;\n`,
       "a/main.tsx": `${use}createRoot(document.body).render(format);\n`,
       "b/Server.tsx": `${use}export default async function Server() {\n  return <p>{format}</p>;\n}\n`,
       "b/Header.tsx": `${use}export async function Header() {\n  return <p>{format}</p>;\n}\n`,
@@ -89,6 +90,22 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     });
     const { reports, output } = await measure(root, "lib/format.tsx");
     expect(reports[0]?.error?.fix, output).toBe("Measure a component that uses it: npx 120fps c/Price.tsx");
+  });
+
+  it("names the nearest component that surely shows something for one that runs on the server", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*", next: "*" }),
+      "ui/a/Feed.tsx": `export default async function Feed() {\n  return <p>{await load()}</p>;\n}\n`,
+      "ui/a/Frame.tsx": "export default ({ children }) => <p>{children}</p>;\n",
+      "ui/a/Set.tsx": "export const Set = () => <p>Set</p>;\nexport const SetItem = () => <p>Item</p>;\n",
+      "ui/a/User.tsx": "export default () => <p>{useUser().name}</p>;\n",
+      "ui/a/Config.tsx": "export const Config = { icon: <svg /> };\n",
+      "ui/a/columns.tsx": "export const columns = [{ cell: () => <span /> }];\n",
+      "ui/Far.tsx": "export default () => <p>Far</p>;\n",
+      "ui/a/Near.tsx": "export default () => <p>Near</p>;\n",
+    });
+    const { reports, output } = await measure(root, "ui/a/Feed.tsx");
+    expect(reports[0]?.error?.fix, output).toBe("Measure another one: npx 120fps ui/a/Near.tsx");
   });
 
   it("names every file a path could mean", async () => {

@@ -89,6 +89,18 @@ export const useQuery = (options) => ({ data: new QueryClient().defaultQueryOpti
       ],
     },
     "for contexts, stores and setup files": {
+      closedContext: [
+        {
+          ...react(),
+          "posts.ts": `${HOOKS}export const PostsContext = createContext<{ isPickerOpen: boolean; isBusy: boolean; posts: { title: string }[] }>({ isPickerOpen: false, isBusy: false, posts: [] });`,
+          "Card.tsx": rows(
+            "const { isPickerOpen, isBusy, posts } = useContext(PostsContext);\n  const rows = isPickerOpen && !isBusy && posts;",
+            `import { PostsContext } from "./posts";`,
+          ),
+        },
+        "pass",
+        madeUp("PostsContext"),
+      ],
       ownContext: [
         {
           ...react(),
@@ -204,6 +216,16 @@ function Posts() {
         },
         "pass",
         "What Route.useParams(), Route.useLoaderData() returns is made up, since the route is not open here.",
+      ],
+      byShell: [
+        {
+          ...react(),
+          ...installed("@tanstack/react-start", "export const createRootRoute = (options) => ({ options });"),
+          "Card.tsx": `import { createRootRoute } from "@tanstack/react-start";
+export const Route = createRootRoute({ shellComponent: Shell });
+function Shell({ children }: { children: string }) { return <html><body><p>{children}</p></body></html>; }\n`,
+        },
+        "pass",
       ],
       byProp: [
         {
@@ -371,7 +393,9 @@ for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.su
 export default function Card() {
   const [rows, setRows] = useState<any>();
   useEffect(() => void fetch("/api/posts").then((answer) => answer.json()).then(() => {
-    for (const end = Date.now() + 9000; Date.now() < end; ) if (kept.length < 3800) kept.push(noise.slice());
+    // macOS moves out what nobody touches, and then it no longer counts.
+    for (let end = Date.now() + 14_000, turn = 0; Date.now() < end; turn++)
+      kept.length < 3800 ? kept.push(noise.slice()) : kept[turn % 3800].reverse();
     setRows(kept);
   }), []);
   return rows ? <p>{rows.length}</p> : null;

@@ -58,7 +58,44 @@ export function hookAt({ file, line }: Location): string | undefined {
 }
 
 const CONTEXT_READ =
-  /(?:\b(\w+)(?::[^=]+)?\s*=\s*)?(?<![\w$.])(?:React\.)?(?:useContext|use|inject)(?:<[^()]*>)?\(\s*([\w$]+|"[^"]+"|'[^']+')/;
+  /(?:\b(\w+)(?::[^=]+)?\s*=\s*)?(?<![\w$.])(?:React\.)?(?:useContext|use|inject|getContext)(?:<[^()]*>)?\(\s*([\w$]+|"[^"]+"|'[^']+')/;
+
+/** The provider beside a hook of the project whose value the failing line reads. */
+export function hookProvider(message: string, { file, line }: Location, project: Project) {
+  const source = readFileSync(file, "utf8");
+  const failing = source.split("\n")[line - 1] ?? "";
+  const [, field] = /reading '(\w+)'/.exec(message) ?? [];
+  if (!field && !/Invalid (base )?URL/.test(message)) return;
+  const fromHooks = source.matchAll(/\b(?:const|let)\s+(\{[^{}=]*\}|\w+)\s*=\s*(use(?!Context\b)[A-Z]\w*)\(/g);
+  for (const [, names = "", hook = ""] of fromHooks) {
+    const isRead = names.match(/\w+/g)?.some((name) => {
+      return new RegExp(field ? `\\b${name}\\??\\.${field}\\b` : `\\b${name}\\b`).test(failing);
+    });
+    const found = isRead ? parentInReach("Provider", hook, file, project) : undefined;
+    if (found && !found.file.includes("/node_modules/")) return found;
+  }
+}
+
+/** The context that the file reads: best the one without whose value it returns nothing. */
+export function contextRead(file: string, project: Project) {
+  const source = readFileSync(file, "utf8");
+  const reads = [
+    ...source.matchAll(
+      /(?:\b(\w+)|\{([^{}]*)\})\s*=\s*(?:React\.)?(?:useContext|inject|use(?=\(\s*\w*Context\b))(?:<[^()]*>)?\(\s*([A-Za-z_]\w*)\s*\)/g,
+    ),
+  ];
+  const isGuard = (name = "") => name && new RegExp(`if \\(!${name}\\b[^;]*\\)\\s*\\{?\\s*return null`).test(source);
+  const [, , destructured = "", key] = reads.find(([, name]) => isGuard(name)) ?? reads[0] ?? [];
+  const fields = destructured.split(",").flatMap((part) => part.split(/[:=]/)[0]?.trim() || []);
+  return key ? { ...declaredIn(key, file, project), fields } : undefined;
+}
+
+function declaredIn(key: string, file: string, project: Project) {
+  const source = readFileSync(file, "utf8");
+  const [, from] = source.match(new RegExp(`import\\b[^;"']*\\b${key}\\b[^;"']*from\\s*["']([^"']+)`)) ?? [];
+  const module = from && ts.resolveModuleName(from, file, compilerOptions(file, project), ts.sys).resolvedModule;
+  return { key, file: module ? module.resolvedFileName : file };
+}
 
 /** The context or injection key without a value that this error comes from; `field` is what the code reads from it. */
 export function contextAt(message: string, { file, line }: Location, project: Project) {
@@ -73,13 +110,13 @@ export function contextAt(message: string, { file, line }: Location, project: Pr
     if (field) return subject === variable || failing.includes(`${variable}.${field}`);
     return /\bthrow\b/.test(failing) && new RegExp(`\\b${variable}\\b`).test(`${lines[line - 2]} ${failing}`);
   };
+  const [, ofClass] = /\bcontextType\s*=\s*([\w$]+)/.exec(source) ?? [];
+  if (ofClass && /\bthis\.context\b/.test(failing)) return { ...declaredIn(ofClass, file, project), field };
   const reads = lines.map((text) => text.match(CONTEXT_READ));
   const [, , key] =
-    (/\b(useContext|use|inject)\(/.test(subject)
+    (/\b(useContext|use|inject)\(|(?<![\w$.])getContext\(/.test(subject)
       ? reads.slice(line - 1).find(Boolean)
       : reads.slice(0, line).findLast((read) => read?.[1] && isMissing(read[1]))) ?? [];
   if (!key || /^["']/.test(key)) return key ? { key, field } : undefined;
-  const [, from] = source.match(new RegExp(`import\\b[^;"']*\\b${key}\\b[^;"']*from\\s*["']([^"']+)`)) ?? [];
-  const module = from && ts.resolveModuleName(from, file, compilerOptions(file, project), ts.sys).resolvedModule;
-  return { key, field, file: module ? module.resolvedFileName : file };
+  return { ...declaredIn(key, file, project), field };
 }

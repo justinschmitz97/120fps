@@ -1,8 +1,8 @@
 import path from "node:path";
 import ts = require("typescript");
-import { pickComponent } from "./component.js";
+import { pickComponent, simplified } from "./component.js";
 import { isMarkup, markupEndings } from "./component-files.js";
-import { posix } from "./files.js";
+import { filesIn, posix } from "./files.js";
 import { PROPS } from "./frameworks/facts.js";
 import { loaderData } from "./made-up-data.js";
 import { createProgram } from "./program.js";
@@ -57,7 +57,16 @@ export function synthesizeProps(
   const propCode = new PropCode(type, code);
   const values = new ValueWriter(checker, path.dirname(file), propCode, () => loaderData(file, project));
   const writer = new SceneWriter(checker, propCode, values, known);
-  return { exportName: declared?.exportName ?? name, parts, ...writer.scenes(propsType(type, checker)) };
+  const others = isMarkup(file) ? partsBeside(file) : parts;
+  return { exportName: declared?.exportName ?? name, parts: others, ...writer.scenes(propsType(type, checker)) };
+}
+
+/** Where a file holds only one component, a set of parts has a folder: `tabs/TabsList.vue` next to `TabsTrigger.vue`. */
+function partsBeside(file: string): string[] {
+  const { dir, name, ext } = path.parse(file);
+  const names = filesIn(dir, `*${ext}`).map((one) => path.basename(one).replace(/\..*$/, ""));
+  const parts = [...new Set(names)].filter((one) => simplified(one).startsWith(simplified(path.basename(dir))));
+  return parts.includes(name) ? parts.filter((one) => one !== name) : [];
 }
 
 function propsType(component: ts.Type, checker: ts.TypeChecker): ts.Type | undefined {
@@ -99,6 +108,8 @@ class SceneWriter {
     if (best && best.required.length < full.length) scenes.push(scene("required props only", best.required));
     const switches = variants.filter(({ value }) => value === "true").map(({ name }): Given => [name, "true"]);
     if (switches.length) scenes.push(scene("every switch on", [...full, ...switches]));
+    // An error message shows nothing without an error.
+    if (best?.errors.length) scenes.push(scene("with an error", [...full, ...best.errors]));
     const fallbacks = scenes.length;
     scenes.push(...others.map(({ label, full }, index) => scene(label ?? `other props ${index + 1}`, full)));
     const step = Math.ceil(variants.length / MAX_VARIANTS);
@@ -112,21 +123,27 @@ class SceneWriter {
   private propSet(type: ts.Type) {
     const properties = this.checker.getPropertiesOfType(type);
     // `<input>` and `<img>` refuse children, although their types allow them.
-    const isVoid = properties.some(({ name }) => /^(maxLength|srcSet)$/.test(name));
+    const isVoid = properties.some(({ name }) => /^(maxLength|srcSet)$/i.test(name));
     const required: Given[] = [];
     const full: Given[] = [];
+    const errors: Given[] = [];
     const variants: Variant[] = [];
     for (const property of properties) {
       const { name } = property;
       const canMiss = isOptional(property);
       const isOwn = !isFromPackage(property) || (name === "children" && !isVoid);
-      if (canMiss && (SKIPPED.test(name) || !isOwn)) continue;
+      const isError = /error(s|_?message)?$/i.test(name);
+      if (canMiss && ((SKIPPED.test(name) && !isError) || !isOwn)) continue;
       const type = this.checker.getNonNullableType(this.checker.getTypeOfSymbol(property));
       const value =
         type.flags & ts.TypeFlags.Never
           ? this.values.untyped(name)
           : this.values.value(type, rangeName(name, type, properties));
       if (value === undefined) continue;
+      if (canMiss && isError && SKIPPED.test(name)) {
+        errors.push([name, value]);
+        continue;
+      }
       const isSet = !canMiss || this.isWorthSetting(name, type);
       if (!canMiss) required.push([name, value]);
       if (isSet) full.push([name, value]);
@@ -134,7 +151,7 @@ class SceneWriter {
       if (isFromPackage(property)) continue;
       variants.push(...this.variantsOf(name, type, isSet ? value : undefined));
     }
-    return { required, full, variants };
+    return { required, full, errors, variants };
   }
 
   /** An optional prop that is no mere switch and that the component has no value of its own for. */

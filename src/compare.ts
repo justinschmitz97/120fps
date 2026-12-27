@@ -1,4 +1,4 @@
-import { CERTAIN, FAR_FEWER, JUMP, MIN_CHANGE, SAME_COST, SUSPICIOUS, WITHOUT_SLOWEST } from "./limits.js";
+import { CERTAIN, FAR_FEWER, JUMP, MIN_CHANGE, MIN_ROUNDS, SAME_COST, SUSPICIOUS, WITHOUT_SLOWEST } from "./limits.js";
 import { median } from "./samples.js";
 import type { Finding, Metric, Overlay, Report, Sample } from "./types.js";
 
@@ -30,18 +30,20 @@ export function noteFewer({ notes }: Report, step: string, now: number, then: nu
 
 /** Worth a closer look, which is cheaper than many rounds for everything. */
 export function looksChanged(after: Sample[], before: Sample[]): boolean {
-  return before.length > 2 && compareSamples(after, before, SUSPICIOUS).change !== "same";
+  return before.length >= MIN_ROUNDS.alone && compareSamples(after, before, SUSPICIOUS).change !== "same";
 }
 
 /** Chrome clears its memory in about every fourth round, which takes longer than many a change. */
 function isApart(now: number[], then: number[], threshold: number): boolean {
   if (Math.abs(separation(now, then)) > threshold) return true;
   if (Math.min(now.length, then.length) < WITHOUT_SLOWEST.rounds) return false;
-  const [a, b] = [now, then].map((all) => all.toSorted((x, y) => x - y).slice(0, -Math.floor(all.length / 4)));
+  const [a, b] = [now, then].map((all) =>
+    all.toSorted((x, y) => x - y).slice(0, -Math.floor(all.length * WITHOUT_SLOWEST.share)),
+  );
   return Math.abs(separation(a!, b!)) > threshold * WITHOUT_SLOWEST.times;
 }
 
-/** Mann-Whitney U test: standard deviations between the two sides, 2.57 is p < 0.01. */
+/** Mann-Whitney U test: standard deviations between the two sides. */
 function separation(a: number[], b: number[]): number {
   const wins = a
     .flatMap((x) => b.map((y): number => (x > y ? 1 : x === y ? 0.5 : 0)))
@@ -52,8 +54,9 @@ function separation(a: number[], b: number[]): number {
 
 /** Slow components only get a few rounds, too few for the test. There, half as much again counts, apart from one stray round. */
 function jumped(a: number[], b: number[]): boolean {
-  const usual = (samples: number[]) => (samples.length > 4 ? samples.toSorted((x, y) => x - y).slice(1, -1) : samples);
-  const isBelow = (low: number[], high: number[]) => Math.max(...usual(low)) * JUMP < Math.min(...usual(high));
+  const usual = (samples: number[]) =>
+    samples.length >= JUMP.trimmedFrom ? samples.toSorted((x, y) => x - y).slice(1, -1) : samples;
+  const isBelow = (low: number[], high: number[]) => Math.max(...usual(low)) * JUMP.times < Math.min(...usual(high));
   return isBelow(a, b) || isBelow(b, a);
 }
 
@@ -72,7 +75,8 @@ const subjectOf = ({ title }: Finding) =>
 export function isSame(a: Finding, b: Finding, origin: Origin): boolean {
   // There is only one such number per component, wherever it is located this time.
   if (a.id !== b.id || a.id === "large-dom") return a.id === b.id;
-  if (!isSamePlace(a, b, origin)) return false;
+  // A package loads once, whichever file is the first to import it.
+  if (a.id !== "heavy-import" && !isSamePlace(a, b, origin)) return false;
   const [now, old] = [a, b].map(subjectOf);
   // A cost that grows has no function when the profiler did not see one.
   return a.id === "idle-work" || !now || !old || now === old;

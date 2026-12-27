@@ -1,5 +1,6 @@
 import { childrenOf, componentOf, flagsOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
 import { listElement, longestList, type Overview } from "./lists.js";
+import { elementsIn, partsOf } from "./shadow.js";
 import { fps, type Commit, type Rebuilt, type RenderRecord } from "./state.js";
 
 let before: Overview;
@@ -168,11 +169,12 @@ function record(root: Fiber): Commit {
   return commit;
 }
 
-/** State set in an effect is due at once, unlike a transition or an answer from the server. */
-function markCause(root: Fiber): void {
+/** State set in an effect is due at once, unlike a transition or an answer from the server. Returns whether that was not known yet. */
+function markCause(root: Fiber): boolean {
   const URGENT_LANES = 63;
   const commit = fps.commits?.at(-1);
-  if (commit && root.pendingLanes & URGENT_LANES) commit.causesNext = true;
+  if (!commit || commit.causesNext) return false;
+  return (commit.causesNext = (root.pendingLanes & URGENT_LANES) > 0);
 }
 
 const hook = {
@@ -192,35 +194,40 @@ const hook = {
     deleted = [];
     markCause(root);
   },
-  onPostCommitFiberRoot: (_id: number, root: Fiber) => markCause(root),
+  onPostCommitFiberRoot(_id: number, root: Fiber) {
+    // Users see this render before the next one. Here a frame may come too late for that, and then both are laid out as one.
+    if (markCause(root)) document.body.getBoundingClientRect();
+  },
 };
 Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook });
+
+const appRoot = () => document.getElementById("root")!;
 
 /** From now on it keeps what React does, and which elements are there already. */
 export function startRecording(): void {
   fps.commits = [];
   before = longestList();
   elementBefore = listElement;
-  for (const element of document.querySelectorAll("#root, #root *"))
-    Reflect.set(element, "__fpsOld", element.childElementCount);
+  for (const element of [appRoot(), ...elementsIn(appRoot())])
+    Reflect.set(element, "__fpsOld", partsOf(element).length);
 }
 
 /** Elements that took the place of others, not what was only added, like a panel that opened. */
 function countRebuilt(): number {
   const count = (parent: Element): number => {
-    const children = [...parent.children];
+    const children = partsOf(parent);
     const [old, made] = [true, false].map((isOld) => children.filter((one) => Reflect.has(one, "__fpsOld") === isOld));
     const isRebuilt = Reflect.get(parent, "__fpsOld") > old!.length;
-    const own = isRebuilt ? made!.reduce((sum, one) => sum + 1 + one.querySelectorAll("*").length, 0) : 0;
+    const own = isRebuilt ? made!.reduce((sum, one) => sum + 1 + elementsIn(one).length, 0) : 0;
     return old!.reduce((sum, one) => sum + count(one), own);
   };
-  return count(document.querySelector("#root")!);
+  return count(appRoot());
 }
 
 export function stopRecording(scene: number) {
   const { commits, types, scenes, measured } = fps;
   fps.commits = null;
-  const elements = [...document.querySelectorAll("#root *")];
+  const elements = elementsIn(appRoot());
   const page = longestList();
   const isGone = page.weight < before.weight / 2;
   const rendered = commits?.reduce((sum, { weight }) => sum + weight, 0) ?? 0;
