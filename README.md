@@ -50,6 +50,9 @@ After changing a component, run `npx 120fps <file> --vs HEAD`.
 Fix findings at the file:line they name, until it exits 0.
 ```
 
+Without a terminal and outside CI the text is short: what fails and why, and
+what limits the result. `--json` has all of it.
+
 ## as CI gate
 
 ```yaml

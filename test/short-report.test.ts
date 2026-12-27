@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import { emptyReport } from "../src/report.js";
+import { ShortText } from "../src/short-report.js";
+import type { Finding, Metric, Report } from "../src/types.js";
+
+const metric = (name: string, total: number, rest: Partial<Metric> = {}): Metric => ({
+  name,
+  kind: "mount",
+  total,
+  layout: 0,
+  spread: 0,
+  budget: 50,
+  fails: false,
+  ...rest,
+});
+const finding = (title: string, ms: number, rest: Partial<Finding> = {}): Finding => ({
+  id: "hot-function",
+  metric: "mount",
+  ms,
+  title,
+  fix: `Fix ${title}.`,
+  at: { file: "src/Card.tsx", line: 6 },
+  ...rest,
+});
+const report = (rest: Partial<Report>): Report => ({
+  ...emptyReport("src/Card.tsx"),
+  verdict: "pass",
+  props: "none",
+  metrics: [metric("mount", 31)],
+  ...rest,
+});
+const shortReport = (one: Report) => new ShortText(true).add(one)!;
+const slow = metric("mount", 114, { fails: true });
+const slower = { ...slow, before: 31, change: "slower" as const };
+
+describe("the text for coding agents", () => {
+  it("names what fails with its causes, and what limits the result", () => {
+    const text = shortReport(
+      report({
+        verdict: "fail",
+        props: "made up from its types",
+        metrics: [slow, metric("update", 3)],
+        findings: [
+          finding("formatDay", 52),
+          finding("sortRows", 20, {
+            at: { file: "ui/src/Card.tsx", line: 3 },
+            edited: [{ file: "src/a.ts", line: 1 }],
+          }),
+          finding("zod", 60, { id: "heavy-import", metric: "load" }),
+        ],
+        untried: [
+          { control: 'click "Row 2"', reason: "the same in another row" },
+          { control: 'click "Save"', reason: "something covers it" },
+        ],
+        notes: ["Wrapped in providers from src/main.tsx.", "No network here."],
+        next: ["After a change: npx 120fps src/Card.tsx --vs HEAD"],
+      }),
+    );
+    expect(text).toBe(`FAIL src/Card.tsx  mount 114 ms over budget (50 ms); props made up
+  1. formatDay
+  line 6  ~52 ms of mount
+  → Fix formatDay.
+  2. sortRows
+  ui/src/Card.tsx:3  ~20 ms of mount
+  costs more since this changed: src/a.ts:1
+  → Fix sortRows.
+  … 1 more
+  not tried: click "Save" (something covers it)
+  note: No network here.`);
+  });
+
+  it("goes on below the title where a fix has code to copy", () => {
+    const error = { message: "rows is not defined", at: { file: "src/a.ts", line: 2 }, fix: "Add:\n  rows = [];" };
+    expect(shortReport(report({ verdict: "error", error }))).toBe(
+      "ERROR src/Card.tsx  rows is not defined\n  at src/a.ts:2\n  → Add:\n    rows = [];",
+    );
+  });
+
+  it.each<[string, Partial<Report>, string]>([
+    [
+      "what got faster",
+      { metrics: [{ ...slower, total: 31, before: 114, change: "faster", fails: false }, metric("update", 3)] },
+      "mount 31 ms 3.7× faster than before (114 ms)",
+    ],
+    [
+      "at most five numbers",
+      { verdict: "fail", metrics: Array.from("abcdefg", (name) => ({ ...slow, name })) },
+      `${Array.from("abcde", (name) => `${name} 114 ms over budget (50 ms)`).join("; ")}; 2 more`,
+    ],
+  ])("names %s", (_, given, numbers) => {
+    expect(shortReport(report(given))).toBe(`${given.verdict?.toUpperCase() ?? "PASS"} src/Card.tsx  ${numbers}`);
+  });
+
+  const old = finding("old", 40, { status: "remaining" });
+  it.each<[string, Partial<Report>, string[]]>([
+    [
+      "leaves out old causes beside new ones",
+      { verdict: "fail", metrics: [slower], findings: [old, finding("new", 9, { status: "new" })] },
+      ["1. new", "… 1 more"],
+    ],
+    [
+      "names old causes when the old limit is still missed",
+      { metrics: [{ ...slow, change: "same", before: 114, fails: false }], findings: [old] },
+      ["1. There before this change too: old"],
+    ],
+    [
+      "names a leak, which has no cost",
+      { verdict: "fail", findings: [finding("leak", 0, { id: "leak", metric: "unmount" })] },
+      ["1. leak"],
+    ],
+    [
+      "leaves out minor and fixed causes",
+      { findings: [finding("minor", 4), finding("gone", 90, { status: "fixed" })] },
+      [],
+    ],
+    [
+      "names what grows too fast, though it passes",
+      { findings: [finding("grows", 70, { id: "superlinear" })] },
+      ["1. grows"],
+    ],
+  ])("%s", (_, given, titles) => {
+    const lines = shortReport(report(given))
+      .split("\n")
+      .map((line) => line.trim());
+    expect(lines.filter((line) => /^(\d+\.|…) /.test(line))).toEqual(titles);
+  });
+
+  it.each<[string, boolean, Partial<Report>]>([
+    ["made-up props", true, { props: "made up from its types" }],
+    ["the app's providers", true, { notes: ["Wrapped in providers from src/main.tsx."] }],
+    ["a missing provider", false, { notes: ["Wrapped in providers from src/main.tsx, without AuthProvider."] }],
+    ["a control nothing listens to", true, { untried: [{ control: "click", reason: "nothing listens to it" }] }],
+    [
+      "a control left out for time",
+      false,
+      { untried: [{ control: "click", reason: "only the first 8 controls are measured" }] },
+    ],
+    ["a gain", false, { metrics: [metric("mount", 31, { change: "faster", before: 60 })] }],
+    ["a reason to skip it", true, { verdict: "skip", error: { message: "exports no component" } }],
+    [
+      "a way to measure it",
+      false,
+      { verdict: "skip", error: { message: "exports no component", fix: "Measure Page.tsx" } },
+    ],
+    ["a limit missed like before", false, { metrics: [{ ...slow, fails: false, change: "same", before: 114 }] }],
+    ["a failure", false, { verdict: "fail" }],
+  ])("among others, with %s, is it enough to count it: %s", (_, isCounted, given) => {
+    expect(new ShortText(false).add(report(given)) === undefined).toBe(isCounted);
+  });
+
+  it("says once what limits several components, and counts it at the end", () => {
+    const short = new ShortText(false);
+    const notes = ["No network here."];
+    const reports = [
+      report({ notes }),
+      report({ notes, file: "src/b.tsx" }),
+      report({ file: "src/c.tsx", verdict: "skip", error: { message: "exports no component" } }),
+      report({ notes: [...notes, "Built without a plugin."], file: "src/d.tsx" }),
+    ];
+    expect(reports.map((one) => short.add(one))).toEqual([
+      "PASS src/Card.tsx  mount 31 ms\n  note: No network here.",
+      undefined,
+      undefined,
+      "PASS src/d.tsx  mount 31 ms\n  note: Built without a plugin.",
+    ]);
+    expect(short.summary(reports)).toBe(
+      "3 components: 0 fail, 0 error, 3 pass; 1 skipped\nSKIP src/c.tsx  exports no component\n3 × note: No network here.",
+    );
+  });
+});

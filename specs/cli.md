@@ -112,13 +112,32 @@
 - ms: one decimal below 10, else whole; from 1 s: seconds, 3 digits
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
-  - else: one line per component; its step every 4.5 s until the next
+  - else: one line per component; its step every 4.5 s until the next, every
+    20 s if `CI` is unset and stdout no terminal
 - several components, or changed ones: ends with
   - counts of measured ones, ref compared with, number skipped
   - `FAIL` by times over budget or slower, `ERROR`, `SKIP`; ≤ 40 rows
   - same `skip` reason shares one row
 - nothing measured: ends with command for a component that exists
-- last line: 120fps and browser version, build, device factor
+- text for agents: stdout no terminal, `CI` unset or empty, no `--json`; no color
+  - first line: verdict, file, what fails, else what got faster, else mount;
+    ≤ 5 numbers; `props made up` if so
+  - ≤ 3 causes, of failing metrics and new ones; others only counted
+    - those there before the change: only if there is no other
+    - `minor` and `fixed` ones left out
+    - place in the measured file: `line 6`
+  - controls not tried, without those of which nothing is missing: same control
+    in another row, nothing listens, nothing changed
+  - every note, except on how it was built or chosen without effect on verdict:
+    providers with nothing missing, `.env` example, Vite version, fallback
+    fonts, `images`, document used, number of tests left out, uses changed code
+  - `error`, `skip`: reason, place and fix in full
+  - several components: `pass` within budget and `skip`, with nothing to add,
+    only counted; `skip` by reason; counts as in the other text
+    - control not tried or note: named at the first component, at the end with
+      the number of components if several
+  - last line: `--json` has all; nothing measured: command as above
+- last line, not for agents: 120fps and browser version, build, device factor
 - terminal: wrapped to its width, at least 40 columns
 - colors: terminal only; `NO_COLOR` and `FORCE_COLOR` win; no green
 - text of component (labels, exceptions): control characters removed,

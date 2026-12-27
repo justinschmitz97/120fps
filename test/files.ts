@@ -66,11 +66,12 @@ export const preload = (code: string) => ({
   NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(code)}`,
 });
 
-/** The built command line as a user starts it. */
+/** The built command line as a build log shows it; with an empty `CI` as a coding agent sees it. */
 export function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
   const { GITHUB_STEP_SUMMARY: _, ...inherited } = process.env;
+  const options = { cwd, env: { ...inherited, CI: "1", ...env } };
   return new Promise((resolve) =>
-    execFile(process.execPath, [CLI, ...args], { cwd, env: { ...inherited, ...env } }, (error, stdout, stderr) => {
+    execFile(process.execPath, [CLI, ...args], options, (error, stdout, stderr) => {
       const code = error?.code ?? 0;
       resolve({ code, stdout, stderr, output: `exit ${code}\n${stderr}${stdout}` });
     }),

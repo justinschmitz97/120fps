@@ -6,8 +6,9 @@ import { secretsAbove } from "./env.js";
 import { HELP, parseCommand } from "./options.js";
 import * as format from "./report.js";
 import { remove, useScratch } from "./scratch.js";
+import { ShortText } from "./short-report.js";
 import type { Selection, Target } from "./targets.js";
-import { hasColor, print, show, silenceOthers, status, toStderr, toStdout } from "./terminal.js";
+import { hasColor, isForAgent, print, show, silenceOthers, status, toStderr, toStdout } from "./terminal.js";
 import { UserError, type Budgets, type Report } from "./types.js";
 
 let device: Promise<Device> | undefined;
@@ -29,13 +30,18 @@ async function main(): Promise<number> {
 
   silenceOthers();
   await startBrowser(targets.length > 0);
+  const short = isForAgent && new ShortText(targets.length === 1);
   const reports = await measureAll(selection, budgets, (report) => {
-    if (!json) show(`${format.formatReport(report, hasColor())}\n`);
+    if (json) return;
+    const text = short ? short.add(report) : `${format.formatReport(report, hasColor())}\n`;
+    if (text) show(text);
   });
   if (json) print(format.toJson(reports, base));
   else {
-    if (reports.length > 1 || !positionals.length) show(format.formatSummary(reports, base, hasColor()));
-    show(targets.length ? format.environmentLine(reports) : measureOne());
+    if (reports.length > 1 || !positionals.length)
+      show(short ? short.summary(reports, base) : format.formatSummary(reports, base, hasColor()));
+    const details = short ? "All details: --json" : format.environmentLine(reports);
+    show(targets.length ? details : measureOne());
   }
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, format.formatMarkdown(reports, base));

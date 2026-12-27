@@ -103,7 +103,7 @@ const BAD = "redBright";
 const COLORS = { fail: BAD, error: BAD, skip: "bold", pass: "bold" } as const;
 const WORST_FIRST: Report["verdict"][] = ["fail", "error", "skip", "pass"];
 
-function nameOf({ file, component }: Report): string {
+export function nameOf({ file, component }: Report): string {
   return ["", path.basename(file).replace(/\..*$/, "")].includes(component) ? file : `${file} #${component}`;
 }
 
@@ -132,9 +132,9 @@ const STATUS = {
   remaining: "There before this change too",
   fixed: "Fixed by this change",
 };
-const labelled = ({ title, status }: Finding) => (status ? `${STATUS[status]}: ${title}` : title);
+export const labelled = ({ title, status }: Finding) => (status ? `${STATUS[status]}: ${title}` : title);
 
-/** What a finding explains; the causes of what fails come first and then, like within each group, what costs most. */
+/** What a finding explains. */
 function groupOf({ status, metric, also = [] }: Finding, metrics: Metric[]): string {
   const failing = [metric, ...also].flatMap((of) => metrics.filter(({ name, fails }) => fails && name === of))[0];
   if (failing && !/remaining|fixed/.test(status ?? ""))
@@ -143,7 +143,7 @@ function groupOf({ status, metric, also = [] }: Finding, metrics: Metric[]): str
 }
 
 /** By reason, with what the controls would have been used for; one alone by its name. */
-function untriedLines({ untried }: Report): string[] {
+export function untriedLines({ untried }: Report): string[] {
   const groups = Map.groupBy(untried, ({ reason }) => reason.replace(/, so .*| \(\d+ alike\)$/g, ""));
   const texts = [...groups].map(([reason, many]) => {
     const kinds = Map.groupBy(many, ({ control }) => control.replace(/^.* → /, "").split(" ")[0]);
@@ -178,38 +178,46 @@ function metricLines(report: Report): string[] {
   });
 }
 
-function findingLines(report: Report): string[] {
+type Ranked = Finding & { group: string; isMinor: boolean };
+
+/** The causes of what fails first and then, like within each group, what costs most. */
+export function rankedFindings({ findings, metrics, verdict }: Report): Ranked[] {
   // An exception has no cost, but matters more than one.
   const costOf = ({ id, ms }: Finding) => (id === "idle-work" ? ms : ms || Infinity);
-  const groups = Map.groupBy(report.findings, (finding) => groupOf(finding, report.metrics));
-  const findings = [...groups]
-    .flatMap(([group, all]) => all.sort((a, b) => costOf(b) - costOf(a) || 0).map((one) => ({ group, ...one })))
-    .slice(0, MAX_FINDINGS);
-  const isFine = report.verdict === "pass" && report.metrics.every(({ total, budget }) => total <= budget);
-  const mountBudget = report.metrics.find(({ name }) => name === "mount")?.budget ?? 0;
-  const lines = findings.flatMap(({ group, ...finding }, index) => {
-    const isFirst = group !== findings[index - 1]?.group && (finding.status || groups.size > 1);
-    // With more data than the few made-up rows it would fail.
-    const isMinor = isFine && !(finding.id === "superlinear" && finding.ms > mountBudget);
-    const title = paint("bold", `${isMinor ? "minor: " : `${index + 1}. `}${finding.title}`);
-    return [...(isFirst ? [`  ${group}:`] : []), `  ${title}`, ...whatToDo(finding)];
+  const isFine = verdict === "pass" && metrics.every(({ total, budget }) => total <= budget);
+  const mountBudget = metrics.find(({ name }) => name === "mount")?.budget ?? 0;
+  // With more data than the few made-up rows it would fail.
+  const isMinor = ({ id, ms }: Finding) => isFine && !(id === "superlinear" && ms > mountBudget);
+  return [...Map.groupBy(findings, (finding) => groupOf(finding, metrics))].flatMap(([group, all]) =>
+    all.sort((a, b) => costOf(b) - costOf(a) || 0).map((one) => ({ ...one, group, isMinor: isMinor(one) })),
+  );
+}
+
+function findingLines(report: Report): string[] {
+  const all = rankedFindings(report);
+  const isGrouped = new Set(all.map(({ group }) => group)).size > 1;
+  const findings = all.slice(0, MAX_FINDINGS);
+  const lines = findings.flatMap((finding, index) => {
+    const isFirst = finding.group !== findings[index - 1]?.group && (finding.status || isGrouped);
+    const title = paint("bold", `${finding.isMinor ? "minor: " : `${index + 1}. `}${finding.title}`);
+    return [...(isFirst ? [`  ${finding.group}:`] : []), `  ${title}`, ...whatToDo(finding)];
   });
-  const left = report.findings.length - findings.length;
+  const left = all.length - findings.length;
   return [...(lines.length ? [""] : []), ...lines, ...(left > 0 ? [`  … ${left} more findings in --json`] : [])];
 }
 
-function whatToDo({ at, fix, ms: cost, metric, also, status, edited }: Finding): string[] {
+export function whatToDo({ at, fix, ms: cost, metric, also, status, edited }: Finding, placeOf = place): string[] {
   // Its line is one of the old version, and nothing is left to do.
   if (status === "fixed") return [];
   const costs = cost >= 1 ? `~${ms(cost)} ${UNITS[metric] ?? `of ${metric}`}` : metric;
   return [
-    `     ${at ? `${place(at)}  ` : ""}${costs}${also?.length ? ` (also ${also.join(", ")})` : ""}`,
-    ...(edited?.length ? [`     costs more since this changed: ${edited.map(place).join(", ")}`] : []),
+    `     ${at ? `${placeOf(at)}  ` : ""}${costs}${also?.length ? ` (also ${also.join(", ")})` : ""}`,
+    ...(edited?.length ? [`     costs more since this changed: ${edited.map(placeOf).join(", ")}`] : []),
     `     → ${fix}`,
   ];
 }
 
-function rowsOf(reports: Report[]): { report: Report; names: string }[] {
+export function rowsOf(reports: Report[]): { report: Report; names: string }[] {
   const groups = Map.groupBy(worstFirst(reports), (one) => (one.verdict === "skip" ? one.error?.message : one));
   return [...groups.values()].flatMap((group) => {
     const [report] = group;
@@ -265,7 +273,7 @@ export function formatMarkdown(reports: Report[], base?: string): string {
   return `### 120fps\n\n${countsOf(reports, base)}\n\n| Verdict | Component | Problem | Main finding |\n|---|---|---|---|\n${rows.join("\n")}\n\n${environmentLine(reports)}\n`;
 }
 
-function countsOf(reports: Report[], base?: string): string {
+export function countsOf(reports: Report[], base?: string): string {
   const of = (verdict: Report["verdict"]) => reports.filter((one) => one.verdict === verdict).length;
   const compared = base ? ` compared with ${base}` : "";
   const measured = reports.length - of("skip");
@@ -286,13 +294,16 @@ function worstFirst(reports: Report[]): Report[] {
   );
 }
 
-function problems({ error, metrics, verdict }: Report): string[] {
+export function problems({ error, metrics, verdict }: Report): string[] {
   if (error) return [error.message];
   return metrics
     .filter(({ fails, total, budget }) => fails || (verdict === "pass" && total > budget))
     .sort((a, b) => excess(b) - excess(a))
-    .map((metric) => [metric.name, ms(metric.total), ...remarks(metric).map(([, text]) => text)].join(" "));
+    .map(metricText);
 }
+
+export const metricText = (metric: Metric) =>
+  [metric.name, ms(metric.total), ...remarks(metric).map(([, text]) => text)].join(" ");
 
 /** Mount and update always; of the interactions the slowest ones, which is where a user feels it. */
 function shownMetrics({ metrics, verdict }: Report): Metric[] {
@@ -343,7 +354,7 @@ function short(name: string): string {
   return step.length > MAX_NAME ? `${step.slice(0, MAX_NAME - 7)}…${step.slice(-6)}` : step;
 }
 
-const place = ({ file, line }: Location) => `${file}:${line}`;
+export const place = ({ file, line }: Location) => `${file}:${line}`;
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
 const ms = (value: number) =>
   value < 999.5 ? `${value < 9.95 ? value.toFixed(1) : count(value)} ms` : `${(value / 1000).toPrecision(3)} s`;
