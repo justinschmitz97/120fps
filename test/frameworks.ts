@@ -42,7 +42,7 @@ it.each(process.env.PROJECT ? [process.env.PROJECT] : Object.keys(PROJECTS))(
     const { code, reports } = reportsOf(
       await new Promise((resolve) =>
         exec(`npx --no-install 120fps ${slow} ${fast} --json`, { cwd: root }, (error, stdout, stderr) =>
-          resolve({ code: error?.code ?? 0, stdout, stderr }),
+          resolve({ code: error?.code ?? 0, stdout, stderr, output: stderr }),
         ),
       ),
     );

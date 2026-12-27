@@ -1,0 +1,478 @@
+import { describe, expect, it } from "vitest";
+import { attributes, card, expectAll, PLAIN, react, VUE, vueCard } from "./apps.js";
+import { installed, manifest } from "./files.js";
+
+const from = (name: string) => `Wrapped in providers from ${name}.`;
+const DOCUMENT = `[${attributes("html")}, ${attributes("body")}]`;
+const context = `import { createContext, createElement, useContext } from "react";\n`;
+
+describe.concurrent("what a component has around it in its app", { timeout: 600_000 }, () => {
+  it("is found by what its error asks for: in the project, in the package of the hook, in a known library", () =>
+    expectAll({
+      menu: [
+        {
+          ...react(),
+          "ui/menu.tsx": `${context}const Menu = createContext(false);
+export const DropdownMenu = ({ open, children }: { open?: boolean; children?: any }) => (open ? <Menu.Provider value>{children}</Menu.Provider> : null);
+export function DropdownMenuItem() {
+  if (!useContext(Menu)) throw new Error("\`MenuItem\` must be used within \`Menu\`");
+  return <p>Item</p>;
+}`,
+          "Card.tsx": `import { DropdownMenuItem } from "./ui/menu";\nexport default () => <DropdownMenuItem />;\n`,
+        },
+        "pass",
+        from("DropdownMenu"),
+      ],
+      hook: [
+        {
+          ...react(),
+          ...installed(
+            "auth",
+            `${context}const Session = createContext(null);
+export const useSession = () => useContext(Session);
+export const SessionProvider = ({ realm, children }) => createElement(Session.Provider, { value: { data: typeof realm } }, children);`,
+            { type: "module", main: "index.js", types: "index.d.ts" },
+          ),
+          "node_modules/auth/index.d.ts":
+            "export declare function useSession(): { data: string };\nexport declare function SessionProvider(props: { realm: string; children?: any }): any;",
+          "Card.tsx": `import { useSession } from "auth";\nexport default () => {\n  const { data } = useSession();\n  return <p>{data === "string" ? "Hello" : null}</p>;\n};\n`,
+        },
+        "pass",
+        from("SessionProvider"),
+      ],
+      cart: [
+        {
+          ...react(),
+          "cart/provider.tsx": `${context}const Cart = createContext(0);
+export function CartProvider({ limit, children }: { limit: number; children?: any }) { return <Cart.Provider value={limit}>{children}</Cart.Provider>; }
+export const useCart = () => { const limit = useContext(Cart); if (!limit) throw new Error("useCart must be used inside a CartProvider."); return limit; };`,
+          "Card.tsx": `import { useCart } from "./cart/provider";\nexport default () => <p>{Array.from({ length: useCart() }, (_, i) => <b key={i}>{i}</b>)}</p>;\n`,
+        },
+        "pass",
+        from("CartProvider"),
+      ],
+      aside: [
+        {
+          ...react(),
+          "aside.tsx": `${context}const Open = createContext("");
+export function Aside() { if (!useContext(Open)) throw new Error("useAside must be used within an AsideProvider"); return <p>Aside</p>; }
+Aside.Provider = function AsideProvider({ children }: any) { return <Open.Provider value="yes">{children}</Open.Provider>; };`,
+          "Card.tsx": `import { Aside } from "./aside";\nexport default () => <Aside />;\n`,
+        },
+        "pass",
+        from("Aside.Provider"),
+      ],
+      silent: [
+        {
+          ...react(),
+          "org.jsx": `${context}const Org = createContext(null);
+export function OrgProvider({ children }) { return <Org.Provider value={{ name: "Acme" }}>{children}</Org.Provider>; }
+export const useOrg = () => {
+  const org = useContext(Org);
+  if (!org) throw new Error("no organisation");
+  return org;
+};`,
+          "Card.jsx": `import { useOrg } from "./org";\nexport default () => <p>{useOrg().name}</p>;\n`,
+        },
+        "pass",
+        from("OrgProvider"),
+      ],
+      // The same message from a place that has its context.
+      other: [
+        {
+          ...react(),
+          "org.jsx": `${context}const Org = createContext({ items: [{}] });
+export function OrgProvider({ children }) { return <Org.Provider value={{ items: [] }}>{children}</Org.Provider>; }
+export const useOrg = () => {
+  const org = useContext(Org);
+  const items = org.items;
+  return items.map((item) => {
+    if (!item.id) throw new Error("no organisation");
+  });
+};`,
+          "Card.jsx": `import { useOrg } from "./org";\nexport default () => <p>{useOrg().length}</p>;\n`,
+        },
+        "error",
+        expect.stringMatching(/^"no organisation" at other\/org\.jsx:8 → /),
+      ],
+      tabs: [
+        {
+          ...react(),
+          "Card.jsx":
+            "export default function Card() {\n  throw new Error('`TabsTrigger` must be used within `Tabs`');\n}\n",
+        },
+        "error",
+        expect.stringContaining("→ It needs Tabs. Create 120fps.setup.tsx next to your package.json"),
+      ],
+      texts: [
+        {
+          ...react(),
+          "messages/en.json": `{ "Cart": { "title": "YOUR PATH" } }`,
+          ...installed(
+            "next-intl",
+            `${context}const Texts = createContext(null);
+export const NextIntlClientProvider = ({ messages, children }) => createElement(Texts.Provider, { value: messages }, children);
+export const useText = () => { const texts = useContext(Texts); if (!texts) throw new Error("No intl context found"); return texts; };`,
+          ),
+          "Card.jsx": card("text", "YOUR PATH", `import { useText } from "next-intl";`).replace(
+            "  useEffect",
+            "  const text = useText().Cart.title;\n  useEffect",
+          ),
+        },
+        "pass",
+        from("next-intl"),
+      ],
+      loader: [
+        {
+          ...react(),
+          ...installed(
+            "react-router",
+            `${context}const Data = createContext(null);
+export const createMemoryRouter = ([route]) => route;
+export const RouterProvider = ({ router }) => createElement(Data.Provider, { value: router.loader() }, router.element);
+export const useLoaderData = () => { const data = useContext(Data); if (!data) throw new Error("useLoaderData must be used within a data router."); return data; };`,
+          ),
+          "Card.jsx": `import { useLoaderData } from "react-router";\nexport default () => <p>{useLoaderData().title}</p>;\n`,
+        },
+        "pass",
+        from("react-router, without your loader's data"),
+      ],
+      route: [
+        {
+          ...react(),
+          ...installed(
+            "@tanstack/react-router",
+            `${context}const Match = createContext(null);
+export const createMemoryHistory = ({ initialEntries } = {}) => initialEntries;
+export const createRootRoute = () => ({ addChildren: ([page]) => page });
+export const createRoute = (page) => page;
+export const createRouter = ({ routeTree, history }) => ({ page: routeTree, history });
+export const RouterContextProvider = ({ children }) => children;
+export const RouterProvider = ({ router: { page, history } }) => createElement(Match.Provider, { value: page.path + history[0] }, createElement(page.component));
+export const getRouteApi = (path) => ({ useMatch: () => { const match = useContext(Match); if (match !== path + path.replace("$postId", "1")) throw new Error("Invariant failed"); return match; } });`,
+          ),
+          "Card.jsx": `import { getRouteApi } from "@tanstack/react-router";\nconst route = getRouteApi("/posts/$postId");\nexport default () => <p>{route.useMatch()}</p>;\n`,
+        },
+        "pass",
+        from("@tanstack/react-router, without your loader's data"),
+      ],
+      translated: [
+        {
+          "package.json": manifest({ react: "*", "next-i18next": "*" }),
+          ...installed(
+            "i18next",
+            "export default { use() { return this; }, init(options) { this.isInitialized = true; this.language = options.lng; } };",
+          ),
+          ...installed("react-i18next", "export const initReactI18next = {};"),
+          "Card.jsx": card("i18next.language", "en", `import i18next from "i18next";`),
+        },
+        "pass",
+      ],
+      // Only next-i18next itself can reach the two.
+      hidden: [{ "package.json": manifest({ react: "*", "next-i18next": "*" }), "Card.jsx": PLAIN }, "pass"],
+    }));
+
+  const THEME = `export const ThemeContext = createContext(null);\n`;
+  const setup = (...parts: string[]) =>
+    expect.stringMatching(new RegExp(`→ [^]*${parts.map((part) => part.replace(/[^\w\s]/g, "\\$&")).join("[^]*")}`));
+
+  it("is printed as a setup file when it cannot be made up", () =>
+    expectAll({
+      read: [
+        {
+          ...react(),
+          "src/theme.ts": `import { createContext } from "react";\n${THEME}`,
+          "src/Card.tsx": `import { useContext } from "react";\nimport { ThemeContext } from "./theme";\nexport default () => {\n  const { color } = useContext(ThemeContext)!;\n  return <p>{color}</p>;\n};\n`,
+        },
+        "error",
+        setup(
+          "ThemeContext of src/theme.ts",
+          `import { ThemeContext } from "./src/theme";`,
+          "<ThemeContext.Provider value={{ color: FILL_IN }}>{children}</ThemeContext.Provider>",
+        ),
+      ],
+      called: [
+        {
+          ...react(),
+          "src/theme.ts": `import { createContext } from "react";\n${THEME}`,
+          "src/Card.tsx": `import { useContext } from "react";\nimport { ThemeContext } from "./theme";\nexport default () => {\n  const translate: any = useContext(ThemeContext);\n  return <p>{translate("hello")}</p>;\n};\n`,
+        },
+        "error",
+        setup("<ThemeContext.Provider value={FILL_IN}>"),
+      ],
+      library: [
+        {
+          ...react(),
+          ...installed(
+            "redux",
+            `${context}const Store = createContext(null);
+const useStoreContext = () => useContext(Store);
+export const Provider = ({ store, children }) => createElement(Store.Provider, { value: store.isReal ? { store } : null }, children);
+export const useSelector = () => { const { store } = useStoreContext(); return store.state; };`,
+            { type: "module", main: "index.js", types: "index.d.ts" },
+          ),
+          "node_modules/redux/index.d.ts":
+            "export declare function useSelector(): any;\nexport declare function Provider(props: { store: object; children?: any }): any;",
+          "src/Card.tsx": `import { useSelector } from "redux";\nexport default () => {\n  const user = useSelector();\n  return <p>{user}</p>;\n};\n`,
+        },
+        "error",
+        setup(`import { Provider } from "redux";`, "<Provider {...FILL_IN}>{children}</Provider>"),
+      ],
+      loader: [
+        {
+          ...react(),
+          ...installed("remix", "export const useLoaderData = () => undefined;"),
+          "src/Card.jsx": `import { useLoaderData } from "remix";\nexport default () => {\n  const { rows } = useLoaderData();\n  return <p>{rows}</p>;\n};\n`,
+        },
+        "error",
+        setup("the data of its route's loader", "whose loader returns real data"),
+      ],
+      global: [
+        { ...react(), "src/Card.jsx": "export default () => <p>{storage.name}</p>;\n" },
+        "error",
+        setup("with globalThis.storage = FILL_IN;"),
+      ],
+      injected: [
+        {
+          ...VUE,
+          "src/theme.ts": "export const themeKey = Symbol();\n",
+          "src/Card.vue": `<script setup>\nimport { inject } from "vue";\nimport { themeKey } from "./theme";\nconst theme = inject(themeKey);\nconst width = theme.width;\n</script>\n<template><p>{{ width }}</p></template>\n`,
+        },
+        "error",
+        setup(`import { themeKey } from "./src/theme";`, "(app) => app.provide(themeKey, { width: FILL_IN });"),
+      ],
+      wrongImport: [
+        {
+          ...react(),
+          "Chart.ts": "export function Chart() {}\n",
+          "Card.tsx": `import { useId } from "react";\nimport Chart from "./Chart";\nexport default () => <p id={useId()}><Chart /></p>;\n`,
+        },
+        "error",
+        expect.stringMatching(/Line 2 .*"\.\/Chart"/),
+      ],
+    }));
+
+  const cardAt = (file: string, seen: unknown) => ({
+    [file]: card("[usePathname(), useParams()]", seen, `import { usePathname, useParams } from "next/navigation";`),
+  });
+  const ROUTES = {
+    "package.json": manifest({ next: "*", react: "*" }),
+    "node_modules/next/package.json": "{}",
+    "app/blog/[slug]/page.tsx": "",
+    "pages/users/[id].tsx": "",
+    "app/docs/[[...path]]/page.tsx": "",
+    "app/[locale]/page.tsx": "",
+  };
+  const params = { id: "1", locale: "en", path: ["1"], slug: "1" };
+
+  it("is its page: the route, the variables of the checkout, what the layout writes on <html> and <body>", () =>
+    expectAll({
+      slug: [{ ...ROUTES, ...cardAt("app/blog/[slug]/Card.jsx", ["/blog/1", params]) }, "pass"],
+      group: [{ ...ROUTES, ...cardAt("app/(shop)/Card.jsx", ["/", params]) }, "pass"],
+      locale: [{ ...ROUTES, ...cardAt("app/[locale]/Card.jsx", ["/en", params]) }, "pass"],
+      variables: [
+        {
+          ...react(),
+          ".env": "NEXT_PUBLIC_SET=real\nSERVER_SECRET=hidden\n",
+          ".env.development": "NEXT_PUBLIC_SET=development\nNEXT_PUBLIC_GAP=development\nPRIVATE=hidden\n",
+          ".env.example":
+            "NEXT_PUBLIC_SET=example\nNEXT_PUBLIC_GAP=example\nSERVER_SECRET=example\nVITE_GAP=example\nEMPTY=\n",
+          "Card.jsx": card(
+            "[process.env.NEXT_PUBLIC_SET, process.env.NEXT_PUBLIC_GAP, import.meta.env.VITE_GAP, String(process.env.SERVER_SECRET), String(process.env.PRIVATE), String(process.env.EMPTY)]",
+            ["real", "development", "example", "undefined", "undefined", "undefined"],
+          ),
+        },
+        "pass",
+        "Only .env.development sets NEXT_PUBLIC_GAP, so its values were taken.",
+        "Took the variables no .env file sets from the .env example.",
+      ],
+      madeUp: [
+        {
+          ...react(),
+          ".env": "API_SECRET=hidden\n",
+          "src/env.js": `export const given = [process.env.NEXT_PUBLIC_DB_URL, process.env.APP_KEY, process.env.API_SECRET, process.env.SKIP_ENV_VALIDATION, String(process.env.NEXT_PUBLIC_ENABLE_MOCKS)];
+if (!given[0]) throw new Error("Invalid environment");\n`,
+          "Card.jsx": card(
+            "given",
+            ["https://example.invalid", "made-up", "made-up", "1", "undefined"],
+            `import { given } from "./src/env";`,
+          ),
+        },
+        "pass",
+        "Loading failed at first, so values were made up for NEXT_PUBLIC_DB_URL, APP_KEY, API_SECRET and 1 more.",
+      ],
+      parcel: [
+        {
+          "package.json": manifest({ react: "*", parcel: "*" }),
+          ".env": "SERVER_SECRET=hidden\n",
+          "Card.jsx": card("process.env.SERVER_SECRET", "hidden"),
+        },
+        "pass",
+      ],
+      layout: [
+        {
+          ...react(),
+          "app/[lang]/layout.jsx": `const theme = "dark";
+const cn = (...names) => names.join(" ");
+export default async function Layout({ children, params, isOpen }) {
+  const { lang } = await params;
+  const font = "inter";
+  const mode = useMode();
+  const props = { "data-font": font, hidden: true };
+  return (
+    <html lang={lang} dir="ltr" {...props}>
+      <body className={cn(theme, isOpen && "open", mode)} data-theme={theme + lang}>{children}</body>
+    </html>
+  );
+}`,
+          "src/Card.jsx": card(DOCUMENT, [{ dir: "ltr", "data-font": "inter" }, { class: "dark" }]),
+        },
+        "pass",
+      ],
+      classes: [
+        {
+          ...react(),
+          "app/layout.jsx": `export default ({ store, isRtl }) => <html className={cn("a", store.get("mode"), getTheme("dark-key", store))}><body className={["antialiased", isRtl && "rtl"].filter(Boolean).join(" ")} /></html>;`,
+          "src/Card.jsx": card(DOCUMENT, [{ class: "a" }, { class: "antialiased" }]),
+        },
+        "pass",
+      ],
+      nearest: [
+        {
+          ...react(),
+          "app/(a)/layout.jsx": `export default () => <html className="a" />;`,
+          "app/(b)/layout.jsx": `export default () => <html className="b" />;`,
+          "app/(b)/Card.jsx": card(DOCUMENT, [{ class: "b" }, {}]),
+        },
+        "pass",
+      ],
+      anyLayout: [
+        {
+          ...react(),
+          "app/(a)/layout.jsx": `export default () => <html className="a" />;`,
+          "app/(b)/layout.jsx": `export default () => <html className="b" />;`,
+          "src/Card.jsx": card(DOCUMENT, [{ class: "a" }, {}]),
+        },
+        "pass",
+        "Of 2 files that write <html> or <body>, app/(a)/layout.jsx is the one used here.",
+      ],
+      unknown: [
+        {
+          ...react(),
+          "app/layout.jsx": `export default () => {
+  const mode = document.cookie.match(/mode=(\\w+)/)[1];
+  return <html className={mode} />;
+};`,
+          "src/Card.jsx": PLAIN,
+        },
+        "pass",
+        expect.stringMatching(
+          /^Measured without what app\/layout\.jsx writes on <html> as className, .*\.setup\.tsx\. /,
+        ),
+      ],
+      intlLocale: intl(' locale="de"', "de"),
+      intlAlone: intl("", ""),
+    }));
+
+  const PLUGIN = (name: string) => `{ install: (it) => it.provide("${name}", true) }`;
+  it("is what a Vue app adds, each plugin on its own, and the parent that a part of it asks for", () =>
+    expectAll({
+      plugins: [
+        {
+          ...VUE,
+          "index.html": '<script type="module" src="/src/main.js"></script>',
+          "src/main.js": `import { createApp } from "vue";
+import { broken, texts, tracking } from "./plugins";
+const app = createApp({});
+app.use(broken);
+if (window.tracked) {
+  app.use(tracking);
+}
+app.use(texts);`,
+          "src/plugins.js": `export const broken = { install() { throw new Error("no id"); } };
+export const texts = ${PLUGIN("texts")};
+export const tracking = ${PLUGIN("tracking")};`,
+          "src/Card.vue": vueCard("[texts, tracking]", [true, false]).replace(
+            'import { onMounted } from "vue";',
+            `import { inject, onMounted } from "vue";\nconst [texts, tracking] = [inject("texts", false), inject("tracking", false)];`,
+          ),
+        },
+        "pass",
+        "main.js: app.use(broken); failed, so what it adds is missing. no id",
+        from("src/main.js"),
+      ],
+      route: [
+        {
+          "package.json": manifest({ vue: "*", "vue-router": "*" }),
+          ...installed(
+            "vue-router",
+            `import { shallowRef } from "vue";
+export const createMemoryHistory = () => ({});
+export const createRouter = () => ({ currentRoute: shallowRef({ params: {} }), resolve: () => ({}), isReady: async () => {}, install(app) { app.config.globalProperties.$router = this; } });`,
+          ),
+          "src/router/index.ts": `export const routes = [{ path: "/u/:user/:slug(.*)?" }, { path: "/about", name: "a:b" }];`,
+          "src/pages/[id]/Card.vue": `<template><p>{{ show($router.currentRoute.value.params) }}</p></template>
+<script setup>
+const show = (params) => {
+  if (params.id && JSON.stringify(params) !== '{"id":"1","user":"1","slug":"1"}') throw new Error(JSON.stringify(params));
+  return params.id;
+};
+</script>
+`,
+        },
+        "pass",
+      ],
+      parent: [
+        {
+          ...VUE,
+          "src/layout/ThemeProvider.vue": `<script setup>\nimport { provide } from "vue";\nprovide("theme", "dark");\n</script>\n<template><slot /></template>\n`,
+          "src/Card.vue": `<script setup>\nimport { inject } from "vue";\nif (!inject("theme", "")) throw new Error("useTheme must be used within a ThemeProvider");\n</script>\n<template><p>Part</p></template>\n`,
+        },
+        "pass",
+        from("ThemeProvider"),
+      ],
+      library: [
+        {
+          ...VUE,
+          ...installed(
+            "reka-ui",
+            `import { inject, provide } from "vue";
+export const TabsRoot = { props: ["defaultOpen"], setup(props, { slots }) { provide("tabs", props.defaultOpen); return () => slots.default(); } };
+export const useTabs = () => { if (!inject("tabs", false)) throw new Error("Component must be used within \`TabsRoot\`"); };`,
+          ),
+          "src/Card.vue": `<script setup>\nimport { useTabs } from "reka-ui";\nuseTabs();\n</script>\n<template><p>Tab</p></template>\n`,
+        },
+        "pass",
+        from("TabsRoot"),
+      ],
+    }));
+
+  /** Without the locale the provider only works on Next.js itself. */
+  function intl(attribute: string, locale: string): [Record<string, string>, string, ...unknown[]] {
+    return [
+      {
+        "package.json": manifest({ next: "*", react: "*" }),
+        ...installed(
+          "next-intl",
+          `${context}export const Locale = createContext("");
+export const NextIntlClientProvider = ({ locale, children }) => createElement(Locale.Provider, { value: locale ?? "none" }, children);`,
+        ),
+        "app/theme.jsx": `${context}export const Theme = createContext("");\nexport const ThemeProvider = ({ children }) => <Theme.Provider value="dark">{children}</Theme.Provider>;\n`,
+        "app/layout.jsx": `import { NextIntlClientProvider } from "next-intl";
+import { ThemeProvider } from "./theme";
+export default ({ children }) => <NextIntlClientProvider${attribute}><ThemeProvider>{children}</ThemeProvider></NextIntlClientProvider>;`,
+        "src/Card.jsx": card(
+          "seen",
+          ["dark", locale],
+          `import { useContext } from "react"; import { Locale } from "next-intl"; import { Theme } from "../app/theme";`,
+        )
+          .replace("const seen =", "const text =")
+          .replace("if (seen", "if (text")
+          .replace("Error(seen)", "Error(text)")
+          .replace("  useEffect", "  const seen = [useContext(Theme), useContext(Locale)];\n  useEffect"),
+      },
+      "pass",
+      from("app/layout.jsx"),
+    ];
+  }
+});

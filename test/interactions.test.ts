@@ -1,0 +1,605 @@
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { react, VUE } from "./apps.js";
+import { commitAll, FIXTURES, lineOf, measure, reasons, tempDir, write } from "./files.js";
+import type { Report } from "../src/types.js";
+
+const REACT = path.join(FIXTURES, "react");
+const NO_CHANGE = "nothing in the document changed, so there is nothing to time";
+const again = (count: number) => `the same in another row (${count} alike)`;
+const BEYOND = "beyond the first 8";
+const clicks = (...names: string[]) => names.map((name) => `click "${name}"`);
+
+/** By file: what was timed after mount and update, and what was not tried with the reason. */
+type Steps = Record<string, [timed: string[], untried?: string[]]>;
+const stepsOf = (reports: Report[]): Steps =>
+  Object.fromEntries(
+    reports.map(({ file, metrics, untried }) => [
+      file,
+      [
+        metrics.slice(2).map(({ name }) => steady(name)),
+        untried.map(({ control, reason }) => steady(`${control}: ${reason}`)),
+      ],
+    ]),
+  );
+const steady = (text: string) => text.replaceAll(/0\.\d+|xx+/g, "…");
+
+describe.concurrent("interactions", { timeout: 600_000 }, () => {
+  it("use fields, keys and buttons like a person, up to 8 and the main one first, and say what they leave out", async () => {
+    const { reports, output } = await measure(
+      REACT,
+      "Controls.tsx",
+      "Form.tsx",
+      "Picker.tsx",
+      "Menu.tsx",
+      "Selects.tsx",
+    );
+    const list = `<listbox> (Picker.tsx:${lineOf(path.join(REACT, "Picker.tsx"), 'role="listbox"')})`;
+    expect(stepsOf(reports), output).toEqual({
+      "Controls.tsx": [
+        [
+          'type "Filter"',
+          ...clicks("Open", "Row"),
+          'press ArrowUp in "Day"',
+          'press Enter in "Filter"',
+          'press Escape in "Filter"',
+        ],
+        [
+          'click "Dead": nothing listens to it',
+          `click "Row": ${again(8)}`,
+          "keyboard shortcuts: which keys they use is not known",
+          'click "Covered": div covers it',
+          `drag "Card": ${NO_CHANGE}`,
+        ],
+      ],
+      "Form.tsx": [
+        [
+          'click "Create account"',
+          'type "Mail"',
+          'click "Close"',
+          'drag "Card"',
+          'press Enter in "Mail"',
+          'type "Name"',
+          'type "City"',
+        ],
+        [
+          `press Enter in "Name": ${BEYOND}`,
+          `press Enter in "City": ${BEYOND}`,
+          'click "Delete": disabled',
+          'click "Help": nothing listens to it',
+          `click "Noop": ${NO_CHANGE}`,
+        ],
+      ],
+      "Picker.tsx": [
+        [
+          'type "Country"',
+          'click "History"',
+          'press ArrowDown in "Country"',
+          `press ArrowDown in ${list}`,
+          'press Enter in "Country"',
+          'press Escape in "Country"',
+          `press Escape in ${list}`,
+          "scroll <div>",
+        ],
+        [],
+      ],
+      "Menu.tsx": [
+        [
+          ...clicks("File", "Edit", "View", "Insert", "Format", "Tools", "Window", "Help"),
+          'click "File" → click "Delete"',
+        ],
+        [`click "Close": ${BEYOND}`],
+      ],
+      "Selects.tsx": [clicks("Assignee", "Reviewer"), ['type "Color": nothing listens to it']],
+    });
+    const { metrics, given } = reports.find(({ file }) => file === "Controls.tsx")!;
+    expect(given).toEqual({ title: "Title" });
+    const budgets = new Set(metrics.map(({ kind, budget }) => `${kind} ${budget}`));
+    expect([...budgets]).toEqual(["mount 50", "update 8", "interaction 100"]);
+  });
+
+  it("find each control again on the next page, or say that they cannot", async () => {
+    const root = tempDir({
+      ...react(),
+      "Search.tsx": `import { useState } from "react";
+const Field = ({ name, from, hits }: { name: string; from: number; hits: string[] }) => {
+  const [text, setText] = useState("");
+  const [picked, pick] = useState("");
+  const found = text.length < from ? [] : hits.filter((hit) => hit.toLowerCase().includes(text));
+  return (
+    <div>
+      <input aria-label={name} onChange={(event) => setText(event.target.value.toLowerCase())} />
+      <p>{picked}</p>
+      <section>{found.map((hit) => <button key={hit} onClick={() => pick(hit)}>{hit}</button>)}</section>
+    </div>
+  );
+};
+export default () => (
+  <>
+    <Field name="City" from={1} hits={["Paris", "Oslo", "Accra"]} />
+    <Field name="Name" from={3} hits={["Hannah", "Bob"]} />
+  </>
+);
+`,
+      "Signup.tsx": `import { useState } from "react";
+export default function Signup() {
+  const [log, setLog] = useState("");
+  const send = (event: React.FormEvent) => (event.preventDefault(), setLog("sent"));
+  return (
+    <>
+      <form onSubmit={send}>
+        <label><input type="checkbox" required /> Terms</label>
+        <label><input type="radio" name="plan" required /> Free</label>
+        <label>Country <select required><option value="">Choose</option><option>DE</option></select></label>
+        <input aria-label="Seats" type="number" min={18} max={19} />
+        <input aria-label="Code" pattern="[0-9]{5}" required />
+        <button>Buy</button>
+      </form>
+      <form onSubmit={send}>
+        <input aria-label="Coupon" pattern="AB-[0-9]{2}" required />
+        <button>Redeem</button>
+      </form>
+      {log && <p>Thanks</p>}
+    </>
+  );
+}
+`,
+      "Shadow.tsx": `import { useState } from "react";
+export default function Shadow() {
+  const [clicks, setClicks] = useState(0);
+  const draw = (host: HTMLElement | null) => {
+    if (host) (host.shadowRoot ?? host.attachShadow({ mode: "open" })).innerHTML = String(clicks);
+  };
+  return <div><span ref={draw} /><button onClick={() => setClicks(clicks + 1)}>Go</button></div>;
+}
+`,
+      "Texts.tsx": `import { useState } from "react";
+let mounts = 0;
+export default function Texts() {
+  const [order] = useState(Math.random);
+  const [name] = useState(() => "x".repeat(40 + mounts++));
+  const [log, setLog] = useState("");
+  return (
+    <div>
+      <button onClick={() => setLog("order")}>Order {order}</button>
+      <button onClick={() => setLog("name")}>{name}</button>
+      <button id={\`radix-:r\${"abcdefgh"[mounts % 8]}:\`} onClick={() => setLog("icon")}><svg width="9" height="9" /></button>
+      {log}
+    </div>
+  );
+}
+`,
+      "Wizard.tsx": `import { useState } from "react";
+export default function Wizard() {
+  const [step, setStep] = useState(1);
+  const finish = () => setStep(3);
+  return (
+    <div>
+      <h2>Step {step}</h2>
+      {step === 1 ? <button onClick={() => setStep(2)}>Next</button> : <button onClick={finish}>Finish</button>}
+    </div>
+  );
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    const CHANGES = "its text, its place or whether it is disabled changes with each page load";
+    const ICON = "<button> (Texts.tsx:11)";
+    const steps = stepsOf(reports);
+    steps["Search.tsx"]!.pop();
+    steps["Signup.tsx"]![1] = steps["Signup.tsx"]![1]!.filter((text) => !text.endsWith(BEYOND));
+    expect(steps, output).toEqual({
+      "Search.tsx": [
+        [
+          'type "City"',
+          'type "Name"',
+          'type "City" → click "Paris"',
+          'type "Name" → click "Hannah"',
+          'type "City" → click "Accra"',
+        ],
+      ],
+      "Shadow.tsx": [['click "Go"'], []],
+      "Signup.tsx": [
+        [
+          'click "Buy"',
+          'type "Seats"',
+          'type "Code"',
+          'click "Terms"',
+          'click "Free"',
+          'choose in "Country"',
+          'press Enter in "Seats"',
+        ],
+        ['click "Redeem": no made-up value fits "Coupon", so the form is not sent'],
+      ],
+      "Texts.tsx": [
+        ['click "Order …"', `click ${ICON}`],
+        [
+          `click "……": ${CHANGES}`,
+          `click "Order …" → click "……": ${CHANGES}`,
+          `click ${ICON} → click "……": ${CHANGES}`,
+        ],
+      ],
+      "Wizard.tsx": [['click "Next"', 'click "Next" → click "Finish"'], []],
+    });
+  });
+
+  it("try what opens a menu before more of the same, and nothing that an earlier one left on the page", async () => {
+    const NAMES = ["Bold", "Italic", "Code", "Link", "Quote", "Table", "Undo", "Redo", "Print", "Publish"];
+    const buttons = NAMES.map((name) => `<button onClick={() => log("${name}")}>${name}</button>`).join("");
+    const root = tempDir({
+      ...react(),
+      "Calendar.tsx": `import { useState } from "react";
+export default function Calendar() {
+  const [month, setMonth] = useState("December");
+  const [isOpen, open] = useState(false);
+  const [picked, pick] = useState("");
+  const week = (from: number) => (
+    <div>
+      {Array.from({ length: 7 }, (_, day) => <button key={day} onClick={() => pick(\`\${from + day}\`)}>Day {from + day}</button>)}
+    </div>
+  );
+  return (
+    <div>
+      <button onClick={() => setMonth("November")}>Previous</button>
+      <h2><button onClick={() => pick(month)}>{month}</button></h2>
+      {week(1)}
+      {week(8)}
+      <footer><button aria-haspopup="menu" onClick={() => open(true)}>View</button></footer>
+      {isOpen && ["Year", "Week"].map((view) => <button key={view} onClick={() => pick(view)}>{view}</button>)}
+      <p>{picked}</p>
+    </div>
+  );
+}
+`,
+      "Mail.tsx": `import { useEffect, useState } from "react";
+let mounts = 0;
+const wait = () => {
+  const end = performance.now() + 40;
+  while (performance.now() < end);
+};
+const leave = () => document.body.append(document.createElement("p"));
+function send() {
+  leave();
+  document.addEventListener("click", wait);
+}
+export default function Mail() {
+  const [saved, save] = useState(0);
+  const [isOpen, open] = useState(false);
+  useEffect(() => void mounts++, []);
+  const reply = () => {
+    open(mounts > 4);
+    mounts = 9;
+  };
+  return (
+    <div>
+      <button onClick={send}>Send</button>
+      <button aria-haspopup="dialog" onClick={reply}>Reply</button>
+      <button onClick={() => (leave(), save(saved + 1))}>Save {saved}</button>
+      {isOpen && <a onClick={() => save(9)}>Discard</a>}
+    </div>
+  );
+}
+`,
+      "Toolbar.tsx": `import { useState } from "react";
+export default function Toolbar() {
+  const [text, log] = useState("");
+  const [title, rename] = useState("");
+  return (
+    <div>
+      ${buttons}
+      <h2 onDoubleClick={() => log("rename")} onContextMenu={() => log("menu")} onTouchEnd={() => log("swipe")}>Title</h2>
+      <textarea role="textbox" aria-label="Notes" style={{ width: 1, padding: 0, border: 0 }} onInput={() => log("note")} />
+      <p contentEditable="plaintext-only" aria-label="Lead" onInput={() => rename("lead")} />
+      {text} {title}
+    </div>
+  );
+}
+`,
+      "Login.tsx": `import { useState } from "react";
+let isSending = false;
+export default function Login() {
+  const [mail, setMail] = useState("");
+  const [error, setError] = useState("");
+  const [, draw] = useState(0);
+  const send = (event: React.FormEvent) => {
+    event.preventDefault();
+    const { password } = Object.fromEntries(new FormData(event.target as HTMLFormElement));
+    if (!/@.+\\./.test(mail) || String(password).length < 8) return setError("Invalid");
+    isSending = true;
+    draw(1);
+  };
+  return (
+    <form onSubmit={send}>
+      <input name="email" disabled={isSending} value={mail} onChange={(event) => setMail(event.target.value)} />
+      <input name="password" disabled={isSending} />
+      <button>{isSending ? "Sending" : "Sign in"}</button>
+      {error && <button type="button" onClick={() => setError("")}>Dismiss</button>}
+    </form>
+  );
+}
+`,
+      "Tabs.tsx": `import { useState } from "react";
+export default function Tabs() {
+  const [chosen, choose] = useState(0);
+  return (
+    <div role="tablist" aria-label="Views" onKeyDown={({ key }) => key === "ArrowRight" && choose(1)}>
+      <button role="tab" tabIndex={-1}>{chosen ? "Day" : "Today"}</button>
+    </div>
+  );
+}
+`,
+    });
+    const { reports, output } = await measure(root, ".");
+    const events = "only left clicks, keys, hovers, drags and scrolling are tried";
+    const steps = stepsOf(reports);
+    expect({ ...steps, "Calendar.tsx": steps["Calendar.tsx"]!.slice(0, 1) }, output).toEqual({
+      "Calendar.tsx": [
+        [
+          ...clicks("View", "Previous", "December", "Day 1", "Day 2", "Day 3", "Day 4", "Day 5"),
+          'click "View" → click "Year"',
+          'click "View" → click "Week"',
+          'click "Previous" → click "November"',
+        ],
+      ],
+      "Mail.tsx": [[...clicks("Reply", "Send", "Save 0"), 'click "Reply" → click "Discard"'], []],
+      "Toolbar.tsx": [
+        ['type "Notes"', 'type "Lead"', ...clicks("Bold", "Italic", "Code", "Link", "Quote", "Publish")],
+        [
+          ...clicks("Table", "Undo", "Redo", "Print").map((name) => `${name}: ${BEYOND}`),
+          ...["doubleclick", "contextmenu", "touchend"].map((event) => `${event} "Title": ${events}`),
+        ],
+      ],
+      "Login.tsx": [
+        [
+          'click "Sign in"',
+          'type "email"',
+          'type "password"',
+          'press Enter in "email"',
+          'press Enter in "password"',
+          'click "Sign in" → click "Sending"',
+        ],
+        [],
+      ],
+      "Tabs.tsx": [
+        ['press ArrowRight in "Views"', 'press Escape in "Views"'],
+        ['click "Today": nothing listens to it', 'click "Day": nothing listens to it'],
+      ],
+    });
+    const { metrics } = reports.find(({ file }) => file === "Mail.tsx")!;
+    expect(metrics.filter(({ total }) => total > 30).map(({ name }) => name)).toEqual(['click "Send"']);
+  });
+
+  it("count only what took effect or ran code, and only list what leads to another page", async () => {
+    const root = tempDir({
+      ...react(),
+      "Effects.tsx": `import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+export default function Effects() {
+  const [text, setText] = useState("Buy");
+  const spinner = useRef<HTMLElement>(null);
+  useEffect(() => {
+    let id = 0;
+    const turn = (time: number) => {
+      spinner.current!.style.rotate = \`\${time}deg\`;
+      id = requestAnimationFrame(turn);
+    };
+    turn(0);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const blink = () => {
+    flushSync(() => setText("Wait"));
+    flushSync(() => setText("Buy"));
+  };
+  const ripple = ({ currentTarget }: React.MouseEvent) => {
+    const wave = document.createElement("i");
+    wave.style.pointerEvents = "none";
+    currentTarget.append(wave);
+  };
+  return (
+    <div>
+      <b ref={spinner} />
+      <button onClick={blink}>{text}</button>
+      <button onClick={ripple}>Ripple</button>
+      <input aria-label="Full" maxLength={2} defaultValue="ab" />
+      <p style={{ height: 2000 }} />
+      <a href="#" onClick={() => {}}>Top</a>
+    </div>
+  );
+}
+`,
+      "Quiet.tsx": `import { useEffect, useRef } from "react";
+export default function Quiet() {
+  const paper = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    let id = 0;
+    const turn = (time: number) => {
+      box.current!.style.transform = \`rotate(\${time}deg)\`;
+      id = requestAnimationFrame(turn);
+    };
+    turn(0);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return (
+    <form onSubmit={() => {}}>
+      <canvas ref={paper} />
+      <p ref={box}>Turning</p>
+      <button type="button" onClick={() => paper.current!.getContext("2d")!.fillRect(0, 0, 9, 9)}>Draw</button>
+      <button type="button" onClick={() => void fetch("/save", { method: "POST" })}>Save</button>
+      <button type="button" onClick={() => void (box.current!.style.color = "red")}>Color</button>
+      <button type="button" onClick={() => {}}>Noop</button>
+      <button type="button" onClick={() => location.assign("/orders")}>Orders</button>
+      <select aria-label="Language" onChange={(event) => (location.href = \`/\${event.target.value}/\`)}>
+        <option>en</option>
+        <option>de</option>
+      </select>
+    </form>
+  );
+}
+`,
+    });
+    // What leads to another page is only left out if it is far below its budget.
+    const { reports, output } = await measure(root, ".", "--budget", "interaction=2000");
+    const steps = stepsOf(reports);
+    expect(steps, output).toEqual({
+      "Effects.tsx": [clicks("Buy", "Ripple"), [`type "Full": ${NO_CHANGE}`, `click "Top": ${NO_CHANGE}`]],
+      "Quiet.tsx": [
+        clicks("Draw", "Save", "Color"),
+        [`click "Noop": ${NO_CHANGE}`, 'click "Orders": it leads to /orders', 'choose in "Language": it leads to /de/'],
+      ],
+    });
+  });
+
+  it("count a control in thousands of rows once and still reach what comes after them", async () => {
+    const root = tempDir({
+      ...react(),
+      "Table.tsx": `import { useState } from "react";
+const ROWS = Array.from({ length: 2000 }, (_, index) => index);
+export default function Table() {
+  const [log, setLog] = useState("");
+  return (
+    <div>
+      {ROWS.map((row) => (
+        <p key={row}>
+          <button onClick={() => setLog("edit")}>Edit {row}</button>
+          <button onClick={() => setLog("delete")}>Delete {row}</button>
+        </p>
+      ))}
+      <button onClick={() => setLog("saved")}>Save</button>
+      {log}
+    </div>
+  );
+}
+`,
+    });
+    // Its budgets are not the subject, and looking for causes takes longer than all of the rest.
+    const { reports, output } = await measure(root, "Table.tsx", "--budget", "mount=9999,update=9999,interaction=9999");
+    const [timed, untried] = stepsOf(reports)["Table.tsx"]!;
+    expect(timed, output).toContain('click "Save"');
+    expect(untried).toEqual([`click "Edit 1": ${again(1999)}`, `click "Delete 1": ${again(1999)}`]);
+  });
+
+  it("take the next row when the first is chosen already, and hover last, in the old version too", async () => {
+    const list = `import { useState } from "react";
+import { Tip } from "tips";
+export default function List() {
+  const [chosen, choose] = useState("Ada");
+  const [near, point] = useState("");
+  const pointAt = (name: string) => {
+    const end = performance.now() + 20;
+    while (performance.now() < end);
+    point(name);
+  };
+  return (
+    <div>
+      <ul>
+        {["Ada", "Bob", "Cem"].map((name) => (
+          <li key={name}>
+            <button onClick={() => choose(name)} onMouseEnter={() => pointAt(name)}>{name}</button>
+            <button onClick={() => choose(name)}>{name}</button>
+            {chosen === name ? "chosen" : "free"}
+          </li>
+        ))}
+      </ul>
+      <section>{["D", "E", "F", "G", "H"].map((name) => <button key={name} onClick={() => choose(name)}>{name}</button>)}</section>
+      <p>{chosen} {near}</p>
+      <Tip />
+    </div>
+  );
+}
+`;
+    const root = tempDir({
+      ...react(),
+      "tips.d.ts": `declare module "tips" { export const Tip: () => JSX.Element }`,
+      "node_modules/tips/package.json": `{ "name": "tips", "type": "module", "exports": "./index.js" }`,
+      "node_modules/tips/index.js": `import { createElement } from "react";
+export const Tip = () => createElement("i", { onMouseEnter: () => console.log("near") }, "Tip");
+`,
+      "List.tsx": list,
+    });
+    commitAll(root);
+    write(root, { "List.tsx": `// Names\n${list}` });
+    const { reports } = await measure(root, "List.tsx", "--vs", "HEAD");
+    expect(stepsOf(reports)).toEqual({
+      "List.tsx": [
+        [...clicks("Bob", "D"), 'click "Bob" (2)', ...clicks("E", "F", "G", "H"), 'hover "Ada"'],
+        ['hover "Tip": only a library listens to it', `click "Ada": ${again(2)}`, `hover "Bob": ${again(2)}`],
+      ],
+    });
+    const { metrics } = reports[0]!;
+    expect(metrics.filter(({ before }) => before === null)).toEqual([]);
+    expect(metrics.at(-1)!.total).toBeGreaterThan(20);
+  });
+
+  it("hover once warm, where nothing lies on top", async () => {
+    // Steps and not a time: the numbers are those of the reference device, whatever the clock says here.
+    const hovered = (steps: string, cover: string) => `import { useState } from "react";
+let hovers = 0;
+export default function Chart() {
+  const [count, setCount] = useState(0);
+  const point = () => {
+    let sum = 0;
+    for (let step = 0; step < (${steps}); step++) sum += Math.sqrt(step);
+    setCount(count + (sum < 0 ? 2 : 1));
+  };
+  return (
+    <div style={{ position: "relative", width: 200, height: 200 }}>
+      <div onMouseMove={point} style={{ height: 200 }}>Sales</div>
+      <header style={{ position: "absolute", ${cover} }}>{count}</header>
+    </div>
+  );
+}
+`;
+    const root = tempDir({
+      ...react(),
+      "Center.tsx": hovered("2e7", "inset: 60"),
+      "Cold.tsx": hovered("hovers++ ? 0 : 2e7", "inset: 60"),
+      "Whole.tsx": hovered("2e7", "inset: 0"),
+      "Save.tsx": `import { useState } from "react";
+let clicks = 0;
+export default function Save() {
+  const [sum, setSum] = useState(0);
+  const save = () => {
+    let sum = 1;
+    if (!clicks++) for (let step = 0; step < 2e7; step++) sum += Math.sqrt(step);
+    setSum(sum);
+  };
+  return <div><button onClick={save}>Save</button>{sum}</div>;
+}
+`,
+    });
+    const { reports } = await measure(root, ".");
+    const [center, cold, save, whole] = reports.toSorted((a, b) => a.file.localeCompare(b.file));
+    const hoverOf = ({ metrics }: Report) => metrics.find(({ name }) => name === 'hover "Sales"')!;
+    expect(hoverOf(center!).total, reasons(center!)).toBeGreaterThan(15);
+    // The one warm round alone, so nothing it could differ from.
+    expect(hoverOf(cold!).total, reasons(cold!)).toBeLessThan(15);
+    expect(hoverOf(cold!).spread, reasons(cold!)).toBe(0);
+    expect(stepsOf([whole!])["Whole.tsx"]![1]).toEqual(['hover "Sales": header covers it']);
+    // Nor is a first click that ran cold blamed on random data.
+    expect(save!.metrics.at(-1), reasons(save!)).toMatchObject({ name: 'click "Save"', fails: false });
+    expect(save!.notes).toEqual([]);
+  });
+
+  it("drag what a library makes draggable only while it is pressed", async () => {
+    const sortable = `<script setup>
+import { onMounted, ref } from "vue";
+const list = ref();
+const moved = ref(0);
+onMounted(() => {
+  list.value.Sortable123 = {};
+  list.value.addEventListener("pointerdown", ({ target }) => (target.draggable = true));
+});
+</script>
+<template>
+  <div><ul ref="list" @drop="moved++" @dragover.prevent><li>Plan</li><li>Build</li></ul>{{ moved }}</div>
+</template>
+`;
+    const root = tempDir({ ...VUE, "Board.vue": sortable });
+    const { reports, output } = await measure(root, "Board.vue");
+    expect(
+      reports[0]!.metrics.map(({ name }) => name),
+      output,
+    ).toContain('drag "Plan"');
+  });
+});
