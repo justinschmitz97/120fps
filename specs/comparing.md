@@ -54,6 +54,9 @@
 ## slower or faster
 
 - both sides measured in turns
+- no more rounds
+  - after 3: all of both sides < 2 ms
+  - after 5: medians < 5 % or < 1 ms apart
 - change counts when ≥ 2 ms, ≥ 10 % and outside noise (rank test)
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
   - with ≥ 5 rounds: slowest and fastest of each side left out
