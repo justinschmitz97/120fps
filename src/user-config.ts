@@ -2,9 +2,10 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import * as module from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Plugin, UserConfig } from "vite";
+import type { Plugin, Rollup, UserConfig } from "vite";
 import { captured, contentOf } from "./files.js";
 import { withoutExit } from "./guard.js";
+import { hashOf, Kept } from "./kept.js";
 import { nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
 import { importFile, importPackage, installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
@@ -137,22 +138,38 @@ export async function vuePlugins({ file, project }: BundleInput, own?: Plugin[])
   throw new UserError(message, installing(name, project));
 }
 
+interface Compiled {
+  code: string;
+  map: Rollup.ExistingRawSourceMap;
+}
+/** Half of the build of an app that compiles all of its components. */
+const compiled = new Kept<Compiled>("react-compiler", 50 * 2 ** 20);
+
 /** For projects without a Vite config; the others have it among their own plugins. */
 export async function reactCompiler({ root }: Project, notes: string[], on?: boolean | object) {
   if (!on) return;
   const compiler = packageDirectory("babel-plugin-react-compiler", root);
   const inNext = path.join(packageDirectory("next", root) ?? "", "dist/compiled/babel/core.js");
-  const babel = (await importPackage("@babel/core", root)) ?? (existsSync(inNext) && (await importFile(inNext)));
-  if (!compiler || !babel)
+  const babel = packageDirectory("@babel/core", root);
+  if (!compiler || !(babel || existsSync(inNext)))
     return void notes.push(
       "Built without the React Compiler, because @babel/core is not installed: your app may re-render less than this.",
     );
+  let loaded: ReturnType<typeof importFile> | undefined;
+  // Most files are known, and Babel takes a while to load.
+  const load = () => (loaded ??= babel ? importPackage("@babel/core", root) : importFile(inNext));
+  const versions = [compiler, babel ?? path.join(inNext, "../../../..")].map((from) => readPackage(from).version);
+  const setting = JSON.stringify([versions, on]);
   const plugin: Plugin = {
     name: "120fps:react-compiler",
     enforce: "pre",
-    transform(code, id) {
+    async transform(code, id) {
       if (id.includes("node_modules") || !/\.[jt]sx?$/.test(id)) return null;
-      return babel.transformAsync(code, {
+      const key = hashOf(setting + id + "\0" + code);
+      const known = compiled.get(key);
+      if (known) return known;
+      const { transformAsync } = await load();
+      const result: Compiled = await transformAsync(code, {
         filename: id,
         plugins: [[compiler, typeof on === "object" ? on : {}]],
         parserOpts: { plugins: ["jsx", ...(/\.tsx?$/.test(id) ? ["typescript"] : [])] },
@@ -160,6 +177,9 @@ export async function reactCompiler({ root }: Project, notes: string[], on?: boo
         babelrc: false,
         sourceMaps: true,
       });
+      const { map } = result;
+      compiled.set(key, { code: result.code, map });
+      return { code: result.code, map };
     },
   };
   return plugin;

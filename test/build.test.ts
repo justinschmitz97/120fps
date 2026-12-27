@@ -1,9 +1,9 @@
-import { mkdirSync, renameSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { attributes, card, expectAll, PLAIN, react, styled, VUE, vueCard } from "./apps.js";
-import { at, installed, manifest, measure, OUTSIDE, tempDir, write } from "./files.js";
+import { at, type Files, installed, manifest, measure, OUTSIDE, reportsOf, run, tempDir, write } from "./files.js";
 
 describe.concurrent("a project is built the way its own bundler does", { timeout: 600_000 }, () => {
   it("applies next.config, starts no build from it, and names what of it Vite cannot do", () =>
@@ -437,6 +437,42 @@ export const compile = async (css, { base, customCssResolver }) => {
   };
   const isCompiled = (expected: boolean) => ({ "src/Card.jsx": card("!!globalThis.isCompiled", expected) });
   const versioned = (version: string) => ({ "package.json": JSON.stringify({ version }) });
+
+  it("gives the React Compiler only what is new to it", async () => {
+    const temp = tempDir({}, OUTSIDE);
+    const list = path.join(temp, "compiled");
+    const setting = (mode: string) => `module.exports = { reactCompiler: { compilationMode: "${mode}" } };`;
+    const root = tempDir({
+      ...COMPILER,
+      ...react({ next: "*", "babel-plugin-react-compiler": "*" }),
+      "node_modules/@babel/core/index.js": `exports.transformAsync = async (code, { filename }) => {
+  require("fs").appendFileSync(${JSON.stringify(list)}, require("path").basename(filename) + " ");
+  return { code };
+};`,
+      "next.config.js": setting("infer"),
+      "Name.jsx": `export const Name = () => "Ada";`,
+      "Card.jsx": `import { Name } from "./Name";\nexport default () => <p><Name /></p>;`,
+    });
+    const compiledAfter = async (files: Files) => {
+      write(root, files);
+      writeFileSync(list, "");
+      const { output, reports } = reportsOf(
+        await run(root, ["Card.jsx", "--json"], { TEMP: temp, TMP: temp, TMPDIR: temp }),
+      );
+      expect(reports[0]?.verdict, output).toBe("pass");
+      // Without the files of 120fps itself, which are in no package here.
+      const names = readFileSync(list, "utf8").match(/[A-Z]\w+\.jsx/g);
+      return names?.sort();
+    };
+    const both = ["Card.jsx", "Name.jsx"];
+    expect([
+      await compiledAfter({}),
+      await compiledAfter({ "Name.jsx": `export const Name = () => "Bob";` }),
+      await compiledAfter({ "next.config.js": setting("all") }),
+      await compiledAfter({ "node_modules/babel-plugin-react-compiler/package.json": `{ "version": "2.0.0" }` }),
+      await compiledAfter({ "node_modules/@babel/core/package.json": `{ "main": "index.js", "version": "8.0.0" }` }),
+    ]).toEqual([both, ["Name.jsx"], both, both, both]);
+  });
 
   it("compiles components with the framework, the compiler and the JSX of the project", () =>
     expectAll({
