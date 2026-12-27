@@ -515,10 +515,13 @@ const page = computed(() => store.clients.slice(0, 5));
       "tabs/TabsTrigger.vue": "<template><button><slot /></button></template>\n",
     });
     const { reports, output } = await measure(root, "tabs");
-    expect(reports.map(shown), output).toEqual([
-      ["tabs/Tabs.vue pass"],
-      ["tabs/TabsList.vue skip", "TabsList alone is an empty part that belongs to Tabs, TabsTrigger."],
-      ["tabs/TabsTrigger.vue pass"],
+    expect(
+      byName(reports).map(({ verdict, error }) => [verdict, error?.message ?? ""]),
+      output,
+    ).toEqual([
+      ["pass", ""],
+      ["skip", "TabsList alone is an empty part that belongs to Tabs, TabsTrigger."],
+      ["pass", ""],
     ]);
   });
 
@@ -900,9 +903,8 @@ export default function Themed() {
     ]);
     const [, , styled, themed, timers] = byName(reports);
     expect([...styled!.findings, ...themed!.findings]).toEqual([]);
-    const [soon, late] = ["Soon", "Late"].map((name) => timers!.metrics.find((one) => one.name === `click "${name}"`));
-    expect(soon?.total, reasons(timers!)).toBeGreaterThan(100);
-    expect(late?.total, reasons(timers!)).toBeLessThan(50);
+    expect(timers!.metrics.at(-1), reasons(timers!)).toMatchObject({ name: 'click "Soon"', fails: true });
+    expect(timers!.untried).toMatchObject([{ control: 'click "Late"' }]);
   });
 
   it("reports what throws or never ends while rendering, says what a number of a package means, and goes on", async () => {

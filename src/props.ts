@@ -64,8 +64,8 @@ export function synthesizeProps(
 /** Where a file holds only one component, a set of parts has a folder: `tabs/TabsList.vue` next to `TabsTrigger.vue`. */
 function partsBeside(file: string): string[] {
   const { dir, name, ext } = path.parse(file);
-  const names = filesIn(dir, `*${ext}`).map((one) => path.basename(one, ext));
-  const parts = names.filter((one) => simplified(one).startsWith(simplified(path.basename(dir))));
+  const names = filesIn(dir, `*${ext}`).map((one) => path.basename(one).replace(/\..*$/, ""));
+  const parts = [...new Set(names)].filter((one) => simplified(one).startsWith(simplified(path.basename(dir))));
   return parts.includes(name) ? parts.filter((one) => one !== name) : [];
 }
 
