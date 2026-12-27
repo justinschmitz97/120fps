@@ -64,7 +64,6 @@
   - with timers ≤ 500 ms that step sets, such as debounce:
     run right after step, `Date.now()` + `performance.now()` jump ahead
   - without: longer timers, timers set by timers, idle callbacks
-- processor > 90 % in use from first round to last cause: note
 - multiplied by device factor: fixed workload against mid-range phone
   - workload: list of 270 rows built, laid out, removed; a busy machine slows it
     down as much as components, JSON or sums much less

@@ -1,8 +1,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Plugin } from "vite";
-import { firstExisting, nearest, posix } from "./files.js";
-import { importFile, importPackage, packageDirectory, readPackage } from "./packages.js";
+import { firstExisting, importFile, importPackage, nearest, packageDirectory, posix, readPackage } from "./project.js";
 import type { Project } from "./types.js";
 
 const CONFIGS = ["mjs", "js", "cjs", "ts", "mts"].map((ext) => `postcss.config.${ext}`);

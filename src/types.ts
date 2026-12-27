@@ -1,7 +1,5 @@
-import type { DEFAULT_BUDGETS } from "./limits.js";
-
-/** The one of the project, or the one that comes with 120fps. */
-export type Vite = typeof import("vite");
+/** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 60 fps, and what users still feel as instant. */
+export const DEFAULT_BUDGETS = { mount: 50, update: 16, interaction: 100 };
 
 export type Budgets = typeof DEFAULT_BUDGETS;
 
@@ -187,9 +185,3 @@ export interface Bundle {
 }
 /** A finding before it is known whether it matters; without a place it is nothing the reader can change. */
 export type Candidate = Omit<Finding, "metric">;
-export interface Sample {
-  total: number;
-  script: number;
-  layout: number;
-  layouts: number;
-}

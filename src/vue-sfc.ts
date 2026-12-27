@@ -1,7 +1,6 @@
 import { createRequire } from "node:module";
 import ts = require("typescript");
-import { captured } from "./files.js";
-import { packageDirectory } from "./packages.js";
+import { captured, packageDirectory } from "./project.js";
 import { UserError } from "./types.js";
 
 type Text = { content: string };

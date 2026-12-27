@@ -7,21 +7,41 @@ import { fileURLToPath } from "node:url";
 const roots: string[] = [];
 const created: string[] = [];
 const isInside = (file: string, directory: string) => !/^\.\.|^\w:|^\\\\/.test(path.relative(directory, file));
-// Asked for each time, since the run moves the temp folder after this file is loaded.
-const free = () => [tmpdir(), process.env.GITHUB_STEP_SUMMARY ?? tmpdir()];
-const list = () => path.join(tmpdir(), "created");
 /** Set in Node programs that the build starts: whatever they create may still be needed, so the build removes it. */
 const { KEPT_BY_120FPS: kept } = process.env;
-
-type Args = unknown[];
-type Write = (...args: Args) => unknown;
-type Instead = (args: Args, original: Write) => unknown;
 
 /** Plugins write type declarations and routes. Files that are there stay as they are, new ones go away at the end. */
 export function keepFiles(root: string): void {
   process.env.KEPT_BY_120FPS = [...new Set([...roots, root])].join(path.delimiter);
   if (roots.push(root) > 1) return;
-  const later = (args: Args) => void queueMicrotask(() => (args.at(-1) as Write | undefined)?.(null));
+  const free = [tmpdir(), process.env.GITHUB_STEP_SUMMARY ?? tmpdir()];
+  const list = path.join(tmpdir(), "created");
+  const mayChange = (target: unknown, isCreating: boolean): boolean => {
+    if (typeof target !== "string" && !(target instanceof URL)) return true;
+    const file = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
+    const isKept = roots.some((root) => isInside(file, root)) && !/[\\/]node_modules([\\/]|$)/.test(file);
+    if (!isKept || [...free, ...created].some((known) => isInside(file, known))) return true;
+    if (existsSync(file)) return false;
+    if (!isCreating) return true;
+    let top = file;
+    while (!existsSync(path.dirname(top))) top = path.dirname(top);
+    created.push(top);
+    if (kept) fs.appendFileSync(list, `${top}\n`);
+    return true;
+  };
+  const guard = (owner: any, name: string, position: number, instead: (args: any[], original: any) => unknown) => {
+    const original = owner[name];
+    owner[name] = function guarded(...args: any[]) {
+      const [target, flags] = args;
+      const isWriting = typeof flags === "number" ? flags & 3 : /^([wa][xs]?\+?|rs?\+)$/.test(flags);
+      if (name.startsWith("open") && !isWriting) return original.apply(this, args);
+      const isKept =
+        !mayChange(args[position], !/^(rm|unlink|truncate)/.test(name)) ||
+        (name.startsWith("rename") && !mayChange(target, false));
+      return isKept ? instead(args, original) : original.apply(this, args);
+    };
+  };
+  const later = (args: any[]) => void queueMicrotask(() => args.at(-1)?.(null));
   const second = ["rename", "copyFile", "cp", "symlink", "link"];
   for (const name of [...second, "writeFile", "appendFile", "truncate", "mkdir", "unlink", "rm", "rmdir"]) {
     const position = Number(second.includes(name));
@@ -29,7 +49,7 @@ export function keepFiles(root: string): void {
     guard(fs.promises, name, position, async () => {});
     guard(fs, name, position, later);
   }
-  const toNowhere: Instead = ([, ...options], original) => original(devNull, ...options);
+  const toNowhere = ([, ...options]: any[], original: any) => original(devNull, ...options);
   for (const name of ["open", "openSync", "createWriteStream"]) guard(fs, name, 0, toNowhere);
   guard(fs.promises, "open", 0, toNowhere);
   syncBuiltinESMExports();
@@ -37,37 +57,9 @@ export function keepFiles(root: string): void {
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${import.meta.url}`;
   // Before the temp folder with the list goes.
   process.prependListener("exit", () => {
-    if (existsSync(list())) created.push(...fs.readFileSync(list(), "utf8").trim().split("\n"));
+    if (existsSync(list)) created.push(...fs.readFileSync(list, "utf8").trim().split("\n"));
     for (const file of created) fs.rmSync(file, { recursive: true, force: true });
   });
-}
-
-function mayChange(target: unknown, isCreating: boolean): boolean {
-  if (typeof target !== "string" && !(target instanceof URL)) return true;
-  const file = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
-  const isKept = roots.some((root) => isInside(file, root)) && !/[\\/]node_modules([\\/]|$)/.test(file);
-  if (!isKept || [...free(), ...created].some((known) => isInside(file, known))) return true;
-  if (existsSync(file)) return false;
-  if (!isCreating) return true;
-  let top = file;
-  while (!existsSync(path.dirname(top))) top = path.dirname(top);
-  created.push(top);
-  if (kept) fs.appendFileSync(list(), `${top}\n`);
-  return true;
-}
-
-function guard(owner: object, name: string, position: number, instead: Instead): void {
-  const original: Write = Reflect.get(owner, name);
-  const guarded = function (this: unknown, ...args: Args) {
-    const [target, flags] = args;
-    const isWriting = typeof flags === "number" ? flags & 3 : /^([wa][xs]?\+?|rs?\+)$/.test(String(flags));
-    if (name.startsWith("open") && !isWriting) return original.apply(this, args);
-    const isKept =
-      !mayChange(args[position], !/^(rm|unlink|truncate)/.test(name)) ||
-      (name.startsWith("rename") && !mayChange(target, false));
-    return isKept ? instead(args, original) : original.apply(this, args);
-  };
-  Reflect.set(owner, name, guarded);
 }
 kept?.split(path.delimiter).forEach(keepFiles);
 
