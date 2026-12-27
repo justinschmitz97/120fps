@@ -58,7 +58,7 @@ export function hookAt({ file, line }: Location): string | undefined {
 }
 
 const CONTEXT_READ =
-  /(?:\b(\w+)(?::[^=]+)?\s*=\s*)?(?<![\w$.])(?:React\.)?(?:useContext|use|inject)(?:<[^()]*>)?\(\s*([\w$]+|"[^"]+"|'[^']+')/;
+  /(?:\b(\w+)(?::[^=]+)?\s*=\s*)?(?<![\w$.])(?:React\.)?(?:useContext|use|inject|getContext)(?:<[^()]*>)?\(\s*([\w$]+|"[^"]+"|'[^']+')/;
 
 /** The context or injection key without a value that this error comes from; `field` is what the code reads from it. */
 export function contextAt(message: string, { file, line }: Location, project: Project) {
@@ -75,7 +75,7 @@ export function contextAt(message: string, { file, line }: Location, project: Pr
   };
   const reads = lines.map((text) => text.match(CONTEXT_READ));
   const [, , key] =
-    (/\b(useContext|use|inject)\(/.test(subject)
+    (/\b(useContext|use|inject)\(|(?<![\w$.])getContext\(/.test(subject)
       ? reads.slice(line - 1).find(Boolean)
       : reads.slice(0, line).findLast((read) => read?.[1] && isMissing(read[1]))) ?? [];
   if (!key || /^["']/.test(key)) return key ? { key, field } : undefined;
