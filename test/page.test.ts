@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describePlaces, react, VUE } from "./apps.js";
@@ -303,9 +303,15 @@ export default {};
     });
     commitAll(root);
     write(root, { "Card.tsx": "export default () => <b>Card</b>;\n", "mine.txt": "" });
+    // Nobody can tell when the file behind it changed.
+    try {
+      symlinkSync("loop", path.join(root, "loop"));
+    } catch {
+      // Windows does not let everybody make one.
+    }
     const { code, stderr, output } = await run(root, ["Card.tsx"]);
     expect(stderr, output).toMatch(
-      /^Changed while your build ran: routes\.txt, types\.txt\. A plugin or config starts/m,
+      /^Changed while this ran: routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
     );
     expect(code, output).toBe(0);
   });

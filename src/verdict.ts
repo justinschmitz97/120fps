@@ -14,7 +14,9 @@ export interface Sampled {
 
 export function toMetric({ name, kind, after, before }: Sampled, budgets: Partial<Budgets>): Metric {
   const { total, layout } = summarize(after);
-  const comparison = before.length >= MIN_ROUNDS.alone ? compareSamples(after, before) : undefined;
+  // The same samples stand for two versions with the same code, however few they are.
+  const isKnown = before.length >= MIN_ROUNDS.alone || before === after;
+  const comparison = isKnown ? compareSamples(after, before) : undefined;
   const budget = budgets[kind] ?? DEFAULT_BUDGETS[kind];
   const isOver = hasBudget({ kind, ...comparison }, budgets) && total > budget * OVER_BUDGET;
   const fails = comparison?.change === "slower" || isOver;

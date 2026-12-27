@@ -60,10 +60,11 @@ function exitCode(reports: Report[], targets: Target[], isNamed: boolean): numbe
 
 /** Apart from the results, which may go into a file. */
 async function tellWritten(): Promise<void> {
-  const files = await writtenByBuilds();
+  // Only a hint, for which no result may be lost.
+  const files = await writtenByBuilds().catch(() => []);
   const names = files.length > 5 ? [...files.slice(0, 5), `${files.length - 5} more`] : files;
-  const why = "A plugin or config starts a program that writes there, which 120fps cannot hold back.";
-  if (files.length) toStderr(`Changed while your build ran: ${names.join(", ")}. ${why} See git status.\n`);
+  const why = "If nobody saved them, a plugin or config started a program that did.";
+  if (files.length) toStderr(`Changed while this ran: ${names.join(", ")}. ${why}\n`);
 }
 
 async function writeSidecars(targets: Target[]): Promise<number> {

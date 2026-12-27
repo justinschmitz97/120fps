@@ -39,10 +39,11 @@ export async function untilHung<Result>(browser: Browser, work: Promise<Result>,
   let isOver = false;
   const look = async () => {
     const now = await processors(browser);
-    first ??= now;
+    // One that names no page would count all that a page has ever used.
+    if (now.pages.size) first ??= now;
     const passed = performance.now() - start;
-    if (isHung({ passed, ...spentBetween(first, now, passed) }))
-      return reject(new HangError(`${what} did not finish within ${HANG_MS / 1000} s`));
+    const spent = first && now.pages.size ? spentBetween(first, now, passed) : { used: 0, idle: 0, all: passed };
+    if (isHung({ passed, ...spent })) return reject(new HangError(`${what} did not finish within ${HANG_MS / 1000} s`));
     if (!isOver) timer = setTimeout(look, first === now ? HANG_MS - LOOK_MS : LOOK_MS);
   };
   // Nearly every answer comes before the first look, which costs one of its own.

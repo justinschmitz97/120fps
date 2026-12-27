@@ -316,9 +316,10 @@ export class Stage {
     // It never ends, or fails only once the page is replaced.
     work().catch(() => {});
     await sleep(1500);
-    await this.cdp.send("Debugger.pause");
+    // A page that waits for a request answers not even this.
+    const pausing = this.cdp.send("Debugger.pause").then(() => paused);
     // Without a pause there is no place to name, and the finding stands without it.
-    return locateStack(this, await withLimit(paused, "the debugger", 3000).catch(() => ""));
+    return locateStack(this, await withLimit(pausing, "the debugger", 3000).catch(() => ""));
   }
 
   async takeErrors(step = "that step") {

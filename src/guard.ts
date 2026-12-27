@@ -103,16 +103,16 @@ export async function duringBuild<Result>(work: () => Promise<Result>): Promise<
   return work().finally(() => (build[1] = Date.now() + LATER_MS));
 }
 
-/** Files below this folder that programs without the guard above have written, as far as git tells them from the rest. */
+/** Files below this folder that somebody else has written while a build ran, as far as git tells them from the rest. */
 export async function writtenByBuilds(): Promise<string[]> {
   removeCreated();
   const changed = ["ls-files", "-z", "--modified", "--others", "--exclude-standard"];
   // Nobody should wait for it in a huge repository.
-  const { stdout } = await promisify(execFile)("git", changed, { timeout: 3000, maxBuffer: 1 << 28 }).catch(() => ({
+  const { stdout } = await promisify(execFile)("git", changed, { timeout: 1000, maxBuffer: 1 << 28 }).catch(() => ({
     stdout: "",
   }));
   const written = [...new Set(stdout.split("\0"))].filter((file) => {
-    const time = file && fs.statSync(file, { throwIfNoEntry: false })?.ctimeMs;
+    const time = file && fs.lstatSync(file, { throwIfNoEntry: false })?.ctimeMs;
     return time && builds.some(([start, end]) => time >= start && time <= end);
   });
   return written.sort();

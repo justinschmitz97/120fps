@@ -188,8 +188,8 @@ export interface Bundle {
   assets: Map<string, string | Uint8Array>;
   html: string;
   publicFile(name: string): Uint8Array | undefined;
-  /** What the component itself pulls in: bytes per npm package or project file, and what the project imports to get it. */
-  packages: Map<string, { bytes: number; through: string }>;
+  /** What the component itself pulls in: bytes per npm package or project file, what the project imports to get it, and whether it waits for that. */
+  packages: Map<string, { bytes: number; through: string; isFirst: boolean }>;
   /** The same for two versions of which the browser gets the same. */
   fingerprint: string;
   /** Changed files that this build of the old version could only take as they are now. */

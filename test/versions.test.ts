@@ -500,10 +500,11 @@ export default function Menu() {
   });
 
   it("measures only one of two versions that build to the same code", async () => {
-    const card = (comment: string, type: string) => `import { useEffect } from "react";
+    const card = (comment: string, type: string) => `import { useEffect, useState } from "react";
 ${comment}export default function Card({ size }: { size?: ${type} }) {
+  const [isOver, enter] = useState(false);
   useEffect(() => addEventListener("resize", () => {}), []);
-  return <p onClick={() => { throw new Error("known"); }}>{String(!size)}</p>;
+  return <div><p onClick={() => { throw new Error("known"); }}>{String(!size)}</p><b onMouseEnter={() => enter(!isOver)}>{String(isOver)}</b></div>;
 }
 `;
     const part = (comment: string) =>

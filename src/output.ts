@@ -84,12 +84,17 @@ function filesOf(output: Output, { file, project }: Pick<BundleInput, "file" | "
 
 function weigh(output: Output, reachable: Reachable): Bundle["packages"] {
   const packages: Bundle["packages"] = new Map();
-  for (const [id, module] of output.flatMap((item) => (item.type === "chunk" ? Object.entries(item.modules) : []))) {
+  const parts = output.flatMap((item) =>
+    item.type === "chunk"
+      ? Object.entries(item.modules).map(([id, module]) => ({ id, module, isIn: item.fileName === "entry.js" }))
+      : [],
+  );
+  for (const { id, module, isIn } of parts) {
     const origin = reachable.get(id);
     if (!origin) continue;
     const name = packageOf(id) ?? pathOf(id);
-    const { bytes, through } = packages.get(name) ?? { bytes: 0, through: origin.through };
-    packages.set(name, { bytes: bytes + module.renderedLength, through });
+    const { bytes, through, isFirst } = packages.get(name) ?? { bytes: 0, through: origin.through, isFirst: false };
+    packages.set(name, { bytes: bytes + module.renderedLength, through, isFirst: isFirst || isIn });
   }
   return packages;
 }
