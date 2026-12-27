@@ -1,5 +1,12 @@
 import type { Any } from "./state.js";
 
+const typeIds = new Map<Function, number>();
+export function typeId(type: Function): number {
+  const id = typeIds.get(type) ?? window.__fps.types.push(type) - 1;
+  typeIds.set(type, id);
+  return id;
+}
+
 /** Functions with the same source count as the same: what they closed over shows in what they render, see `showsOther` in commits.ts. */
 export function looksSame(a: Any, b: Any, depth = 0): boolean {
   if (Object.is(a, b)) return true;

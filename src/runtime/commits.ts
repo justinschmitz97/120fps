@@ -1,6 +1,6 @@
-import { childrenOf, componentOf, flagsOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
+import { childrenOf, componentOf, flagsOf, nameOf, react, type Fiber } from "./fibers.js";
 import { listElement, longestList, type Overview } from "./lists.js";
-import { looksSame } from "./same.js";
+import { looksSame, typeId } from "./same.js";
 import { elementsIn, partsOf } from "./shadow.js";
 import { fps, type Commit, type Rebuilt, type RenderRecord } from "./state.js";
 

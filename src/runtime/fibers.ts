@@ -1,5 +1,5 @@
 import { report } from "./errors.js";
-import { fps, type Any } from "./state.js";
+import type { Any } from "./state.js";
 
 /** A fiber of React or a vnode of Preact or Vue, whose fields no package declares. */
 export type Fiber = Record<string, Any>;
@@ -17,13 +17,6 @@ export function nameOf(node: Fiber): string {
   if (typeof node.type === "string") return node.type;
   const { displayName, name, __name } = (componentOf(node) ?? node.type ?? {}) as Fiber;
   return String(node.type?.displayName ?? displayName ?? name ?? __name ?? "").replace(/\$\d+$/, "");
-}
-
-const typeIds = new Map<Function, number>();
-export function typeId(type: Function): number {
-  const id = typeIds.get(type) ?? fps.types.push(type) - 1;
-  typeIds.set(type, id);
-  return id;
 }
 
 function walk(look: (fiber: Fiber) => void, first = react.root?.current): void {

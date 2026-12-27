@@ -56,8 +56,14 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   if (/^(svelte|astro)$/.test(ending)) return ending.replace(/^./, (letter) => letter.toUpperCase());
   const names = [...FRAMEWORKS.flatMap(({ packages }) => packages), ...Object.keys(OTHERS)];
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const marked = FRAMEWORKS.find(({ marks }) => marks?.test(source));
+  const isScript = /^[jt]s$/.test(ending);
+  if (marked && isScript) return marked;
+  // Beside JSX it is there for its styles.
+  const isAside = (name: string) =>
+    !isScript && !marked && FRAMEWORKS.some(({ marks, packages }) => marks && packages.includes(name));
   const named =
-    importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name)) ??
+    importedBy(file, source).find((name) => names.includes(name) && !SAYS_NOTHING.test(name) && !isAside(name)) ??
     names.find((name) => name in dependencies) ??
     "react";
   // Through an alias, React's imports lead to Preact.

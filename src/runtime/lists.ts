@@ -1,5 +1,6 @@
-import { childrenOf, componentOf, nameOf, react, typeId, type Fiber } from "./fibers.js";
+import { childrenOf, componentOf, nameOf, react, type Fiber } from "./fibers.js";
 import { domNodes } from "./look.js";
+import { typeId } from "./same.js";
 import { closestTo, elementsIn } from "./shadow.js";
 import { fps } from "./state.js";
 
