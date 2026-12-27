@@ -1,4 +1,15 @@
-import { CERTAIN, FAR_FEWER, JUMP, MIN_CHANGE, MIN_ROUNDS, SAME_COST, SUSPICIOUS, WITHOUT_SLOWEST } from "./limits.js";
+import {
+  CERTAIN,
+  FAR_FEWER,
+  IN_SCRIPT,
+  JUMP,
+  MIN_CHANGE,
+  MIN_ROUNDS,
+  SAME_COST,
+  SUSPICIOUS,
+  WITHOUT_SLOWEST,
+} from "./limits.js";
+import { pathIn } from "./files.js";
 import { median } from "./samples.js";
 import type { Finding, Metric, Overlay, Report, Sample } from "./types.js";
 
@@ -60,6 +71,29 @@ function jumped(a: number[], b: number[]): boolean {
   return isBelow(a, b) || isBelow(b, a);
 }
 
+/** Next to an old version: what changed in the files of a metric that got slower in style, layout and painting alone. */
+export function blameStyles({ metrics, findings, notes }: Report, samples: Sides[], files: string[], changes: Overlay) {
+  const scriptOf = (side: Sample[]) => median(side.map(({ script }) => script));
+  const slower = metrics.filter(({ change, total, before = 0 }, index) => {
+    const { after = [], before: then = [] } = samples[index] ?? {};
+    return change === "slower" && scriptOf(after) - scriptOf(then) < (total - before) * IN_SCRIPT;
+  });
+  const names = slower.map(({ name }) => name);
+  const isExplained = ({ metric, status }: Finding) => names.includes(metric) && /new|worse/.test(status ?? "");
+  if (!slower.length || findings.some(isExplained)) return;
+  const edited = changes.within(files).slice(0, 3);
+  if (!edited.length) return;
+  const places = edited.map((file) => ({ file, line: changes.editedLine(file) }));
+  // The nodes were there before, and what they cost was not.
+  const nodes = findings.find(({ id, metric }) => id === "large-dom" && names.includes(metric));
+  if (nodes) Object.assign(nodes, { status: "worse", edited: places, fix: `Check that change first. ${nodes.fix}` });
+  else {
+    const changed = places.map(({ file, line }) => `${pathIn(process.cwd(), file)}:${line}`).join(", ");
+    notes.push(`${names.join(", ")} got slower in style, layout and painting, not in JavaScript. Changed: ${changed}.`);
+  }
+}
+
+type Sides = Record<"after" | "before", Sample[]>;
 type Origin = Overlay["origin"];
 
 /** Without a place on one side the other things decide. */

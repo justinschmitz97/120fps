@@ -4,7 +4,7 @@ import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
 import { explain } from "./causes.js";
 import { argument, COMMAND } from "./command.js";
-import { noteFewer } from "./compare.js";
+import { blameStyles, noteFewer } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
@@ -184,7 +184,9 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   });
   if (isUnchanged) for (const finding of report.findings) finding.status = "remaining";
   addNotes(versions, measured);
-  conclude(report, versions.current.bundle.files, versions.isCompared ? options.before : undefined);
+  const { files } = versions.current.bundle;
+  conclude(report, files, versions.isCompared ? options.before : undefined);
+  if (options.before) blameStyles(report, measured, files, options.before);
 }
 
 /** The same props for both versions, so without those that only one of them has. */

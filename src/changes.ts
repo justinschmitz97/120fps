@@ -88,6 +88,17 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
   return {
     base,
     changed: [...oldNames.keys()].map((name) => path.join(top, name)),
+    within(files) {
+      const present = this.changed.filter((file) => existsSync(file));
+      const sheets = present.filter((file) => STYLES.test(file) && !files.includes(file));
+      const { importersOf } = sheets.length ? readImports(top) : { importersOf: () => [] };
+      const sheetsWith = (file: string) => importersOf(file).filter((one) => STYLES.test(one) || isMarkup(one));
+      const partials = sheets.filter((sheet) => reach([sheet], sheetsWith).some((one) => files.includes(one)));
+      const [styles, others] = [STYLES, /./].map((kind) =>
+        present.filter((one) => files.includes(one) && kind.test(one)),
+      );
+      return [...new Set([...partials, ...styles!, ...others!])];
+    },
     scripts() {
       const names = new Set([...oldNames.values()].filter((name) => name !== null));
       const scripts = [...names].filter((name) => isMarkup(name) || /\.([mc]?[jt]sx?|html|mdx?)$/.test(name));

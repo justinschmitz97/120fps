@@ -75,6 +75,35 @@ describe.concurrent("next to the old version", { timeout: 600_000 }, () => {
     expect(code, output).toBe(1);
   });
 
+  it("names the stylesheet that changed when only style and layout take longer", async () => {
+    const wall = (rows: number, sheet: string) =>
+      `import "./${sheet}.css";\nexport default () => <div>{Array.from({ length: ${rows} }, (_, row) => <div className="row" key={row}><b>{row}</b><i>a</i><i>b</i></div>)}</div>;\n`;
+    const plain = "\n.row { margin: 0 }\n";
+    const text = 'content: "x x"; display: inline-grid';
+    const grid = `${plain}.row { display: grid; grid-template-columns: repeat(40, minmax(min-content, 1fr)) }\n.row > *::before { ${text} }\n.row > *::after { ${text} }\n`;
+    const { output, of } = await compare(
+      {
+        "Wall.tsx": wall(600, "wall"),
+        "wall.css": `@import "./rows.css";\n`,
+        "rows.css": plain,
+        "Tile.tsx": wall(90, "tile"),
+        "tile.css": plain,
+        "other.css": plain,
+      },
+      { "rows.css": grid, "tile.css": grid, "other.css": grid },
+    );
+    expect(of("Wall.tsx").findings[0], output).toMatchObject({
+      id: "large-dom",
+      status: "worse",
+      edited: [{ file: "rows.css", line: 3 }],
+      fix: expect.stringMatching(/^Check that change first/),
+    });
+    expect(of("Tile.tsx").findings, output).toEqual([]);
+    expect(of("Tile.tsx").notes.join("\n"), output).toMatch(
+      /^mount(, .*)? got slower in style, layout and painting, not in JavaScript\. Changed: tile\.css:3\.$/m,
+    );
+  });
+
   it("knows a control again that was reworded, and holds one in the place of another only against the budget", async () => {
     const list = (count: number, ms: number, name: string) => `import { useState } from "react";
 export default function List() {
