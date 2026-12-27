@@ -22,6 +22,9 @@ onMounted(() => {
 </script>
 <template><p class="card">compiled by the root</p></template>
 ${rest}`;
+/** About so many milliseconds of work. A loop that waits for the clock gets less of it done, the busier the machine is. */
+export const working = (ms: number) =>
+  `{ let sum = 1; for (let i = 0; i < ${ms * 50_000}; i++) sum += Math.sqrt((i * sum) % 7); globalThis.sum = sum; }`;
 export const PLAIN = "export default () => <p>Card</p>;\n";
 /** What the browser makes of the styles of an element. */
 export const styled = (property: string, selector = ".card") =>

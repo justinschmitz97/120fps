@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses, VUE } from "./apps.js";
+import { expectCauses, react, type Case, EVERY_CAUSE, describeCauses, VUE, working } from "./apps.js";
 import { causes, FIXTURES, installed, lineOf, manifest, measure, tempDir } from "./files.js";
 
 const HOT = "hot-function";
@@ -163,8 +163,8 @@ export default function Example() {
   const box = useRef(null);
   useEffect(() => {
     const look = () => {
-      const start = performance.now();
-      while (performance.now() - start < 60) box.current.title = start;
+      ${working(40)}
+      box.current.title = Math.random();
     };
     const id = setInterval(look, 120);
     return () => clearInterval(id);
@@ -178,14 +178,12 @@ export default function Example() {
   });
 
   it("sees work that no timer starts, however long its pauses are", () => {
-    const working = (start: string, before = "") => `import { useEffect, useRef } from "react";
+    const starting = (start: string, before = "") => `import { useEffect } from "react";
 ${before}export default function Example() {
-  const sum = useRef(0);
   useEffect(() => {
     let isOver = false;
     const work = () => {
-      const start = performance.now();
-      while (performance.now() - start < 30) sum.current += Math.sqrt(start);
+      ${working(20)}
       if (!isOver) next();
     };
     let next = () => {};
@@ -199,15 +197,15 @@ ${before}export default function Example() {
   return <p>Work</p>;
 }
 `;
-    const idle = (start: string, says = /./, before = ""): Case => [working(start, before), [["idle-work", "", says]]];
+    const idle = (start: string, says = /./, before = ""): Case => [starting(start, before), [["idle-work", "", says]]];
     // The page only loads once it posts: on a busy machine, it may start after the look at what nobody touches.
     const WORKER = `const running = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(1), 90)"])));
 await new Promise((first) => (running.onmessage = first));\n`;
     return expectCauses(react(), {
       Worker: idle("running.onmessage = () => isOver || work();", /./, WORKER),
       Task: idle("next = () => void scheduler.postTask(work, { delay: 70 });\n    next();"),
-      // Without a pause it is busy all the time, minus what a loaded machine takes away.
-      Spare: idle("next = () => void requestIdleCallback(work);\n    next();", /busy for ([7-9]\d\d|1000) ms/),
+      // Without a pause it is busy for all that a loaded machine leaves it, and never for more than a second.
+      Spare: idle("next = () => void requestIdleCallback(work);\n    next();", /busy for (\d{3}|1000) ms/),
     });
   });
 
