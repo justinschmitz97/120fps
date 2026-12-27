@@ -3,7 +3,7 @@ import path from "node:path";
 import { COMMAND } from "./command.js";
 import { isBeside, isComponent, isInOutput, isMarkup } from "./component-files.js";
 import { findEntry, localImports } from "./entry.js";
-import { packageOf, posix } from "./files.js";
+import { foldersUpTo, packageOf, posix } from "./files.js";
 import { FRAMEWORKS } from "./frameworks/index.js";
 import { attempt, baseOf, bytesAt, contentsAt, git, linesOf } from "./git.js";
 import { keyOf, readImports, STYLES } from "./import-graph.js";
@@ -50,7 +50,7 @@ export function changesSince(ref: string, example: () => string | undefined = ()
   return {
     overlay: overlayOf(top, base, oldNames),
     components,
-    affected: () => usersOf([...others, ...components], top),
+    affected: () => usersOf([...others, ...components], top, base),
     leftOut: present.filter(
       (file) => (/\.[jt]sx$/.test(file) || isMarkup(file)) && !isBeside(file) && isInOutput(file, top),
     ),
@@ -122,6 +122,20 @@ function overlayOf(top: string, base: string, oldNames: Map<string, string | nul
 /** Git has only a pointer to the file then. */
 const LFS = "version https://git-lfs";
 
+/** So many come before the pages. */
+const MAX_STYLED = 3;
+
+/** By the lines that a diff changes, or else the one that begins the rule around them. */
+function classesChangedIn(diff: string): string[] {
+  const classesIn = (text = "") => text.match(/(?<=\.)[a-z_][\w-]*/gi) ?? [];
+  const hunks = diff.split(/^@@.*/m).slice(1);
+  return hunks.flatMap((hunk) => {
+    const changed = classesIn(hunk.match(/^[-+].*/gm)?.join());
+    const above = hunk.slice(0, hunk.search(/^[-+]/m)).match(/.*\{/g);
+    return changed.length ? changed : classesIn(above?.at(-1));
+  });
+}
+
 /** Changes to these may slow down any component. */
 const FOR_EVERYTHING =
   /(^|[\\/])(\.env[^\\/]*|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|tsconfig[^\\/]*\.json|(vite|next|nuxt|tailwind|postcss|babel)\.config\.\w+)$/;
@@ -133,7 +147,7 @@ function reach(start: string[], next: (file: string) => string[]): string[] {
 }
 
 /** Follows imports by name, which is quick and good enough to pick what to measure. */
-function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> {
+function usersOf(files: string[], top: string, base: string): ReturnType<Changes["affected"]> {
   const { sources, importersOf } = readImports(top);
   const layouts = FRAMEWORKS.flatMap((one) => one.layouts);
   const pagesOf = (file: string) => {
@@ -171,8 +185,22 @@ function usersOf(files: string[], top: string): ReturnType<Changes["affected"]> 
   const unused = files.filter((file) => canBeUnused(file) && !reach([file], showing).some((one) => users.has(one)));
   const framing = unused.filter((file) => reach([file], showing).some((one) => isEntry(one) || pagesOf(one).length));
   // Loaded by the entry, a layout or a config, so any component may look and cost different.
+  const isShared = (file: string) => showing(file).length > importersOf(file).length;
+  const loading = (sheet: string) => importersOf(sheet).filter((file) => STYLES.test(file));
   const shared = files.filter(
-    (file) => STYLES.test(file) && !unused.includes(file) && showing(file).length > importersOf(file).length,
+    (file) => STYLES.test(file) && !unused.includes(file) && reach([file], loading).some(isShared),
   );
-  return { users: [...users].filter((file) => !files.includes(file)), unused, framing, shared };
+  const packageAt = (file: string) =>
+    foldersUpTo(top, path.dirname(file)).find((folder) => existsSync(path.join(folder, "package.json")));
+  const styled = shared.flatMap((sheet) => {
+    const classes = classesChangedIn(git("-C", top, "diff", "-U8", base, "--", sheet));
+    // Another app of the repository never loads it.
+    const packages = importersOf(sheet).map(packageAt);
+    const isStyled = (file: string, source: string) =>
+      packages.includes(packageAt(file)) && source.split(/[\s"'`]+/).some((word) => classes.includes(word));
+    return [...sources].flatMap(([file, source]) => (isMeasurable(file) && isStyled(file, source) ? file : []));
+  });
+  // Some of both, since a class may be in use everywhere.
+  const all = [...new Set([...styled.slice(0, MAX_STYLED), ...users])];
+  return { users: all.filter((file) => !files.includes(file)), unused, framing, shared };
 }
