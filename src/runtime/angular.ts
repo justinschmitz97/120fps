@@ -1,6 +1,6 @@
 import { STARTED_AFTER_MS } from "../limits.js";
 import { elementTree } from "./elements.js";
-import { resize, sceneMethods, storiesOf } from "./scenes.js";
+import { listScenes, resize, sceneMethods } from "./scenes.js";
 import type { Any, Harness } from "./state.js";
 import { anyData } from "./values.js";
 
@@ -26,18 +26,8 @@ interface AngularHarness extends Harness {
   ) => void)[];
 }
 
-export async function start(harness: AngularHarness): Promise<void> {
-  const { core, setup } = harness;
-  const fps = window.__fps;
-  const component = harness.module.default;
-  fps.measured = component;
-
-  const sidecar = harness.sidecar?.default;
-  if (sidecar?.ɵcmp) fps.scenes.push({ name: "sidecar", view: sidecar });
-  else fps.overrides = sidecar;
-  for (const { name, story, meta } of storiesOf(harness.stories))
-    fps.scenes.push({ name, props: { ...meta.args, ...story.args } });
-
+/** All that the app provides, and what is to be done with it once it is there. */
+async function providersOf({ core, setup, ...harness }: AngularHarness) {
   const withoutZone =
     core.provideZonelessChangeDetection ??
     core.provideExperimentalZonelessChangeDetection ??
@@ -60,6 +50,38 @@ export async function start(harness: AngularHarness): Promise<void> {
     setTimeout(() => status.resolve(Object.assign(status, { done: true })), STARTED_AFTER_MS);
   };
   providers.push({ provide: core.APP_INITIALIZER, multi: true, useFactory: goOn, deps: [core.Injector] });
+  return { providers, late };
+}
+
+/** A component of the app with these props and children, at the end of `root`. */
+function createIn(core: Any, app: Any, root: Element, view: Any, { children, ...props }: Record<string, unknown>) {
+  const { inputs, outputs, ngContentSelectors } = core.reflectComponentType(view);
+  const content = ngContentSelectors.map((selector: string) =>
+    children && selector === "*" ? [(children as Node).cloneNode(true)] : [],
+  );
+  const ref = core.createComponent(view, { environmentInjector: app.injector, projectableNodes: content });
+  const passedOn = (view.ɵcmp.hostDirectives ?? []).flatMap((one: Any) => Object.values(one.inputs ?? {}));
+  const names = [...inputs.map((one: Any) => one.templateName), ...passedOn];
+  const known = Object.entries(props).filter(([name]) => names.includes(name));
+  for (const [name, value] of known) {
+    ref.setInput(name, value);
+    // The parent holds the state of `[(value)]`.
+    const change = outputs.find((one: Any) => one.templateName === `${name}Change`);
+    if (change) ref.instance[change.propName].subscribe((next: unknown) => ref.setInput(name, next));
+  }
+  root.append(ref.location.nativeElement);
+  app.attachView(ref.hostView);
+  return ref;
+}
+
+export async function start(harness: AngularHarness): Promise<void> {
+  const { core } = harness;
+  const fps = window.__fps;
+  const component = harness.module.default;
+  fps.measured = component;
+  listScenes(harness, (sidecar) => !!sidecar?.ɵcmp);
+
+  const { providers, late } = await providersOf(harness);
   const app = await harness.browser.createApplication({ providers });
   for (const use of late) use(app);
   const zone = app.injector.get(core.NgZone);
@@ -77,26 +99,6 @@ export async function start(harness: AngularHarness): Promise<void> {
     shown = undefined;
     act(() => ref.destroy());
   };
-  const show = (index: number, view: Any, { children, ...props }: Record<string, unknown>) =>
-    act(() => {
-      const { inputs, outputs, ngContentSelectors } = core.reflectComponentType(view);
-      const content = ngContentSelectors.map((selector: string) =>
-        children && selector === "*" ? [(children as Node).cloneNode(true)] : [],
-      );
-      const ref = core.createComponent(view, { environmentInjector: app.injector, projectableNodes: content });
-      const passedOn = (view.ɵcmp.hostDirectives ?? []).flatMap((one: Any) => Object.values(one.inputs ?? {}));
-      const names = [...inputs.map((one: Any) => one.templateName), ...passedOn];
-      const known = Object.entries(props).filter(([name]) => names.includes(name));
-      for (const [name, value] of known) {
-        ref.setInput(name, value);
-        // The parent holds the state of `[(value)]`.
-        const change = outputs.find((one: Any) => one.templateName === `${name}Change`);
-        if (change) ref.instance[change.propName].subscribe((next: unknown) => ref.setInput(name, next));
-      }
-      root.append(ref.location.nativeElement);
-      app.attachView(ref.hostView);
-      shown = { index, ref };
-    });
 
   const h = (tag: string, props: object | null, text = "") =>
     Object.assign(document.createElement(tag), props, { textContent: text });
@@ -111,7 +113,8 @@ export async function start(harness: AngularHarness): Promise<void> {
         return act(() => ref.setInput(size.key, sized[size.key]));
       }
       clear();
-      if (scene) show(index, view ?? component, view ? {} : sized);
+      if (scene)
+        act(() => void (shown = { index, ref: createIn(core, app, root, view ?? component, view ? {} : sized) }));
     },
     // Its own view: the reference of `ref` is that of the host around it, which skips an OnPush component.
     update: () => act(() => shown?.ref.injector.get(core.ChangeDetectorRef).markForCheck()),
