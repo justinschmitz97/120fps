@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { describePlaces, react, VUE } from "./apps.js";
+import { describePlaces, react, VUE, working } from "./apps.js";
 import {
   at,
   byName,
@@ -149,9 +149,7 @@ export const SheetContent = () => <p>Content</p>;
 `,
       "Marquee.tsx": `import { useState, type ReactNode } from "react";
 export function Marquee({ children }: { children: ReactNode }) {
-  useState(() => {
-    for (const end = performance.now() + 8; performance.now() < end; );
-  });
+  useState(() => ${working(8)});
   return <div style={{ background: "tomato" }}>{children}</div>;
 }
 export const MarqueeItem = () => <b>Item</b>;
