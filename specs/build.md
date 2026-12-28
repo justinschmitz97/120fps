@@ -73,7 +73,7 @@
   - React Compiler when Babel, bundler or Expo config turns it on
   - loaders of webpack config, package or file, unless Vite does the same,
     `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
-- `next.config`: run once per root, 10 s limit, output dropped
+- `next.config`: run once per root, 30 s limit, output dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
   - applied: `env`, `basePath`, `NEXT_PUBLIC_*` it sets in `process.env`,
