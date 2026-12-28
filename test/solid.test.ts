@@ -472,7 +472,7 @@ ${body}
 `,
     });
     const root = project({
-      "work.ts": WORK,
+      "work.ts": WORK.replace("1e6", "3e6"),
       ...slow(
         "Body",
         `  let n = 0;\n  for (let i = 0; i < 12; i++) n += work(i);\n  return <p>{n} {props.rows.length}</p>;`,
