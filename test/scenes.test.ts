@@ -51,6 +51,7 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
         "{ user, columns, search }",
         'user?.roles.includes("admin") && columns.map((column) => column.key)[1] === "id-1" && search.toLowerCase() === ""',
       ),
+      Guard: `export default ({ status, columns, rows }) => { if (status !== "ready") throw new Error(status); return rows.map((row) => columns.map((one) => <p key={one.key}>{one.render ? one.render(row) : row[one.key]}</p>)); };`,
       Memo: `import { memo } from "react";\nfunction Links({ links, tone = "calm", ...rest }) {\n  if (links.length !== 20 || tone !== "calm" || Object.keys(rest).length) throw new Error(JSON.stringify([links, tone, rest]));\n  return <p>{links.map(String)}</p>;\n}\nexport default memo(Links);\n`,
     };
     const files = Object.fromEntries(Object.entries(cases).map(([name, source]) => [`${name}.jsx`, source]));
@@ -64,6 +65,19 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
         .sort()
         .map((file) => [`${file} pass`]),
     );
+  });
+
+  it("is other values where the usual ones show nothing: the next choice, flags in data on, no default", async () => {
+    const root = tempDir({
+      ...react(),
+      "Other.tsx": typed(
+        "{ locale, store, rows = noRows() }",
+        '{ locale: "en" | "de"; store: { isDemo: boolean; isHidden: boolean }; rows?: string[] }',
+        `return locale === "de" && store.isDemo && !store.isHidden && rows.length ? <p>{rows}</p> : null;`,
+      ) + "const noRows = (): string[] => [].slice(0);\n",
+    });
+    const { reports, output } = await measure(root, "Other.tsx");
+    expect(reports.map(({ verdict, scene }) => [verdict, scene]), output).toEqual([["pass", "other values"]]);
   });
 
   it("is one scene for each member of a union and each flag, of which the slowest counts", async () => {

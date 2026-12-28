@@ -6,8 +6,8 @@ import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin, workerPlugin } 
 import { isMarkup } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { extensionPlugins } from "./extensions.js";
-import { captured, filesIn, onlyFor, OWN, pathIn, pathOf, routeOf, RUNTIME, source } from "./files.js";
-import { importPackage, packageDirectory, packageNameOf } from "./packages.js";
+import { captured, contentOf, filesIn, onlyFor, OWN, pathIn, pathOf, routeOf, RUNTIME, source } from "./files.js";
+import { importPackage, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { LEGACY, SESSIONS, STAND_INS } from "./stand-ins.js";
 import { nodesIn, parseText } from "./syntax.js";
@@ -169,16 +169,25 @@ export default { ...config, future: config.future ?? {}, themeConfig: { colorMod
 }
 
 const GLOBALS = "virtual:120fps-globals";
-/** Every field and every answer is itself again, it shows as nothing, and nobody who waits for it goes on. */
-const SILENT_GLOBAL = `const silent = new Proxy(() => {}, { apply: () => silent, get: (_, key) => (key === Symbol.toPrimitive ? () => "" : silent) });`;
+/** Every field that nobody has set and every answer is itself again, it shows as nothing, and nobody who waits for it goes on. */
+const SILENT_GLOBAL = `const own = {}; const silent = new Proxy(() => {}, { apply: () => silent, set: (_, key, value) => ((own[key] = value), true), get: (_, key) => (key in own ? own[key] : key === Symbol.toPrimitive ? () => "" : silent) });`;
+/** As right after the extension was installed: nothing but the defaults that the code asks with. */
+const EMPTY_STORAGE = `const area = new Proxy({ async get(keys, done) { const found = keys?.constructor === Object ? { ...keys } : {}; (typeof keys === "function" ? keys : done)?.(found); return found; } }, { get: (own, key) => own[key] ?? silent });
+silent.storage = { local: area, sync: area, session: area, managed: area, onChanged: silent };`;
 
 /** Globals that a browser extension, Electron's preload script or Tauri sets, as far as this project has them. */
-function hostPlugin({ dependencies, root }: Project, notes: string[]): Plugin | undefined {
-  const packages = Object.keys(dependencies).join(" ");
+function hostPlugin({ dependencies, root, workspace }: Project, notes: string[]): Plugin | undefined {
+  // The types of an extension's API may be installed for all packages of a workspace at once.
+  const { devDependencies } = existsSync(path.join(workspace, "package.json")) ? readPackage(workspace) : {};
+  const packages = Object.keys({ ...devDependencies, ...dependencies }).join(" ");
+  const manifests = filesIn(root, "{,src/,public/}manifest.json").map((file) => contentOf(file));
   const preloads = "electron" in dependencies ? filesIn(root, "{src,app,electron}/**/*preload*{,/*}.{ts,js}") : [];
   const exposed = preloads.map((file) => readFileSync(file, "utf8")).join("\n");
   const globals = [
-    ...(/\b(wxt|plasmo|crxjs|types\/chrome|webextension-polyfill)\b/.test(packages) ? ["chrome", "browser"] : []),
+    ...(/\b(wxt|plasmo|crxjs|types\/chrome|webextension-polyfill)\b/.test(packages) ||
+    manifests.some((text) => text?.includes('"manifest_version"'))
+      ? ["chrome", "browser"]
+      : []),
     ...(packages.includes("@docusaurus/core") ? ["docusaurus"] : []),
     ...(packages.includes("@tauri-apps/") ? ["__TAURI_INTERNALS__"] : []),
     ...(packages.includes("@tauri-apps/plugin-os") ? ["__TAURI_OS_PLUGIN_INTERNALS__"] : []),
@@ -191,7 +200,7 @@ function hostPlugin({ dependencies, root }: Project, notes: string[]): Plugin | 
     resolveId: (id) => (id === GLOBALS ? id : null),
     load: (id) =>
       id === GLOBALS
-        ? `${SILENT_GLOBAL} for (const key of ${JSON.stringify(globals)}) globalThis[key] = silent;`
+        ? `${SILENT_GLOBAL} ${globals.includes("chrome") ? EMPTY_STORAGE : ""} for (const key of ${JSON.stringify(globals)}) globalThis[key] ??= silent;`
         : null,
     transform(code, id) {
       const isUsed = globals.some((name) => new RegExp(`(?<![\\w"'-])${name}(\\?)?\\.`).test(code));

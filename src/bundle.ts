@@ -60,7 +60,8 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
     return {};
   });
   project.appRoot = own.root ?? project.appRoot;
-  const styles = findGlobalImports(project, input.file);
+  const all = findGlobalImports(project, input.file);
+  const styles = input.withoutTexts ? all.filter(isSheet) : all;
   const moduleCss = nuxtTailwind(input);
   if (moduleCss) styles.unshift({ specifier: posix(moduleCss.sheet), importer: moduleCss.sheet });
   noteMissingStyles(input, styles, notes);
@@ -139,12 +140,20 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
     const folder = path.resolve(project.appRoot, publicDir);
     return { ...assemble(output, input, reachable, notes, folder, missed()), sheets: [...sheets] };
   } catch (error) {
-    if (!frame?.without) throw error;
-    const built = await build({ ...input, frame: null }, notes);
-    notes.push(frame.without);
+    if (frame?.without) {
+      const built = await build({ ...input, frame: null }, notes);
+      notes.push(frame.without);
+      return built;
+    }
+    const texts = styles.filter((one) => !isSheet(one)).map(({ specifier }) => specifier);
+    if (!texts.length || !/resolve/i.test(plainText(error))) throw error;
+    const built = await build({ ...input, withoutTexts: true }, notes);
+    notes.push(`Measured without ${texts.join(" and ")} of the app: ${reasonOf(error, project)}`);
     return built;
   }
 }
+
+const isSheet = ({ specifier }: Import) => /\b(css|s[ac]ss|less|styl|@?fontsource)\b/.test(specifier);
 
 async function runBuild(vite: Vite, config: InlineConfig, plugins: Plugin[] = [], project: Project, notes: string[]) {
   const run = async () => ([await whileBuilding(() => vite.build(config))].flat() as [Rollup.RollupOutput])[0].output;

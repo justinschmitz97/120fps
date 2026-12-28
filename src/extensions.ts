@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { Plugin, PluginOption } from "vite";
 import { markupEndings } from "./component-files.js";
 import { filesIn, posix } from "./files.js";
 import { exportsOf } from "./import-graph.js";
+import { CONTENT_TYPES } from "./network.js";
 import { autoImportPlugin, type Origin } from "./nuxt.js";
 import { importPackage } from "./packages.js";
 import type { Project } from "./types.js";
@@ -47,7 +49,9 @@ const plasmoSchemes = ({ root }: Project): Plugin => ({
   load(id) {
     const [, encoding, file = ""] = id.match(/^\0(base64|text):(.+)/) ?? [];
     if (!encoding) return null;
-    const content = readFileSync(file, encoding === "text" ? "utf8" : "base64");
+    const type = CONTENT_TYPES[path.extname(file)] ?? "image/png";
+    const start = encoding === "text" ? "" : `data:${type};base64,`;
+    const content = start + readFileSync(file, encoding === "text" ? "utf8" : "base64");
     // Else the bundler goes by the file's extension.
     return { code: `export default ${JSON.stringify(content)};`, moduleType: "js" };
   },

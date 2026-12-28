@@ -69,6 +69,10 @@ function forgive(plugin: Plugin, notes: string[]): void {
   };
 }
 
+// The config of Tailwind may come from a package of the workspace whose index names its components, too.
+const { extensions } = module.createRequire(import.meta.url);
+for (const ending of [".tsx", ".jsx"]) extensions[ending] ??= () => {};
+
 /** All that these bring along is left out, and each takes a third of a second or more to load. */
 const SLOW_PLUGINS =
   /^(@tanstack\/(router-plugin|react-start)|@react-router\/dev|react-router-devtools|@sentry\/react-router|vite-plugin-vue-devtools)(\/|$)/;

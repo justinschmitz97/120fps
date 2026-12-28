@@ -164,6 +164,8 @@ export interface BundleInput {
   /** Values for variables nothing sets, used once the component did not load without them. */
   madeUp?: Record<string, string>;
   shell?: Map<string, string>;
+  /** The translations that the app loads for all of its pages do not build. */
+  withoutTexts?: boolean;
   /** What the page has on `<html>` and `<body>`; null to leave it out. */
   frame?: Frame | null;
   /** Readable error messages instead of production's error codes. */

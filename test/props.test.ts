@@ -73,8 +73,13 @@ describe("--init writes props that make the component show something", () => {
     ],
     Formats: [
       "ids, addresses and versions in their usual form",
-      component("{ uuid: string; zipCode: string; ipAddress: string; version: string }"),
-      { uuid: "00000000-0000-4000-8000-000000000000", zipCode: "10001", ipAddress: "192.0.2.1", version: "1.2.3" },
+      component(
+        "{ uuid: string; zipCode: string; ipAddress: string; version: string; domain: string; mimeType: string; slug: string; iban: string }",
+      ),
+      {
+        ...{ uuid: "00000000-0000-4000-8000-000000000000", zipCode: "10001", ipAddress: "192.0.2.1", version: "1.2.3" },
+        ...{ domain: "example.com", mimeType: "image/png", slug: "slug-0", iban: "DE89370400440532013000" },
+      },
     ],
     Unions: [
       "the member of a union that has something to show",
@@ -152,6 +157,20 @@ export default function Subject({ tag, badge }: { tag: string; badge: string }) 
       ),
       { label: "Label", hint: text, open: true, openPopover: true, isModalOpen: true },
     ],
+    Named: [
+      "a list only where the one that its default names is empty",
+      `import { some, none } from "./lists";\nconst made = Array.from({ length: 300 }, (_, i) => \`\${i}\`);\n${component(
+        "{ some?: string[]; none?: string[]; made?: string[]; given?: string[] }",
+      ).replace("return null", "const { some: a = some, none: b = none, made: c = made, given = [] } = props; return null")}`,
+      { none: Array(20).fill(text), given: Array(20).fill(text) },
+    ],
+    NamedVue: [
+      "Vue the same",
+      vue(
+        `const made = Array.from({ length: 300 }, (_, i) => String(i));\nwithDefaults(defineProps<{ made?: string[]; none?: string[]; title: string }>(), { made: () => made, none: () => [] });`,
+      ),
+      { none: Array(20).fill(text), title: "Title" },
+    ],
     Member: [
       "the member with the most data of a discriminated union",
       component(
@@ -197,6 +216,7 @@ function Home(props: { title: string }) { return null; }`;
       "Elements.tsx": `import type { ComponentType, ReactNode } from "react";\n${component(
         "{ trigger: JSX.Element; other: React.ReactElement; children: ReactNode; icon: ComponentType<{ className?: string }> }",
       )}`,
+      "lists.ts": `export const some = ["a"];\nexport const none: string[] = [];`,
       "Row.vue": `<script lang="ts">\nexport interface RowProps { rows: { id: number; name: string }[] }\n</script>\n<template><p /></template>`,
       "Callbacks.tsx": component(
         "{ onSave: () => void; getLabel: (id: number) => string; isVisible: (row: string) => boolean; load: () => Promise<string[]>; when: Date }",

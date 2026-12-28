@@ -124,6 +124,8 @@ class SceneWriter {
     if (switches.length) scenes.push(scene("every switch on", [...full, ...switches]));
     // An error message shows nothing without an error.
     if (best?.errors.length) scenes.push(scene("with an error", [...full, ...best.errors]));
+    if (best?.others.some(([name, value]) => !full.some((given) => given[0] === name && given[1] === value)))
+      scenes.push(scene("other values", best.others));
     const fallbacks = scenes.length;
     scenes.push(...others.map(({ label, full }, index) => scene(label ?? `other props ${index + 1}`, full)));
     const step = Math.ceil(variants.length / MAX_VARIANTS);
@@ -141,6 +143,7 @@ class SceneWriter {
     const required: Given[] = [];
     const full: Given[] = [];
     const errors: Given[] = [];
+    const others: Given[] = [];
     const variants: Variant[] = [];
     for (const property of properties) {
       const { name } = property;
@@ -164,18 +167,21 @@ class SceneWriter {
       const isSet = !canMiss || this.isWorthSetting(name, type);
       if (!canMiss) required.push([name, value]);
       if (isSet) full.push([name, value]);
+      // Its own default may be why it shows nothing.
+      if (isSet || !(isBoolean(type) || isChoice(choicesOf(type))))
+        others.push([name, this.values.other(type, rangeName(name, type, properties)) ?? value]);
       if (isSet && canMiss && this.code.hidesTheRest(name)) variants.push({ name, label: "none", value: "undefined" });
       if (isFromPackage(property)) continue;
       variants.push(...this.variantsOf(name, type, isSet ? value : undefined));
     }
-    return { required, full, errors, variants };
+    return { required, full, errors, others, variants };
   }
 
   /** An optional prop that is no mere switch and that the component has no value of its own for. */
   private isWorthSetting(name: string, type: ts.Type): boolean {
     if (this.known && !this.known.includes(name)) return false;
     const isSwitch = isBoolean(type) || isChoice(choicesOf(type));
-    return OPEN.test(name) || !(isSwitch || this.code.hasDefault(name, this.checker.isArrayType(type)));
+    return OPEN.test(name) || !(isSwitch || this.code.hasDefault(name, this.checker.isArrayType(type), this.checker));
   }
 
   /** Other values than the one that is `set`. */

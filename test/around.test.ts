@@ -276,6 +276,22 @@ export const getRouteApi = (path) => ({ useMatch: () => { const match = useConte
         },
         "pass",
       ],
+      // The module that starts it does not build.
+      broken: [
+        {
+          ...react({ "react-i18next": "*" }),
+          ...installed(
+            "i18next",
+            "export default { use() { return this; }, init(options) { this.isInitialized = true; this.language = options.lng; } };",
+          ),
+          ...installed("react-i18next", "export const initReactI18next = {};"),
+          "src/main.jsx": `import "./i18n";\n`,
+          "src/i18n.js": `import "./utils";\n`,
+          "src/Card.jsx": card("i18next.language", "en", `import i18next from "i18next";`),
+        },
+        "pass",
+        "Measured without ./i18n of the app: Could not resolve './utils' in src/i18n.js",
+      ],
       // Only next-i18next itself can reach the two.
       hidden: [{ "package.json": manifest({ react: "*", "next-i18next": "*" }), "Card.jsx": PLAIN }, "pass"],
     },

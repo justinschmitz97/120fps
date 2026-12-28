@@ -521,6 +521,20 @@ export default () => {
         onlyApp("docusaurus"),
       ],
     },
+    "what a browser extension reads, by its manifest, with the storage empty and what the setup file adds": {
+      "extension/Popup.jsx": [
+        {
+          ...react(),
+          "public/manifest.json": `{ "manifest_version": 3 }`,
+          "120fps.setup.jsx": `chrome.runtime.id = "own";\nexport default ({ children }) => children;\n`,
+          "Popup.jsx": `const found = await chrome.storage.sync.get({ size: 4 });
+export default () => { if (found.size !== 4 || chrome.runtime.id !== "own") throw new Error("other"); return <p>{found.size}</p>; };
+`,
+        },
+        "pass",
+        onlyApp("chrome and browser"),
+      ],
+    },
     "what the preload script of Electron gives": {
       "electron/Ping.vue": [
         {

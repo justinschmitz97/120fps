@@ -122,7 +122,7 @@ const h = React.createElement;`,
   known: KNOWN,
   arrange: ({ shells, providers, data }, input) => [
     // Up to version 12 it brings the two along, where pnpm hides them from the project.
-    ...("next-i18next" in input.project.dependencies &&
+    ...(("next-i18next" in input.project.dependencies || input.withoutTexts) &&
     ["i18next", "react-i18next"].every((name) => packageDirectory(name, input.project.root))
       ? [nextI18next(input.project.root)]
       : []),
@@ -148,7 +148,7 @@ const h = React.createElement;`,
   },
 };
 
-/** `appWithTranslation` in pages/_app is what starts it in the app. */
+/** `appWithTranslation` in pages/_app is what starts it in the app, elsewhere a module that may not build here. */
 const nextI18next = (root: string) =>
   silent(
     `import __i18next from "i18next"; import { initReactI18next as __translate } from "react-i18next";`,

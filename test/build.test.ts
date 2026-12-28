@@ -524,8 +524,11 @@ module.exports = { plugins: [{ name: "touch", transform: (code, id) => void (id.
           "node_modules/tailwindcss/package.json": '{ "version": "3.4.0", "main": "plugin.js" }',
           "node_modules/tailwindcss/tailwind.css": "@tailwind utilities;",
           "node_modules/tailwindcss/loadConfig.js": "module.exports = require;",
+          // The index of a package that is not built names its components, too.
+          "ui/index.js": `require("./Button"); exports.theme = "card";`,
+          "ui/Button.tsx": "export const Button = () => <button />;\n",
           "node_modules/tailwindcss/plugin.js": `module.exports = ({ theme }) => ({ postcssPlugin: "tw", AtRule: { tailwind: (rule) => rule.replaceWith({ selector: "." + theme, nodes: [{ prop: "color", value: "rgb(1, 2, 3)" }] }) } });`,
-          "tailwind.config.js": `module.exports = { theme: "card" };`,
+          "tailwind.config.js": `module.exports = { theme: require("./ui").theme };`,
           "src/Card.vue": vueCard(styled("color"), "rgb(1, 2, 3)"),
         },
         "pass",
@@ -858,7 +861,7 @@ export default function Card() {
           "src/card.css": "p { color: red }\n",
           "src/Card.tsx": card(
             "[icon, text, css.trim().slice(0, 1)]",
-            ["aWNvbg==", "icon", "p"],
+            ["data:image/png;base64,aWNvbg==", "icon", "p"],
             `// @ts-nocheck
 import icon from "data-base64:~assets/icon.txt";
 import text from "data-text:../assets/icon.txt";

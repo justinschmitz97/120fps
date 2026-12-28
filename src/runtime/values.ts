@@ -59,6 +59,8 @@ export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 
   const name = camelCase(key);
   compared[DATA]?.add(key);
   if (compared[DATA] && UNSET.test(name)) return undefined;
+  // `column.render?.(row)`: whoever has a function there passes it, all others leave it out.
+  if (depth && /^(render|formatter)$/.test(name)) return undefined;
   if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
   if (name === "children") return "Text";
   const literals = !list && Object.hasOwn(compared, key) && compared[key];
