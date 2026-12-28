@@ -136,7 +136,9 @@ export class Device {
 
   /** That of all samples since it was last asked for, which is what a report says. */
   takeFactor(): number {
-    return factorOf(this.paces.splice(0));
+    const factor = factorOf(this.paces);
+    this.paces.splice(0, this.paces.length - RECENT);
+    return factor;
   }
 
   async closePages(): Promise<void> {
@@ -287,12 +289,13 @@ export class Stage {
   }
 
   async cost(work: () => Promise<unknown>): Promise<Sample> {
-    await this.device.isWarm;
+    // The search for heavy imports starts a new pacer beside this.
+    const pace = () => this.device.isWarm!.then(() => this.device.pace());
     // Nobody clicks into a running animation, and without a frame limit it would draw hundreds of frames meanwhile.
     await this.run(() => window.__fps.finishAnimations());
-    const before = await this.device.pace();
+    const before = await pace();
     const { task, script, layout, layouts } = await this.busy(work);
-    const paceMs = (before + (await this.device.pace())) / 2;
+    const paceMs = (before + (await pace())) / 2;
     const { factor } = this.device;
     // Paint and commit only show up in the task total, next to a constant for the measuring itself.
     const total = Math.max(script + layout, task - this.idle);
