@@ -101,6 +101,35 @@ export default function Card() {
         "pass",
         from("ThemeProvider"),
       ],
+      // No build for the message that next-intl leaves out, for variables that nobody misses, or for another order.
+      direct: [
+        {
+          ...react(),
+          ...installed(
+            "next-intl",
+            `${context}const Texts = createContext(null);
+export const NextIntlClientProvider = ({ children }) => createElement(Texts.Provider, { value: "Key" }, children);
+export const useText = () => { const text = useContext(Texts); if (!text) throw new Error(); return text; };`,
+          ),
+          "vite.config.js": `globalThis.direct = (globalThis.direct ?? 0) + 1;\nexport default { define: { BUILDS: String(globalThis.direct) } };\n`,
+          "key.jsx": `${context}import { useText } from "next-intl";
+const Key = createContext("");
+export const useKey = () => { const key = useContext(Key); if (!key) throw new Error("useKey must be used within a KeyProvider"); return key; };
+export const KeyProvider = ({ children }) => <Key.Provider value={useText() + process.env.SHOP_KEY}>{children}</Key.Provider>;`,
+          "Card.jsx": `import { useText } from "next-intl";
+import { useKey } from "./key";
+export default function Card() {
+  const text = useText();
+  const key = useKey();
+  if (BUILDS !== 3) throw new Error(\`build \${BUILDS}\`);
+  return <p>{text} {key}</p>;
+}
+`,
+        },
+        "pass",
+        from("next-intl, without your texts"),
+        from("KeyProvider"),
+      ],
       aside: [
         {
           ...react(),
