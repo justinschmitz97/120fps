@@ -1,7 +1,7 @@
 import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
 import type { Any, Harness, Scene } from "./state.js";
 
-export interface ReactHarness extends Harness {
+interface ReactHarness extends Harness {
   React: Any;
   createRoot(container: Element): { render(node: unknown): void; unmount(): void };
   flushSync(work: () => void): void;

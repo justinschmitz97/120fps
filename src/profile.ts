@@ -4,7 +4,7 @@ import type { Stage } from "./browser.js";
 import { isMarkup } from "./component-files.js";
 import { posix } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
-import { CLEAR_SHARE } from "./limits.js";
+import { CLEAR_SHARE, MAX_SAMPLE_GAP_US, PROFILE_LIMIT_MS } from "./limits.js";
 import { functionNode, once, rolesOf } from "./syntax.js";
 import type { Framework } from "./frameworks/index.js";
 import type { Location } from "./types.js";
@@ -51,8 +51,6 @@ const USUAL_ROUNDS = 3;
 const MAX_ROUNDS = 5;
 const ENOUGH_MICROSECONDS = 60_000;
 const SAMPLE_MICROSECONDS = 100;
-const MAX_GAP = 5000;
-const LIMIT_MS = 5000;
 
 type Step = (stage: Stage) => Promise<unknown>;
 type CpuProfile = Awaited<ReturnType<typeof runProfiler>>;
@@ -73,7 +71,7 @@ export async function profile(
   let rounds = 0;
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: SAMPLE_MICROSECONDS });
-  const deadline = Date.now() + LIMIT_MS;
+  const deadline = Date.now() + PROFILE_LIMIT_MS;
   for (; needsMore(); rounds++) {
     await prepare(stage);
     seen.add(await runProfiler(stage, () => work(stage)));
@@ -135,7 +133,9 @@ class Seen {
     const round = { rendering: 0, total: 0 };
     this.rounds.push(round);
     // A longer gap is the profiler itself getting started, not what this one sample saw.
-    samples.forEach((id, index) => add(times, byId.get(id), Math.max(0, Math.min(MAX_GAP, timeDeltas[index] ?? 0))));
+    samples.forEach((id, index) =>
+      add(times, byId.get(id), Math.max(0, Math.min(MAX_SAMPLE_GAP_US, timeDeltas[index] ?? 0))),
+    );
     for (const [node, time] of times)
       if (node && !/^\((idle|program|root)\)$/.test(node.callFrame.functionName))
         this.charge(node, time, parents, round);

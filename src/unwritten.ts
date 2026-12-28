@@ -61,6 +61,7 @@ export function unwrittenPlugin(project: Project, notes: string[]): Plugin {
         const targets = isRelative ? [path.resolve(path.dirname(importer), id)] : mapped;
         const missing = targets.find(isIgnored);
         if (!missing && !isPrisma) return null;
+        // What fails to resolve is as missing as what resolves to nothing, and the stand-in below names it.
         if (await this.resolve(id, importer, { skipSelf: true }).catch(() => null)) return null;
         if (isPrisma) return standIn(id, "Prisma's client", GENERATE_PRISMA);
         const { fix = "Run the script of your project that writes them." } = isRelative

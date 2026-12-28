@@ -247,6 +247,7 @@ export async function angularPlugins(input: BundleInput, _own: unknown, notes: s
       const isHidden =
         builder && !packageDirectory("sass", project.root) && !packageDirectory("sass-embedded", project.root);
       const { preprocessCSS } = await import("vite");
+      // Only so that Vite finds Sass: what fails here fails again, and is told, with the first stylesheet.
       if (isHidden) await preprocessCSS("", "120fps.scss", { ...config, root: builder }).catch(() => {});
     },
     resolveId: onlyFor({ id: RESOURCE }, (id: string) => id),

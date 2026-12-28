@@ -19,7 +19,7 @@ import { addKnownProvider } from "./providers.js";
 import { isClearlySlower } from "./samples.js";
 import { emptyNodes, tryScenes, type Tried } from "./try-scenes.js";
 import { NothingToMeasure, UserError, type BundleInput, type Location, type Overlay, type Report } from "./types.js";
-import { FAR_FEWER_OLD_NODES } from "./limits.js";
+import { FAR_FEWER_OLD_NODES, MUCH_LARGER } from "./limits.js";
 
 export interface Mounted {
   stage: Stage;
@@ -45,9 +45,6 @@ function withoutPages(code: string, shell: string, { file, project }: BundleInpu
   if (!tree || !root || asks) return code;
   return code.replace(imported, `{ Route as routeTree }${from}${source(path.resolve(path.dirname(tree), root))}`);
 }
-
-/** How many times the elements of the first scene another one needs, so that the first looks like a small variant. */
-const MUCH_LARGER = 2;
 
 export class Loader {
   private triedShell = false;

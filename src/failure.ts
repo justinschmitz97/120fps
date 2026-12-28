@@ -35,7 +35,7 @@ interface Attempt {
 
 export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
 /** Hooks, handlers and state only work in client components. */
-export const ACTS = /\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=|\bthis\.state\b/;
+const ACTS = /\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=|\bthis\.state\b/;
 export const isServerOnly = ({ file, project }: BundleInput) =>
   "next" in project.dependencies &&
   /^(src\/)?app\//.test(pathIn(project.root, file)) &&
