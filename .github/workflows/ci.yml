@@ -17,10 +17,16 @@ jobs:
         os: [ubuntu-latest]
         # The oldest one that package.json allows, and the current ones.
         node-version: ["22.12", "24", "26"]
+        # Tests that measure would disturb each other on one machine, so each part gets its own.
+        part: ["1/2", "2/2"]
         include:
-          - { os: windows-latest, node-version: "24" }
+          - { os: windows-latest, node-version: "24", part: "1/2" }
+          - { os: windows-latest, node-version: "24", part: "2/2" }
           # The ones with an M chip often have no free machine for hours.
-          - { os: macos-15-intel, node-version: "24" }
+          - { os: macos-15-intel, node-version: "24", part: "1/4" }
+          - { os: macos-15-intel, node-version: "24", part: "2/4" }
+          - { os: macos-15-intel, node-version: "24", part: "3/4" }
+          - { os: macos-15-intel, node-version: "24", part: "4/4" }
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -30,8 +36,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+        if: startsWith(matrix.part, '1/')
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
-      - run: pnpm test
+      - run: pnpm test --shard=${{ matrix.part }}
 
   frameworks:
     runs-on: ubuntu-latest
