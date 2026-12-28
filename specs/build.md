@@ -106,8 +106,8 @@
   - map is no valid JSON: ignored
 - Tailwind 4: compiled by 120fps, also in place of `@tailwindcss/vite`
 - PostCSS config, Tailwind 3 + 4, Sass, Less, CSS modules
-  - Sass + Less file: compiled once, also for later runs, again when it or a file
-    it uses changed; not for CSS modules, Tailwind directives, links to files, edits
+  - Sass + Less file: compiled once per run, again when it or a file it uses
+    changed; not for CSS modules, Tailwind directives, links to files, edits
     while it is compiled
 - file that imports `*.macro` | `*/macro`: `babel-plugin-macros` of the project
   runs first, without its other Babel plugins, if `@babel/core` is there

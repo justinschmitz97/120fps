@@ -525,39 +525,6 @@ module.exports = { plugins: [{ name: "touch", transform: (code, id) => void (id.
     ).toEqual(["pass", "pass", "pass"]);
   });
 
-  it("keeps a compiled Sass file for the next run, until something changes that it depends on", async () => {
-    const sass = (version: string) => manifest({}, { name: "sass", version, type: "module", exports: "./index.js" });
-    const root = tempDir({
-      ...react(),
-      ...installed(
-        "sass",
-        `import { readFileSync } from "node:fs"; import { pathToFileURL } from "node:url";
-const compileStringAsync = async () => ({ css: ".card { --run: " + readFileSync("run.txt", "utf8") + " }", loadedUrls: [pathToFileURL("_vars.scss")] });
-export const initAsyncCompiler = async () => ({ compileStringAsync, dispose() {} });`,
-      ),
-      "vite.config.js": "export default {};\n",
-      "theme.scss": `@use "./vars";\n`,
-      "_vars.scss": "$gap: 1px;\n",
-    });
-    const changes: [compiledIn: number, change: Record<string, string>][] = [
-      [1, {}],
-      [1, {}],
-      [3, { "_vars.scss": "$gap: 2px;\n" }],
-      // It may stand in front of the other one.
-      [4, { "_vars.sass": "$gap: 3px\n" }],
-      [5, { "node_modules/sass/package.json": sass("2.0.0") }],
-      [6, { "vite.config.js": `export default { css: { preprocessorOptions: { scss: { quietDeps: true } } } };\n` }],
-      [7, { "vite.config.js": "export default { css: { postcss: { plugins: [{ postcssPlugin: 'other' }] } } };\n" }],
-      [8, {}],
-    ];
-    for (const [index, [compiledIn, change]] of changes.entries()) {
-      const code = card(styled("--run"), String(compiledIn), `import "./theme.scss";`);
-      write(root, { ...change, "run.txt": String(index + 1), "Card.jsx": code });
-      const { reports, output } = await measure(root, "Card.jsx");
-      expect([index + 1, reports[0]?.verdict], output).toEqual([index + 1, "pass"]);
-    }
-  });
-
   describeApps("compiles stylesheets like the project, and fails at the line of one that is broken", {
     "Sass and Tailwind": {
       sass: [
