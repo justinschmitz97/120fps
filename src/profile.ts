@@ -150,7 +150,7 @@ class Seen {
     this.samples += ticked;
     const spent = positionTicks.map(({ line, ticks }) => ({
       at: this.locate(callFrame.url, line - 1),
-      time: (time * ticks) / ticked,
+      time: (time * ticks) / (ticked || 1),
     }));
     const importOf = (name: string) => (isCore(name) ? name : (bundle.packages.get(name)?.through ?? name));
     // By line, since the top level of all packages is a single function of the bundle.

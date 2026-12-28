@@ -300,9 +300,12 @@ it("counts the time on a line that calls a slow function to that function", asyn
       [6, 10],
     ]),
     node(2, "work", 0, [[2, 60]]),
+    // Chrome knows the line of a sample, and counts none for it.
+    node(3, "brief", 6, [[7, 0]]),
   ];
-  const samples = [...Array<number>(40).fill(1), ...Array<number>(60).fill(2)];
-  const made = { nodes, samples, timeDeltas: samples.map(() => 1000), startTime: 0, endTime: 1 };
+  const samples = [...Array<number>(40).fill(1), ...Array<number>(60).fill(2), 3];
+  const timeDeltas = samples.map((id) => (id === 3 ? 0 : 1000));
+  const made = { nodes, samples, timeDeltas, startTime: 0, endTime: 1 };
   const stage = {
     cdp: { send: async (method: string) => (method === "Profiler.stop" ? { profile: made } : {}) },
     device: { factor: 1 },
@@ -313,9 +316,11 @@ it("counts the time on a line that calls a slow function to that function", asyn
       sourceOf: () => code,
     },
   } as unknown as Stage;
-  const { functions } = await profile(stage, async () => {}, undefined, 0.2);
+  const { functions, packages } = await profile(stage, async () => {}, undefined, 0.2);
   expect(functions.map(({ name, share }) => [name, Number(share.toFixed(2))])).toEqual([
     ["work", 0.9],
     ["Table", 0.1],
+    ["brief", 0],
   ]);
+  expect([...packages].map(([name, ms]) => [name, Math.round(ms)])).toEqual([["Table.jsx", 100]]);
 });
