@@ -36,11 +36,18 @@ and some file names of 0.8 changed.
   with 50, 200 and 800 entries of a list prop and looks for leaks
 - `--matrix` → gone; for another set of props write a story or `X.120fps.tsx`
 - `--explain-props` → `--json` shows the props used, `--init` writes them
+- `FPS120_READY_TIMEOUT_MS` → remove it; a page that stands still ends the run
+  by itself
 - all other options are gone; left: `--vs`, `--json`, `--init`, `--budget`,
   `-v`/`--version`, `-h`/`--help`
 
 ### new and changed
 
+- measures Svelte 5, Solid, Lit and Angular (17 and newer) components too, and
+  web components inside React and Vue pages, without configuration
+- `120fps mcp`: an MCP server for coding agents, which keeps browser and project
+  loaded between checks
+- without a terminal and outside CI, the text is short
 - `npx 120fps` without arguments measures the components changed since the last
   commit
 - `--vs <ref>` measures old and new version in turns and fails on what got
@@ -50,6 +57,9 @@ and some file names of 0.8 changed.
 - findings name file and line in your code, with a fix
 - the app's own providers, global styles and Tailwind are picked up
 - errors and endless loops are located in your source
+- `--vs` names the stylesheets that changed when style and layout got slower
+- secrets of `.env` files show as `***`
+- files that a program of your config changed are named at the end
 - times are main-thread milliseconds on a mid-range phone, from a production
   build; budgets are the same for every component
 

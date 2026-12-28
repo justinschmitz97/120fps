@@ -99,7 +99,8 @@ function serve(cwd: string, { onTestFinished }: Pick<TestContext, "onTestFinishe
     server.kill();
     // Windows removes no folder that a process still runs in, and no file that a browser still writes to.
     const remove = () => [cwd, temp].forEach((folder) => rmSync(folder, { recursive: true, force: true }));
-    return vi.waitFor(remove, 40_000);
+    // The worker and its browser end by themselves, which on a loaded machine takes long.
+    return vi.waitFor(remove, 100_000);
   });
   const waiting = new Map<number, (reply: Reply) => void>();
   createInterface({ input: server.stdout }).on("line", (line) => {

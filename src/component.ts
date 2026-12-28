@@ -44,7 +44,7 @@ function handedOver(symbol: ts.Symbol, checker: ts.TypeChecker): ts.Type | undef
   return component && checker.getTypeAtLocation(component);
 }
 
-function componentType(symbol: ts.Symbol, source: ts.SourceFile, checker: ts.TypeChecker): ts.Type | undefined {
+function componentType(symbol: ts.Symbol, checker: ts.TypeChecker): ts.Type | undefined {
   const target = targetOf(symbol, checker);
   if (!(target.flags & ts.SymbolFlags.Value)) return;
   const route = routeOptions(target);
@@ -85,7 +85,7 @@ export function pickComponent(
   const exports = module ? checker.getExportsOfModule(module) : [];
   const components = new Map<string, ts.Type>();
   for (const symbol of exports) {
-    const type = componentType(symbol, source, checker);
+    const type = componentType(symbol, checker);
     if (type) components.set(symbol.name, type);
   }
   const names = [...components.keys()];

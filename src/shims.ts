@@ -6,7 +6,7 @@ import { fontPlugin, imagePlugin, serverActionPlugin, svgPlugin, workerPlugin } 
 import { isMarkup } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { extensionPlugins } from "./extensions.js";
-import { captured, filesIn, onlyFor, OWN, pathIn, pathOf, routeOf, RUNTIME, source } from "./files.js";
+import { captured, filesIn, onlyFor, OWN, pathIn, pathOf, routeOf, RUNTIME, quotedPath } from "./files.js";
 import { importPackage, packageDirectory, packageNameOf } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import { LEGACY, SESSIONS, STAND_INS } from "./stand-ins.js";
@@ -87,7 +87,7 @@ function withoutPageTags(code: string, id: string): string {
 }
 
 const STOOD_IN = new RegExp(`^(${[...Object.keys({ ...STAND_INS, ...LEGACY }), "server-only"].join("|")})$`);
-const INLINE_SCRIPTS = `import ${source(path.join(RUNTIME, "inline-scripts.js"))};`;
+const INLINE_SCRIPTS = `import ${quotedPath(path.join(RUNTIME, "inline-scripts.js"))};`;
 
 function standInPlugin(project: Project, notes: string[], file: string): Plugin {
   const { dependencies, root } = project;
@@ -137,7 +137,7 @@ function docusaurusPlugin({ root }: Project): Plugin {
   const classic = packageDirectory("@docusaurus/theme-classic", root);
   const themes = [`${root}/src/theme`, `${classic}/lib/theme`, `${docusaurus}/lib/client/theme-fallback`];
   const generated: Record<string, string> = {
-    "docusaurus.config": `import config from ${source(path.join(root, "docusaurus.config"))};
+    "docusaurus.config": `import config from ${quotedPath(path.join(root, "docusaurus.config"))};
 const { navbar, ...rest } = config.themeConfig ?? {};
 const all = navbar?.items ?? [];
 // Such a link leads where only the plugin for the docs knows.

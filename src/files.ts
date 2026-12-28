@@ -25,7 +25,7 @@ export const posix = (file: string) => file.replaceAll("\\", "/");
 export const pathIn = (root: string, file: string) => posix(path.relative(root, file));
 
 /** A path as an import of generated code names it. */
-export const source = (file: string) => JSON.stringify(posix(file));
+export const quotedPath = (file: string) => JSON.stringify(posix(file));
 
 /** Without what a bundler puts behind it. */
 export const pathOf = (id: string) => id.replace(/\?.*/s, "");

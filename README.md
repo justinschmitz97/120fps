@@ -1,6 +1,7 @@
 # 120fps
 
-Finds out why a UI component is slow, and where in your code.
+Finds out why a UI component is slow, and where in your code. It mounts and uses
+the component in a real browser.
 
 ```bash
 npx 120fps src/InvoiceTable.tsx
@@ -8,57 +9,55 @@ npx 120fps src/InvoiceTable.tsx
 
 ```
 FAIL src/InvoiceTable.tsx
-  mount                         114 ms  over budget (50 ms)
+  props none · 1,202 DOM nodes
+
+  mount                         140 ms  over budget (50 ms)
+  update (same props)           102 ms  over budget (8 ms)
 
   1. formatDay is slow
-     src/utils/format.ts:6  ~52 ms of mount
+     src/utils/format.ts:5  ~105 ms of mount (also slows update)
      → Create the Intl.DateTimeFormat at the top level of the module, ...
 ```
 
-React, Preact, Vue, Svelte 5, Solid, Lit and Angular (17 and newer), in Vite,
-Next.js, Nuxt, SvelteKit, Astro, webpack or the Angular CLI. Needs Node ≥ 22.12
-and installed dependencies.
+After the fix, `npx 120fps src/InvoiceTable.tsx --vs HEAD`:
+
+```
+PASS src/InvoiceTable.tsx
+  mount                          21 ms  6× faster than before (124 ms)
+```
+
+- React, Preact, Vue 3, Svelte 5, Solid, Lit, Angular ≥ 17
+- Vite, Next.js, Nuxt, SvelteKit, Astro, webpack, Angular CLI; no configuration
+- needs Node ≥ 22.12 and installed dependencies
+- browser: your Chromium, Chrome or Edge, else downloads Chromium once
 
 ## use
 
-| command                              | measures                      |
-| ------------------------------------ | ----------------------------- |
-| `npx 120fps src/Table.tsx`           | one component                 |
-| `npx 120fps src/Table.tsx#Row`       | another export                |
-| `npx 120fps src/components`          | a folder or quoted glob       |
-| `npx 120fps src/Table.tsx --vs HEAD` | did my change help?           |
-| `npx 120fps`                         | changes since the last commit |
-| `npx 120fps --vs origin/main`        | what this branch changed      |
+```bash
+npx 120fps src/Table.tsx#Row              # another export
+npx 120fps src/components                 # folder or quoted glob
+npx 120fps src/Table.tsx --vs HEAD        # did my change help?
+npx 120fps                                # changes since last commit
+npx 120fps --vs origin/main               # what this branch changed
+```
 
-A component takes about 4 s, 9 of 10 under 15 s; `--vs` measures two versions.
+- times mount, update and interactions: clicks, types into fields, presses
+  keys, drags, scrolls, hovers
+- monorepo: run from the root or a package folder
+- `.env` files are read as for a production build; only public names (`VITE_`,
+  `NEXT_PUBLIC_`, …) reach the component; secrets show as `***`
+- a component takes about 4 s, 9 of 10 under 15 s
 
-- `--vs <ref>`: compare with a git ref. Slower or faster: by at least 2.5 ms
-  (1.5 ms on tiny numbers) and 10 %, and again on a second look
+Options:
+
+- `--vs <ref>`: slower from 2.5 ms (tiny numbers: 1.5 ms) and 10 %, seen twice
 - `--json`: full report
 - `--init`: writes `Table.120fps.tsx` with editable props
-- `--budget <list>`: ms limits for every component, default
-  `mount=50,update=8,interaction=100`; with `--vs` the defaults only count for
-  new components and controls
+- `--budget <list>`: ms limits, default `mount=50,update=8,interaction=100`;
+  with `--vs` defaults only count for what is new
+- `-v`/`--version`, `-h`/`--help`
 
-## with a coding agent
-
-Add to `CLAUDE.md`/`AGENTS.md`:
-
-```
-After changing a component, run `npx 120fps <file> --vs HEAD`.
-Fix findings at the file:line they name, until it exits 0.
-```
-
-Without a terminal and outside CI the text is short; `--json` has all of it.
-
-Or as MCP server, which stays open and so needs about a third less time per
-check. Install 120fps in the project first, then for Claude Code:
-
-```
-claude mcp add 120fps -- node node_modules/120fps/dist/bin.js mcp
-```
-
-## as CI gate
+## CI gate
 
 ```yaml
 on: pull_request
@@ -76,64 +75,40 @@ jobs:
       - run: npx 120fps --vs origin/${{ github.base_ref }}
 ```
 
-Other CI: full history (GitLab: `GIT_DEPTH: 0`), install, then
-`npx 120fps --vs origin/<target>`.
+- other CI: full history (GitLab: `GIT_DEPTH: 0`), install, same command
+- pnpm: `pnpm add -D 120fps` once (`-Dw` in a workspace root), add
+  `pnpm/action-setup` before `setup-node` (needs `packageManager`), then
+  `pnpm install --frozen-lockfile` and `pnpm exec 120fps --vs origin/<target>`
+- measures changed components and up to 5 that use changed code; lists what it
+  had no time for
+- only some: `npx 120fps src/checkout --vs origin/main`
+- Linux container (`node`, slim), as root:
+  `npx playwright-core install-deps chromium`; Alpine: `apk add chromium`
 
-pnpm: `pnpm add -D 120fps` once (`-Dw` in a workspace root), add
-`pnpm/action-setup` before `setup-node` (needs `packageManager`), then run
-`pnpm install --frozen-lockfile` and `pnpm exec 120fps --vs origin/<target>`.
+## coding agents
 
-- Measures changed components and up to 5 that use changed code, starting none
-  after 4 minutes (those 5: after 1), and lists what it skipped.
-- To gate only some components:
-  `npx 120fps src/checkout --vs origin/main`
-- In a Linux container (`node`, slim images), as root:
-  `npx playwright-core install-deps chromium` (Alpine: `apk add chromium`)
+Add to `CLAUDE.md`/`AGENTS.md`:
+
+```
+After changing a component, run `npx 120fps <file> --vs HEAD`.
+Fix findings at the file:line they name, until it exits 0.
+```
+
+Without a terminal and outside CI the text is short.
+
+Or as MCP server, which keeps browser and project loaded between checks. Install
+120fps in the project first, then for Claude Code:
+
+```
+claude mcp add 120fps -- node node_modules/120fps/dist/bin.js mcp
+```
 
 ## props and providers
 
-Props, first match wins: `Table.120fps.tsx` (default export: props or a
-component), `Table.stories.tsx`, else made up.
-
-Your app's providers and global styles are picked up. Add others in
-`120fps.setup.tsx` beside `package.json`, in place of the `div`:
-
-```tsx
-export default ({ children }) => <div className="dark">{children}</div>;
-export const setup = () => {
-  globalThis.fetch = async () => Response.json([]);
-};
-```
-
-Vue plugins, here Pinia, in `120fps.setup.ts`:
-
-```ts
-import { createPinia } from "pinia";
-
-export const install = (app) => app.use(createPinia());
-```
-
-Contexts of Lit, in `120fps.setup.ts`, and what goes around the element:
-
-```ts
-import { html } from "lit";
-import { themeContext } from "./src/theme";
-
-export const contexts = new Map([[themeContext, { color: "red" }]]);
-export default (content) => html`<div class="dark">${content}</div>`;
-```
-
-What a Svelte component gets from `getContext()`, in `120fps.setup.ts`:
-
-```ts
-export const context = new Map([["cart", { items: [] }]]);
-```
-
-Angular providers in `120fps.setup.ts`:
-
-```ts
-export const providers = [{ provide: API_URL, useValue: "/api" }];
-```
+- props, first match: `Table.120fps.tsx` (default export: props or a component),
+  `Table.stories.tsx`, else made up
+- your app's providers and global styles are picked up; add others in a
+  [setup file](docs/setup.md)
 
 ## exit codes
 
@@ -141,31 +116,27 @@ export const providers = [{ provide: API_URL, useValue: "/api" }];
 - `1`: too slow, slower, hangs, leaks or throws
 - `2`: could not measure: throws or never ends while rendering, or a file you
   name has no component
+- `130`: Ctrl+C
 
 Skipped changes are listed and leave the exit code.
 
 ## limits
 
-- Skipped: Node.js code, async server components,
-  components that show nothing with made-up props (`--init` helps).
-- Svelte: `update` changes the data of the props, since nothing renders a
-  component again; effects and derived values that run for nothing are not
-  found.
-- Angular: a page inside `<router-outlet>` is not shown, `scripts` of
-  `angular.json` and a webpack configuration of your own
-  (`customWebpackConfig`) are not used, needless change detection is not reported,
-  named slots of `<ng-content select>` stay empty, a story counts with its
-  `args` only, a default export of the setup file is ignored.
-- Run code generators like `prisma generate` first.
-- Yarn Plug'n'Play: install it, then `yarn 120fps`.
-- No network or login: stub them in the setup file.
-- `CHROME_PATH`: browser to use offline.
-- Solid: `update` changes the data of the props, since nothing renders a
-  component again; memos and effects that run for nothing are not found.
-- Times: scaled to a mid-range phone, runs differ by 5 to 15 %.
+- times are scaled to a mid-range phone, not taken on one; runs differ by 5 to
+  15 %
+- not counted: graphics card, CSS animations, timers over 500 ms
+- one component: no page load, no network; stub `fetch` or a login in the setup
+  file
+- skipped: Node.js code, async server components, components that show nothing
+  with made-up props (`--init` helps)
+- run code generators like `prisma generate` first
+- Yarn Plug'n'Play: install it, then `yarn 120fps`
+- `CHROME_PATH`: browser to use offline
+- Svelte, Solid: `update` changes data; unused effects are not found
+- Angular: no page inside `<router-outlet>`, no own webpack config
 
-More: [what it finds](https://github.com/justinschmitz97/120fps/blob/main/specs/findings.md#ids),
-[numbers](https://github.com/justinschmitz97/120fps/blob/main/specs/measuring.md#cost),
-[all limits](https://github.com/justinschmitz97/120fps/blob/main/specs/README.md#limits),
-[command line](https://github.com/justinschmitz97/120fps/blob/main/specs/cli.md),
-[changelog](https://github.com/justinschmitz97/120fps/blob/main/CHANGELOG.md).
+More: [what it finds](specs/findings.md#ids),
+[numbers](specs/measuring.md#cost),
+[all limits](specs/README.md#limits),
+[command line](specs/cli.md),
+[changelog](CHANGELOG.md).

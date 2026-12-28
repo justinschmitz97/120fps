@@ -2,7 +2,7 @@ import type { State } from "./state.js";
 import { anyData } from "./values.js";
 
 type Contexts = Map<unknown, unknown>;
-export type Asking = State & {
+type Asking = State & {
   /** The keys that code asked for and nothing had set, the latest one last. */
   missing?: Set<unknown>;
   /** Whether what they lack may be made up. */

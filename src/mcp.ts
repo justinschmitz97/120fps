@@ -16,11 +16,11 @@ const CAPABILITIES = { tools: {} };
 const IDLE_MS = 5 * 60_000;
 
 const INSTRUCTIONS =
-  "Speed of UI components (React, Preact, Vue, Solid). After changing what a component renders or computes, call check on its file.";
+  "Speed of UI components (React, Preact, Vue, Svelte, Solid, Lit, Angular). After changing what a component renders or computes, call check on its file.";
 const CHECK = {
   name: "check",
   description:
-    "Measures React, Preact, Vue and Solid components in a real browser: mount, update, clicks. Returns PASS, or FAIL with the file:line that is slow and how to fix it. Fix, then call again until PASS.",
+    "Measures React, Preact, Vue, Svelte, Solid, Lit and Angular components in a real browser: mount, update, clicks. Returns PASS, or FAIL with the file:line that is slow and how to fix it. Fix, then call again until PASS.",
   inputSchema: {
     type: "object",
     properties: {

@@ -4,24 +4,32 @@ import type { Stage } from "./browser.js";
 import { findHeavyImports, runChecks } from "./checks.js";
 import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
-import { ASKED_CLOSER, CLOSE_CALL, DIAGNOSED_INTERACTIONS, limitOf, MORE_NODES, relevantMs } from "./limits.js";
+import {
+  ASKED_CLOSER,
+  CLOSE_CALL,
+  CORES_FOR_TWO_PAGES,
+  DIAGNOSED_INTERACTIONS,
+  limitOf,
+  MORE_NODES,
+  relevantMs,
+} from "./limits.js";
 import { throwsAt } from "./report.js";
 import { dearestFirst, fastestOf, summarize } from "./samples.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
-/** Two pages only look for causes at once when they do not take each other's processor. */
-const HAS_ROOM = availableParallelism() >= 4;
+const HAS_ROOM = availableParallelism() >= CORES_FOR_TWO_PAGES;
 /** Causes that are the same in every run, unlike what the profiler happens to see. */
 const isCounted = ({ id }: Finding) => id === "wasted-renders" || id === "remount" || id === "cascade";
 const isFixed = ({ status }: Finding) => status === "fixed";
 
 /** Adds to the report why its metrics take as long as they do, and what no metric shows. `nodesBefore`: of the old version. */
-export async function explain(versions: Versions, measured: Measured[], nodesBefore: number): Promise<void> {
+export async function explainMetrics(versions: Versions, measured: Measured[], nodesBefore: number): Promise<void> {
   const { before, report } = versions;
   const { metrics, findings } = report;
   const isAsked = askedFor(versions, metrics);
   const heavy = HAS_ROOM ? findHeavyImports(versions.current, 1) : undefined;
+  // `runChecks` waits for it and gets a failure there; until then Node must not end the process over it.
   heavy?.catch(() => {});
   for (const [index, metric] of metrics.entries()) {
     const one = measured[index];

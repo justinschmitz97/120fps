@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
-import { explain } from "./causes.js";
-import { argument, COMMAND } from "./command.js";
+import { explainMetrics } from "./causes.js";
+import { shellArgument, COMMAND } from "./command.js";
 import { noteFewer, noteStyles } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
@@ -67,7 +67,7 @@ async function attempt(target: string, options: MeasureOptions): Promise<Report>
   try {
     if (!existsSync(file)) throw new UserError(`${target} does not exist.`);
     if (stoppedAt) {
-      const fix = `Measure it by itself: ${COMMAND} ${argument(file)}`;
+      const fix = `Measure it by itself: ${COMMAND} ${shellArgument(file)}`;
       throw new NothingToMeasure(`Not measured, since the run stopped at ${stoppedAt}.`, { fix });
     }
     await endAtStandstill(() => run(file, options, report, buildNotes));
@@ -179,7 +179,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   progress("finding causes");
   await versions.confirm(measured);
   report.metrics = measured.map((one) => versions.metricOf(one));
-  await explain(versions, measured, before?.nodes ?? 0).catch(async (error: Error) => {
+  await explainMetrics(versions, measured, before?.nodes ?? 0).catch(async (error: Error) => {
     const { message } = (await device).failure ?? error;
     report.notes.push(`Some causes may be missing, since the search for them stopped: ${message.split("\n")[0]}`);
   });
