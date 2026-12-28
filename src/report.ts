@@ -16,7 +16,7 @@ const MAX_FINDINGS = 6;
 const MAX_LISTED = 40;
 const MAX_UNTRIED = 10;
 const MAX_NAME = 26;
-const MAX_COLUMN = 48;
+const MAX_COLUMN = 42;
 const MAX_TEXT = 400;
 
 export const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
