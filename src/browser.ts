@@ -9,6 +9,7 @@ import { PAGE_BYTES } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { GROWS, watchMemory } from "./memory.js";
 import { Network, ORIGIN } from "./network.js";
+import { profile } from "./profile.js";
 import type { Action } from "./runtime/page.js";
 import type { Size } from "./runtime/state.js";
 import { median } from "./samples.js";
@@ -163,6 +164,8 @@ async function counters(browser: Browser, cdp: CDPSession): Promise<Counters> {
 // Whoever drives a page finds both here.
 export { HangError, withLimit };
 
+const STARTS_OVER =
+  "It starts over each time it is done: look for an effect that sets state after every render, or a timer that starts itself again.";
 export const CRASHED = "The page crashed twice. Most likely the component needs more memory than a browser gives it.";
 type Soon<Result> = Result | Promise<Result>;
 
@@ -321,7 +324,7 @@ export class Stage {
   }
 
   /** Runs work that never ends and asks the debugger where it is. */
-  async stuckAt(work: () => Promise<void>): Promise<Location | undefined> {
+  async stuckAt(work: () => Promise<void>): Promise<{ at?: Location; fix?: string }> {
     const urls = new Map<string, string>();
     this.cdp.on("Debugger.scriptParsed", ({ scriptId, url }) => urls.set(scriptId, url));
     const paused = new Promise<string>((resolve) =>
@@ -340,7 +343,14 @@ export class Stage {
     // A page that waits for a request answers not even this.
     const pausing = this.cdp.send("Debugger.pause").then(() => paused);
     // Without a pause there is no place to name, and the finding stands without it.
-    return locateStack(this, await withLimit(pausing, "the debugger", 3000).catch(() => ""));
+    const stack = await withLimit(pausing, "the debugger", 3000).catch(() => "");
+    const at = locateStack(this, stack);
+    if (at || !stack) return { at };
+    // An effect that sets state each time ends every round, and the pause comes between two of them.
+    await this.cdp.send("Debugger.disable");
+    const watching = profile(this, () => sleep(300));
+    const { functions } = await withLimit(watching, "the profiler", 5000).catch(() => ({ functions: [] }));
+    return functions[0] ? { at: functions[0].at, fix: STARTS_OVER } : {};
   }
 
   async takeErrors(step = "that step") {

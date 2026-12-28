@@ -83,8 +83,9 @@
 - multiplied by device factor: fixed workload against mid-range phone
   - workload: list of 135 rows built, laid out, removed; a busy machine slows it
     down as much as components, JSON or sums much less
-  - runs before and after every sample; ≥ 4 rounds of a step: one factor, mean of
-    all their runs, both versions; fewer: mean of last 8 runs
+  - runs before and after every sample; mean of last 8 runs
+    - ≥ 4 rounds of a step: halfway (√) between runs around the round and all
+      runs around its rounds, both versions
   - follows load, not clock speed: same machine, idle ~3.7, all processors
     busy ~1.9
   - JSON `deviceFactor`: mean of all samples of the component
@@ -220,7 +221,8 @@ In this order, until one works:
   - in any case after 60 s
   - code of the component's files that never ends while loading: `error` of kind
     `hang`
-  - located with debugger
+  - located with debugger; between two rounds of an effect that sets state each
+    time: component with profiler, advice names effect and timer
   - in one scene of several: scene left out, with note
   - names made-up props as possible cause
 - 120 s without progress: run ends, component `error` of kind `hang` with name

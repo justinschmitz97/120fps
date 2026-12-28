@@ -15,15 +15,16 @@ export function summarize(samples: Sample[]): Sample {
 /** Rounds from which on their own moments tell the speed of the machine better than those before them. */
 const ENOUGH_MOMENTS = 4;
 
-/** Gives all rounds of a step one device factor: that of a single moment scatters by a quarter, their mean by much less. */
+/** Gives each round a device factor halfway between that of its own moment, which scatters by a quarter, and that of all of them. */
 export function level(rounds: Sample[]): void {
   const speeds = rounds.flatMap(({ speed }) => speed ?? []);
   if (speeds.length < ENOUGH_MOMENTS) return;
-  const factor = speeds.length / speeds.reduce((sum, { own }) => sum + 1 / own, 0);
+  const common = speeds.length / speeds.reduce((sum, { own }) => sum + 1 / own, 0);
   for (const round of rounds) {
-    const times = factor / (round.speed?.factor ?? factor);
-    for (const part of ["total", "script", "layout"] as const) round[part] *= times;
-    if (round.speed) round.speed.factor = factor;
+    if (!round.speed) continue;
+    const factor = Math.sqrt(common * round.speed.own);
+    for (const part of ["total", "script", "layout"] as const) round[part] *= factor / round.speed.factor;
+    round.speed.factor = factor;
   }
 }
 

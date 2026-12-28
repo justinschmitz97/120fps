@@ -228,7 +228,7 @@ it("runs the workload in a process that starts with the one of the page", async 
 // Twice as slow a machine from the third round on, and each moment another tenth off.
 const paced = [2.2, 1.8, 1.1, 0.9].map((own) => ({ total: 40 / own, script: 20, layout: 10, layouts: 1, own }));
 it.each([
-  ["one factor to all rounds once there are enough", 4, 1.3202],
+  ["a round a factor between its own and the common one once there are enough", 4, Math.sqrt(1.32 * 1.8)],
   ["no other factor to a few rounds, whose moments may all be stray ones", 3, 2],
 ])("gives %s", (_, count, factor) => {
   const rounds = paced.slice(0, count).map(({ own, ...cost }) => ({ ...cost, speed: { factor: 2, own } }));

@@ -209,8 +209,8 @@ export class Versions {
       await this.replace(old);
       return void this.report.notes.push(inBoth);
     }
-    const at = await this.current.stuckAt(() => attempt(this.current));
-    this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix: ENDLESS_LOOP, at });
+    const { at, fix = ENDLESS_LOOP } = await this.current.stuckAt(() => attempt(this.current));
+    this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix, at });
     await this.replace(this.current);
   }
 }
