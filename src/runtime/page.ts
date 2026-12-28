@@ -1,6 +1,6 @@
 // The last of the scripts: what node and the harness call in the page.
 import { aim, choose, dropPoint, effect, watch } from "./actions.js";
-import { finishAnimations, idle, isSettled, postTask, settle, startTimer } from "./clock.js";
+import { finishAnimations, idle, isSettled, isWaiting, now, postTask, settle, startTimer } from "./clock.js";
 import { startRecording, stopRecording } from "./commits.js";
 import { findControls } from "./controls.js";
 import { report } from "./errors.js";
@@ -41,6 +41,21 @@ async function arrive(isStill = false): Promise<void> {
   while (adapter.isHeld() && performance.now() < deadline) await new Promise((done) => startTimer(done, 10));
   adapter.letGo?.();
   await settle(isStill);
+}
+
+const LATEST_MS = 1500;
+/** Until there is something to see, as long as more may come. */
+async function awaitContent(): Promise<void> {
+  const start = now();
+  const mayCome = () => {
+    const passed = now() - start;
+    const loaded = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    // Without a timer or a request it can only be a chunk or a database, and they are quick.
+    const isQuiet = now() - Math.max(start, ...loaded.map(({ responseEnd }) => responseEnd)) > 500;
+    return passed < LATEST_MS && (!isQuiet || isWaiting(LATEST_MS - passed));
+  };
+  while ((/^(nothing|a loading state)$/.test(lacks() ?? "") || stillShows()) && mayCome())
+    await new Promise((done) => startTimer(done, 50));
 }
 
 /** Mounts it anew for what is measured next. Nobody looks at the empty page in between. */
@@ -87,6 +102,7 @@ HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type
 
 const api = {
   aim,
+  awaitContent,
   choose,
   domNodes,
   dropPoint,

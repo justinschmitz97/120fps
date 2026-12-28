@@ -8,8 +8,8 @@ const timers = new Map<number, { at: number; run: () => void }>();
 let skipped = 0;
 export const { setTimeout: startTimer, clearTimeout: stopTimer, setInterval: startInterval } = window;
 export const now = performance.now.bind(performance);
-/** All that are due, whatever the page is doing. */
-const pending = new Set<unknown>();
+/** When each is due that was not cleared, whatever the page is doing. */
+const pending = new Map<unknown, number>();
 /** What draws or tells the time by itself. */
 const PLAYING = "video, audio, iframe, animate, animateMotion, animateTransform, set";
 /** What can start work later without any of these. A MessageChannel is none, or every page with React had one: its messages arrive at once. */
@@ -30,10 +30,10 @@ for (const [owner, names] of [
     // Some are missing where a page is not secure.
     if (original) owner[name] = new Proxy(original, { apply: note(Reflect.apply), construct: note(Reflect.construct) });
   }
-/** Whether the page may have something left to do without being touched. */
-export const isWaiting = () =>
+/** Whether the page may have something left to do without being touched, of its timers only what is due within so many ms. */
+export const isWaiting = (withinMs = Infinity) =>
   hasStarter ||
-  pending.size > 0 ||
+  [...pending.values()].some((at) => at <= now() + withinMs) ||
   animations().some(({ playState }) => playState === "running") ||
   elementsIn(document, PLAYING).length > 0;
 performance.now = () => now() + skipped;
@@ -48,13 +48,13 @@ window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
     callback(...rest);
   };
   const id = startTimer(run, delay);
-  pending.add(id);
+  pending.set(id, now() + (Number(delay) || 0));
   if (!fps.isLive && delay <= 500) timers.set(id, { at: performance.now() + delay, run });
   return id;
 }) as typeof setTimeout;
 window.setInterval = ((...args: Parameters<typeof setInterval>) => {
   const id = startInterval(...args);
-  pending.add(id);
+  pending.set(id, now() + (Number(args[1]) || 0));
   fps.handles?.set(id, `setInterval ${new Error().stack}`);
   return id;
 }) as typeof setInterval;
