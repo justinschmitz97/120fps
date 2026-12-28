@@ -37,10 +37,14 @@ function formsOf(value: string): string[] {
 }
 
 /** Variables whose value is a secret even if it is short or a plain word. */
-const SECRET = /(^|_)((PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN|LOGIN)$)/i;
+const SECRET =
+  /(^|_)(([A-Z]*(PW|PWD|PASSWORD|SECRET|TOKEN|KEY|SALT)|PASS\w*|PIN|CODE)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN|LOGIN)$)/i;
 
 /** Of these names, even a number or a short word is a secret. */
-const PASSWORD = /(^|_)(PASS\w*|PWD|SECRET)(_|$)/i;
+const PASSWORD = /(^|_)([A-Z]*(PW|PWD|PASSWORD|SECRET)|PASS\w*)(_|$)/i;
+
+/** A plain word under one of these names is how the app is set up. */
+const CHOICE = /(^|_)(NAME|ENV|MODE|LEVEL|DRIVER|PROVIDER|ADAPTER|CLIENT|CONNECTION|DIALECT|HOST|THEME|LOCALE|REGION|TYPE|FORMAT|STAGE)$/i;
 
 /** What settings commonly hold: a number, a switch, a short word, a host. */
 const SETTING =
@@ -56,7 +60,8 @@ function isSecret(name: string, value: string): boolean {
   // Who knows the address of a hook may call it, so its host is a secret, too.
   if (/HOOK$/i.test(name)) return !isNamed && value.length >= 6;
   if (SETTING.test(value)) return false;
-  return SECRET.test(name) ? !isNamed : value.length >= (MIXED.test(value) ? 4 : 6) && !/^[a-z]{1,11}$/i.test(value);
+  if (SECRET.test(name)) return !isNamed;
+  return value.length >= (MIXED.test(value) ? 4 : 6) && !(CHOICE.test(name) && /^[a-z]{1,11}$/i.test(value));
 }
 
 /** Its forms, and those of the password in it if it is an address with one. */

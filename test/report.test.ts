@@ -218,11 +218,15 @@ export default function Label() {
         ID_SALT: "goldfish",
       },
       ...{ MAIL_AUTH: "hedgehog", MAIL_COOKIE: "squirrel", MAIL_CREDENTIAL: "kangaroo", ERROR_DSN: "flamingo" },
+      // And under a name that says nothing: a long word is more likely a password than a setting.
+      ...{ SMTP_PW: "lettuceking", PRIVATE_APIKEY: "qwertyuiop", SMTP_SENDER: "wheelbarrow" },
     };
-    const env = Object.entries({ ...words, APP_NAME: "elephants" }).map(([name, value]) => `${name}=${value}\n`);
+    const settings = { APP_NAME: "elephants", NODE_ENV: "development", LOG_LEVEL: "verbose", CACHE: "disabled" };
+    const env = Object.entries({ ...words, ...settings }).map(([name, value]) => `${name}=${value}\n`);
     const root = tempDir({ ".env": env.join("") });
-    expect(secretsAbove(path.join(root, "A.tsx"))).toEqual(expect.arrayContaining(Object.values(words)));
-    expect(secretsAbove(path.join(root, "A.tsx"))).not.toContain("elephants");
+    const secrets = secretsAbove(path.join(root, "A.tsx"));
+    expect(secrets).toEqual(expect.arrayContaining(Object.values(words)));
+    for (const setting of Object.values(settings)) expect(secrets).not.toContain(setting);
   });
 
   const refuse = (error: string) =>
