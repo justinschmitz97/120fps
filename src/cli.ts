@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync } from "node:fs";
 import type { Device } from "./browser.js";
-import { argument, COMMAND, relative } from "./command.js";
+import { shellArgument, COMMAND, relative } from "./command.js";
 import { writtenByBuilds } from "./guard.js";
 import { HELP, parseCommand } from "./options.js";
 import * as format from "./report.js";
@@ -73,7 +73,7 @@ async function writeSidecars(targets: Target[]): Promise<number> {
   for (const { file, exportName } of targets) {
     try {
       const sidecar = relative(writeSidecar(file, exportName));
-      print(`Wrote ${sidecar}. Edit the props, then: ${COMMAND} ${argument(file, exportName)}`);
+      print(`Wrote ${sidecar}. Edit the props, then: ${COMMAND} ${shellArgument(file, exportName)}`);
     } catch (error) {
       code = 2;
       toStderr(`${relative(file)}: ${explain(format.describeError(error))}`);

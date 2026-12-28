@@ -1,7 +1,7 @@
 import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
 import type { Any, Harness } from "./state.js";
 
-export interface VueHarness extends Harness {
+interface VueHarness extends Harness {
   vue: Any;
   /** Nuxt, and some other apps, have `<Suspense>` around every page, so the children that await are there too. */
   isSuspended: boolean;

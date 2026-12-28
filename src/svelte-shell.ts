@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { declarationsFor, SYNTAX_ONLY } from "./app-shell.js";
-import { captured, contentOf, pathIn, RUNTIME, source as quoted, sourceFiles } from "./files.js";
+import { captured, contentOf, pathIn, RUNTIME, quotedPath as quoted, sourceFiles } from "./files.js";
 import { valueOf } from "./made-up-data.js";
 import { checkedProgram, compilerOptions } from "./program.js";
 import { ownParts, SCRIPT } from "./svelte-props.js";

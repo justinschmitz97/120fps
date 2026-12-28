@@ -14,7 +14,7 @@ import {
   pathOf,
   posix,
   RUNTIME,
-  source,
+  quotedPath,
 } from "./files.js";
 import { exposing } from "./made-up-data.js";
 import { installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
@@ -228,19 +228,19 @@ function entrySource(input: BundleInput, styleCount: number): string {
     project.framework.h && !isMarkup(file) ? `module: { default: module[${name}] ?? module.default }` : "module",
     ...parts.flatMap(([part]) => (part === "module" ? [] : part)),
     `exportName: ${name}`,
-    `libraries: { ${libraries.map((library, index) => `${source(library)}: library${index}`).join(", ")} }`,
+    `libraries: { ${libraries.map((library, index) => `${quotedPath(library)}: library${index}`).join(", ")} }`,
     `providers: [${providers.map(({ wrap }) => wrap).join()}]`,
   ];
   // Packages compiled for old browsers count on it as a global, and Babel adds it to them in the app's build.
   const regenerator = !project.viteConfig && packageDirectory("regenerator-runtime", project.root);
   return [
-    regenerator ? `import ${source(path.join(regenerator, "runtime.js"))};` : "",
+    regenerator ? `import ${quotedPath(path.join(regenerator, "runtime.js"))};` : "",
     ...Array.from({ length: styleCount }, (_, index) => `import "${STYLE}${index}";`),
-    ...parts.map(([part, target]) => `import * as ${part} from ${source(target ?? "")};`),
+    ...parts.map(([part, target]) => `import * as ${part} from ${quotedPath(target ?? "")};`),
     ...providers.map(({ imports }) => imports),
-    ...libraries.map((library, index) => `import * as library${index} from ${source(library)};`),
+    ...libraries.map((library, index) => `import * as library${index} from ${quotedPath(library)};`),
     imports,
-    `import { start } from ${source(path.join(RUNTIME, `${id}.js`))};`,
+    `import { start } from ${quotedPath(path.join(RUNTIME, `${id}.js`))};`,
     `await start({ ${fields.join(", ")} });`,
     // What a layout imports may be part of this file, so it is not awaited, and what it throws is not the component's fault.
     frame?.without

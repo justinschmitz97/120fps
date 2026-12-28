@@ -1,7 +1,7 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { changesSince } from "./changes.js";
-import { argument, COMMAND } from "./command.js";
+import { shellArgument, COMMAND } from "./command.js";
 import {
   componentEndings,
   isBeside,
@@ -13,13 +13,9 @@ import {
 } from "./component-files.js";
 import { captured, filesIn, isFile, posix } from "./files.js";
 import { mainBranch } from "./git.js";
+import { LATEST_START, MAX_USERS } from "./limits.js";
 import { UserError, type Overlay } from "./types.js";
 import { closest } from "./typos.js";
-
-const MAX_USERS = 5;
-/** A check of a pull request has to end, and what did not change itself matters less. */
-const CHANGES_MS = 240_000;
-const USERS_MS = 60_000;
 
 export interface Target {
   file: string;
@@ -67,14 +63,16 @@ export function selectTargets(names: string[], ref?: string): Selection {
 function changedTargets({ components, leftOut, affected }: ReturnType<typeof changesSince>, ref: string) {
   const { users, unused, framing, shared } = affected();
   const forOne = `${COMMAND} <file> --vs ${ref}`;
-  const tooFar = `Uses code that changed. Only the ${MAX_USERS} nearest such components are measured, and none is started after ${USERS_MS / 1000} s. Measure it with: ${forOne}`;
-  const tooLate = `Changed, but no component is started after ${CHANGES_MS / 60_000} minutes. Measure it with: ${forOne}`;
+  const tooFar = `Uses code that changed. Only the ${MAX_USERS} nearest such components are measured, and none is started after ${LATEST_START.usersMs / 1000} s. Measure it with: ${forOne}`;
+  const tooLate = `Changed, but no component is started after ${LATEST_START.changedMs / 60_000} minutes. Measure it with: ${forOne}`;
   const frame = "Changed, but only the frame around the pages uses it (entry, layout, _app or root), which is skipped.";
   const alone = `Changed, but no component is known to use it. If one does: ${forOne}`;
   const everywhere = `Changed, and every page gets it, for which only the components in this list stand. Measure another one with: ${forOne}`;
   const targets: Target[] = [
-    ...components.map((file): Target => ({ file, latest: [CHANGES_MS, tooLate] })),
-    ...users.slice(0, MAX_USERS).map((file): Target => ({ file, isUser: true, latest: [USERS_MS, tooFar] })),
+    ...components.map((file): Target => ({ file, latest: [LATEST_START.changedMs, tooLate] })),
+    ...users
+      .slice(0, MAX_USERS)
+      .map((file): Target => ({ file, isUser: true, latest: [LATEST_START.usersMs, tooFar] })),
   ];
   const skipped: Selection["skipped"] = [
     ...users.slice(MAX_USERS).map((file): [string, string] => [file, tooFar]),
@@ -82,7 +80,7 @@ function changedTargets({ components, leftOut, affected }: ReturnType<typeof cha
     ...shared.map((file): [string, string] => [file, everywhere]),
     ...leftOut.map((file): [string, string] => [
       file,
-      `Changed, but left out as build output. To measure it: ${COMMAND} ${argument(file)}`,
+      `Changed, but left out as build output. To measure it: ${COMMAND} ${shellArgument(file)}`,
     ]),
   ];
   return { targets, skipped };
@@ -100,7 +98,7 @@ function exampleFile(): string | undefined {
   const inside = files.filter((file) => /components[\\/]/.test(file));
   const isSure = (file: string) => isSelfContained(file, readFileSync(file, "utf8"));
   const file = inside.find(isSure) ?? files.find(isSure) ?? inside[0] ?? files[0];
-  return file && argument(file);
+  return file && shellArgument(file);
 }
 
 const readAll = () => sourcesIn(".").map((file): [string, string] => [file, readFileSync(file, "utf8")]);
@@ -155,7 +153,7 @@ function doesNotExist(name: string, exportName?: string): UserError {
   // The same path in several packages: each of them may be the one.
   const same = candidates.filter((file) => path.normalize(`/${file}`).endsWith(path.normalize(`/${name}`)));
   const similar = same.length ? [...new Set(same)].slice(0, 5) : [closest(name, candidates) ?? []].flat();
-  const names = similar.map((file) => argument(file, exportName)).join(" or ");
+  const names = similar.map((file) => shellArgument(file, exportName)).join(" or ");
   const fix = names ? `Did you mean ${names}?` : "Give the path from this folder.";
   return Object.assign(new UserError(`${name} does not exist in ${process.cwd()}.`, { fix }), { file: name });
 }

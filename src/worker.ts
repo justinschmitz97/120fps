@@ -1,6 +1,6 @@
 import path from "node:path";
 import { Device } from "./browser.js";
-import { argument, COMMAND, relative } from "./command.js";
+import { shellArgument, COMMAND, relative } from "./command.js";
 import { foldersUpTo } from "./files.js";
 import { removeCreated } from "./guard.js";
 import { whenAlone } from "./keeper.js";
@@ -52,7 +52,7 @@ function foldersOf(targets: Target[]): string[] {
 const howToGoOn = (late: string[], files: string[], vs?: string) =>
   late.length <= 10
     ? `Call again with files: ${JSON.stringify(late)}${vs ? ` and vs: "${vs}"` : ""}`
-    : `For so many, run: ${[COMMAND, ...files.map((file) => argument(file)), ...(vs ? ["--vs", vs] : [])].join(" ")}`;
+    : `For so many, run: ${[COMMAND, ...files.map((file) => shellArgument(file)), ...(vs ? ["--vs", vs] : [])].join(" ")}`;
 
 const scratch = useScratch();
 const device = Device.start();

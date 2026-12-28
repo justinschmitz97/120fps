@@ -1,6 +1,7 @@
 import { fork, type ForkOptions } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { removeCreated } from "./guard.js";
+import { MAX_QUIET_SECONDS } from "./limits.js";
 import { remove, scratchOf } from "./scratch.js";
 
 const BIN = fileURLToPath(new URL("bin.js", import.meta.url));
@@ -14,7 +15,6 @@ export function whenAlone(leave: () => void): void {
   else leave();
 }
 
-const MAX_QUIET_SECONDS = 120;
 const BLOCKED = {
   text: `Stopped: the project's code blocked the measuring process for ${MAX_QUIET_SECONDS} s.\n→ A plugin or a config here never finishes: see whether your own build does.`,
   isError: true,

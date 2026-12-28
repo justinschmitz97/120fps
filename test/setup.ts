@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { remove } from "../src/scratch.js";
 import { OUTSIDE, SCRATCH } from "./files.js";
 
 const repository = path.dirname(import.meta.dirname);
@@ -29,6 +31,11 @@ export default function setup() {
       const pid = name.startsWith(prefix) && /^\d+$/.exec(name.slice(prefix.length))?.[0];
       if (pid && !isRunning(Number(pid))) rmSync(path.join(parent, name), { recursive: true, force: true });
     }
+  }
+  // And what a killed command line left in the temp folder stays until the next one, which a run of tests may not start.
+  for (const name of readdirSync(tmpdir())) {
+    const pid = /^120f(\d+)-/.exec(name)?.[1];
+    if (pid && !isRunning(Number(pid))) remove(path.join(tmpdir(), name));
   }
   const run = (...command: string[]) => execFileSync(process.execPath, command, { cwd: repository, stdio: "inherit" });
   if (!isBuilt()) run("node_modules/typescript/bin/tsc");

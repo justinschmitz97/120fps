@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { isBeside, modulesAt } from "./component-files.js";
 import { localImport } from "./entry.js";
-import { isFile, pathIn, posix, source, sourceFiles } from "./files.js";
+import { isFile, pathIn, posix, quotedPath, sourceFiles } from "./files.js";
 import { mappedPaths } from "./project.js";
 import { nodesIn, parseText } from "./syntax.js";
 import type { BundleInput, Together } from "./types.js";
@@ -86,7 +86,7 @@ export function putTogether(input: BundleInput): Together | undefined {
       const used = new Set(nodesIn(element, isPart).map(tagOf));
       if (used.size < 2 || ![...used].some((one) => parts.get(one) === exportName)) return [];
       const imported = [...used].map((one) => `${parts.get(one)} as ${one}`).join(", ");
-      const code = `import { ${imported} } from ${source(file)};\nexport default () => ${written(element, parts)};`;
+      const code = `import { ${imported} } from ${quotedPath(file)};\nexport default () => ${written(element, parts)};`;
       const names = [...used].map((one) => parts.get(one) ?? "");
       return { parts: names, code, from: pathIn(project.root, user) };
     });

@@ -4,7 +4,7 @@ import { looksSame, typeId } from "./same.js";
 import { resize, sceneMethods } from "./scenes.js";
 import type { Any, Harness, RenderRecord } from "./state.js";
 
-export interface LitHarness extends Harness {
+interface LitHarness extends Harness {
   lit: Any;
 }
 

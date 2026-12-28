@@ -1,6 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { argument, COMMAND } from "./command.js";
+import { shellArgument, COMMAND } from "./command.js";
 import { isMeasurable, isSelfContained, modulesAt, showsMarkup } from "./component-files.js";
 import { captured, filesIn, firstExisting, isFile, SCRIPT } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
@@ -74,9 +74,9 @@ export function adviseAlternative(file: string, project: Project): string {
   const clients = rendered.filter(([, text]) => /^\s*["']use client["']/m.test(text));
   const isSure = (one: [string, string]) => isSelfContained(...one);
   const [client] = clients.find(isSure) ?? clients.find((one) => isMeasurable(...one) && showsMarkup(one[1])) ?? [];
-  if (client) return `Measure a client component it renders: ${COMMAND} ${argument(client)}`;
+  if (client) return `Measure a client component it renders: ${COMMAND} ${shellArgument(client)}`;
   const [other] = rendered.find(isSure) ?? [];
-  if (other) return `Measure a component it renders: ${COMMAND} ${argument(other)}`;
+  if (other) return `Measure a component it renders: ${COMMAND} ${shellArgument(other)}`;
   return "next" in project.dependencies && !clients.length
     ? "It renders no client component of your own, so there is nothing to measure here."
     : "Measure the client components it renders.";

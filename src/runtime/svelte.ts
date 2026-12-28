@@ -3,7 +3,7 @@ import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
 import type { Any, Harness } from "./state.js";
 import { withContexts } from "./svelte-context.js";
 
-export interface SvelteHarness extends Harness {
+interface SvelteHarness extends Harness {
   svelte: Any;
   Frame: Any;
   signal(value: unknown): PropertyDescriptor;

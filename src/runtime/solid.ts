@@ -5,7 +5,7 @@ import type { Any, Harness } from "./state.js";
 
 type Draw = () => unknown;
 
-export interface SolidHarness extends Harness {
+interface SolidHarness extends Harness {
   solid: Any;
   render(code: Draw, root: Element): () => void;
   h: ReturnType<typeof elementsWith>;

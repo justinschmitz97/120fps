@@ -16,7 +16,7 @@ const standIn = (): unknown =>
 
 const STARTED_AFTER_MS = 1000;
 
-export interface AngularHarness extends Harness {
+interface AngularHarness extends Harness {
   core: Any;
   browser: Any;
   APP_BASE_HREF: unknown;

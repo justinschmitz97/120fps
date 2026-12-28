@@ -143,7 +143,10 @@
   - existing files stay unchanged, new ones deleted at exit
   - also in Node programs they start; not in workers or other programs
     - changed by anybody during a build: command names it at the end on
-      `stderr`; not ignored files, not the MCP server, not if Git takes > 1 s
+      `stderr`; never put back, since the user may have saved it
+    - also single ignored files, not whole ignored folders; without Git, or if
+      Git takes > 1 s: every file outside `node_modules`, for ≤ 1 s
+    - not in the MCP server
   - `node_modules` exempt
 - import that does not resolve: message names importer, line and next step,
   also for `import()` that fails only on the page

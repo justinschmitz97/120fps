@@ -11,7 +11,7 @@ import { hashOf, Kept } from "./kept.js";
 import { importFile, installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
 import { VERSION } from "./report.js";
 import { syntaxError } from "./syntax.js";
-import { UserError, type BundleInput } from "./types.js";
+import { UserError, type BundleInput, type Project } from "./types.js";
 
 const CLI = "@angular/compiler-cli";
 /** Has something for Angular to compile; all else is plain TypeScript. */
@@ -38,9 +38,8 @@ interface Emitted {
 const emitted = new Kept<Emitted>("angular-files", 50_000_000);
 const linked = new Kept<{ code: string; map: any }>("angular", 200_000_000);
 
-/** Compiles with the project's Angular. A file alone takes a few milliseconds; what that cannot do, like a template with a mistake or `@defer`, takes the whole program. */
-export async function angularPlugins(input: BundleInput, _own: unknown, notes: string[]): Promise<Plugin[]> {
-  const { file, project, overlay, development } = input;
+/** What compiling needs of the project: its Angular, its settings, and how a file of it is read. */
+async function angularOf({ file, project, overlay }: BundleInput) {
   const app = appOf(project);
   const cli = packageDirectory(CLI, project.root);
   if (!cli) {
@@ -88,6 +87,15 @@ export async function angularPlugins(input: BundleInput, _own: unknown, notes: s
     const text = overlay?.read(source)?.toString() ?? ts.sys.readFile(source);
     return text && file.endsWith(".ts") && !packageOf(file) ? withoutPages(text) : text;
   };
+  return { app, cli, fromCli, ts, angular, version, hasZone, builder, esbuild, named, given, options, alone, read };
+}
+
+type Angular = Awaited<ReturnType<typeof angularOf>>;
+
+/** Compiles single files, and the whole program for what a file alone cannot do. */
+function compilerOf(setup: Angular, input: BundleInput) {
+  const { project, overlay } = input;
+  const { app, cli, fromCli, ts, angular, version, named, options, alone, read } = setup;
   let config: ResolvedConfig;
   const toCss = async (css: string, file: string, needs: Set<string>) => {
     if (!css.trim()) return "";
@@ -192,83 +200,40 @@ export async function angularPlugins(input: BundleInput, _own: unknown, notes: s
     }
   }
 
-  async function link(code: string, file: string) {
-    const key = hashOf(version + code);
-    const known = linked.get(key);
-    if (known) return known;
-    const { createEs2015LinkerPlugin } = await import(
-      pathToFileURL(path.join(cli ?? "", "bundles/linker/babel/index.js")).href
-    );
-    const silent = { level: 4, debug() {}, info() {}, warn() {}, error() {} };
-    const plugin = createEs2015LinkerPlugin({
-      fileSystem: { ...path, exists: existsSync, readFile: readFileSync },
-      logger: silent,
-      // It keeps what a module of a package declares.
-      linkerJitMode: true,
-      sourceMapping: false,
-      unknownDeclarationVersionHandling: "ignore",
-    });
-    const { code: output, map } = await fromCli("@babel/core").transformAsync(code, {
-      ...{ filename: file, configFile: false, babelrc: false, browserslistConfigFile: false, compact: false },
-      ...{ sourceMaps: true, inputSourceMap: false, plugins: [plugin] },
-    });
-    const result = { code: output, map };
-    linked.set(key, result);
-    return result;
-  }
+  return { emit, configure: (resolved: ResolvedConfig) => void (config = resolved) };
+}
 
-  const packages = { findFileUrl: inPackage(project.root) };
-  const sass = overlay
-    ? { importers: [sheetsIn(loadPathsOf(app), read), packages] }
-    : { loadPaths: loadPathsOf(app), importers: [packages] };
-  const compiling: Plugin = {
-    name: "120fps:angular",
-    enforce: "pre",
-    config: () => ({
-      define: {
-        ...(!development && { ngDevMode: "false" }),
-        ...{ ngJitMode: "false", ngI18nClosureMode: "false", ngHmrMode: "false" },
-      },
-      resolve: {
-        conditions: ["es2022", "es2020", "module", "browser", "development|production"],
-        alias: aliasesOf(given.paths, given.pathsBasePath),
-      },
-      css: {
-        preprocessorOptions: {
-          scss: sass,
-          sass,
-          less: { paths: loadPathsOf(app) },
-        },
-      },
-    }),
-    async configResolved(resolved) {
-      config = resolved;
-      // With pnpm only Angular's builder reaches Sass, and Vite keeps the one that it finds first.
-      const isHidden =
-        builder && !packageDirectory("sass", project.root) && !packageDirectory("sass-embedded", project.root);
-      const { preprocessCSS } = await import("vite");
-      if (isHidden) await preprocessCSS("", "120fps.scss", { ...config, root: builder }).catch(() => {});
-    },
-    resolveId: onlyFor({ id: RESOURCE }, (id: string) => id),
-    load: onlyFor({ id: RESOURCE }, () => ({ code: "export {};", moduleType: "js" as const })),
-    transform: onlyFor(
-      { id: [/^(?!.*node_modules).*\.ts$/, /node_modules.*\.m?js$/] },
-      async (code: string, id: string) => {
-        if (!packageOf(id)) {
-          if (COMPILED.test(code)) {
-            const result = await emit(path.normalize(id));
-            return result && { ...result, meta: { parts: result.needs.map(([file]) => file) } };
-          }
-          const text = read(id) ?? code;
-          return text === code ? null : { code: text, map: null };
-        }
-        return code.includes("ɵɵngDeclare") ? link(code, id) : null;
-      },
-    ),
-  };
+/** What a package ships for Angular to finish. */
+async function link({ version, cli, fromCli }: Angular, code: string, file: string) {
+  const key = hashOf(version + code);
+  const known = linked.get(key);
+  if (known) return known;
+  const { createEs2015LinkerPlugin } = await import(
+    pathToFileURL(path.join(cli, "bundles/linker/babel/index.js")).href
+  );
+  const silent = { level: 4, debug() {}, info() {}, warn() {}, error() {} };
+  const plugin = createEs2015LinkerPlugin({
+    fileSystem: { ...path, exists: existsSync, readFile: readFileSync },
+    logger: silent,
+    // It keeps what a module of a package declares.
+    linkerJitMode: true,
+    sourceMapping: false,
+    unknownDeclarationVersionHandling: "ignore",
+  });
+  const { code: output, map } = await fromCli("@babel/core").transformAsync(code, {
+    ...{ filename: file, configFile: false, babelrc: false, browserslistConfigFile: false, compact: false },
+    ...{ sourceMaps: true, inputSourceMap: false, plugins: [plugin] },
+  });
+  const result = { code: output, map };
+  linked.set(key, result);
+  return result;
+}
+
+/** esbuild on the way in, for what only Angular's own build would rewrite. */
+function loweringOf({ hasZone, esbuild, options }: Angular, project: Project, notes: string[]): Plugin {
   // Zone.js does not notice what comes after a native await. Angular's own build replaces both, too.
   const supported = { "async-await": !hasZone, "object-rest-spread": false };
-  const lowering: Plugin = {
+  return {
     name: "120fps:angular-lowering",
     enforce: "pre",
     transform: {
@@ -295,7 +260,65 @@ export async function angularPlugins(input: BundleInput, _own: unknown, notes: s
       },
     },
   };
-  return [compiling, lowering];
+}
+
+/** Compiles with the project's Angular. A file alone takes a few milliseconds; what that cannot do, like a template with a mistake or `@defer`, takes the whole program. */
+export async function angularPlugins(input: BundleInput, _own: unknown, notes: string[]): Promise<Plugin[]> {
+  const { project, overlay, development } = input;
+  const setup = await angularOf(input);
+  const { app, builder, given, read } = setup;
+  const compiler = compilerOf(setup, input);
+  const packages = { findFileUrl: inPackage(project.root) };
+  const sass = overlay
+    ? { importers: [sheetsIn(loadPathsOf(app), read), packages] }
+    : { loadPaths: loadPathsOf(app), importers: [packages] };
+  const compiling: Plugin = {
+    name: "120fps:angular",
+    enforce: "pre",
+    config: () => ({
+      define: {
+        ...(!development && { ngDevMode: "false" }),
+        ...{ ngJitMode: "false", ngI18nClosureMode: "false", ngHmrMode: "false" },
+      },
+      resolve: {
+        conditions: ["es2022", "es2020", "module", "browser", "development|production"],
+        alias: aliasesOf(given.paths, given.pathsBasePath),
+      },
+      css: {
+        preprocessorOptions: {
+          scss: sass,
+          sass,
+          less: { paths: loadPathsOf(app) },
+        },
+      },
+    }),
+    async configResolved(resolved) {
+      compiler.configure(resolved);
+      // With pnpm only Angular's builder reaches Sass, and Vite keeps the one that it finds first.
+      const isHidden =
+        builder && !packageDirectory("sass", project.root) && !packageDirectory("sass-embedded", project.root);
+      const { preprocessCSS } = await import("vite");
+      // Only so that Vite finds Sass: what fails here fails again, and is told, with the first stylesheet.
+      if (isHidden) await preprocessCSS("", "120fps.scss", { ...resolved, root: builder }).catch(() => {});
+    },
+    resolveId: onlyFor({ id: RESOURCE }, (id: string) => id),
+    load: onlyFor({ id: RESOURCE }, () => ({ code: "export {};", moduleType: "js" as const })),
+    transform: onlyFor(
+      { id: [/^(?!.*node_modules).*\.ts$/, /node_modules.*\.m?js$/] },
+      async (code: string, id: string) => {
+        if (!packageOf(id)) {
+          if (COMPILED.test(code)) {
+            const result = await compiler.emit(path.normalize(id));
+            return result && { ...result, meta: { parts: result.needs.map(([file]) => file) } };
+          }
+          const text = read(id) ?? code;
+          return text === code ? null : { code: text, map: null };
+        }
+        return code.includes("ɵɵngDeclare") ? link(setup, code, id) : null;
+      },
+    ),
+  };
+  return [compiling, loweringOf(setup, project, notes)];
 }
 
 /** Finds what Sass imports by a name in these folders, for the old version: given only the folders, Sass reads the disk. */

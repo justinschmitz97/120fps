@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { unresolvedImport } from "./build-error.js";
 import type { Stage } from "./browser.js";
-import { argument, COMMAND } from "./command.js";
+import { shellArgument, COMMAND } from "./command.js";
 import { isMarkup, markupEndings, OUTER_HOOK } from "./component-files.js";
 import { adviseAlternative } from "./entry.js";
 import { captured, contentOf, pathIn, sourceFiles } from "./files.js";
@@ -35,7 +35,7 @@ interface Attempt {
 
 export const SERVER_ONLY = 'Server component: no JavaScript sent, no updates, unless a "use client" file imports it.';
 /** Hooks, handlers and state only work in client components. */
-export const ACTS = /\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=|\bthis\.state\b/;
+const ACTS = /\buse([A-Z]\w*)?\(|\bon[A-Z]\w*=|\bthis\.state\b/;
 export const isServerOnly = ({ file, project }: BundleInput) =>
   "next" in project.dependencies &&
   /^(src\/)?app\//.test(pathIn(project.root, file)) &&
@@ -197,7 +197,7 @@ function emptyBecause(file: string, project: Project): string | undefined {
   if (/<(nuxt-?page|router-?view|outlet)\b/i.test(text)) {
     const pages = sourceFiles(`**/{pages,views,routes}/**/*.{${markupEndings()},tsx,jsx}`, project.root);
     const page = pages.find((name) => name !== file && /\b(index|home)\w*\.\w+$/i.test(name)) ?? pages[0];
-    return `It only shows the page of a route, and none is open here. Measure a page${page ? `: ${COMMAND} ${argument(page)}` : "."}`;
+    return `It only shows the page of a route, and none is open here. Measure a page${page ? `: ${COMMAND} ${shellArgument(page)}` : "."}`;
   }
   const source = parseText(file, text);
   const calls = nodesIn(source, ts.isCallExpression);
@@ -210,7 +210,7 @@ function emptyBecause(file: string, project: Project): string | undefined {
   const [, route] = (!condition && /["'`]\/([\w/-]+)["'`]/.exec(away.getText())) || [];
   const [page] = route ? sourceFiles(`{src/,}{app,pages}/${route}{/page,/index,}.{tsx,jsx,js}`, project.root) : [];
   if (page)
-    return `It renders nothing, and line ${lineOf(away)} leads to /${route}. Measure that page: ${COMMAND} ${argument(page)}`;
+    return `It renders nothing, and line ${lineOf(away)} leads to /${route}. Measure that page: ${COMMAND} ${shellArgument(page)}`;
   const when = condition ? ` if ${condition}` : "";
   return `It renders nothing, and line ${lineOf(away)} leads to another page${when}. Set the state it checks, like a signed-in user, in ${setupPlace(project)}.`;
 }

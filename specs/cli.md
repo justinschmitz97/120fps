@@ -164,13 +164,15 @@
   - cut text: also a value's beginning before `…`, from 4 chars
   - kept: names with public prefix, paths in `file`; numbers, `true`, `false`,
     words under 8 letters, `disabled`, `production`, `development`, host names
-  - other names: also kept under 6 chars and words under 12 letters
-  - name says secret (`*_TOKEN`, `*_KEY`, `*_PIN`, …, ends in `AUTH`,
-    `COOKIE`, `CREDENTIALS`, `DSN`, `LOGIN`): else masked from 4 chars, unless
-    part of the name
+  - other names: masked from 6 chars
+  - word under 12 letters kept if name ends in `NAME`, `ENV`, `MODE`, `LEVEL`,
+    `DRIVER`, `PROVIDER`, `TYPE`, `HOST`, `REGION`, …
+  - name says secret (`*_TOKEN`, `*_KEY`, `*APIKEY`, `*_PW`, `*_PIN`, …, ends
+    in `AUTH`, `COOKIE`, `CREDENTIALS`, `DSN`, `LOGIN`): else masked from 4
+    chars, unless part of the name
   - `*HOOK`: masked from 6 chars, host names too
   - value with digit, letter and sign: masked from 4 chars
-  - `*_PASSWORD`, `*_PASS`, `*_PWD`, `*_SECRET`: numbers and words too; kept
+  - `*_PASSWORD`, `*_PASS`, `*_PW`, `*_PWD`, `*_SECRET`: numbers, words too; kept
     only under 4 chars, `true`, `false`, `test`, `root`, `admin`, part of name
   - password inside an address of `.env*`: also masked alone, same rule
   - masked number: not inside another one, nor before `ms`, `s`, `kB`, `%`, `×`
