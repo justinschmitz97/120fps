@@ -47,6 +47,7 @@
   call
 - callback without name: charged to named function, effect or `useMemo`
   around it; one kept in a variable, also inside `memo()`: that name
+- never a variable that only React Compiler made, such as `t1`
 - function has no pattern in > 20 % of its time: general advice
 - failing metric, causes explain less than half
   - first, longest list with > 100 items and ≥ half of what is rendered, drawn
@@ -173,7 +174,8 @@
       whole output has only one, packages included
     - setup, watcher, effect: own words; tracking of reactive data: `shallowRef`
   - function called for every frame: draw less, only on change
-  - `useMemo` only where there is none, never around a hook
+  - `useMemo` only where the component has none, else what runs outside of it;
+    never around a hook
   - "call once": only for a function that returns something and neither sets
     state, writes to a field, waits, nor calls anything for its effect
     - on a list, Map or object it has made itself: no effect

@@ -68,6 +68,24 @@ describe.concurrent("the advice for what is slow", { timeout: 600_000 }, () => {
       "export const useInput = () => { let sum = 0; for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7); return { form: sum }; };",
     ),
   };
+  // A stand-in for the React Compiler, which moves a function into a variable of its own like this.
+  const COMPILED = {
+    ...react({ next: "*", "babel-plugin-react-compiler": "*" }),
+    "next.config.js": "module.exports = { reactCompiler: true };",
+    "node_modules/babel-plugin-react-compiler/package.json": "{}",
+    "node_modules/@babel/core/package.json": `{ "main": "index.js" }`,
+    "node_modules/@babel/core/index.js": `exports.transformAsync = async (code) => ({ code: code.replace("useEffect(() =>", "let t1; useEffect(t1 = () =>"), map: null });`,
+  };
+  describeCauses(COMPILED, EVERY_CAUSE, "calls a function as the source does, not as the compiler left it", {
+    "an effect": {
+      Card: [
+        `import { useEffect } from "react";\nexport default function Card() {\n  useEffect(() => {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    document.body.dataset.sum = String(sum);\n  }, []);\n  return <p>Card</p>;\n}\n`,
+        [["hot-function", "Math.sqrt"]],
+        [["hot-function", "Math.sqrt", /^t1 /]],
+      ],
+    },
+  });
+
   describeCauses(SLOW_LIBRARIES, EVERY_CAUSE, "fits where the function runs, and names the line behind candidates", {
     "a function that runs in several places": {
       Several: [
@@ -100,6 +118,10 @@ describe.concurrent("the advice for what is slow", { timeout: 600_000 }, () => {
       Stock: [
         `import { Component } from "react";\nexport default class Stock extends Component {\n  render() {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    return <p>{sum}</p>;\n  }\n}\n`,
         [[HOT, "Math.sqrt", /→ Keep its last result with the input on the instance/]],
+      ],
+      Beyond: [
+        `import { useMemo } from "react";\nexport default function Card() {\n  const start = useMemo(() => 1, []);\n  let sum = start;\n  for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n  return <p>{sum}</p>;\n}\n`,
+        [[HOT, "Math.sqrt", /→ What Card does outside its useMemo takes the time/]],
       ],
       Effect: [
         `import { useEffect } from "react";\nexport default function Card() {\n  useEffect(() => {\n    let sum = 0;\n    for (let i = 0; i < 1e6; i++) sum += Math.sqrt((i * sum) % 7);\n    document.body.dataset.sum = String(sum);\n  }, []);\n  return <p>Card</p>;\n}\n`,
