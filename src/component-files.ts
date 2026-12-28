@@ -50,12 +50,14 @@ export const OUTER_HOOK = /\b(use(?!State|Reducer|Ref|Id\b|Memo|Callback|\w*Effe
 
 /** The components that a script exports, by name; columns, data and config are none. */
 function exportedComponents(text: string): string[] {
+  // One pattern for both would look for the start of the list from every capital letter of the file.
+  const listed = captured(text, /^export \{([^}]*)\}/gm);
   const names = [
     /^export (?:default )?(?:function|class|const(?= \w+(?:: [^=]+)? = (?![[{"'`\d]))) ([A-Z]\w*)/gm,
     /^export default (?:[\w.]+\()*([A-Z]\w*)\)*;?$/gm,
-    /(?<=^export \{[^}]*)\b([A-Z]\w*)(?=\s*[,}])/gm,
     /^(export default) (?:function\s*\(|\(|\w+ =>)/gm,
   ].flatMap((pattern) => captured(text, pattern));
+  names.push(...listed.flatMap((list) => captured(list, /\b([A-Z]\w*)(?=\s*(?:,|$))/g)));
   return [...new Set(names)].filter((name) => !/^[A-Z][A-Z\d_]+$/.test(name));
 }
 
