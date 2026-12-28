@@ -1134,7 +1134,7 @@ export default () => <p>{get(code)}</p>;
           "src/Card.jsx": missing("@acme/ui/button"),
         },
         "error",
-        expect.stringContaining("→ Build that package first, in packages/ui: npm run build"),
+        expect.stringContaining("→ Build that package first, in unbuilt/packages/ui: npm run build"),
       ],
       unbuiltSheet: [
         {
@@ -1144,7 +1144,7 @@ export default () => <p>{get(code)}</p>;
           "src/Card.jsx": PLAIN,
         },
         "pass",
-        "Measured without @acme/ui/theme.css, which does not resolve. Build that package first, in packages/ui: pnpm run build",
+        "Measured without @acme/ui/theme.css, which does not resolve. Build that package first, in unbuiltSheet/packages/ui: pnpm run build",
       ],
       unbuiltScript: [
         {
@@ -1153,7 +1153,7 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": missing("@acme/lib"),
         },
         "error",
-        expect.stringContaining("→ Build that package first, in packages/lib: pnpm run build:lib"),
+        expect.stringContaining("→ Build that package first, in unbuiltScript/packages/lib: pnpm run build:lib"),
       ],
       alias: [
         {
@@ -1163,6 +1163,16 @@ export default () => <p>{get(code)}</p>;
         },
         "error",
         expect.stringContaining("→ tsconfig.json maps it to nowhere/x, which does not exist."),
+      ],
+      ofSibling: [
+        {
+          ...MISSING,
+          "packages/ui/package.json": "{}",
+          "packages/ui/date.js": `import { format } from "date-fns";\nexport const day = format;\n`,
+          "Card.jsx": `import { day } from "./packages/ui/date";\nexport default () => <p>{day()}</p>;\n`,
+        },
+        "error",
+        expect.stringContaining("→ Run in ofSibling/packages/ui: pnpm add date-fns"),
       ],
       unlisted: [
         { ...MISSING, "Card.jsx": missing("date-fns/format") },
@@ -1189,12 +1199,12 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": missing("@acme/new"),
         },
         "error",
-        expect.stringContaining("→ List packages/new in package.json, then run: pnpm install"),
+        expect.stringContaining("→ List unlinked/packages/new in package.json, then run: pnpm install"),
       ],
       movedAway: [
         { ...MISSING, "Card.jsx": missing("@acme/moved") },
         "error",
-        expect.stringContaining("→ Restore packages/moved, its folder."),
+        expect.stringContaining("→ Restore movedAway/packages/moved, its folder."),
       ],
     },
     "files that cannot be read": {

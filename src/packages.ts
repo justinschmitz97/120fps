@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { managerIn } from "./command.js";
+import { managerIn, relative } from "./command.js";
 import { ancestors, filesIn, firstExisting, foldersUpTo, nearest, posix } from "./files.js";
 import { whileLoading } from "./stale.js";
 import { jsonError } from "./syntax.js";
@@ -40,25 +40,27 @@ export function installing(specifier: string, project: Project, importer = proje
   const { dependencies, workspace, root } = project;
   const name = packageNameOf(specifier);
   const manager = managerIn(workspace) ?? "npm";
-  const inWorkspace = (file: string) => posix(path.relative(workspace, file));
-  const importing = specifier[0] === "." && nearest(importer, ["package.json"], project);
+  const own = nearest(importer, ["package.json"], project);
+  const importing = specifier[0] === "." && own;
   const installed = importing ? path.dirname(importing) : packageDirectory(name, root);
   if (installed && path.relative(installed, root).startsWith("..") && !installed.includes("node_modules")) {
     const scripts = Object.keys(readPackage(installed).scripts ?? {});
     const script = scripts.find((one) => one === "build") ?? scripts.find((one) => WRITES_FILES.test(one));
-    const folder = inWorkspace(installed);
+    const folder = relative(installed);
     if (script) return { fix: `Build that package first, in ${folder}: ${manager} run ${script}` };
     return { fix: `It belongs to ${folder}. Restore the file, or correct the entry in the package.json there.` };
   }
   const links = foldersUpTo(workspace, root).map((folder) => path.join(folder, "node_modules", name));
   const broken = links.find((one) => lstatSync(one, { throwIfNoEntry: false }) && !existsSync(one));
-  if (broken) return { fix: `Restore ${inWorkspace(path.resolve(broken, "..", readlinkSync(broken)))}, its folder.` };
+  if (broken) return { fix: `Restore ${relative(path.resolve(broken, "..", readlinkSync(broken)))}, its folder.` };
   if (name in dependencies) return { fix: `Run: ${manager} install` };
+  // In a workspace, only the package that imports it can list it.
+  const folder = own && path.dirname(own) !== workspace ? relative(path.dirname(own)) : "";
   const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
   const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
-  if (sibling) return { fix: `List ${inWorkspace(sibling)} in package.json, then run: ${manager} install` };
+  if (sibling) return { fix: `List ${relative(sibling)} in ${path.posix.join(folder, "package.json")}, then run: ${manager} install` };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
-  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run: ${manager} add ${name}` } : {};
+  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run${folder && ` in ${folder}`}: ${manager} add ${name}` } : {};
 }
 
 const WRITES_FILES = /^(generate$|ready$|prepare$|build:|compile|bundle)/;
