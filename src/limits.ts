@@ -24,6 +24,8 @@ export const PAGE_BYTES = 1.5e9;
 export const FAR_TOO_SLOW = 2000;
 /** The middle half of the rounds lies further apart than that. */
 export const ROUGH = { ms: 4, share: 0.4 };
+/** Rounds from which on their own moments tell the speed of the machine better than those before them. */
+export const ENOUGH_MOMENTS = 4;
 /** From this share of the processors in use by other programs on, numbers scatter visibly more than on a quiet machine. */
 export const BUSY_SHARE = 0.7;
 /** One sample against another. */
