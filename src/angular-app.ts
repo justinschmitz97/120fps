@@ -16,18 +16,48 @@ export interface AngularApp {
   folder: string;
   sourceRoot: string;
   /** Of its production build. */
-  options: Record<string, any>;
+  options: BuildOptions;
 }
 
-const readJson = (file: string) => ts.readConfigFile(posix(file), ts.sys.readFile).config ?? {};
+/** An entry of `styles` or `polyfills`; `inject: false` leaves it out of the page. */
+type Injected = string | { input: string; inject?: boolean };
+
+/** The options of a build that are read here. */
+interface BuildOptions {
+  tsConfig?: string;
+  browser?: string;
+  main?: string;
+  assets?: (string | { input: string; output?: string })[];
+  styles?: Injected[];
+  polyfills?: string | Injected[];
+  inlineStyleLanguage?: string;
+  fileReplacements?: { replace: string; with: string }[];
+  stylePreprocessorOptions?: { includePaths?: string[] };
+}
+
+/** A project as angular.json, or its own project.json, describes it. */
+interface Listed {
+  root?: string;
+  sourceRoot?: string;
+  projectType?: string;
+  architect?: Targets;
+  targets?: Targets;
+}
+
+type Targets = { build?: { options?: BuildOptions; configurations?: { production?: BuildOptions } } };
+
+const readJson = <Read>(file: string): Partial<Read> => ts.readConfigFile(posix(file), ts.sys.readFile).config ?? {};
 
 /** The app around this folder; for a library the one that uses it, or else the first of the workspace. */
 export function angularApp(folder: string, workspace: string): AngularApp | undefined {
   const config = nearest(folder, ["angular.json"], { workspace });
   const base = config ? path.dirname(config) : workspace;
-  const projects: [folder: string, project: any][] = config
-    ? Object.values<any>(readJson(config).projects ?? {}).map((one) => [path.join(base, one.root ?? ""), one])
-    : sourceFiles("**/project.json", workspace).map((file) => [path.dirname(file), readJson(file)]);
+  const projects: [folder: string, project: Listed][] = config
+    ? Object.values(readJson<{ projects: Record<string, Listed> }>(config).projects ?? {}).map((one) => [
+        path.join(base, one.root ?? ""),
+        one,
+      ])
+    : sourceFiles("**/project.json", workspace).map((file) => [path.dirname(file), readJson<Listed>(file)]);
   const apps = projects.flatMap(
     ([root, { projectType, architect, targets, sourceRoot = path.join(path.relative(base, root), "src") }]) => {
       const { options, configurations } = (architect ?? targets)?.build ?? {};
@@ -48,8 +78,7 @@ export function angularApp(folder: string, workspace: string): AngularApp | unde
 
 /** What `assets` lists, and at which address. */
 export function assetsOf({ base, sourceRoot, options }: AngularApp): { from: string; at: string }[] {
-  const listed: (string | { input: string; output?: string })[] = options.assets ?? [];
-  return listed.map((one) => {
+  return (options.assets ?? []).map((one) => {
     const [from, to = ""] = typeof one === "string" ? [one, path.relative(sourceRoot, one)] : [one.input, one.output];
     return { from: path.join(base, from), at: posix(path.join("/", to)) };
   });
@@ -58,7 +87,8 @@ export function assetsOf({ base, sourceRoot, options }: AngularApp): { from: str
 /** From library to library, by the names that the workspace gives them, until an app imports one. */
 function userOf(library: string, folders: string[], base: string, isApp: (folder: string) => boolean) {
   const config = [".base", ""].map((name) => path.join(base, `tsconfig${name}.json`)).find(existsSync);
-  const names = Object.entries<string[]>((config && readJson(config).compilerOptions?.paths) || {});
+  const read = config ? readJson<{ compilerOptions: { paths?: Record<string, string[]> } }>(config) : {};
+  const names = Object.entries(read.compilerOptions?.paths ?? {});
   const folderOf = (file: string) => folders.find((folder) => isInside(folder, file));
   const sources = sourceFiles("**/*.ts", base).map((file) => ({ file, text: readFileSync(file, "utf8") }));
   const reached = new Set([library]);
@@ -74,8 +104,7 @@ const isInside = (folder: string, file: string) => !path.relative(folder, file).
 
 /** A path from the workspace, or the name of a package. */
 export function filesNamed({ base, options }: AngularApp, field: "styles" | "polyfills"): string[] {
-  const listed: (string | { input: string; inject?: boolean })[] = [options[field] ?? []].flat();
-  return listed.flatMap((one) => {
+  return [options[field] ?? []].flat().flatMap((one) => {
     const { input, inject = true } = typeof one === "string" ? { input: one } : one;
     const file = path.join(base, input);
     const isPackage = !existsSync(file) && packageDirectory(packageNameOf(input), base);

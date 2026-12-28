@@ -1,3 +1,4 @@
+import { STEPPED_TIMERS_MS } from "../limits.js";
 import { report } from "./errors.js";
 import { animations, elementsIn } from "./shadow.js";
 import { fps, type Any } from "./state.js";
@@ -49,7 +50,7 @@ window.setTimeout = ((callback: () => void, delay = 0, ...rest: []) => {
   };
   const id = startTimer(run, delay);
   pending.add(id);
-  if (!fps.isLive && delay <= 500) timers.set(id, { at: performance.now() + delay, run });
+  if (!fps.isLive && delay <= STEPPED_TIMERS_MS) timers.set(id, { at: performance.now() + delay, run });
   return id;
 }) as typeof setTimeout;
 window.setInterval = ((...args: Parameters<typeof setInterval>) => {

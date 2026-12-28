@@ -1,4 +1,5 @@
 // The last of the scripts: what node and the harness call in the page.
+import { HELD_MS } from "../limits.js";
 import { aim, choose, dropPoint, effect, watch } from "./actions.js";
 import { finishAnimations, idle, isSettled, postTask, settle, startTimer } from "./clock.js";
 import { startRecording, stopRecording } from "./commits.js";
@@ -37,7 +38,7 @@ async function step(action: Action, scene = 0, size?: Size): Promise<void> {
 async function arrive(isStill = false): Promise<void> {
   const { adapter } = fps;
   if (!adapter.isHeld?.()) return;
-  const deadline = performance.now() + 300;
+  const deadline = performance.now() + HELD_MS;
   while (adapter.isHeld() && performance.now() < deadline) await new Promise((done) => startTimer(done, 10));
   adapter.letGo?.();
   await settle(isStill);

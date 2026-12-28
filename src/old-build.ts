@@ -104,6 +104,7 @@ function stateOf(file: string): string {
     if (!packageOf(file)) return hashOf(readFileSync(file));
     return stampOf(statSync(file));
   } catch {
+    // A file that is not there is part of the key as such, so the old build is made anew once it is.
     return "none";
   }
 }

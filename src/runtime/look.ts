@@ -1,3 +1,4 @@
+import { SHORT_TEXT } from "../limits.js";
 import { elementsIn, textOf } from "./shadow.js";
 import { fps } from "./state.js";
 
@@ -75,14 +76,15 @@ export function lacks(): string | undefined {
     has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
     has('[class*="animate-pulse"]', 60);
   if (/^fetching\b[\w ]{0,30}(…|\.{3})$/i.test(text)) return "a loading state";
-  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
+  if (text.length < SHORT_TEXT.loading && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
     return "a loading state";
   // A frame around the root is the app's.
   if (!text && !elementsIn(document.body, ":not(#root)").some(isPainted)) return "nothing";
-  if (text.length < 300 && isAllSaid(DENIES)) return "its text for a user without access";
-  if (text.length < 300 && isAllSaid(ASKS_TO_SIGN_IN)) return "its request to sign in";
-  const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
-  if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
+  if (text.length < SHORT_TEXT.page && isAllSaid(DENIES)) return "its text for a user without access";
+  if (text.length < SHORT_TEXT.page && isAllSaid(ASKS_TO_SIGN_IN)) return "its request to sign in";
+  const isLogin =
+    text.length < SHORT_TEXT.page && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
+  if (!isLogin && (text.length > SHORT_TEXT.gate || has("input, select, textarea"))) return;
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
   if (isLogin || isGate.test(text)) return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;

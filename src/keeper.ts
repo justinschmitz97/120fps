@@ -1,7 +1,7 @@
 import { fork, type ForkOptions } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { removeCreated } from "./guard.js";
-import { MAX_QUIET_SECONDS } from "./limits.js";
+import { MAX_QUIET_SECONDS, WORKER_END_MS } from "./limits.js";
 import { remove, scratchOf } from "./scratch.js";
 
 const BIN = fileURLToPath(new URL("bin.js", import.meta.url));
@@ -60,6 +60,6 @@ export function keepWorker(): void {
   }, 1000);
   whenAlone(() => {
     if (worker.connected) worker.disconnect();
-    setTimeout(end, 10_000);
+    setTimeout(end, WORKER_END_MS);
   });
 }

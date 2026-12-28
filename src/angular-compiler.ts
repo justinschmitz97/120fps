@@ -1,17 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import type tsc from "typescript";
-import type { Plugin, ResolvedConfig } from "vite";
-import { appOf, polyfillsOf, usesZone, withoutPages, type AngularApp } from "./angular-app.js";
+import type { Plugin, ResolvedConfig, Rollup } from "vite";
+import { appOf, polyfillsOf, usesZone, withoutPages } from "./angular-app.js";
 import { componentsIn } from "./angular-props.js";
+import { aliasesOf, inPackage, loadPathsOf, sheetsIn } from "./angular-styles.js";
+import type { Analysis, AngularCompiler, Babel, Esbuild, EsbuildFailure, Host, Transformed } from "./angular-types.js";
 import { contentOf, filesIn, nearest, onlyFor, packageOf, posix } from "./files.js";
 import { hashOf, Kept } from "./kept.js";
-import { importFile, installing, packageDirectory, packageNameOf, readPackage } from "./packages.js";
+import { importFile, installing, packageDirectory, readPackage } from "./packages.js";
 import { VERSION } from "./report.js";
 import { syntaxError } from "./syntax.js";
-import { UserError, type BundleInput, type Project } from "./types.js";
+import { UserError, type BundleInput, type Overlay, type Project } from "./types.js";
 
 const CLI = "@angular/compiler-cli";
 /** Has something for Angular to compile; all else is plain TypeScript. */
@@ -22,21 +24,19 @@ const RESOURCE = /\?120fps$/;
 
 interface Compiled {
   program: tsc.Program;
-  compiler: any;
+  compiler: Analysis;
   transformers: tsc.CustomTransformers;
   needs: Set<string>;
 }
 
-interface Emitted {
-  code: string;
-  map: any;
+interface Emitted extends Transformed {
   moduleType: "js";
   /** The templates and stylesheets in it, with what they contained. */
   needs: [file: string, hash: string][];
 }
 
 const emitted = new Kept<Emitted>("angular-files", 50_000_000);
-const linked = new Kept<{ code: string; map: any }>("angular", 200_000_000);
+const linked = new Kept<Transformed>("angular", 200_000_000);
 
 /** What compiling needs of the project: its Angular, its settings, and how a file of it is read. */
 async function angularOf({ file, project, overlay }: BundleInput) {
@@ -48,14 +48,14 @@ async function angularOf({ file, project, overlay }: BundleInput) {
   }
   const fromCli = createRequire(path.join(cli, "package.json"));
   const ts: typeof tsc = fromCli("typescript");
-  const angular = await importFile(path.join(cli, "bundles/index.js"));
+  const angular: AngularCompiler = await importFile(path.join(cli, "bundles/index.js"));
   const { version } = readPackage(cli);
   const hasZone = usesZone(polyfillsOf(project));
   const builder = ["@angular/build", "@angular-devkit/build-angular"].flatMap(
     (name) => packageDirectory(name, project.root) ?? [],
   )[0];
   const esbuildFrom = packageDirectory("esbuild", builder ?? project.root);
-  const esbuild = esbuildFrom && createRequire(import.meta.url)(esbuildFrom);
+  const esbuild: Esbuild | undefined = esbuildFrom && createRequire(import.meta.url)(esbuildFrom);
 
   const named = app?.options.tsConfig && path.join(app.base, app.options.tsConfig);
   const own = nearest(path.dirname(file), ["tsconfig.app.json", "tsconfig.lib.json", "tsconfig.json"], project);
@@ -75,10 +75,11 @@ async function angularOf({ file, project, overlay }: BundleInput) {
     ...options,
     ...{ compilationMode: "experimental-local", isolatedModules: true, noResolve: true, noLib: true, types: [] },
   };
-  const replaced = new Map<string, string>(
-    (app?.options.fileReplacements ?? []).map((one: { replace: string; with: string }) =>
-      [one.replace, one.with].map((name) => path.join(app?.base ?? "", name)),
-    ),
+  const replaced = new Map(
+    (app?.options.fileReplacements ?? []).map((one): [string, string] => [
+      path.join(app?.base ?? "", one.replace),
+      path.join(app?.base ?? "", one.with),
+    ]),
   );
   const read = (name: string): string | undefined => {
     const file = path.normalize(name);
@@ -92,50 +93,89 @@ async function angularOf({ file, project, overlay }: BundleInput) {
 
 type Angular = Awaited<ReturnType<typeof angularOf>>;
 
-/** Compiles single files, and the whole program for what a file alone cannot do. */
-function compilerOf(setup: Angular, input: BundleInput) {
-  const { project, overlay } = input;
-  const { app, cli, fromCli, ts, angular, version, named, options, alone, read } = setup;
-  let config: ResolvedConfig;
-  const toCss = async (css: string, file: string, needs: Set<string>) => {
+/** Reads what the version that is compiled has, and makes its stylesheets CSS. */
+function hostOf({ ts, app, read }: Angular, options: tsc.CompilerOptions, config: ResolvedConfig, overlay?: Overlay) {
+  const host: Host = ts.createCompilerHost(options, true);
+  const needs = new Set<string>();
+  const toCss = async (css: string, file: string) => {
     if (!css.trim()) return "";
     const { preprocessCSS } = await import("vite");
     const { code, deps } = await preprocessCSS(css, file, config);
     for (const one of deps ?? []) needs.add(one);
     return code;
   };
+  host.jsDocParsingMode = ts.JSDocParsingMode?.ParseForTypeErrors;
+  host.readFile = read;
+  host.fileExists = (name) => {
+    const old = overlay?.get(path.normalize(name));
+    return old === undefined ? ts.sys.fileExists(name) : old !== null;
+  };
+  // A folder of the old version may be gone.
+  if (overlay) host.directoryExists = undefined;
+  host.resourceNameToFileName = (name, from) => {
+    const file = path.resolve(path.dirname(from), name);
+    return read(file) === undefined ? null : file;
+  };
+  host.readResource = (file) => {
+    needs.add(file);
+    return (/\.(html?|svg)$/i.test(file) && read(file)) || "";
+  };
+  host.transformResource = async (text, { type, containingFile, resourceFile }) => {
+    if (type !== "style") return null;
+    const inline = `${containingFile}.inline.${app?.options.inlineStyleLanguage ?? "css"}`;
+    const css = resourceFile ? (read(resourceFile) ?? "") : text;
+    return { content: await toCss(css, resourceFile ?? inline) };
+  };
+  return { host, needs };
+}
 
-  async function compile(roots: string[], options: tsc.CompilerOptions): Promise<Compiled> {
-    const host: any = ts.createCompilerHost(options, true);
-    const needs = new Set<string>();
-    host.jsDocParsingMode = ts.JSDocParsingMode?.ParseForTypeErrors;
-    host.readFile = read;
-    host.fileExists = (name: string) => {
-      const old = overlay?.get(path.normalize(name));
-      return old === undefined ? ts.sys.fileExists(name) : old !== null;
-    };
-    // A folder of the old version may be gone.
-    if (overlay) host.directoryExists = undefined;
-    host.resourceNameToFileName = (name: string, from: string) => {
-      const file = path.resolve(path.dirname(from), name);
-      return read(file) === undefined ? null : file;
-    };
-    host.readResource = (file: string) => {
-      needs.add(file);
-      return (/\.(html?|svg)$/i.test(file) && read(file)) || "";
-    };
-    host.transformResource = async (text: string, { type, containingFile, resourceFile }: Record<string, string>) => {
-      if (type !== "style") return null;
-      const inline = `${containingFile}.inline.${app?.options.inlineStyleLanguage ?? "css"}`;
-      const css = resourceFile ? (read(resourceFile) ?? "") : text;
-      return { content: await toCss(css, resourceFile ?? inline, needs) };
-    };
-    const built = new angular.NgtscProgram(roots.map(posix), options, host);
-    const { compiler } = built;
-    await compiler.analyzeAsync();
-    const { transformers } = compiler.prepareEmit();
-    return { compiler, program: built.getTsProgram(), transformers, needs };
+async function compile(setup: Angular, roots: string[], options: tsc.CompilerOptions, host: ReturnType<typeof hostOf>) {
+  const built = new setup.angular.NgtscProgram(roots.map(posix), options, host.host);
+  const { compiler } = built;
+  await compiler.analyzeAsync();
+  const { transformers } = compiler.prepareEmit();
+  return { compiler, program: built.getTsProgram(), transformers, needs: host.needs };
+}
+
+/** The JavaScript of one file, which imports the templates and stylesheets that belong to it, and its source map. */
+function written(ts: typeof tsc, { program, compiler, transformers }: Compiled, source: tsc.SourceFile, file: string) {
+  let [code, map] = ["", ""];
+  const { before = [], ...others } = transformers;
+  const write = (name: string, text: string) => void (name.endsWith(".map") ? (map = text) : (code = text));
+  program.emit(source, write, undefined, undefined, { ...others, before: [...before, placed(ts)] });
+  const resources = compiler.getResourceDependencies(source);
+  const parsed: Omit<Rollup.ExistingRawSourceMap, "sources"> & { sources: string[] } = JSON.parse(map);
+  const sources = parsed.sources.map((name) => posix(path.resolve(path.dirname(file), name)));
+  return {
+    code: [
+      code
+        .replace(/\/\/# sourceMappingURL=.*$/m, "")
+        // Without the other files it leaves what a module declares to the browser. As long as before, for the map.
+        .replaceAll("|| ngJitMode) && i0.ɵɵsetNgModuleScope", "|| (1 /**/)) && i0.ɵɵsetNgModuleScope"),
+      ...resources.map((one) => `import ${JSON.stringify(`${posix(one)}?120fps`)};`),
+    ].join("\n"),
+    map: { ...parsed, sources },
+  };
+}
+
+/** A file alone does not say that its template has a mistake, and shows what is left of it. */
+async function checkTemplates({ fromCli, read }: Angular, file: string) {
+  const { parseTemplate } = await import(pathToFileURL(fromCli.resolve("@angular/compiler")).href);
+  for (const { template } of componentsIn(file, read(file) ?? "", read)) {
+    const [error] = parseTemplate(template.text, template.file, {}).errors ?? [];
+    if (!error) continue;
+    const at = { file: template.file, line: template.line + error.span.start.line + 1 };
+    throw new UserError(`Syntax error: ${error.msg.replace(/ in \S+@\d+:\d+$/, "")}`, { kind: "build", at });
   }
+}
+
+/** Compiles single files, and the whole program for what a file alone cannot do. */
+function compilerOf(setup: Angular, input: BundleInput) {
+  const { project, overlay } = input;
+  const { app, cli, ts, angular, version, named, options, alone, read } = setup;
+  let config: ResolvedConfig;
+  const compiled = (roots: string[], settings: tsc.CompilerOptions) =>
+    compile(setup, roots, settings, hostOf(setup, settings, config, overlay));
 
   const postcss = filesIn(project.root, "{postcss,tailwind}.config.*").map(contentOf);
   const setting = [VERSION, cli, version, ...[alone, app?.options, postcss].map((one) => JSON.stringify(one))].join(
@@ -147,39 +187,24 @@ function compilerOf(setup: Angular, input: BundleInput) {
     const key = hashOf([setting, file, read(file)].join("\0"));
     const known = emitted.get(key);
     if (known?.needs.every(([one, hash]) => hashOf(read(one) ?? "") === hash)) return known;
-    const single = await compile([file], alone);
+    const single = await compiled([file], alone);
     const [broken] = single.program.getSyntacticDiagnostics(sourceIn(single));
     if (broken) throw syntaxError(file, broken);
-    await checkTemplates(file);
-    const errorsIn = (one: Compiled): tsc.Diagnostic[] =>
-      one.compiler.getDiagnosticsForFile(sourceIn(one), 1).filter(({ category }: tsc.Diagnostic) => category === 1);
+    await checkTemplates(setup, file);
+    const errorsIn = (one: Compiled) =>
+      one.compiler.getDiagnosticsForFile(sourceIn(one), 1).filter(({ category }) => category === 1);
     const isDeferring = [file, ...single.needs].some((one) => /@defer\b/.test(read(one) ?? ""));
     const isWhole = isDeferring || errorsIn(single).length > 0;
     const ownFiles = [input.file, input.sidecar, input.setup, input.stories].filter((one) => one !== undefined);
     const all = () => [...ownFiles, ...(named ? angular.readConfiguration(named).rootNames : [])];
-    const used = isWhole ? await (whole ??= compile(all(), options)) : single;
+    const used = isWhole ? await (whole ??= compiled(all(), options)) : single;
     const source = sourceIn(used);
     if (!source) return null;
     // Angular leaves a class with such a mistake as it is; those above are about types only.
     const mistake = isWhole && errorsIn(used).find(({ code }) => /^-99[1-6]/.test(`${code}`));
     if (mistake) throw syntaxError(path.normalize(mistake.file?.fileName ?? file), mistake);
-    let [code, map] = ["", ""];
-    const { before = [], ...others } = used.transformers;
-    const write = (name: string, text: string) => void (name.endsWith(".map") ? (map = text) : (code = text));
-    const transformers = { ...others, before: [...before, placed(ts)] };
-    used.program.emit(source, write, undefined, undefined, transformers);
-    const resources: string[] = used.compiler.getResourceDependencies(source);
-    const parsed = JSON.parse(map);
-    const sources = parsed.sources.map((name: string) => posix(path.resolve(path.dirname(file), name)));
     const result: Emitted = {
-      code: [
-        code
-          .replace(/\/\/# sourceMappingURL=.*$/m, "")
-          // Without the other files it leaves what a module declares to the browser. As long as before, for the map.
-          .replaceAll("|| ngJitMode) && i0.ɵɵsetNgModuleScope", "|| (1 /**/)) && i0.ɵɵsetNgModuleScope"),
-        ...resources.map((one) => `import ${JSON.stringify(`${posix(one)}?120fps`)};`),
-      ].join("\n"),
-      map: { ...parsed, sources },
+      ...written(ts, used, source, file),
       moduleType: "js",
       needs: [...single.needs].map((one) => [one, hashOf(read(one) ?? "")]),
     };
@@ -187,17 +212,6 @@ function compilerOf(setup: Angular, input: BundleInput) {
     const isMixed = overlay && [...single.needs].some((one) => overlay.get(one) !== undefined);
     if (!isWhole && !isMixed) emitted.set(key, result);
     return result;
-  }
-
-  /** A file alone does not say that its template has a mistake, and shows what is left of it. */
-  async function checkTemplates(file: string) {
-    const { parseTemplate } = await import(pathToFileURL(fromCli.resolve("@angular/compiler")).href);
-    for (const { template } of componentsIn(file, read(file) ?? "", read)) {
-      const [error] = parseTemplate(template.text, template.file, {}).errors ?? [];
-      if (!error) continue;
-      const at = { file: template.file, line: template.line + error.span.start.line + 1 };
-      throw new UserError(`Syntax error: ${error.msg.replace(/ in \S+@\d+:\d+$/, "")}`, { kind: "build", at });
-    }
   }
 
   return { emit, configure: (resolved: ResolvedConfig) => void (config = resolved) };
@@ -220,7 +234,8 @@ async function link({ version, cli, fromCli }: Angular, code: string, file: stri
     sourceMapping: false,
     unknownDeclarationVersionHandling: "ignore",
   });
-  const { code: output, map } = await fromCli("@babel/core").transformAsync(code, {
+  const babel: Babel = fromCli("@babel/core");
+  const { code: output, map } = await babel.transformAsync(code, {
     ...{ filename: file, configFile: false, babelrc: false, browserslistConfigFile: false, compact: false },
     ...{ sourceMaps: true, inputSourceMap: false, plugins: [plugin] },
   });
@@ -253,7 +268,7 @@ function loweringOf({ hasZone, esbuild, options }: Angular, project: Project, no
         }
         const loader = id.endsWith(".ts") ? "ts" : "js";
         const how = { loader, supported, tsconfigRaw, sourcefile: id, sourcemap: "external", logLevel: "silent" };
-        return esbuild.transform(code, how).catch(({ errors: [{ text, location }] }: any) => {
+        return esbuild.transform(code, how).catch(({ errors: [{ text, location }] }: EsbuildFailure) => {
           const at = { file: path.normalize(id), line: location?.line ?? 1 };
           throw new UserError(`Syntax error: ${text}`, { kind: "build", at });
         });
@@ -320,59 +335,6 @@ export async function angularPlugins(input: BundleInput, _own: unknown, notes: s
   };
   return [compiling, loweringOf(setup, project, notes)];
 }
-
-/** Finds what Sass imports by a name in these folders, for the old version: given only the folders, Sass reads the disk. */
-function sheetsIn(folders: string[], read: (file: string) => string | undefined) {
-  const filesOf = (place: string, only: string[]) => {
-    const { dir, base } = path.parse(place);
-    // In the order of Sass: what it built itself, a `tone.css` beside `_tone.scss`, comes last.
-    const named = (names: string[]) =>
-      [...only, "", ".scss", ".sass", ".css"].flatMap((ending) => names.map((name) => path.join(dir, name + ending)));
-    return [...named([base, `_${base}`]), ...named([`${base}/_index`, `${base}/index`])];
-  };
-  return {
-    canonicalize(url: string, { fromImport }: { fromImport: boolean }) {
-      const name = decodeURI(url);
-      const places = url.startsWith("file:") ? [fileURLToPath(url)] : folders.map((folder) => path.join(folder, name));
-      const only = fromImport ? [".import.scss", ".import.sass"] : [];
-      const found = places
-        .flatMap((place) => filesOf(place, only))
-        .find((file) => /\.(s[ac]ss|css)$/.test(file) && read(file) !== undefined);
-      return found ? pathToFileURL(found) : null;
-    },
-    load(url: URL) {
-      const syntax: "indented" | "css" | "scss" = /\.sass$/.test(url.pathname)
-        ? "indented"
-        : /\.css$/.test(url.pathname)
-          ? "css"
-          : "scss";
-      return { contents: read(fileURLToPath(url)) ?? "", syntax };
-    },
-  };
-}
-
-const loadPathsOf = (app?: AngularApp): string[] =>
-  (app?.options.stylePreprocessorOptions?.includePaths ?? []).map((one: string) => path.join(app?.base ?? "", one));
-
-/** Of a tsconfig.app.json, which nothing else reads. */
-const aliasesOf = (paths: Record<string, string[]> = {}, base = "") =>
-  Object.entries(paths).flatMap(([name, targets]) => {
-    const target = targets.map((one) => path.resolve(base, one)).find((one) => existsSync(one.split("*")[0] ?? ""));
-    const [start = "", end] = name.split("*").map((part) => part.replace(/\W/g, "\\$&"));
-    if (!target || !start) return [];
-    const find = new RegExp(end === undefined ? `^${start}$` : `^${start}(.*)${end}$`);
-    return [{ find, replacement: posix(target).replace("*", "$1") }];
-  });
-
-/** Angular takes a stylesheet from a package that does not export it, too. */
-const inPackage =
-  (root: string) =>
-  (url: string, { containingUrl }: { containingUrl: URL | null }) => {
-    const address = url.replace(/^~/, "");
-    const from = containingUrl?.protocol === "file:" ? path.dirname(fileURLToPath(containingUrl)) : root;
-    const folder = /^[@\w]/.test(address) && packageDirectory(packageNameOf(address), from);
-    return folder ? pathToFileURL(path.join(folder, address.slice(packageNameOf(address).length))) : null;
-  };
 
 /** The function of a template has no place in the source itself, so a profile would show it in the file before. */
 const placed =

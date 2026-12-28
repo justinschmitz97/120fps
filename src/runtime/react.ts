@@ -1,3 +1,4 @@
+import { LOADERS_MS } from "../limits.js";
 import { controlledProps, resize, sceneMethods, storiesOf } from "./scenes.js";
 import type { Any, Harness, Scene } from "./state.js";
 
@@ -103,7 +104,7 @@ export function storyScenes(h: Any, stories: Record<string, Any>, component: Any
     const loaders = [meta.loaders, story.loaders].flat().filter(Boolean);
     const loading = loaders.map(async (load) => void Object.assign(context.loaded, await load(context)));
     // Nobody answers a request here; the story then shows what it does without that data.
-    await Promise.race([Promise.all(loading), new Promise((done) => setTimeout(done, 1000))]);
+    await Promise.race([Promise.all(loading), new Promise((done) => setTimeout(done, LOADERS_MS))]);
     const decorators = [story.decorators, meta.decorators].flat().filter(Boolean);
     const of = story.component ?? meta.component ?? component;
     if (!render && of === component && !decorators.length) return { name, props: args };

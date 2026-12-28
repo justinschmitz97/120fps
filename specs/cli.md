@@ -94,8 +94,9 @@
     shows something by itself
 - `error`: component fails to build or mount, or 120fps itself fails
 - one broken component never stops others
-- no file named: no changed component is started after 4 min, no user of
-  changed code after 60 s; each is listed as `skip`
+- no file named: no changed component is started after 4 min
+  (`LATEST_START.changedMs`), no user of changed code after 60 s
+  (`LATEST_START.usersMs`); each is listed as `skip`
 
 ## exit code
 
@@ -134,7 +135,8 @@
 - scaling line names the items the mount above had, when the props tell
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
-  - else: one line per component; its step every 4.5 s until the next
+  - else: one line per component; its step every 4.5 s (`REPEATED_STEP_MS`)
+    until the next
 - several components, or changed ones: ends with
   - counts of measured ones, ref compared with, number skipped
   - agents: 2 or more `fail`: names them, worst first, ≤ 10, then how many more

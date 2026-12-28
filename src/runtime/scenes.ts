@@ -1,4 +1,4 @@
-import type { Adapter, Any, Scene } from "./state.js";
+import type { Adapter, Any, Harness, Scene } from "./state.js";
 import { anyValue } from "./values.js";
 
 type Props = Record<string, unknown>;
@@ -105,6 +105,16 @@ export function excerpt(props: Props): Props {
     if (JSON.stringify(given).length > 1000 && delete given[name]) left++;
   }
   return left ? { ...given, "…": `${left} more` } : given;
+}
+
+/** The scenes of a sidecar, and of stories that only give args, for a framework whose stories need no more. */
+export function listScenes({ sidecar, stories }: Harness, isComponent: (given: Any) => boolean): void {
+  const fps = window.__fps;
+  const given = sidecar?.default;
+  if (isComponent(given)) fps.scenes.push({ name: "sidecar", view: given });
+  else fps.overrides = given;
+  for (const { name, story, meta } of storiesOf(stories))
+    fps.scenes.push({ name, props: { ...meta.args, ...story.args } });
 }
 
 /** In Component Story Format, whether written as objects or with `preview.meta().story()`, which keeps them in `input`. */

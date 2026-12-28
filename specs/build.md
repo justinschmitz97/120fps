@@ -79,7 +79,8 @@
     `tools` of `rsbuild.config`: named in note
   - `plugins` of Babel config, read from its text: named in note; not those of
     `test` | `development`, React Compiler, `transform-runtime`, syntax only
-- `next.config`: run once per root, 30 s limit, output dropped
+- `next.config`: run once per root, 30 s (`NEXT_CONFIG_MS`) limit, output
+  dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
   - its imports may use tsconfig `paths`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`

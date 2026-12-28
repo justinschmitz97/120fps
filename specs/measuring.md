@@ -7,9 +7,10 @@
   - none: Chromium downloaded once; progress line every 4 s
   - no download: one error with reason and next step, exit 2
     - Linux: command that adds the browser's system libraries, exact version
-  - died | opened > 60 pages: new one before next page
+  - died | opened > 60 pages (`MAX_PAGES`): new one before next page
   - `CHROME_PATH` does not start: note with path, reason, browser used
-- fonts not loaded within 2 s: note that fallback fonts were measured
+- fonts not loaded within 2 s (`FONTS_MS`): note that fallback fonts were
+  measured
 - production build, one page per version
 - frames drawn as fast as possible, not at 60 Hz
 - animations, except during idle check:
@@ -38,12 +39,14 @@
 - media play without a click; camera and microphone: fake, never the real ones
 - workers of the build run
 - WebGL or WebGPU: note that graphics card time is not counted
-- page > 1.5 GB, ArrayBuffers included, or crashed twice: `error`, page closed
+- page > 1.5 GB (`PAGE_BYTES`), ArrayBuffers included, or crashed twice:
+  `error`, page closed
   - < 1.5 times over it: garbage collected, looked at once more
   - page busy > 0.4 s: size as system reports it
-- shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s more for lazy
-  parts, unless something threw or a request is open
-- Vue, `<Suspense>` pending: mount counts once it is done, ≤ 0.3 s
+- shows nothing, or only spinner, skeleton or "Loading": ≤ 1.5 s (`LAZY_PARTS_MS`)
+  more for lazy parts, unless something threw or a request is open
+- Vue, `<Suspense>` pending: mount counts once it is done,
+  ≤ 0.3 s (`HELD_MS`)
   - spinner without height, single pulsing block ≤ 60 px wide: not one
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing; async component: name, runs on server
@@ -87,7 +90,8 @@
 
 - main-thread CPU ms of script, style, layout and paint until page idle
   - no waiting for compositor, GPU or other programs
-  - with timers ≤ 500 ms that step sets, such as debounce:
+  - with timers ≤ 500 ms (`STEPPED_TIMERS_MS`) that step sets, such as
+    debounce:
     run right after step, `Date.now()` + `performance.now()` jump ahead
   - without: longer timers, timers set by timers, idle callbacks
 - multiplied by device factor: fixed workload against mid-range phone
@@ -107,14 +111,17 @@
 
 ## metrics
 
-- mount: into empty page, median of 12 rounds after 2 warm-ups
-- update: parent renders again with equal props, 12 rounds
+- mount: into empty page, median of 12 (`ROUNDS.mount`) rounds after
+  2 (`WARMUP_ROUNDS`) warm-ups
+- update: parent renders again with equal props, 12 (`ROUNDS.update`) rounds
   - Next.js file in `app` without `"use client"`, hook or handler: left out, note
-- interaction: click, key press, drag, scroll or hover, 5 rounds, fresh mount
+- interaction: click, key press, drag, scroll or hover, 5 (`ROUNDS.interaction`)
+  rounds, fresh mount
   each time; first one runs cold and only counts with `--vs`
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number, ≥ 4 rounds that count: note
-- other programs took > 70 % of the processors meanwhile: no note about spread;
+- other programs took > 70 % (`BUSY_SHARE`) of the processors meanwhile: no note about
+  spread;
   instead one that says so, if a number is > 80 % of its budget, or with `--vs`
   if one spreads that far
 - failing, but < 2 times the budget: measured again, lowest number counts
@@ -122,8 +129,8 @@
 - no more rounds after 3, not with `--vs`:
   - below 5 ms and 1/8 of budget
   - over 2 times the budget, or interaction < 1/4 of it; spread < 10 % or 1 ms
-- one round > 2 s: no other one, not with `--vs`
-- > 50,000 nodes: `large-dom` fails at once, nothing else measured
+- one round > 2 s (`FAR_TOO_SLOW`): no other one, not with `--vs`
+- > 50,000 (`MAX_NODES`) nodes: `large-dom` fails at once, nothing else measured
 - mount and update stop early after 4 s each, with ≥ 3 rounds (`--vs`: ≥ 5)
 
 ## interactions
@@ -146,9 +153,10 @@
   - arrow keys: `listbox`, `menu`, `tablist`, `combobox`, `tab`, `menuitem` with
     key handler
   - dialog: Escape; `listbox`, `menu`, `tablist`: Escape too
-- first 8 measured, then ≤ 6 new ones per action that reveals them, ≤ 12 in all
+- first 8 (`TRIED.first`) measured, then ≤ 6 (`TRIED.revealed`) new ones per
+  action that reveals them, ≤ 12 (`TRIED.all`) in all
   - what action opened before what only got other text; one per action in turn
-- after 60 s: rest not tried
+- after 60 s (`TRIED.latestMs`): rest not tried
 - page has other number of nodes after remount than at start, such as toast of
   earlier control: new page first, on both sides; not when new page differs too
 - same control in every row of list counts once, before any limit; so do > 8
@@ -229,7 +237,7 @@ In this order, until one works:
   - file exports ≥ 2 parts, no scene: `skip` names the parts and the sidecar to
     write
   - same with providers around app root, throws without them: `skip`
-- hang: no answer within 15 s, whether it ends later or not
+- hang: no answer within 15 s (`HANG_MS`), whether it ends later or not
   - counted: processor time of the page; clock only if it waits while ≥ 10 % of
     the processors are free
   - in any case after 60 s
@@ -239,7 +247,8 @@ In this order, until one works:
     time: component with profiler, advice names effect and timer
   - in one scene of several: scene left out, with note
   - names made-up props as possible cause
-- 120 s without progress: run ends, component `error` of kind `hang` with name
+- 120 s (`MAX_QUIET_SECONDS`) without progress: run ends, component
+  `error` of kind `hang` with name
   of step, those after it `skip`
   - progress: new step, file built, answer of a page
   - not counted: computer asleep or busy with one calculation; start and

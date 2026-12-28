@@ -129,6 +129,34 @@ export const MAX_SAMPLE_GAP_US = 5000;
 export const PROFILE_LIMIT_MS = 5000;
 /** A process that does nothing for so long never will again. */
 export const MAX_QUIET_SECONDS = 120;
+/** Waits of which a page or a project is the measure: for its fonts, for what it loads lazily, for loaders of a story. */
+export const FONTS_MS = 2000;
+export const LAZY_PARTS_MS = 1500;
+export const LOADERS_MS = 1000;
+/** Vue's `<Suspense>` holds a mount so long, then the run goes on without what is missing. */
+export const HELD_MS = 300;
+/** Angular waits for app initializers so long, since requests stay open. */
+export const STARTED_AFTER_MS = 1000;
+/** Timers up to so long that a step sets are part of its cost. */
+export const STEPPED_TIMERS_MS = 500;
+/** How a hang is located: when the debugger pauses, what the pause may take, how long is profiled and what that may take. */
+export const HANG_PLACE = { afterMs: 1500, pauseMs: 3000, watchedMs: 300, profilerMs: 5000 };
+/** Between two looks at what still runs after the unmount. */
+export const LEAK_LOOK_MS = 1000;
+/** Text so long at most is all a page shows: a "Loading" line, a gate for a missing user, a login form or a notice. */
+export const SHORT_TEXT = { loading: 30, gate: 120, page: 300 };
+/** Pages after which a browser is started anew. */
+export const MAX_PAGES = 60;
+/** What a project's next.config may take. */
+export const NEXT_CONFIG_MS = 30_000;
+/** Codex gives up after 60 s, and what has started by then still has to end. */
+export const MCP_START_MS = 30_000;
+/** What the process that measures for an agent may keep. */
+export const WORKER_BYTES = 2e9;
+/** For that process to end by itself once nobody asks it any more. */
+export const WORKER_END_MS = 10_000;
+/** Without a terminal, a long step is named again after so long. */
+export const REPEATED_STEP_MS = 4500;
 /** How many times the elements of the first scene another one needs, so that the first looks like a small variant. */
 export const MUCH_LARGER = 2;
 /** Of the components that use changed code, so many are measured; a check of a pull request has to end. */
