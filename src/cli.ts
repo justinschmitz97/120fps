@@ -61,9 +61,10 @@ function exitCode(reports: Report[], targets: Target[], isNamed: boolean): numbe
 /** Apart from the results, which may go into a file. */
 async function tellWritten(): Promise<void> {
   // Only a hint, for which no result may be lost.
-  const files = await writtenByBuilds().catch(() => []);
+  const { files, programs } = await writtenByBuilds().catch(() => ({ files: [], programs: [] }));
   const names = files.length > 5 ? [...files.slice(0, 5), `${files.length - 5} more`] : files;
-  const why = "If nobody saved them, a plugin or config started a program that did.";
+  const started = programs.length ? `, maybe ${programs.slice(0, 3).join(" or ")}` : "";
+  const why = `If nobody saved them, a plugin or config started a program that did${started}.`;
   if (files.length) toStderr(`Changed while this ran: ${names.join(", ")}. ${why}\n`);
 }
 

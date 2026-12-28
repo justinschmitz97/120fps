@@ -1,10 +1,12 @@
-import { execFile } from "node:child_process";
+import childProcess from "node:child_process";
 import fs, { existsSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import workerThreads, { type WorkerOptions } from "node:worker_threads";
+import { packageOf } from "./files.js";
 import { whileLoading } from "./stale.js";
 
 const roots: string[] = [];
@@ -36,11 +38,50 @@ export function keepFiles(root: string): void {
   const toNowhere: Instead = ([, ...options], original) => original(devNull, ...options);
   for (const name of ["open", "openSync", "createWriteStream"]) guard(fs, name, 0, toNowhere);
   guard(fs.promises, "open", 0, toNowhere);
+  workerThreads.Worker = class extends workerThreads.Worker {
+    constructor(file: string | URL, { execArgv = process.execArgv, ...options }: WorkerOptions = {}) {
+      super(file, { ...options, execArgv: [...execArgv, `--import=${import.meta.url}`] });
+    }
+  };
+  if (!kept) notePrograms();
   syncBuiltinESMExports();
   if (kept) return;
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${import.meta.url}`;
   // Before the temp folder with the list goes.
   process.prependListener("exit", () => void removeCreated());
+}
+
+/** What the build started that nothing here can hold back, and what of the project started it. */
+const programs = new Set<string>();
+
+function notePrograms(): void {
+  for (const name of ["execSync", "execFileSync", "spawnSync"]) {
+    const original: Write = Reflect.get(childProcess, name);
+    Reflect.set(childProcess, name, (...args: Args) => {
+      noteProgram(String(args[0]));
+      return original(...args);
+    });
+  }
+  const { prototype } = childProcess.ChildProcess;
+  // All others come to this one, those of a shell with their command last.
+  const spawn: Write = Reflect.get(prototype, "spawn");
+  Reflect.set(prototype, "spawn", function (this: unknown, ...args: Args) {
+    const { file, args: given } = args[0] as { file: string; args?: string[] };
+    noteProgram(/(^|[\\/])(cmd(\.exe)?|sh)$/i.test(file) ? (given?.at(-1) ?? file) : file);
+    return spawn.apply(this, args);
+  });
+}
+
+function noteProgram(command: string): void {
+  const calls = new Error().stack!.split("\n").slice(3);
+  const from = calls.map((call) => /(?:file:\/\/|\b\w:[\\/]|(?<=[ (])\/).+(?=:\d+:\d+)/.exec(call)?.[0]).find(Boolean);
+  // Of 120fps and its browser driver nobody needs to know.
+  if (!from || from.startsWith(new URL(".", import.meta.url).href) || packageOf(from) === "playwright-core") return;
+  // Vite runs a copy of the config.
+  const place = /([^\\/]+)\.timestamp-[^\\/]+$/.exec(from)?.[1] ?? packageOf(from) ?? path.basename(from);
+  // Without what comes after its name, which may be a password.
+  const [, program = command] = /^\W*([^\s"]+)/.exec(command) ?? [];
+  programs.add(`${path.basename(program)} (${place})`);
 }
 
 /** Forgets them too: a file of that name which comes later is not ours. Tells whether there were any in a run with this temp folder. */
@@ -125,7 +166,7 @@ async function candidates(): Promise<string[]> {
   const list = async (...which: string[]) => {
     const args = ["ls-files", "-z", "--exclude-standard", ...which];
     // Nobody should wait for it in a huge repository.
-    const { stdout } = await promisify(execFile)("git", args, { timeout: 1000, maxBuffer: 1 << 28 });
+    const { stdout } = await promisify(childProcess.execFile)("git", args, { timeout: 1000, maxBuffer: 1 << 28 });
     return stdout.split("\0");
   };
   try {
@@ -139,10 +180,10 @@ async function candidates(): Promise<string[]> {
   }
 }
 
-/** Files below this folder that somebody else has written while a build ran. */
-export async function writtenByBuilds(): Promise<string[]> {
+/** Files below this folder that somebody else has written while a build ran, and the programs which that build started. */
+export async function writtenByBuilds(): Promise<{ files: string[]; programs: string[] }> {
   removeCreated();
-  if (!builds.length) return [];
+  if (!builds.length) return { files: [], programs: [] };
   // What this run prints may go into a file, which is written while builds run.
   const outputs = [1, 2].map((descriptor) => fs.fstatSync(descriptor)).filter((stats) => stats.isFile());
   const written = [...new Set(await candidates())].filter((file) => {
@@ -150,7 +191,7 @@ export async function writtenByBuilds(): Promise<string[]> {
     if (!stats || outputs.some(({ ino, dev }) => stats.ino === ino && stats.dev === dev)) return false;
     return builds.some(([start, end]) => stats.ctimeMs >= start && stats.ctimeMs <= end);
   });
-  return written.sort();
+  return { files: written.sort(), programs: [...programs] };
 }
 
 // The process has only one `exit` to take away.

@@ -320,7 +320,9 @@ export const Rows = () => (useState(false)[0] ? <ul /> : <p>Loading…</p>);
       ...react(),
       "Card.tsx": "export default () => <p>Card</p>;\n",
       "change.cjs": `const fs = require("node:fs"); fs.writeFileSync("a.txt", "changed"); fs.writeFileSync("other.txt", "");`,
+      "thread.mjs": `import fs from "node:fs"; fs.writeFileSync(new URL("b.txt", import.meta.url), "changed");`,
       "vite.config.mjs": `import { execFileSync } from "node:child_process";
+import { Worker } from "node:worker_threads";
 import fs from "node:fs";
 const at = (name) => new URL(name, import.meta.url);
 const file = fs.openSync(at("a.txt"), "w");
@@ -332,6 +334,7 @@ fs.rmSync(at("other.txt"), { force: true });
 const stream = fs.createWriteStream(at("a.txt"));
 await new Promise((resolve) => stream.end("changed", resolve));
 execFileSync(process.execPath, ["change.cjs"], { cwd: import.meta.dirname });
+await new Promise((resolve) => new Worker(at("thread.mjs")).on("exit", resolve));
 if (!fs.existsSync(at("other.txt"))) throw new Error("what a program makes for the build is not there");
 fs.writeFileSync(at("own.txt"), "");
 if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
@@ -375,7 +378,7 @@ export default {};
     }
     const { code, stderr, output } = await run(root, ["Card.tsx"]);
     expect(stderr, output).toMatch(
-      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
+      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, .+, maybe node(\.exe)? \(vite\.config\.mjs\)\.$/m,
     );
     expect(code, output).toBe(0);
     // And where Git does not answer, as without a repository.
