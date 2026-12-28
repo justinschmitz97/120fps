@@ -32,7 +32,7 @@
 <footer>
   <div class="ask">
     <h2>Now time yours.</h2>
-    <Command command="npx 120fps src/components" />
+    <Command command="npx 120fps src/ui" />
   </div>
   <div class="sign" aria-hidden="true" onpointermove={followPointer}>
     {@render dots(board, "board")}

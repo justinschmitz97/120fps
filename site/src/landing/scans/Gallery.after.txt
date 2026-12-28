@@ -1,4 +1,4 @@
-PASS src/components/Gallery.tsx
+PASS src/ui/Gallery.tsx
   props none · 724 DOM nodes
 
   mount                          32 ms  10× faster than before (322 ms)

@@ -1,4 +1,4 @@
-FAIL src/components/CustomerSearch.tsx
+FAIL src/ui/CustomerSearch.tsx
   props none · 9 DOM nodes
 
   mount                         366 ms  over budget (50 ms)
@@ -6,8 +6,8 @@ FAIL src/components/CustomerSearch.tsx
   type "Search customers"       415 ms  over budget (100 ms)
 
   1. CustomerSearch is slow
-     src/components/CustomerSearch.tsx:9  ~348 ms of type "Search customers" (also mount, update)
+     src/ui/CustomerSearch.tsx:9  ~348 ms of type "Search customers" (also mount, update)
      → Create one Intl.Collator to compare with at the top level of the module, one per locale and options, and reuse it.
 
-After a change: npx 120fps src/components/CustomerSearch.tsx --vs HEAD
+After a change: npx 120fps src/ui/CustomerSearch.tsx --vs HEAD
 120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 2.4× those of this machine

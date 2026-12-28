@@ -27,7 +27,7 @@ const demo = (
   text: Record<"title" | "task" | "cause", string>,
 ) => ({
   ...text,
-  command: `npx 120fps src/components/${file}.tsx`,
+  command: `npx 120fps src/ui/${file}.tsx`,
   place: scans[`./scans/${file}.before.txt`].match(/src\/\S+:\d+/)![0],
   fix: scans[`./scans/${file}.fix.diff`].trimEnd(),
   before: measured(slow, `${file}.before`),
@@ -75,7 +75,7 @@ export const demos = [
 
 export const commands = [
   { title: "Measure one component", command: "npx 120fps src/Table.tsx" },
-  { title: "Measure a folder", command: "npx 120fps src/components" },
+  { title: "Measure a folder", command: "npx 120fps src/ui" },
   { title: "Compare with the last commit", command: "npx 120fps" },
   { title: "Compare with main", command: "npx 120fps --vs origin/main" },
 ];

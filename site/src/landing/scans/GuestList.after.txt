@@ -1,4 +1,4 @@
-PASS src/components/GuestList.tsx
+PASS src/ui/GuestList.tsx
   props none · 605 DOM nodes
 
   mount                          22 ms  same as before (24 ms)

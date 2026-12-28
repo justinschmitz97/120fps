@@ -1,4 +1,4 @@
-PASS src/components/OrderForm.tsx
+PASS src/ui/OrderForm.tsx
   props none · 4 DOM nodes
 
   mount                         1.5 ms  same as before (1.8 ms)
@@ -7,10 +7,10 @@ PASS src/components/OrderForm.tsx
 
   There before this change too:
   minor: 1,505 DOM nodes; OrderForm renders 500 <li>
-     src/components/OrderForm.tsx:27  ~35 ms of click "Add all guests"
+     src/ui/OrderForm.tsx:27  ~35 ms of click "Add all guests"
      → Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those.
   minor: euros is slow
-     src/components/OrderForm.tsx:5  ~21 ms of click "Add all guests"
+     src/ui/OrderForm.tsx:5  ~21 ms of click "Add all guests"
      → Create one Intl formatter that gives the same text as toLocaleString() at the top level of the module, one per locale and options, and reuse it.
   Fixed by this change:
   minor: OrderForm renders 5× instead of once, because an effect calls setSubtotal

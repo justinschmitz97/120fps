@@ -128,18 +128,18 @@ it("puts each benefit next to the lines of the report that prove it", () => {
   };
 
   expect(brightBeside("Nothing to set up")).toEqual([
-    "npx 120fps src/components/CustomerSearch.tsx",
+    "npx 120fps src/ui/CustomerSearch.tsx",
     "FAIL",
     ...Array(3).fill("over budget"),
   ]);
   expect(brightBeside("A line to change")).toEqual([
-    "src/components/CustomerSearch.tsx:9",
+    "src/ui/CustomerSearch.tsx:9",
     "~348 ms",
     expect.stringMatching(/^→ /),
   ]);
   expect(brightBeside("Phone times on a laptop")).toEqual(["production build", "times of a mid-range phone"]);
   expect(brightBeside("Proof that the fix worked")).toEqual([
-    "npx 120fps src/components/CustomerSearch.tsx --vs HEAD",
+    "npx 120fps src/ui/CustomerSearch.tsx --vs HEAD",
     "PASS",
     ...Array(3).fill(expect.stringContaining("faster than before")),
   ]);

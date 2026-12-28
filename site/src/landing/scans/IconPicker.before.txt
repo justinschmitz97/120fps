@@ -1,4 +1,4 @@
-FAIL src/components/IconPicker.tsx
+FAIL src/ui/IconPicker.tsx
   props none · 5 DOM nodes
 
   mount                         1.4 ms
@@ -7,12 +7,12 @@ FAIL src/components/IconPicker.tsx
   then scroll <div>             7.3 ms
 
   1. 4,506 DOM nodes; IconPicker renders 1,500 <button>
-     src/components/IconPicker.tsx:20  ~189 ms of click "Change icon"
+     src/ui/IconPicker.tsx:20  ~189 ms of click "Change icon"
      → Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those.
 
   not tried: 2 (click "Icon 2", click "Change icon" → click "Icon 1"), each with its reason in --json
 
   note: All of click "Change icon": 181 ms style and layout, 39 ms JavaScript, 8 ms painting and the rest. Show less at once, or put content-visibility: auto on what is below the fold.
 
-After a change: npx 120fps src/components/IconPicker.tsx --vs HEAD
+After a change: npx 120fps src/ui/IconPicker.tsx --vs HEAD
 120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 3.6× those of this machine

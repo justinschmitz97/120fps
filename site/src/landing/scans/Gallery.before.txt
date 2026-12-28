@@ -1,4 +1,4 @@
-FAIL src/components/Gallery.tsx
+FAIL src/ui/Gallery.tsx
   props none · 724 DOM nodes
 
   mount                         310 ms  over budget (50 ms)
@@ -6,8 +6,8 @@ FAIL src/components/Gallery.tsx
   press ArrowRight in "Zoom"    333 ms  over budget (100 ms)
 
   1. An effect in Gallery.tsx forces the browser to lay out the page 241×
-     src/components/Gallery.tsx:13  ~321 ms of press ArrowRight in "Zoom" (also mount)
+     src/ui/Gallery.tsx:13  ~321 ms of press ArrowRight in "Zoom" (also mount)
      → Read what no write changes before the first write, and what a write changes (check cover.offsetWidth) once after it, for all elements together.
 
-After a change: npx 120fps src/components/Gallery.tsx --vs HEAD
+After a change: npx 120fps src/ui/Gallery.tsx --vs HEAD
 120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 2.7× those of this machine

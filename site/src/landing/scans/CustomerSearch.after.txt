@@ -1,4 +1,4 @@
-PASS src/components/CustomerSearch.tsx
+PASS src/ui/CustomerSearch.tsx
   props none · 9 DOM nodes
 
   mount                         2.8 ms  124× faster than before (348 ms)

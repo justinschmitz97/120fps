@@ -1,4 +1,4 @@
-PASS src/components/IconPicker.tsx
+PASS src/ui/IconPicker.tsx
   props none · 5 DOM nodes
 
   mount                         1.2 ms  same as before (1.3 ms)

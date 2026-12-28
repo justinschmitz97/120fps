@@ -1,4 +1,4 @@
-PASS src/components/Chat.tsx
+PASS src/ui/Chat.tsx
   props none · 1,504 DOM nodes
 
   mount                          32 ms  5.1× faster than before (164 ms)
@@ -7,7 +7,7 @@ PASS src/components/Chat.tsx
 
   There before this change too:
   minor: 1,504 DOM nodes; Chat renders 500 <Message>
-     src/components/Chat.tsx:26  ~22 ms of mount
+     src/ui/Chat.tsx:26  ~22 ms of mount
      → Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those.
   Fixed by this change:
   minor: Message re-renders 500× with nothing new to show

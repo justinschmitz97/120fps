@@ -49,7 +49,7 @@ Feel the difference on real samples: [120fps.justinschmitz.de](https://120fps.ju
 | | |
 |---|---|
 | Measure one component | `npx 120fps src/Table.tsx` |
-| Measure a folder | `npx 120fps src/components` |
+| Measure a folder | `npx 120fps src/ui` |
 | Check whether a change helped | `npx 120fps src/Table.tsx --vs HEAD` |
 | Compare all changes with the last commit | `npx 120fps` |
 | Compare the branch with main | `npx 120fps --vs origin/main` |
