@@ -159,14 +159,26 @@ function isAllOfIt(bundle: Stage["bundle"], { name, at, text }: { name: string; 
   }
 }
 
-/** What to tell about the element that a package takes its time for. */
-function advisePackageUse(bundle: Stage["bundle"], use: NonNullable<ReturnType<typeof findUse>>, metric: string) {
+/** What libraries call the parts that only place others, which CSS does as well. */
+const LAYOUT = /^(Row|Col|Grid|SimpleGrid|GridItem|Flex|Stack|[HV]Stack|Space)$/;
+
+/** What to tell about the element that a package takes its time for. `names`: all that its file imports from there. */
+function advisePackageUse(
+  bundle: Stage["bundle"],
+  use: NonNullable<ReturnType<typeof findUse>>,
+  metric: string,
+  names: string[] = [],
+) {
   const prop = attributesOf(use.text).find((name) => /(data|items|rows|options|series|events)$/i.test(name));
   const less = prop ? `pass it less in ${prop}` : "give it less to show at once";
   if (metric !== "mount" && metric !== "update")
     return `${less.replace(/^./, (first) => first.toUpperCase())}, or prepare what stays the same before this step.`;
+  const placing = names.filter((name) => LAYOUT.test(name) && bundle.sourceOf(use.at.file).includes(`<${name}`));
+  const plain = placing.includes(use.name)
+    ? `lay it out with a <div> and CSS instead of ${placing.map((name) => `<${name}>`).join(" and ")}, and show fewer parts in it at first`
+    : "give it less to show at first, in what you pass to it and put inside";
   return isAllOfIt(bundle, use)
-    ? `This <${use.name}> is all its component shows, so it cannot wait: ${prop ? less : "give it less to show at first, in what you pass to it and put inside"}.`
+    ? `This <${use.name}> is all its component shows, so it cannot wait: ${prop ? less : plain}.`
     : `Render <${use.name}> only once it is in view or open, or ${less}.`;
 }
 
@@ -194,7 +206,7 @@ export function findPackages({ bundle }: Stage, page: Overview, profiled: Profil
           `Call ${names?.join(", ") || name} less often, or with less to work on.`)
         : count > 1
           ? `Render fewer than these ${count} <${use.name}> at once: only what is in view or open, and the rest when somebody gets there.`
-          : advisePackageUse(bundle, use, metric);
+          : advisePackageUse(bundle, use, metric, imports.find(({ at }) => at.file === use.at.file)?.names);
       return use || at ? [{ id: "hot-function", ms, title, fix, at: use?.at ?? at, subject: name }] : [];
     });
 }

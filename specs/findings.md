@@ -65,6 +65,7 @@
     - interaction: give it less to show, not "only once it is open"
     - element that is all its component shows: never "render once in view",
       give it less, in what is passed to it and put inside
+      - `<Row>`, `<Stack>` and the like: a `<div>` with CSS instead
     - prop like `data` or `options`: named as what to pass less in
     - no element, no import: not reported
   - note with split into script, layout, painting and what to try for the
