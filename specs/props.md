@@ -27,6 +27,7 @@ First match wins:
     `open` and its kind are on
   - other components: their content; below `asChild` a button
     - imports of this file only, not of another with its name
+    - `scripts/`, `templates/`, `fixtures/` only if there is no other
   - `props` names that file; note names parts that do not show at first
   - no such file, or it throws: `skip`, names parts + file to write
   - `.vue`: parts are the files of the folder that start with its name, like

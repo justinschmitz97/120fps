@@ -911,6 +911,15 @@ import css from "data-text:./card.css";`,
         "error",
         expect.stringContaining("No plugin of this build reads src/data.yaml."),
       ],
+      ofNext: [
+        {
+          "package.json": manifest({ next: "*", react: "*" }),
+          "src/rows.graphql": "query Rows { rows }\n",
+          "src/Card.jsx": `import data from "./rows.graphql"; export default () => <p>{data}</p>;`,
+        },
+        "error",
+        expect.stringContaining("reads src/rows.graphql. Measure a component without it."),
+      ],
       native: [
         {
           ...react(),
@@ -1229,6 +1238,11 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": card("name", "a", `import { name } from "utils/a";`),
         },
         "pass",
+      ],
+      loader: [
+        { ...MISSING, "Card.jsx": missing("raw-loader!./a.txt") },
+        "error",
+        expect.stringContaining("→ Loaders of webpack do not run here."),
       ],
       brokenJson: [
         { ...MISSING, "data.json": `{\n  "a": 1,\n  "b" 2\n}\n`, "Card.jsx": missing("./data.json") },

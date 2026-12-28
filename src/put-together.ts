@@ -91,6 +91,10 @@ export function putTogether(input: BundleInput): Together | undefined {
       return { parts: names, code, from: pathIn(project.root, user) };
     });
   });
-  const [best] = uses.sort((a, b) => b.parts.length - a.parts.length || a.code.length - b.code.length);
+  // What a script writes from a template is not the app.
+  const isAside = ({ from }: { from: string }) => +/(^|\/)(scripts|templates?|fixtures)\//.test(from);
+  const [best] = uses.sort(
+    (a, b) => isAside(a) - isAside(b) || b.parts.length - a.parts.length || a.code.length - b.code.length,
+  );
   return best && { id: `${posix(file)}?120fps-together`, ...best };
 }

@@ -103,7 +103,7 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
       {
         name: "120fps:unread-files",
         enforce: "post" as const,
-        transform: onlyFor({ id: [OWN, UNREAD] }, refuseUnread),
+        transform: onlyFor({ id: [OWN, UNREAD] }, refuseUnread(project)),
         // Without what was dropped again, like the CSS module of a component that nothing uses.
         renderChunk(_code, { moduleIds }) {
           for (const id of moduleIds) {
@@ -273,8 +273,11 @@ const jsonAsCode = (): Plugin => ({
 const UNREAD = /\.(ya?ml|toml|graphql|gql|mdx?|csv|xml)(\?|$)/;
 
 /** A file that no plugin turned into code would be read as JavaScript, and import as nothing. */
-function refuseUnread(code: string, id: string): void {
+const refuseUnread = (project: Project) => (code: string, id: string) => {
   noteProgress();
-  if (UNREAD.test(id) && !/\bexport[\s{*]|\bmodule\.exports\b/.test(code))
-    throw new UserError(`No plugin of this build reads ${pathOf(id)}. Add one to vite.config, or use .json or .ts.`);
-}
+  if (!UNREAD.test(id) || /\bexport[\s{*]|\bmodule\.exports\b/.test(code)) return;
+  // Next.js reads no vite.config, and its loaders do not run here.
+  const remedy =
+    "next" in project.dependencies ? "Measure a component without it" : "Add one to vite.config, or use .json or .ts";
+  throw new UserError(`No plugin of this build reads ${pathOf(id)}. ${remedy}.`);
+};

@@ -259,6 +259,8 @@ export const TipTrigger = () => <button>Help</button>;
 export const TipContent = ({ children }) => useState(false)[0] && <p>{children}</p>;
 `,
       "Help.tsx": `import { Tip, TipContent, TipTrigger } from "./ui/tip";\nexport default () => <Tip><TipTrigger /><TipContent>Long</TipContent></Tip>;\n`,
+      // Shorter, but only what a script writes.
+      "scripts/Page.tsx": `import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/menu";\nexport default () => <Menu><MenuTrigger asChild><b /></MenuTrigger><MenuContent><MenuItem value="value">a</MenuItem></MenuContent></Menu>;\n`,
       "Small.tsx": `import { Menu, MenuContent } from "./ui/menu";\nexport default () => <Menu><MenuContent /></Menu>;\n`,
       "Page.tsx": `import { Chart, ChartTitle } from "./ui/chart";
 import { Menu, MenuContent, MenuItem as Item, MenuTrigger } from "./ui/menu";

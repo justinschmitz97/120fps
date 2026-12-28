@@ -38,6 +38,7 @@ export function checkInstalled(project: Project): void {
 /** How to get a missing package. A folder or package of the repository never comes from the registry. */
 export function installing(specifier: string, project: Project, importer = project.root): { fix?: string } {
   const { dependencies, workspace, root } = project;
+  if (specifier.includes("!")) return { fix: "Loaders of webpack do not run here. Measure a component without it." };
   const name = packageNameOf(specifier);
   const manager = managerIn(workspace) ?? "npm";
   const own = nearest(importer, ["package.json"], project);
