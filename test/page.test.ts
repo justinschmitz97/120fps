@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describePlaces, react, VUE } from "./apps.js";
@@ -380,6 +380,30 @@ export default {};
       expect(names.map((name) => readFileSync(path.join(folder, name), "utf8"))).toEqual(["a", "b", "c"]);
       expect(["other.txt", "own.txt"].filter((name) => existsSync(path.join(folder, name)))).toEqual([]);
     }
+  });
+
+  it("removes what a build creates, but not what somebody else saves next to it", async () => {
+    const root = tempDir({
+      ...react(),
+      "Card.tsx": "export default () => <p>Card</p>;\n",
+      "vite.config.mjs": `import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+const at = (name) => new URL(name, import.meta.url);
+for (const folder of ["empty/deep/", "types/", "whole.tmp/"]) fs.mkdirSync(at(folder), { recursive: true });
+for (const name of ["types/a.d.ts", "whole.tmp/a.txt"]) fs.writeFileSync(at(name), "");
+fs.renameSync(at("whole.tmp"), at("whole"));
+fs.writeFileSync(at("whole/b.txt"), "");
+fs.writeFileSync(at("types/a.d.ts"), "again");
+if (fs.readFileSync(at("types/a.d.ts"), "utf8") !== "again") throw new Error("cannot change its own file");
+// Without the options of 120fps, Node.js stands for the user here.
+execFileSync(process.execPath, ["-e", 'fs.writeFileSync("types/mine.ts", "mine")'], { cwd: import.meta.dirname, env: { ...process.env, NODE_OPTIONS: "", KEPT_BY_120FPS: "" } });
+export default {};
+`,
+    });
+    const { reports, output } = await measure(root, "Card.tsx");
+    expect(reports, output).toMatchObject([{ verdict: "pass" }]);
+    expect(readdirSync(root).filter((name) => /^(empty|types|whole)/.test(name))).toEqual(["types"]);
+    expect(readdirSync(path.join(root, "types"))).toEqual(["mine.ts"]);
   });
 
   it("names the files that a program which its build starts has changed", async () => {

@@ -40,6 +40,7 @@ export function keepFiles(root: string): void {
   guard(fs.promises, "open", 0, toNowhere);
   workerThreads.Worker = class extends workerThreads.Worker {
     constructor(file: string | URL, { execArgv = process.execArgv, ...options }: WorkerOptions = {}) {
+      hasWorker = true;
       super(file, { ...options, execArgv: [...execArgv, `--import=${import.meta.url}`] });
     }
   };
@@ -53,6 +54,8 @@ export function keepFiles(root: string): void {
 
 /** What the build started that nothing here can hold back, and what of the project started it. */
 const programs = new Set<string>();
+/** Which may start programs that nobody here sees. */
+let hasWorker = false;
 
 function notePrograms(): void {
   for (const name of ["execSync", "execFileSync", "spawnSync"]) {
@@ -89,22 +92,39 @@ export function removeCreated(temp = tmpdir()): boolean {
   const file = path.join(temp, LIST);
   if (!existsSync(file)) return false;
   created.push(...fs.readFileSync(file, "utf8").trim().split("\n"));
-  for (const name of [...created, file]) fs.rmSync(name, { recursive: true, force: true });
+  // The last ones first, so that a folder is empty by then.
+  for (const name of created.toReversed())
+    if (name.endsWith(WHOLE)) fs.rmSync(name.slice(0, -1), { recursive: true, force: true });
+    else if (fs.lstatSync(name, { throwIfNoEntry: false })?.isDirectory()) removeEmpty(name);
+    else fs.rmSync(name, { force: true });
+  fs.rmSync(file, { force: true });
   created.length = 0;
   return true;
 }
 
-function mayChange(target: unknown, isCreating: boolean): boolean {
+/** What somebody else has saved in a folder of the build meanwhile stays, and so does the folder. */
+function removeEmpty(folder: string): void {
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true }))
+    if (entry.isDirectory()) removeEmpty(path.join(folder, entry.name));
+  if (!fs.readdirSync(folder).length) fs.rmdirSync(folder);
+}
+
+/** Ends a name in the list that was moved or copied there with all that is in it. */
+const WHOLE = path.sep;
+
+function mayChange(target: unknown, isCreating: boolean, isWhole = false): boolean {
   if (typeof target !== "string" && !(target instanceof URL)) return true;
   const file = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
   const isKept = roots.some((root) => isInside(file, root)) && !/[\\/]node_modules([\\/]|$)/.test(file);
-  if (!isKept || [...free(), ...created].some((known) => isInside(file, known))) return true;
+  if (!isKept || free().some((known) => isInside(file, known))) return true;
+  if (created.some((known) => known === file || (known.endsWith(WHOLE) && isInside(file, known)))) return true;
   if (existsSync(file)) return false;
   if (!isCreating) return true;
   let top = file;
   while (!existsSync(path.dirname(top))) top = path.dirname(top);
-  created.push(top);
-  fs.appendFileSync(path.join(tmpdir(), LIST), `${top}\n`);
+  const names = [...new Set([top, isWhole ? file + WHOLE : file])];
+  created.push(...names);
+  fs.appendFileSync(path.join(tmpdir(), LIST), names.map((name) => `${name}\n`).join(""));
   return true;
 }
 
@@ -115,7 +135,7 @@ function guard(owner: object, name: string, position: number, instead: Instead):
     const isWriting = typeof flags === "number" ? flags & 3 : /^([wa][xs]?\+?|rs?\+)$/.test(String(flags));
     if (name.startsWith("open") && !isWriting) return original.apply(this, args);
     const isKept =
-      !mayChange(args[position], !/^(rm|unlink|truncate)/.test(name)) ||
+      !mayChange(args[position], !/^(rm|unlink|truncate)/.test(name), /^(rename|cp)/.test(name)) ||
       (name.startsWith("rename") && !mayChange(target, false));
     return isKept ? instead(args, original) : original.apply(this, args);
   };
@@ -164,7 +184,7 @@ function filesBelow(folder: string, until = Date.now() + 1000): string[] {
 /** Changed and new files, and single ignored ones such as `.env`: whole ignored folders are what builds leave. */
 async function candidates(): Promise<string[]> {
   const list = async (...which: string[]) => {
-    const args = ["ls-files", "-z", "--exclude-standard", ...which];
+    const args = ["ls-files", "-z", "--exclude-standard", "--exclude=node_modules", ...which];
     // Nobody should wait for it in a huge repository.
     const { stdout } = await promisify(childProcess.execFile)("git", args, { timeout: 1000, maxBuffer: 1 << 28 });
     return stdout.split("\0");
@@ -183,7 +203,8 @@ async function candidates(): Promise<string[]> {
 /** Files below this folder that somebody else has written while a build ran, and the programs which that build started. */
 export async function writtenByBuilds(): Promise<{ files: string[]; programs: string[] }> {
   removeCreated();
-  if (!builds.length) return { files: [], programs: [] };
+  // Looking takes as long as ending the browser, and in a repository that ignores no packages seconds.
+  if (!builds.length || (!programs.size && !hasWorker)) return { files: [], programs: [] };
   // What this run prints may go into a file, which is written while builds run.
   const outputs = [1, 2].map((descriptor) => fs.fstatSync(descriptor)).filter((stats) => stats.isFile());
   const written = [...new Set(await candidates())].filter((file) => {

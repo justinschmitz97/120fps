@@ -148,6 +148,7 @@
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
+  - file of somebody else in folder that build created: stays, with folder
   - also in Node programs and worker threads they start; not in other programs
     - changed by anybody during a build: command names it at the end on
       `stderr`, with programs the build started + config or package that did;
