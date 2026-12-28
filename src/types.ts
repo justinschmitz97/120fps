@@ -161,9 +161,13 @@ export interface BundleInput {
   providers: Provider[];
   /** What answers and fills its contexts and stores with made-up data, once it showed nothing without. */
   data?: Provider[];
+  /** Its props are other values than the usual ones, with which it showed nothing. */
+  isOther?: boolean;
   /** Values for variables nothing sets, used once the component did not load without them. */
   madeUp?: Record<string, string>;
   shell?: Map<string, string>;
+  /** The translations that the app loads for all of its pages do not build. */
+  withoutTexts?: boolean;
   /** What the page has on `<html>` and `<body>`; null to leave it out. */
   frame?: Frame | null;
   /** Readable error messages instead of production's error codes. */

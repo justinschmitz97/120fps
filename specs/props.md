@@ -27,6 +27,7 @@ First match wins:
     `open` and its kind are on
   - other components: their content; below `asChild` a button
     - imports of this file only, not of another with its name
+    - `scripts/`, `templates/`, `fixtures/` only if there is no other
   - `props` names that file; note names parts that do not show at first
   - no such file, or it throws: `skip`, names parts + file to write
   - `.vue`: parts are the files of the folder that start with its name, like
@@ -79,7 +80,9 @@ First match wins:
 - optional props declared by package: left out, except `children`
 - optional prop with default in code: default stays
   - except `[]`, `{}`, `""`, `null`, `open` and its kind
-  - list: only a literal with entries stays
+  - list: stays with entries, also as a constant, import, JSON,
+    `Array.from({…})` or call with a number
+  - also from `const { x = 1 } = props` in the body
 
 ## without types
 
@@ -115,12 +118,16 @@ First match wins:
 - optional prop in `if (x) return`, `x ? <A /> : …` or `x ?? <A />`: one scene
   without it
 - scene with > 2 times the elements of the first: takes its place
+- `other values`, with note: only if nothing throws and nothing shows, with
+  made-up data neither, and no parts are named
+  - second value of each union, but no failed or empty state; boolean fields
+    on; optional props with a default; `"a"` of `x !== "a"`
 - slowest scene measured when > 1.25 times first scene + 4 ms
 
 ## vue
 
 - `defineProps` with types or runtime options, `defineModel`, `props:` option
-  - also of plain options that a `.js` | `.ts` file exports
+  - also of plain options that a `.js` | `.ts` file exports, also by a name
 - defaults: `withDefaults`, destructuring, `default:`
 - slots without content of their own: text, as prop `v-slots`
   - no template: slots that code calls, `slots.x()`

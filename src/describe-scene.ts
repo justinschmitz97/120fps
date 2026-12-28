@@ -85,7 +85,9 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
   report.scene = names[scene.index] ?? "";
   report.given = await stage.run((index) => window.__fps.adapter.given(index), scene.index);
   const source = /\.[mc]?jsx?$/.test(input.file) ? "how its code uses them" : "its types";
-  const madeUp = made.props.length ? `made up from ${source}` : "none";
+  // Props with a default of their own are only given in the last scene.
+  const isGiven = made.props.length || Object.keys(report.given ?? {}).length;
+  const madeUp = isGiven ? `made up from ${source}` : "none";
   const written = input.together
     ? `made up, put together as in ${input.together.from}`
     : path.basename(input.sidecar ?? input.stories ?? "");

@@ -3,8 +3,8 @@ import type { Any, Harness } from "./state.js";
 
 interface VueHarness extends Harness {
   vue: Any;
-  /** Nuxt has `<Suspense>` around every page, so the children that await are there too. */
-  isNuxt: boolean;
+  /** Nuxt, and some other apps, have `<Suspense>` around every page, so the children that await are there too. */
+  isSuspended: boolean;
   /** Each adds to the app, or puts a component around the measured one. */
   providers: ((app: Any, surround: (component: Any, props?: object) => void) => void)[];
 }
@@ -37,7 +37,7 @@ export async function start(harness: VueHarness): Promise<void> {
   const hold = { isPending: false, isGivenUp: false };
   const onPending = () => (hold.isPending = true);
   const onResolve = () => (hold.isPending = false);
-  if (harness.isNuxt || isAsync)
+  if (harness.isSuspended || isAsync)
     around.push([
       (_: object, { slots }: Any) => (hold.isGivenUp ? slots.default() : h(Suspense, { onPending, onResolve }, slots)),
     ]);

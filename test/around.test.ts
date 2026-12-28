@@ -276,6 +276,22 @@ export const getRouteApi = (path) => ({ useMatch: () => { const match = useConte
         },
         "pass",
       ],
+      // The module that starts it does not build.
+      broken: [
+        {
+          ...react({ "react-i18next": "*" }),
+          ...installed(
+            "i18next",
+            "export default { use() { return this; }, init(options) { this.isInitialized = true; this.language = options.lng; } };",
+          ),
+          ...installed("react-i18next", "export const initReactI18next = {};"),
+          "src/main.jsx": `import "./i18n";\n`,
+          "src/i18n.js": `import "./utils";\n`,
+          "src/Card.jsx": card("i18next.language", "en", `import i18next from "i18next";`),
+        },
+        "pass",
+        "Measured without ./i18n of the app: Could not resolve './utils' in src/i18n.js",
+      ],
       // Only next-i18next itself can reach the two.
       hidden: [{ "package.json": manifest({ react: "*", "next-i18next": "*" }), "Card.jsx": PLAIN }, "pass"],
     },
@@ -608,9 +624,10 @@ export const createRouter = () => ({ currentRoute: shallowRef({ params: {} }), r
           "src/pages/[id]/Card.vue": `<template><p>{{ show($router.currentRoute.value.params) }}</p></template>
 <script setup>
 const show = (params) => {
-  if (params.id && JSON.stringify(params) !== '{"id":"1","user":"1","slug":"1"}') throw new Error(JSON.stringify(params));
+  if (params.id && JSON.stringify(params) !== '{"id":"1","user":"1","slug":"1","team":"1"}') throw new Error(JSON.stringify(params));
   return params.id;
 };
+const teamOf = (route) => route.params.team;
 </script>
 `,
         },

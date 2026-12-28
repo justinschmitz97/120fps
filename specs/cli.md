@@ -9,6 +9,7 @@
 - tests, stories, sidecars, setup files: left out unless only such are named
   - their number is named in the first report's notes
 - `.astro` in folders, globs and changes: listed as `skip`
+- Qwik, Stencil, Inferno, Mithril: `skip`, names it and what is supported
 - skipped unless named as file: `__tests__`, `__mocks__`, `node_modules`,
   `.next`, `.nuxt`, `build`, `dist`, `coverage` outside `src`, `app`,
   `components`

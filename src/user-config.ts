@@ -69,6 +69,23 @@ function forgive(plugin: Plugin, notes: string[]): void {
   };
 }
 
+// The config of Tailwind may come from a package of the workspace whose index names its components, too.
+const { extensions } = module.createRequire(import.meta.url);
+for (const ending of [".tsx", ".jsx"])
+  extensions[ending] ??= (loaded, file) => {
+    try {
+      extensions[".js"]?.(loaded, file);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // Nobody may take what it exports for empty.
+      const refuse = (_: object, name: string | symbol) => {
+        if (typeof name === "symbol" || name === "__esModule") return undefined;
+        throw new Error(`A config cannot use ${name} of ${path.basename(file)}, which has JSX`);
+      };
+      loaded.exports = new Proxy({}, { get: refuse });
+    }
+  };
+
 /** All that these bring along is left out, and each takes a third of a second or more to load. */
 const SLOW_PLUGINS =
   /^(@tanstack\/(router-plugin|react-start)|@react-router\/dev|react-router-devtools|@sentry\/react-router|vite-plugin-vue-devtools)(\/|$)/;

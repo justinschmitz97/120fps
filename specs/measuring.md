@@ -162,7 +162,7 @@
 - read-only field: click, no typing; color field: listed, picker is not in page
 - text fields: first letter, or third if that shows more nodes, or as many and
   costs more, and field keeps focus until then, in old version too; then, with key handler or form's submit handler: Enter, Escape
-  - key handler around it that names Enter: Enter
+  - key handler around it that names Enter: Enter, ranked like typing
 - date and time fields: hold valid value, then ArrowUp
 - submit and Enter: fields of form filled first until browser accepts them:
   required boxes and lists, `min`, `max`, simple `pattern`
@@ -170,7 +170,7 @@
   - empty ones too, by type, name and label: mail address, password, phone
 - key on a list or dialog that cannot have focus: field or button in it has it
 - drag: draggable or SortableJS element, by pointer to first of its list; first
-  one to last
+  one to last; dropped after a frame
 - scrolling: vertical containers; page and horizontal ones with scroll listener
 - before clicking into what opened: its transitions finished
 - all but scrolling: without effect, within budget and 100 ms, not slower than
@@ -183,6 +183,7 @@
   - does not: what changes without it, ripple, page scroll, focus after a click
 - every control left out: in `untried` with name and reason
   - no listener, disabled, repeated row, covered, beyond limits, no effect,
+    button without content that has no size,
     drop target, hover of a library, upload, keyboard shortcuts of project,
     its double-clicks, context menus, wheel and touch events
 - name: accessible name ≤ 40 chars, else name of its icon in an icon set, else

@@ -7,7 +7,7 @@ import type { Bundle } from "./types.js";
 
 export const ORIGIN = "http://localhost";
 /** What Chrome insists on; it recognizes pictures and fonts by itself. */
-const CONTENT_TYPES: Record<string, string> = {
+export const CONTENT_TYPES: Record<string, string> = {
   ".js": "text/javascript",
   ".mjs": "text/javascript",
   ".css": "text/css",

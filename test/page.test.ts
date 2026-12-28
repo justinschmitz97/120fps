@@ -507,7 +507,7 @@ export default () => useSession().data?.user && <p>Hello</p>;
           "package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
           "Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
 import { StaticImage } from "gatsby-plugin-image";
-export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><StaticImage src="a.png" alt="a" /></p>;
+export default () => <p title={useStaticQuery(graphql\`q\`).site.siteMetadata.title.trim()}><StaticImage src="a.png" alt="a" /></p>;
 `,
         },
         "pass",
@@ -550,6 +550,36 @@ export default () => {
         "pass",
         expect.stringMatching(/^Without the navbar's links/),
         onlyApp("docusaurus"),
+      ],
+    },
+    "what a browser extension reads, by its manifest, with the storage empty and what the setup file adds": {
+      "extension/Popup.jsx": [
+        {
+          ...react(),
+          "public/manifest.json": `{ "manifest_version": 3 }`,
+          "120fps.setup.jsx": `chrome.runtime.id = "own";\nexport default ({ children }) => children;\n`,
+          "Popup.jsx": `const found = await chrome.storage.sync.get({ size: 4 });
+export default () => { if (found.size !== 4 || chrome.runtime.id !== "own") throw new Error("other"); return <p>{found.size}</p>; };
+`,
+        },
+        "pass",
+        onlyApp("chrome and browser"),
+        "Wrapped in providers from 120fps.setup.jsx.",
+      ],
+      // As Chrome and Edge have it on every page.
+      "browser/Popup.jsx": [
+        {
+          ...react(),
+          "public/manifest.json": `{ "manifest_version": 3 }`,
+          "120fps.setup.jsx": `globalThis.chrome = { app: { id: "of the browser" } };\nexport default ({ children }) => children;\n`,
+          "Popup.jsx": `const found = await chrome.storage.sync.get({ size: 4 });
+chrome.runtime.sendMessage("hi");
+export default () => <p>{found.size + chrome.app.id}</p>;
+`,
+        },
+        "pass",
+        onlyApp("chrome and browser"),
+        "Wrapped in providers from 120fps.setup.jsx.",
       ],
     },
     "what the preload script of Electron gives": {
@@ -635,13 +665,18 @@ const { results } = await $fetch("/api/" + language);
     ]);
   });
 
-  it.each(["nuxt", "vue"])("hides no component of %s behind a child that awaits", async (app) => {
+  it.each(["nuxt", "vue", "vue with <Suspense>"])("hides nothing of %s behind a child that awaits", async (app) => {
+    const isSuspended = app !== "vue";
     const page = (text: string, name: string) =>
       `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
     const child = (awaited: string) =>
       `<script setup>\nawait ${awaited};\n</script>\n<template><b>Child</b></template>\n`;
     const root = tempDir({
-      "package.json": manifest({ [app]: "*" }),
+      "package.json": manifest({ [app === "nuxt" ? app : "vue"]: "*" }),
+      ...(app.includes("<") && {
+        "src/main.js": `import App from "./App.vue";\n`,
+        "src/App.vue": "<template><Suspense><i /></Suspense></template>\n",
+      }),
       "Icon.vue": child(`fetch("/icon.json")`),
       "Rows.vue": child("scheduler.postTask(() => {}, { delay: 100 })"),
       "Late.vue": child("new Promise((done) => setTimeout(done, 5000))"),
@@ -678,7 +713,7 @@ const page = computed(() => store.clients.slice(0, 5));
         without("Icon"),
         "No network here. To measure with data, stub fetch in 120fps.setup.ts for: GET /icon.json.",
       ],
-      app === "nuxt" ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
+      isSuspended ? [3, "Page.vue pass"] : [2, "Page.vue pass", without("Rows") + remedy],
       [2, "Slow.vue pass", without("Late") + remedy],
       [
         2,
@@ -832,7 +867,9 @@ if (inject("locale") !== "de") throw new Error("no locale");
       "src/pages/Home.tsx": "export default () => <p>Home</p>;\n",
       "Outlet.tsx": `import { Outlet } from "router";\nexport default () => <main><Outlet /></main>;\n`,
       "Redirect.tsx": `import { Navigate } from "router";
-export default ({ user = 0 }) => {
+const useUser = () => 0;
+export default () => {
+  const user = useUser();
   if (!user) {
     return <Navigate to="/" />;
   }
@@ -913,7 +950,7 @@ export default function Menu() {
     const said = Object.fromEntries(reports.map(({ file, error }) => [file, `${error?.message} → ${error?.fix}`]));
     for (const [file, message] of [
       ["Outlet.tsx", /^It only shows the page of a route.* 120fps .*src\/pages\/Home\.tsx/],
-      ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
+      ["Redirect.tsx", /^It renders nothing, and line 6 leads to another page if !user\./],
       ["Always.tsx", /line 2 leads to \/dashboard\. Measure that page: .*120fps .*src\/app\/dashboard\/page\.tsx/],
       ["Null.tsx", /^It renders nothing on its own\./],
       ["Click.tsx", /^It renders nothing on its own\./],
@@ -957,8 +994,18 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
       "Read.tsx": `import fs from "node:fs";\nexport default () => <p>{fs.readFileSync("a.txt", "utf8")}</p>;\n`,
       "Card.astro": `<p>Hi</p>\n`,
+      "Counter.tsx": `import { component$ } from "@builder.io/qwik";\nexport default component$(() => <p>1</p>);\n`,
     });
-    const names = ["Server.tsx", "Cookies.tsx", "Slow.tsx", "umi/Page.tsx", "Files.tsx", "Read.tsx", "Card.astro"];
+    const names = [
+      "Server.tsx",
+      "Cookies.tsx",
+      "Slow.tsx",
+      "umi/Page.tsx",
+      "Files.tsx",
+      "Read.tsx",
+      "Card.astro",
+      "Counter.tsx",
+    ];
     const { code, reports, output } = await measure(root, ...names);
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([
@@ -969,6 +1016,7 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
       expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
       expect.stringMatching(/^Card\.astro skip .* written for Astro\./),
+      expect.stringMatching(/^Counter\.tsx skip .* written for Qwik\. 120fps measures React, /),
     ]);
     expect(code, output).toBe(2);
   });

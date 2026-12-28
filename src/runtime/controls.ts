@@ -61,6 +61,12 @@ function isVisible(element: Element): boolean {
   return hasSize && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
 }
 
+/** A button whose only content, like an icon from the network, is missing here. */
+const isCollapsed = (element: Element) =>
+  element.matches("button,a[href],[role=button]") &&
+  !element.textContent?.trim() &&
+  element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+
 const boxAround = (element: Element | null): Element | null =>
   element && (handlerOf(element, POINTER) ? element : boxAround(outsideOf(element)));
 
@@ -279,7 +285,11 @@ export async function findControls() {
       ? []
       : [...dragsOn(element), ...actionsOn(target, boxes.has(target)), ...gesturesOn(element)];
     const isNative = target.matches("button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button]");
-    if ((!actions.length && !isNative) || !isVisible(element)) continue;
+    if (!actions.length && !isNative) continue;
+    if (!isVisible(element)) {
+      if (isCollapsed(element)) add(found, element, target, "click", placeOf(element), "it has no size here");
+      continue;
+    }
     const place = placeOf(element);
     for (const action of actions) add(found, element, target, action, place, NEVER.get(action));
     const why = isDisabled ? "disabled" : "nothing listens to it";

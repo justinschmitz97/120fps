@@ -419,6 +419,25 @@ export default function Tabs() {
   describeSteps(
     "count only what took effect or much time, and only list what leads to another page",
     {
+      "a button whose icon is missing here": {
+        "Bare.tsx": [
+          `import { useState } from "react";
+const bare = { padding: 0, border: 0 };
+export default function Bare() {
+  const [text, setText] = useState("a");
+  return (
+    <p>
+      <button aria-label="Close" style={bare} onClick={() => setText("b")}><i /></button>
+      <button aria-label="Hidden" style={{ ...bare, visibility: "hidden" }} onClick={() => setText("c")} />
+      {text}
+    </p>
+  );
+}
+`,
+          [],
+          ['click "Close": it has no size here'],
+        ],
+      },
       "controls without an effect on the page": {
         "Dead.tsx": [
           `import { useState } from "react";
@@ -994,6 +1013,33 @@ export default function Save() {
     // Nor is a first click that ran cold blamed on random data.
     expect(save!.metrics.at(-1), reasons(save!)).toMatchObject({ name: 'click "Save"', fails: false });
     expect(save!.notes.filter((note) => /random data/.test(note))).toEqual([]);
+  });
+
+  it("drag past at least one frame, and press Enter where it sends something, before all the buttons had their turn", async () => {
+    const root = tempDir({
+      ...react(),
+      // Like libraries that look once per frame what lies below the pointer, and stop with the drop.
+      "Cards.tsx": `import { useRef, useState } from "react";
+export default function Cards() {
+  const [over, setOver] = useState("");
+  const frame = useRef(0);
+  const look = () => { cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(() => { ${working(40)} setOver("over"); }); };
+  return <div onPointerMove={look} onPointerUp={() => cancelAnimationFrame(frame.current)}><p aria-roledescription="draggable" onPointerDown={() => {}}>Plan</p><p>Build</p>{over}</div>;
+}
+`,
+      "Search.tsx": `import { useState } from "react";
+export default function Search() {
+  const [sent, setSent] = useState(0);
+  return <div>{["a", "b", "c", "d", "e"].map((name, index) => <button key={name} onClick={() => setSent(index + name.length)}>{name}</button>)}
+    <input aria-label="Command" onKeyDown={(event) => { if (event.key === "Enter") setSent(sent + 1); }} />
+    <input aria-label="Name" onChange={() => setSent(9)} /><b onClick={() => setSent(-1)}>Row</b><i onClick={() => setSent(-2)}>Last</i>{sent}</div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Cards.tsx", "Search.tsx");
+    const [cards, search] = reports;
+    expect(cards!.metrics.find(({ name }) => name === 'drag "Plan"')?.total, output).toBeGreaterThan(30);
+    expect(stepsOf([search!])["Search.tsx"]![0], output).toContain('press Enter in "Command"');
   });
 
   it("drag what a library makes draggable only while it is pressed", async () => {

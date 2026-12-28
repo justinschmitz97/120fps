@@ -112,7 +112,7 @@ export function fillContext(React: Any, context: Any, name: string, made: Any, k
     }, [value]);
     if (filled !== value) {
       noteOnce(`Values of ${name} are made up, since nothing sets them here.`);
-      window.__fps.madeUp = new Set([...(window.__fps.madeUp ?? []), ...keys]);
+      window.__fps.madeUp = new Set([...(window.__fps.madeUp ?? []), name, ...keys]);
     }
     return React.createElement(context.Provider, { value: filled }, children);
   }
