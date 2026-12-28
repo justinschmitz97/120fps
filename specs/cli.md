@@ -45,8 +45,9 @@
   - nothing changed: one `skip` entry, empty `file`, reason in `error`
   - run aborts (wrong usage, no browser, …): one entry, verdict `error`,
     `file` only for a missing one; message on stderr too
-  - `untried`: first 10, all counted in `untriedCount`, per reason in
-    `untriedReasons`
+  - `untried`: 10, those alone for their reason first; all counted in
+    `untriedCount`, per reason and kind in `untriedReasons`
+  - "Changed while this ran": also a note of the first entry
   - `findings[].minor`: needs no work, `minor:` in the text
   - `error`: `kind`, `message`, `at`, `fix`; unexpected crash: `internal`
     - `skip`: nothing there to measure

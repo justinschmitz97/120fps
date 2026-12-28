@@ -383,6 +383,10 @@ export default {};
     expect(without.stderr, without.output).toMatch(
       /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
     );
+    const json = await run(root, ["Card.tsx", "--json"]);
+    expect(JSON.parse(json.stdout)[0].notes, json.output).toContainEqual(
+      expect.stringMatching(/^Changed while this ran: made\.log, routes\.txt, types\.txt\./),
+    );
   });
 
   describePlaces("stands in for what only a server, a login or the framework's build would give", {

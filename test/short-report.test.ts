@@ -230,12 +230,17 @@ describe("the text for people", () => {
 describe("the JSON report", () => {
   it("marks minor findings and counts every control not tried by its reason", () => {
     const untried = Array.from({ length: 12 }, (_, index) => ({
-      control: `click "${index}"`,
-      reason: index ? "only the first 8 are tried" : "something covers it",
+      control: `${index % 2 ? "click" : "press Enter in"} "${index}"`,
+      reason: index < 11 ? "only the first 8 are tried" : "something covers it",
     }));
     const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
     expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
     expect(json).toMatchObject({ update: null });
-    expect(json.untriedReasons).toEqual({ "something covers it": 1, "only the first 8 are tried": 11 });
+    expect(json.untriedReasons).toEqual({
+      "only the first 8 are tried": { press: 6, click: 5 },
+      "something covers it": { click: 1 },
+    });
+    // The text names it, so it is one of the ten.
+    expect(json.untried[0]).toMatchObject({ control: 'click "11"' });
   });
 });

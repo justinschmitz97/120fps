@@ -167,12 +167,13 @@ function groupOf({ id, status, metric, also = [] }: Finding, metrics: Metric[]):
 const byReason = ({ untried }: Report) =>
   Map.groupBy(untried, ({ reason }) => reason.replace(/, so .*| \(\d+ alike\)$/g, ""));
 
+const kindOf = ({ control }: Report["untried"][number]) => control.replace(/^.* → /, "").split(" ")[0];
+
 /** By reason, with what the controls would have been used for; one alone by its name. */
 export function untriedLines(report: Report): string[] {
   const groups = byReason(report);
   const texts = [...groups].map(([reason, many]) => {
-    const kinds = Map.groupBy(many, ({ control }) => control.replace(/^.* → /, "").split(" ")[0]);
-    const counts = Array.from(kinds, ([kind, { length }]) => `${length} ${kind}`).join(", ");
+    const counts = Array.from(Map.groupBy(many, kindOf), ([kind, { length }]) => `${length} ${kind}`).join(", ");
     return `${many.length > 1 ? counts : many[0]?.control} (${reason})`;
   });
   return texts.length ? ["", `  not tried: ${texts.join("; ")}`] : [];
@@ -278,6 +279,11 @@ export function environmentLine(reports: Report[]): string {
 
 export function toJson(reports: Report[], base?: string): string {
   const missing = { kind: "usage", at: null, fix: null };
+  // What the text calls by its name has to be among the few that are listed.
+  const namedFirst = (report: Report) => {
+    const alone = new Set([...byReason(report).values()].flatMap((many) => (many.length === 1 ? many : [])));
+    return [...alone, ...report.untried.filter((one) => !alone.has(one))];
+  };
   const complete = worstFirst(reports).map((report) => ({
     ...report,
     base: base ?? null,
@@ -295,9 +301,14 @@ export function toJson(reports: Report[], base?: string): string {
       ...finding,
       minor: minorIn(report)(finding),
     })),
-    untried: report.untried.slice(0, MAX_UNTRIED),
+    untried: namedFirst(report).slice(0, MAX_UNTRIED),
     untriedCount: report.untried.length,
-    untriedReasons: Object.fromEntries(Array.from(byReason(report), ([reason, { length }]) => [reason, length])),
+    untriedReasons: Object.fromEntries(
+      Array.from(byReason(report), ([reason, many]) => [
+        reason,
+        Object.fromEntries(Array.from(Map.groupBy(many, kindOf), ([kind, { length }]) => [kind, length])),
+      ]),
+    ),
   }));
   return JSON.stringify(complete, null, 2);
 }
