@@ -14,17 +14,26 @@ export const findCode = ({ bundle }: On, code: string, name?: string) =>
 
 function searchCode(bundle: Bundle, code: string, name?: string) {
   const scripts = [...bundle.assets].filter(([asset]) => asset.endsWith(".js"));
-  const found = scripts.flatMap(([asset, text]) => {
-    const parts = code ? text.toString().split(code).slice(0, -1) : [];
-    return parts.map((_, index) => ({ asset, before: parts.slice(0, index + 1).join(code) }));
+  const found = scripts.flatMap(([asset, content]) => {
+    const text = content.toString();
+    const starts: number[] = [];
+    for (let at = code ? text.indexOf(code) : -1; at >= 0; at = text.indexOf(code, at + code.length)) starts.push(at);
+    return starts.map((start) => ({
+      asset,
+      text,
+      start,
+      before: text.slice(text.lastIndexOf("\n", start - 1) + 1, start),
+    }));
   });
   // Of several with the same code only the variable it is kept in tells which one it is.
   const isNamed = ({ before }: (typeof found)[0]) =>
-    /(\w+)(\$\d+)? = [^\n]*$/.exec(before.slice(before.lastIndexOf("\n") + 1))?.[1] === name?.replace(/\$\d+$/, "");
+    /(\w+)(\$\d+)? = [^\n]*$/.exec(before)?.[1] === name?.replace(/\$\d+$/, "");
   const [match, another] = found.length > 1 && name !== undefined ? found.filter(isNamed) : found.slice(0, 1);
   if (!match || another) return;
-  const [last = "", ...above] = match.before.split("\n").reverse();
-  return { asset: match.asset, line: above.length, at: bundle.locate(match.asset, above.length, last.length) };
+  const { asset, text, start, before } = match;
+  let line = 0;
+  for (let end = text.indexOf("\n"); end >= 0 && end < start; end = text.indexOf("\n", end + 1)) line++;
+  return { asset, line, at: bundle.locate(asset, line, before.length) };
 }
 
 export function locateCode(stage: On, code: string): Location | undefined {
