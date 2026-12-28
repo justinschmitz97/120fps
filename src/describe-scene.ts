@@ -37,12 +37,16 @@ function isAllOfIt(code: string, { dependencies, root }: Project): boolean {
   );
 }
 
-/** Not of a loading state when the code goes on to show something else. */
+/** What a component may only show until it knows who looks at it, or its data. */
+const UNTIL_KNOWN = /loading state|signed-in user|without access/;
+
+/** Not of such a text when the code goes on to show something else, and has no login form of its own. */
 function isMeant({ file, project }: BundleInput, lacks = ""): boolean {
   const code = readFileSync(file, "utf8");
   const branches = code.match(/(\breturn|[?:])\s*\(?\s*<\w|\bv-else\b/g) ?? [];
-  const goesOn = branches.length > 1 && /\b(use(State|Reducer|SWR|Fetch|AsyncData|\w*Query)|ref)\b/.test(code);
-  return IS_MEANT.test(pathIn(project.root, file)) && !(goesOn && lacks === "a loading state");
+  const hooks = /\b(use(State|Reducer|SWR|Fetch|AsyncData|Auth|Session|User|\w*Query)|ref)\b/;
+  const goesOn = branches.length > 1 && hooks.test(code) && !/password/i.test(code);
+  return IS_MEANT.test(pathIn(project.root, file)) && !(goesOn && UNTIL_KNOWN.test(lacks));
 }
 
 const V_FOR = /\bv-for="[^"]*?\s(?:in|of)\s+([^"]+)"/g;
@@ -130,8 +134,15 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   const { lacks, waitsFor, awaits, hasOthers, still } = scene;
   const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
   if (parts && !hasOthers) throw isAsyncOnly(input, parts);
-  const isWhole = isAllOfIt(readFileSync(input.file, "utf8"), input.project);
-  const isMissing = lacks && !isMeant(input, lacks) && !isWhole;
+  const code = readFileSync(input.file, "utf8");
+  const isWhole = isAllOfIt(code, input.project);
+  // A gate or a loading text with nothing behind it is a stand-in, unless its file is named after it.
+  const isStub =
+    isWhole &&
+    UNTIL_KNOWN.test(lacks ?? "") &&
+    (lacks !== "a loading state" || !!still?.startsWith('"')) &&
+    !/<(a|button|input|\w*Link)\b/.test(code);
+  const isMissing = lacks && !isMeant(input, lacks) && (!isWhole || isStub);
   const without = [...new Set(awaits)].map((name) => (name ? `<${name}>` : "a component")).join(", ");
   // What is made up in the browser would not reach it either.
   if (parts) return [`Of ${parts}, only the fallback was measured: an async component runs on the server alone.`];
@@ -151,7 +162,7 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   if (!missing) return [];
   // Requests that nobody answers have a remedy in a note of their own.
   const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
-  return [requests ? missing : missing + remedy];
+  return [requests || isStub ? missing : missing + remedy];
 }
 
 function hiddenParts({ empty }: Tried, { together }: BundleInput): string[] {

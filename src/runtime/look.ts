@@ -24,6 +24,8 @@ export function stillShows(): string | undefined {
   return line ? `"${line}"` : has(WAITS) ? "a spinner or skeleton" : undefined;
 }
 
+const DENIES =
+  /^(access denied|you (do not|don.t) have (access|permission)\b[a-z' ]{0,40}|you are not (authori[sz]ed|allowed)\b[a-z' ]{0,40})[.!]?$/i;
 const ASKS_TO_SIGN_IN =
   /^(please )?(sign|log) ?in (first|to (access|manage|leave|post|comment|reply)\b[a-z' ]{0,40})[.!]?$|^you (must|need to|have to) be (signed|logged) in\b[a-z' ]{0,40}[.!]?$/i;
 /** Whether one sentence is all there is, at most with a button or link to sign in. */
@@ -54,6 +56,7 @@ export function lacks(): string | undefined {
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
   if (isLogin || isGate.test(text) || isOnlyText(ASKS_TO_SIGN_IN, text))
     return "what it shows without a signed-in user";
+  if (isOnlyText(DENIES, text)) return "its text for a user without access";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
   // Made-up data that does not fit ends in the component's own message, whatever it says.
   const hasFailed = fps.madeUp && (/^(error|failed)\b/im.test(text) || has('[role="alert"]'));
