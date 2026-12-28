@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyReport, toJson } from "../src/report.js";
+import { emptyReport, formatReport, toJson } from "../src/report.js";
 import { ShortText } from "../src/short-report.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 
@@ -160,7 +160,7 @@ describe("the text for coding agents", () => {
       report({ verdict: "fail", metrics: [{ ...slow, total: 60 + index }], file: `${name}.tsx` }),
     );
     expect(new ShortText(false).summary(reports)).toBe(
-      "12 components: 12 fail, 0 error, 0 pass\nWorst first: l.tsx, k.tsx, j.tsx, i.tsx, h.tsx, g.tsx, f.tsx, e.tsx, d.tsx, c.tsx",
+      "12 components: 12 fail, 0 error, 0 pass\nWorst first: l.tsx, k.tsx, j.tsx, i.tsx, h.tsx, g.tsx, f.tsx, e.tsx, d.tsx, c.tsx and 2 more",
     );
   });
 
@@ -185,6 +185,36 @@ describe("the text for coding agents", () => {
   });
 });
 
+describe("the text for coding agents, after a change", () => {
+  it("says what the change fixed, also where the component passes", () => {
+    const findings = [finding("a leak", 0, { status: "fixed" })];
+    expect(shortReport(report({ findings }))).toBe("PASS src/Card.tsx  mount 31 ms\n  Fixed by this change: a leak");
+  });
+});
+
+describe("the text for people", () => {
+  it("calls a step by its whole name, and gives one that throws no time", () => {
+    const step = 'click "Recalculate all quarterly revenue numbe…"';
+    const long = 'click "Month" → click "Year"';
+    const text = formatReport(
+      report({
+        verdict: "fail",
+        metrics: [
+          metric("mount", 31),
+          metric(step, 1130, { kind: "interaction", budget: 100, fails: true }),
+          metric(long, 140, { kind: "interaction", budget: 100, fails: true }),
+        ],
+        findings: [finding(`${step} throws: no`, 0, { id: "error", metric: step })],
+        scaling: { prop: "rows", points: [{ count: 50, ms: 833 }], growth: "linear" },
+      }),
+    );
+    expect(text).toMatch(/^  click "Recalculate all quarterly revenue numbe…" +throws$/m);
+    expect(text).toMatch(/^  click "Month" → click "Year" +140 ms {2}over budget/m);
+    expect(text).toContain("mount with more items in `rows`: 833 ms with 50");
+    expect(text).not.toMatch(/1\.13 s|Why .*Recalculate/);
+  });
+});
+
 describe("the JSON report", () => {
   it("marks minor findings and counts every control not tried by its reason", () => {
     const untried = Array.from({ length: 12 }, (_, index) => ({
@@ -193,6 +223,7 @@ describe("the JSON report", () => {
     }));
     const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
     expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
+    expect(json).toMatchObject({ update: null });
     expect(json.untriedReasons).toEqual({ "something covers it": 1, "only the first 8 are tried": 11 });
   });
 });

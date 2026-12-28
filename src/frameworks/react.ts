@@ -7,6 +7,7 @@ import { bodyAround, declarationsFor, type AppFile } from "../app-shell.js";
 import type { Stage } from "../browser.js";
 import { nearest, posix, RUNTIME, quotedPath, sourceFiles } from "../files.js";
 import { hashOf, Kept } from "../kept.js";
+import { functionAt } from "../locate.js";
 import { routeData, silent } from "../made-up-data.js";
 import { contextAt, hookAt, isProvider, missingParent, parentInReach } from "../missing-provider.js";
 import { importFile, importPackage, packageDirectory, readPackage } from "../packages.js";
@@ -270,13 +271,15 @@ function nestedProviders(node: ts.Node, isContext: Shell["isContext"] = () => fa
 }
 
 /** A component and its hooks run for every render. */
-function advise({ bundle }: Stage, { name, hook, via = "" }: HotFunction, metric: string, line: string) {
+function advise({ bundle }: Stage, { at, name, hook, via = "" }: HotFunction, metric: string, line: string) {
   if (hook || !/^(use)?[A-Z]\w*$/.test(name)) return;
   if (/\buseState(<.*>)?\((?!.*=>\s*$|\(\) =>|\w*\))/.test(line))
     return "This first value is made anew for every render and used once: pass a function, useState(() => …).";
   const [, called] = /\b(use(?!(?:Memo|Callback|State|Reducer|Ref)\b)[A-Z]\w*)\(/.exec(line) ?? [];
   if (called)
     return `The time is in ${called}(), and a useMemo cannot hold a hook: have fewer ${name} on the page at once, or give it less to work on.`;
+  if (/\buseMemo\(/.test(functionAt({ bundle }, at, name)))
+    return `What ${name} does outside its useMemo takes the time: render fewer elements at once, or prepare that where the data is loaded.`;
   if (bundle.packages.has(via))
     return `Have ${via} do this only when its input has changed, in a ${MEMO}, or for fewer rows at once.`;
   const again =

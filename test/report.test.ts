@@ -76,7 +76,7 @@ describe.concurrent("the report", { timeout: 600_000 }, () => {
         mount N ms  N× slower than before (N ms)
         update (same props) N ms  N× slower than before (N ms)
         click "New" N ms  over budget (N ms)  new, no old value
-        click "Open the men…row 1" N ms  N× slower than before (N ms)
+        click "Open the menu of row 1" N ms  N× slower than before (N ms)
 
         Why click "New" is over budget:
         1. onClick is slow

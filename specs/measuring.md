@@ -43,11 +43,13 @@
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing; async component: name, runs on server
     - nothing around the fallback: `skip`
-  - unless path says so, such as `Skeleton.tsx`: only a loading state, login or
-    message that data is missing or failed to load
-    - loading state in a file with state and several branches: always
-    - never: file without condition and hook that imports nothing but styles
-      and packages, none of them linked from the same repository
+  - unless path says so, such as `Skeleton.tsx`: only a loading state, login,
+    access-denied text or message that data is missing or failed to load
+    - loading, gate or denied in a file with state or auth hook and several
+      branches, and no password field: always
+    - file without condition and hook that imports nothing but styles and
+      packages, none linked from the same repository: only gate, denied or a
+      "Loading…" line without link or button, and without remedy
     - "log in to comment", "fetching orders…": only as all there is, beside a
       button to sign in
   - unless path or file says so: `Loading…` line, spinner or skeleton beside the

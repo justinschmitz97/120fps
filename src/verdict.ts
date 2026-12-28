@@ -9,6 +9,7 @@ import {
   NODES_WEIGHT,
   OVER_BUDGET,
 } from "./limits.js";
+import { IS_NEEDED } from "./locate.js";
 import { hasBudget } from "./report.js";
 import { dearestFirst, spreadOf, summarize } from "./samples.js";
 import type { Budgets, Finding, Metric, MetricKind, Overlay, Report, Sample } from "./types.js";
@@ -85,8 +86,8 @@ export function conclude(report: Report, files: string[], changes?: Overlay): vo
   if (changes) for (const finding of found) finding.status ??= "new";
   // Loading is part of no step, so next to a failing number or another cause its advice only misleads.
   const hasOther = failing.length > 0 || found.some(({ id }) => id !== "heavy-import");
-  const isTold = ({ id, status }: Finding) =>
-    id !== "heavy-import" || !hasOther || status === "new" || status === "fixed";
+  const isTold = ({ id, status, fix }: Finding) =>
+    id !== "heavy-import" || status === "new" || status === "fixed" || (!hasOther && !IS_NEEDED.test(fix));
   // Next to a metric that fails, one just within its budget counts as much: the next run may be over it.
   const isUrgent = ({ total, budget, fails }: Metric) => fails || (!changes && total > budget / CLOSE_CALL);
   const urgent = failing.length ? metrics.filter(isUrgent).map(({ name }) => name) : [];
