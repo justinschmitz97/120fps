@@ -277,6 +277,9 @@ export function environmentLine(reports: Report[]): string {
   return `120fps ${version} · browser ${by.browserVersion} · ${by.build} build · times of a mid-range phone, ${by.deviceFactor}× those of this machine`;
 }
 
+const TEXT = String.raw`"(?:[^"\\\n]|\\.)*"`;
+const FLAT = RegExp(String.raw`\{(?:\n *${TEXT}: (?:${TEXT}|[\w.+-]+|\[\]|\{\}),?)+\n *\}`, "g");
+
 export function toJson(reports: Report[], base?: string): string {
   const missing = { kind: "usage", at: null, fix: null };
   // What the text calls by its name has to be among the few that are listed.
@@ -310,7 +313,8 @@ export function toJson(reports: Report[], base?: string): string {
       ]),
     ),
   }));
-  return JSON.stringify(complete, null, 2);
+  // An entry of plain values goes on one line: an agent pays for every byte of the indentation.
+  return JSON.stringify(complete, null, 2).replace(FLAT, (entry) => entry.replace(/\n */g, " "));
 }
 
 export function formatMarkdown(reports: Report[], base?: string): string {

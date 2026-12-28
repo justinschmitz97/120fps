@@ -186,6 +186,13 @@ describe("the text for coding agents", () => {
 });
 
 describe("the text for coding agents, after a change", () => {
+  it("says what got faster also next to what still fails", () => {
+    const faster = metric('click "Sort"', 66, { kind: "interaction", budget: 100, before: 121, change: "faster" });
+    expect(shortReport(report({ verdict: "fail", metrics: [slower, faster] }))).toContain(
+      'mount 114 ms 3.7× slower than before (31 ms); click "Sort" 66 ms 83% faster than before (121 ms)',
+    );
+  });
+
   it("says what the change fixed, also where the component passes", () => {
     const findings = [finding("a leak", 0, { status: "fixed" })];
     expect(shortReport(report({ findings }))).toBe("PASS src/Card.tsx  mount 31 ms\n  Fixed by this change: a leak");
@@ -246,6 +253,7 @@ describe("the JSON report", () => {
     const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
     expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
     expect(json).toMatchObject({ update: null });
+    expect(toJson([report({})])).toMatch(/^ {6}\{ "before": null, "change": null, "name": "mount".*"fails": false \}$/m);
     expect(json.untriedReasons).toEqual({
       "only the first 8 are tried": { press: 6, click: 5 },
       "something covers it": { click: 1 },

@@ -55,6 +55,7 @@
       `setup`: browser or packages missing; `usage`: command
     - page closed while in use (memory, crash): that reason
   - strings on one line, except `fix`
+  - an object of plain values is one line, to keep the whole report small
   - `setup`: also full disk, denied file, a command the build cannot run, with
     last two lines it wrote;
     `fix` says it is not the component and where to report it, with versions
@@ -138,9 +139,10 @@
   - same `skip` reason shares one row
 - nothing measured: ends with command for a component that exists
 - text for agents: stdout no terminal, `CI` unset or empty, no `--json`; no color
-  - first line: verdict, file, what fails, else what got faster, else mount;
-    ≤ 5 numbers; `props made up`, or `props from <story or sidecar file>`
+  - first line: verdict, file, what fails and what got faster, else mount;
+    ≤ 5 numbers of each; `props made up`, or `props from <story or sidecar file>`
   - `fail`: ends with how to check a change, when the report has that hint
+  - what got faster follows what fails, with its old number
   - ≤ 3 causes, of failing metrics and new ones; others only counted
     - those there before the change: only if there is no other
     - `minor` left out; `fixed`: title, also next to `pass`
