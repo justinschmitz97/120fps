@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
-import { watchOthers } from "./busy.js";
+import { shareOfOthers } from "./busy.js";
 import { explainMetrics } from "./causes.js";
 import { shellArgument, COMMAND } from "./command.js";
 import { noteFewer, noteStyles } from "./compare.js";
@@ -174,13 +174,14 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   if (before) noteFewer(report, "mount", mounted.nodes, before.nodes);
 
   progress("measuring");
-  const others = await watchOthers(await device);
-  const measured = await sampleRenders(versions);
-  progress("interacting");
-  measured.push(...(await new Interactions(versions).sample()));
-  progress("finding causes");
-  await versions.confirm(measured);
-  const busyShare = await others();
+  const measured: Measured[] = [];
+  const busyShare = await shareOfOthers(await device, async () => {
+    measured.push(...(await sampleRenders(versions)));
+    progress("interacting");
+    measured.push(...(await new Interactions(versions).sample()));
+    progress("finding causes");
+    await versions.confirm(measured);
+  });
   report.metrics = measured.map((one) => versions.metricOf(one));
   await explainMetrics(versions, measured, before?.nodes ?? 0).catch(async (error: Error) => {
     const { message } = (await device).failure ?? error;
