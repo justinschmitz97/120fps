@@ -1,0 +1,11 @@
+PASS src/components/GuestList.tsx
+  props none · 605 DOM nodes
+
+  mount                          22 ms  same as before (24 ms)
+  update                        1.4 ms  same as before (1.1 ms)
+  click "Hide duplicates"        22 ms  16× faster than before (342 ms)
+
+  minor: fixed: plain is slow
+  minor: fixed: GuestList is slow
+
+120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 3× those of this machine

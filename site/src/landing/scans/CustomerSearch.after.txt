@@ -1,0 +1,10 @@
+PASS src/components/CustomerSearch.tsx
+  props none · 9 DOM nodes
+
+  mount                         2.8 ms  124× faster than before (348 ms)
+  update                        1.1 ms  372× faster than before (409 ms)
+  type "Search customers"       5.3 ms  74× faster than before (390 ms)
+
+  minor: fixed: CustomerSearch is slow
+
+120fps 0.9.0 · browser 156.0.8078.4 · production build · times of a mid-range phone, 3.8× those of this machine

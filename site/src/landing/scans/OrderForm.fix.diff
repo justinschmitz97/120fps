@@ -1,0 +1,21 @@
+-import { useEffect, useState } from "react";
++import { useState } from "react";
+-  const [subtotal, setSubtotal] = useState(0);
+-  const [discount, setDiscount] = useState(0);
+-  const [tax, setTax] = useState(0);
+-  const [total, setTotal] = useState(0);
+-  useEffect(() => {
+-    setSubtotal(ordered.reduce((sum, { price }) => sum + price, 0));
+-  }, [ordered]);
+-  useEffect(() => {
+-    setDiscount(ordered.length >= 100 ? subtotal * 0.1 : 0);
+-  }, [ordered, subtotal]);
+-  useEffect(() => {
+-    setTax((subtotal - discount) * 0.07);
+-  }, [subtotal, discount]);
+-  useEffect(() => {
+-    setTotal(subtotal - discount + tax);
+-  }, [subtotal, discount, tax]);
++  const subtotal = ordered.reduce((sum, { price }) => sum + price, 0);
++  const discount = ordered.length >= 100 ? subtotal * 0.1 : 0;
++  const total = (subtotal - discount) * 1.07;
