@@ -10,7 +10,7 @@ import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js
 import { captured, contentOf, quotedPath } from "./files.js";
 import { locateStack } from "./locate.js";
 import { bringsData, madeUpData } from "./made-up-data.js";
-import { isProvider } from "./missing-provider.js";
+import { isProvider, missingParent } from "./missing-provider.js";
 import { mappedPaths } from "./project.js";
 import { OTHER_VALUES, synthesizeProps, type Synthesized } from "./props.js";
 import { librariesOf } from "./value-writer.js";
@@ -204,13 +204,17 @@ export class Loader {
         return { development: true };
       const providers = addKnownProvider(message, input);
       if (providers) return { providers };
-      const needsEnv = !input.madeUp && (!hasLoaded || /env|url|key|secret|token/i.test(message));
+      const isAsking = !!missingParent(message).name;
+      const needsEnv = !input.madeUp && !isAsking && (!hasLoaded || /env|url|key|secret|token/i.test(message));
       const madeUp = needsEnv ? madeUpEnv(input.project) : {};
       if (Object.keys(madeUp).length) return { madeUp };
       const own = input.project.framework.parentOf?.(message, input, at);
       // The part asks for its parent first and then for what lies between them.
       const others = input.providers.filter(({ from }) => from !== own?.from);
-      if (own) return { providers: isProvider(own.from) ? [own, ...others] : [...others, own] };
+      // Those of packages need nothing of the app, but its own often need them.
+      const inside = others.filter(({ from }) => /^[A-Z]/.test(from));
+      const outside = others.filter((one) => !inside.includes(one));
+      if (own) return { providers: [...outside, ...(isProvider(own.from) ? [own, ...inside] : [...inside, own])] };
     }
     if (!input.stories) return;
     const reason = `${path.basename(input.stories)} did not render (${error?.message ?? "empty"})`;
