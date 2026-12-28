@@ -76,12 +76,15 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
           '{ locale: "en" | "de"; store: { isDemo: boolean; isHidden: boolean }; rows?: string[] }',
           `return locale === "de" && store.isDemo && !store.isHidden && rows.length ? <p>{rows}</p> : null;`,
         ) + "const noRows = (): string[] => [].slice(0);\n",
+      // Only its last scene has a prop at all.
+      "User.tsx": "export default ({ user = 0 }) => (user ? <p>{user}</p> : null);\n",
     });
-    const { reports, output } = await measure(root, "Other.tsx");
+    const { reports, output } = await measure(root, "Other.tsx", "User.tsx");
     expect(
-      reports.map(({ verdict, scene }) => [verdict, scene]),
+      reports.map(({ verdict, scene, props }) => [verdict, scene, props]),
       output,
-    ).toEqual([["pass", "other values"]]);
+    ).toEqual(reports.map(() => ["pass", "other values", "made up from its types"]));
+    expect(reports).toHaveLength(2);
   });
 
   it("is one scene for each member of a union and each flag, of which the slowest counts", async () => {

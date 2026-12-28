@@ -842,7 +842,9 @@ if (inject("locale") !== "de") throw new Error("no locale");
       "src/pages/Home.tsx": "export default () => <p>Home</p>;\n",
       "Outlet.tsx": `import { Outlet } from "router";\nexport default () => <main><Outlet /></main>;\n`,
       "Redirect.tsx": `import { Navigate } from "router";
-export default ({ user = 0 }) => {
+const useUser = () => 0;
+export default () => {
+  const user = useUser();
   if (!user) {
     return <Navigate to="/" />;
   }
@@ -923,7 +925,7 @@ export default function Menu() {
     const said = Object.fromEntries(reports.map(({ file, error }) => [file, `${error?.message} → ${error?.fix}`]));
     for (const [file, message] of [
       ["Outlet.tsx", /^It only shows the page of a route.* 120fps .*src\/pages\/Home\.tsx/],
-      ["Redirect.tsx", /^It renders nothing, and line 4 leads to another page if !user\./],
+      ["Redirect.tsx", /^It renders nothing, and line 6 leads to another page if !user\./],
       ["Always.tsx", /line 2 leads to \/dashboard\. Measure that page: .*120fps .*src\/app\/dashboard\/page\.tsx/],
       ["Null.tsx", /^It renders nothing on its own\./],
       ["Click.tsx", /^It renders nothing on its own\./],

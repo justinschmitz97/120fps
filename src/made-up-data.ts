@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { targetOf } from "./component.js";
 import { isMarkup } from "./component-files.js";
-import { captured, posix, RUNTIME, source } from "./files.js";
+import { captured, contentOf, posix, RUNTIME, source } from "./files.js";
 import { packageDirectory } from "./packages.js";
 import { compilerOptions } from "./program.js";
 import { setupName } from "./project.js";
@@ -24,6 +24,12 @@ interface Context {
   /** Flags that say whether it is open. */
   opens: string[];
 }
+
+/** Whether a setup file does more than put a theme or a router around the component. */
+export const bringsData = (setup = "") =>
+  /\bsetup\b|\bfetch\b|axios|\bmsw\b|mock|quer(y|ies)|store|state|session|user|data|\bvalue=|globalThis|window/i.test(
+    contentOf(setup) ?? "",
+  );
 
 /** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. With `isNothing` it showed nothing or threw. */
 export function madeUpData({ file, project }: BundleInput, requests: Set<string>, isNothing: boolean): Provider[] {
