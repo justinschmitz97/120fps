@@ -62,7 +62,8 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     ...findRenderProblems(stage, commits, components, {
       ...{ ...cost, reactMs, rebuilt, restMs: measured.total - measured.script },
       layouts: Math.max(cost.layouts, recording.layouts),
-      msOf: (ms) => measured.script * Math.min(1, ms / recordedMs),
+      // Chrome counts in ticks, so a short round may seem to take no time at all.
+      msOf: (ms) => (measured.script * ms) / Math.max(ms, recordedMs, 0.1),
     }).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
