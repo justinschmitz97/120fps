@@ -5,33 +5,112 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        node-version: ["22.x", "24.x", "26.x"]
+        os: [ubuntu-latest]
+        # The oldest one that package.json allows, and the current ones.
+        node-version: ["22.12", "24", "26"]
+        # Tests that measure would disturb each other on one machine, so each part gets its own.
+        part: ["1/2", "2/2"]
+        include:
+          - { os: windows-latest, node-version: "24", part: "1/2" }
+          - { os: windows-latest, node-version: "24", part: "2/2" }
+          # The ones with an M chip often have no free machine for hours.
+          - { os: macos-15-intel, node-version: "24", part: "1/5" }
+          - { os: macos-15-intel, node-version: "24", part: "2/5" }
+          - { os: macos-15-intel, node-version: "24", part: "3/5" }
+          - { os: macos-15-intel, node-version: "24", part: "4/5" }
+          - { os: macos-15-intel, node-version: "24", part: "5/5" }
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
-
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+        if: startsWith(matrix.part, '1/')
+      - run: pnpm exec playwright-core install --with-deps --only-shell chromium
+      # The Macs of GitHub stand still for moments, so there a test that measures may try again.
+      - run: pnpm exec vitest run --shard=${{ matrix.part }} --retry=${{ runner.os == 'macOS' && 1 || 0 }}
 
-      # build is `tsc`, so it type-checks (subsuming `pnpm lint`) and emits
-      # dist/harness/shims/*.js, which the nextjs-shim unit tests read.
-      - run: pnpm build
+  frameworks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - next-app
+          - next-pages
+          - nuxt
+          - astro-react
+          - tanstack-start
+          - react-router
+          - preact-vite
+          - lit
+          - webpack-react
+          - solid
+          - svelte
+          - angular
+          - angular-17
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: test/frameworks/${{ matrix.project }}/package-lock.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright-core install --with-deps --only-shell chromium
+      - run: pnpm test:frameworks
+        env:
+          PROJECT: ${{ matrix.project }}
+      # Its tests take both versions of the framework from its project.
+      - if: matrix.project == 'lit'
+        run: |
+          npm ci --prefix test/frameworks/lit
+          npm ci --prefix test/frameworks/lit/version-2
+          pnpm exec vitest run test/lit.test.ts
+        env:
+          PROJECT: lit
+      # The tests of a framework take its packages from its project.
+      - run: npm ci --prefix test/frameworks/$PROJECT && pnpm exec vitest run $PROJECT
+        if: contains(fromJSON('["solid", "svelte", "angular"]'), matrix.project)
+        env:
+          PROJECT: ${{ matrix.project }}
 
-      # e2e (test/e2e/) is deliberately excluded here: it drives real Chromium
-      # and is documented as flaky under full-suite parallelism (contention on
-      # Vite's dep optimizer and shared node_modules/.vite cache dirs): see
-      # the "Tests" section of specs/overview/00-tdd.md. Only the unit suite
-      # runs in CI.
-      - run: npx vitest run test/unit/
+  # The CI job of the README, on the images people run it in, as root and as another user.
+  gate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { manager: npm }
+          - { manager: pnpm }
+          - { manager: npm, image: "node:24", user: node }
+          - { manager: npm, image: "node:24-slim", user: node, git: "apt-get update && apt-get install -y git" }
+          - { manager: npm, image: "node:24-alpine", user: node, git: "apk add git" }
+          - { manager: npm, image: "mcr.microsoft.com/playwright:v1.66.1-noble", user: pwuser }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm pack
+      - run: sh test/gate.sh ${{ matrix.manager }}
+        if: ${{ !matrix.image }}
+      - run: docker run --rm -v "$PWD:/120fps:ro" ${{ matrix.image }} sh -c "${{ matrix.git || 'true' }} && sh /120fps/test/gate.sh npm && su ${{ matrix.user }} -c 'sh /120fps/test/gate.sh npm'"
+        if: ${{ matrix.image }}

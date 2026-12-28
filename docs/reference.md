@@ -69,6 +69,6 @@ claude mcp add 120fps -- node node_modules/120fps/dist/bin.js mcp
 - Svelte, Solid: `update` changes data; needless effects are not found
 - Angular: no page inside `<router-outlet>`, no own webpack config
 
-More: [findings](https://github.com/justinschmitz97/120fps/blob/refactor/lean/specs/findings.md#ids),
-[numbers](https://github.com/justinschmitz97/120fps/blob/refactor/lean/specs/measuring.md#cost), [all limits](https://github.com/justinschmitz97/120fps/blob/refactor/lean/specs/README.md#limits),
-[command line](https://github.com/justinschmitz97/120fps/blob/refactor/lean/specs/cli.md).
+More: [findings](../specs/findings.md#ids),
+[numbers](../specs/measuring.md#cost), [all limits](../specs/README.md#limits),
+[command line](../specs/cli.md).

@@ -95,5 +95,5 @@ It uses the Chrome, Edge or Chromium you have, or downloads Chromium once.
 
 - [Options, exit codes and limits](docs/reference.md)
 - [Providers, stubbed requests and CI](docs/setup.md)
-- [What each finding means](https://github.com/justinschmitz97/120fps/blob/refactor/lean/specs/findings.md#ids)
+- [What each finding means](specs/findings.md#ids)
 - [Changelog](CHANGELOG.md)

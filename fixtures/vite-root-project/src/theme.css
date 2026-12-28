@@ -1,7 +1,0 @@
-:root {
-  --brand: #3355ff;
-}
-
-.card {
-  border: 1px solid var(--brand);
-}
