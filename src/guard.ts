@@ -103,15 +103,47 @@ export async function duringBuild<Result>(work: () => Promise<Result>): Promise<
   return work().finally(() => (build[1] = Date.now() + LATER_MS));
 }
 
-/** Files below this folder that somebody else has written while a build ran, as far as git tells them from the rest. */
+/** Where Git does not tell: each file, for at most a second. */
+function filesBelow(folder: string, until = Date.now() + 1000): string[] {
+  if (Date.now() > until) return [];
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    // A folder that nobody may read holds nothing that a build wrote for this user.
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    const name = path.posix.join(folder, entry.name);
+    if (!entry.isDirectory()) return [name];
+    return /^(node_modules|\.git)$/.test(entry.name) ? [] : filesBelow(name, until);
+  });
+}
+
+/** Changed and new files, and single ignored ones such as `.env`: whole ignored folders are what builds leave. */
+async function candidates(): Promise<string[]> {
+  const list = async (...which: string[]) => {
+    const args = ["ls-files", "-z", "--exclude-standard", ...which];
+    // Nobody should wait for it in a huge repository.
+    const { stdout } = await promisify(execFile)("git", args, { timeout: 1000, maxBuffer: 1 << 28 });
+    return stdout.split("\0");
+  };
+  try {
+    const [changed, ignored] = await Promise.all([
+      list("--modified", "--others"),
+      list("--others", "--ignored", "--directory"),
+    ]);
+    return [...changed, ...ignored.filter((name) => !name.endsWith("/"))];
+  } catch {
+    return filesBelow(".");
+  }
+}
+
+/** Files below this folder that somebody else has written while a build ran. */
 export async function writtenByBuilds(): Promise<string[]> {
   removeCreated();
-  const changed = ["ls-files", "-z", "--modified", "--others", "--exclude-standard"];
-  // Nobody should wait for it in a huge repository.
-  const { stdout } = await promisify(execFile)("git", changed, { timeout: 1000, maxBuffer: 1 << 28 }).catch(() => ({
-    stdout: "",
-  }));
-  const written = [...new Set(stdout.split("\0"))].filter((file) => {
+  if (!builds.length) return [];
+  const written = [...new Set(await candidates())].filter((file) => {
     const time = file && fs.lstatSync(file, { throwIfNoEntry: false })?.ctimeMs;
     return time && builds.some(([start, end]) => time >= start && time <= end);
   });

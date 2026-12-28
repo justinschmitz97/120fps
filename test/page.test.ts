@@ -349,9 +349,14 @@ export default {};
     }
     const { code, stderr, output } = await run(root, ["Card.tsx"]);
     expect(stderr, output).toMatch(
-      /^Changed while this ran: routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
+      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
     );
     expect(code, output).toBe(0);
+    // And where Git does not answer, as without a repository.
+    const without = await run(root, ["Card.tsx"], { GIT_DIR: "nowhere" });
+    expect(without.stderr, without.output).toMatch(
+      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
+    );
   });
 
   describePlaces("stands in for what only a server, a login or the framework's build would give", {
