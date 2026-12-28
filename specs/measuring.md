@@ -195,6 +195,8 @@
   - without a word, such as `-` or `10`, or a handler of the project: first words
     around it
   - dialog and list: never named by their content
+  - 20 characters or more without a letter (calendar cells, pager): no name
+  - several of one name: `(2nd)`, `(3rd)`, …
 - found again by place and text, words with digits aside, and enabled; else
   tried on new page; still not there: left out
 - new after an action: other text or handler, so `Next` → `Finish` counts

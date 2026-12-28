@@ -782,12 +782,12 @@ export default () => <Button onPress={() => { let sum = 0; for (let i = 0; i < 4
     const only = (name: string) => [[`click "${name}"`], []];
     expect(stepsOf(reports), output).toEqual({
       "Card.tsx": [['click "Romex"', 'click "x"'], []],
-      "Buy.tsx": [['click "Buy"', 'click "Buy" (2)'], []],
-      "Drawn.tsx": [['click "Draw"', 'click "Draw" (2)'], []],
+      "Buy.tsx": [['click "Buy"', 'click "Buy" (2nd)'], []],
+      "Drawn.tsx": [['click "Draw"', 'click "Draw" (2nd)'], []],
       "Find.tsx": [['type "Find"', 'click "Rome"'], [idle("Find")]],
       "Hidden.tsx": only("Dark"),
       "Labelled.tsx": only("Wifi"),
-      "Link.tsx": [['click "Item"'], ['click "Item" (2): it leads to /item']],
+      "Link.tsx": [['click "Item"'], ['click "Item" (2nd): it leads to /item']],
       "Off.tsx": [["click <div>", 'click <div> → click "x"'], ['type "State": disabled']],
       "Order.tsx": [['click "State"', 'click "State Rome"'], []],
       "Panel.tsx": [['click "Romemore"'], [idle("more")]],
@@ -956,7 +956,7 @@ export const Tip = () => createElement("i", { onMouseEnter: () => console.log("n
     const { reports } = await measure(root, "List.tsx", "--vs", "HEAD");
     expect(stepsOf(reports)).toEqual({
       "List.tsx": [
-        [...clicks("Bob", "D"), 'click "Bob" (2)', ...clicks("E", "F", "G", "H"), 'hover "Ada"'],
+        [...clicks("Bob", "D"), 'click "Bob" (2nd)', ...clicks("E", "F", "G", "H"), 'hover "Ada"'],
         ['hover "Tip": no code of yours listens to it', `click "Ada": ${again(2)}`, `hover "Bob": ${again(2)}`],
       ],
     });

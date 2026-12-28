@@ -69,7 +69,8 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection")) {
     const building = name === "mount" ? (reactMs * page.weight) / page.size : 0;
     const drawing = { ...cost, total: cost.total + building };
-    candidates.push(describeLargeDom(stage, drawing, page, [components[page.type], components[self]]));
+    const after = name === "mount" ? "" : ` after ${name}`;
+    candidates.push(describeLargeDom(stage, drawing, page, [components[page.type], components[self]], after));
   }
   // What fails a run by itself has to be as much as in any other metric that passes.
   let causes = candidates.filter(({ id, ms }) => ms >= (ALWAYS_FAILS.includes(id) ? needed : listed));
@@ -128,7 +129,7 @@ function breakDown({ total, script, layout }: Sample): string {
     [total - script - layout, "painting and the rest", "Look for costly drawing: canvas, blur, shadows, large images."],
   ];
   parts.sort(([a], [b]) => b - a);
-  return `${parts.map(([ms, what]) => `${Math.round(ms)} ms ${what}`).join(", ")}. ${parts[0]?.[2]}`;
+  return `${parts.map(([ms, what]) => `${Math.floor(ms)} ms ${what}`).join(", ")}. ${parts[0]?.[2]}`;
 }
 
 function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: Sample, metric: string): Candidate[] {

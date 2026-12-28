@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyReport, formatReport, toJson } from "../src/report.js";
+import { emptyReport, formatReport, msOf, tidy, toJson, wrap } from "../src/report.js";
 import { ShortText } from "../src/short-report.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 
@@ -194,6 +194,13 @@ describe("the text for coding agents", () => {
 });
 
 describe("the text for coding agents, after a change", () => {
+  it("says what got faster also next to what still fails", () => {
+    const faster = metric('click "Sort"', 66, { kind: "interaction", budget: 100, before: 121, change: "faster" });
+    expect(shortReport(report({ verdict: "fail", metrics: [slower, faster] }))).toContain(
+      'mount 114 ms 3.7× slower than before (31 ms); click "Sort" 66 ms 83% faster than before (121 ms)',
+    );
+  });
+
   it("says what the change fixed, also where the component passes", () => {
     const findings = [finding("a leak", 0, { status: "fixed" })];
     expect(shortReport(report({ findings }))).toBe("PASS src/Card.tsx  mount 31 ms\n  Fixed by this change: a leak");
@@ -214,24 +221,54 @@ describe("the text for people", () => {
         ],
         findings: [finding(`${step} throws: no`, 0, { id: "error", metric: step })],
         scaling: { prop: "rows", points: [{ count: 50, ms: 833 }], growth: "linear" },
+        given: { rows: [{ id: 1 }, "… 2 more"] },
       }),
     );
     expect(text).toMatch(/^  click "Recalculate all quarterly revenue numbe…" +throws$/m);
     expect(text).toMatch(/^  click "Month" → click "Year" +140 ms {2}over budget/m);
-    expect(text).toContain("mount with more items in `rows`: 833 ms with 50");
+    expect(text).toContain("mount by number of items in `rows` (3 above): 833 ms with 50");
     expect(text).not.toMatch(/1\.13 s|Why .*Recalculate/);
+  });
+
+  it.each([40, 48, 60])("keeps numbers, limits and commands whole at %d columns", (width) => {
+    const command = "npx 120fps src/components/tables/SettingsPage.tsx --vs HEAD";
+    const step = 'click "Recalculate all quarterly revenue numbe…"';
+    const rows = metric(step, 1130, { kind: "interaction", budget: 100, fails: true });
+    const text = wrap(formatReport(report({ metrics: [rows], next: [`After a change: ${command}`] })), width);
+    expect(text).toContain("over budget (100 ms)");
+    expect(text).toContain("1.13 s");
+    expect(text).toContain(command);
+  });
+
+  it.each<[number, number, string]>([
+    [100.21, 100, "100.2 ms"],
+    [100.04, 100, "100.1 ms"],
+    [50.46, 50, "51 ms"],
+    [99.97, 100, "100 ms"],
+  ])("gives %d the same number in a note as in the table", (total, budget, shown) => {
+    const measured = metric("mount", total, { budget, fails: total > budget });
+    expect(msOf(measured)).toBe(shown);
+    expect(msOf(tidy(report({ metrics: [measured] })).metrics[0]!)).toBe(shown);
   });
 });
 
 describe("the JSON report", () => {
   it("marks minor findings and counts every control not tried by its reason", () => {
     const untried = Array.from({ length: 12 }, (_, index) => ({
-      control: `click "${index}"`,
-      reason: index ? "only the first 8 are tried" : "something covers it",
+      control: `${index % 2 ? "click" : "press Enter in"} "${index}"`,
+      reason: index < 11 ? "only the first 8 are tried" : "something covers it",
     }));
     const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
     expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
     expect(json).toMatchObject({ update: null });
-    expect(json.untriedReasons).toEqual({ "something covers it": 1, "only the first 8 are tried": 11 });
+    expect(toJson([report({})])).toMatch(
+      /^ {6}\{ "before": null, "change": null, "name": "mount".*"fails": false \}$/m,
+    );
+    expect(json.untriedReasons).toEqual({
+      "only the first 8 are tried": { press: 6, click: 5 },
+      "something covers it": { click: 1 },
+    });
+    // The text names it, so it is one of the ten.
+    expect(json.untried[0]).toMatchObject({ control: 'click "11"' });
   });
 });

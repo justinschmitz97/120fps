@@ -73,7 +73,12 @@ export function adviseAlternative(file: string, project: Project): string {
   const rendered = [...files].map((one): [string, string] => [one, readFileSync(one, "utf8")]);
   const clients = rendered.filter(([, text]) => /^\s*["']use client["']/m.test(text));
   const isSure = (one: [string, string]) => isSelfContained(...one);
-  const [client] = clients.find(isSure) ?? clients.find((one) => isMeasurable(...one) && showsMarkup(one[1])) ?? [];
+  // One that fetches or reads a context is still a better start than no name; a provider draws no tag of its own.
+  const [client] =
+    clients.find(isSure) ??
+    clients.find((one) => isMeasurable(...one) && showsMarkup(one[1])) ??
+    clients.find((one) => isMeasurable(...one) && /<[a-z][\w-]*[\s/>]/.test(one[1])) ??
+    [];
   if (client) return `Measure a client component it renders: ${COMMAND} ${shellArgument(client)}`;
   const [other] = rendered.find(isSure) ?? [];
   if (other) return `Measure a component it renders: ${COMMAND} ${shellArgument(other)}`;
