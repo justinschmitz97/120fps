@@ -207,7 +207,8 @@ export class Stage {
       const device = await starting;
       const permissions = ["clipboard-read", "clipboard-write"];
       const context = await device.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US", permissions });
-      const page = await context.newPage();
+      // The system also ends an empty page when memory is short.
+      const page = await context.newPage().catch(() => context.newPage());
       const cdp = await context.newCDPSession(page);
       // For the whole context, so that a new tab stays offline as well; it may be gone before `close`.
       context.on("page", (popup) => void popup.close().catch(() => {}));

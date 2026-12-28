@@ -27,7 +27,11 @@ for (let at = 0; at < noise.length; at += 65536) crypto.getRandomValues(noise.su
     });
     const dies = `const { seen } = globalThis.ends ??= { seen: {} };
 await context.exposeBinding("end", async ({ page }, name, from, to) => { const count = (seen[name] = (seen[name] ?? 0) + 1); if (count < from || count > to) return;
-  await (await context.newCDPSession(page)).send("Page.crash"); });`;
+  await (await context.newCDPSession(page)).send("Page.crash"); });
+if (options?.permissions && !globalThis.opened) {
+  globalThis.opened = context.newPage.bind(context);
+  context.newPage = async () => { context.newPage = globalThis.opened; throw new Error("browserContext.newPage: Target crashed"); };
+}`;
     const result = await run(
       root,
       ["*.jsx", "--json", "--budget", "mount=9999,update=9999,interaction=9999"],
