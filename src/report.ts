@@ -426,21 +426,29 @@ export function msOf({ total, budget }: Metric): string {
 const ms = (value: number) =>
   value < 999.5 ? `${value < 9.95 ? value.toFixed(1) : count(value)} ms` : `${(value / 1000).toPrecision(3)} s`;
 
+/** What has to stay on one line: a command to copy, a number with its unit, a limit with what it limits. */
+const WHOLE =
+  /(?:npx|pnpm|yarn|bunx) 120fps(?: (?:--vs \S+|--budget \S+|--[\w-]+|"[^"]*"|'[^']*'|<file>|\S*[./]\S*))*|(?:(?:(?:barely |still )?over budget|than before|same as before) \()?\d[\d,.]* (?:m?s|kB|MB|DOM)\b\)?/g;
+const GLUE = "\u0001";
+
 /** Goes on below the start of the text and breaks only between words, so a `file:line` stays in one piece. */
 export function wrap(text: string, width: number): string {
   const lengthOf = (part: string) => stripVTControlCharacters(part).length;
-  return text.replace(/^.+$/gm, (line) => {
+  return text.replace(/^.+$/gm, (padded) => {
+    // Columns leave no room on a narrow screen.
+    const line = width < 60 ? padded.replace(/(\S) {3,}(?=[\d,.]+ m?s\b)/, "$1  ") : padded;
     const [lead = ""] =
       /^ *(\d+\. |→ |note: |[A-Z]{4,5} +|\S.*? {2,}(?=[\d,.]+ m?s\b))?/.exec(stripVTControlCharacters(line)) ?? [];
     // Under the number of a row, unless that leaves no room on a narrow screen.
     const indent = " ".repeat(lead.length > width / 2 ? 4 : lead.length);
     const lines: string[] = [];
     let last = "";
-    for (const word of line.match(/ *\S+/g) ?? []) {
+    const glued = line.replace(WHOLE, (whole) => whole.replaceAll(" ", GLUE));
+    for (const word of glued.match(/ *\S+/g) ?? []) {
       const isFull = lengthOf(last.trimEnd()) > indent.length && lengthOf(last + word) > width;
       if (isFull) lines.push(last);
       last = isFull ? indent + word.trimStart() : last + word;
     }
-    return [...lines, last].join("\n");
+    return [...lines, last].join("\n").replaceAll(GLUE, " ");
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyReport, formatReport, msOf, tidy, toJson } from "../src/report.js";
+import { emptyReport, formatReport, msOf, tidy, toJson, wrap } from "../src/report.js";
 import { ShortText } from "../src/short-report.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 
@@ -213,6 +213,16 @@ describe("the text for people", () => {
     expect(text).toMatch(/^  click "Month" → click "Year" +140 ms {2}over budget/m);
     expect(text).toContain("mount by number of items in `rows` (3 above): 833 ms with 50");
     expect(text).not.toMatch(/1\.13 s|Why .*Recalculate/);
+  });
+
+  it.each([40, 48, 60])("keeps numbers, limits and commands whole at %d columns", (width) => {
+    const command = "npx 120fps src/components/tables/SettingsPage.tsx --vs HEAD";
+    const step = 'click "Recalculate all quarterly revenue numbe…"';
+    const rows = metric(step, 1130, { kind: "interaction", budget: 100, fails: true });
+    const text = wrap(formatReport(report({ metrics: [rows], next: [`After a change: ${command}`] })), width);
+    expect(text).toContain("over budget (100 ms)");
+    expect(text).toContain("1.13 s");
+    expect(text).toContain(command);
   });
 
   it.each<[number, number, string]>([

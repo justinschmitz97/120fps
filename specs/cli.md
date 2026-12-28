@@ -158,6 +158,8 @@
   - last line: `--json` has all; nothing measured: command as above
 - last line, not for agents: 120fps and browser version, build, device factor
 - terminal: wrapped to its width, at least 40 columns
+  - never split: a number and its unit, a limit with what it limits, a command
+  - below 60 columns: names not padded to a column
 - colors: terminal only; `NO_COLOR` and `FORCE_COLOR` win; no green
 - text of component (labels, exceptions): control characters removed,
   one line, cut after 400 characters
