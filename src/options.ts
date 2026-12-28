@@ -24,6 +24,8 @@ Providers: a file beside package.json,
   120fps.setup.tsx: export default ({ children }) => <App>{children}</App>
   120fps.setup.ts for Vue: export const install = (app) => app.use(plugin)
   120fps.setup.ts for Lit: export const contexts = new Map([[key, value]])
+  120fps.setup.ts for Svelte: export const context = new Map([[key, value]])
+  120fps.setup.ts for Angular: export const providers = [...]
 Times are main-thread milliseconds on a mid-range phone: JavaScript with
 effects, style, layout and paint, median of up to 12 warm rounds.
 Exit code: 0 fine, 1 too slow/slower/hangs/leaks/throws, 2 could not measure

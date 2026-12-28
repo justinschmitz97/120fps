@@ -1,7 +1,6 @@
+import { MAX_QUIET_SECONDS } from "./limits.js";
 import { reportAt } from "./report.js";
 import { UserError } from "./types.js";
-
-const MAX_QUIET_SECONDS = 120;
 
 let step = "";
 let quietSeconds = 0;

@@ -5,7 +5,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page }
 import { queue } from "./guard.js";
 import { HangError, untilHung, withLimit } from "./hang.js";
 import { launch } from "./launch.js";
-import { PAGE_BYTES } from "./limits.js";
+import { PAGE_BYTES, IDLE_BASELINE } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { GROWS, watchMemory } from "./memory.js";
 import { Network, ORIGIN } from "./network.js";
@@ -250,9 +250,9 @@ export class Stage {
     await withLimit(fonts, "loading fonts", 2000).catch(() => void (this.hasFallbackFonts = true));
     const idle: number[] = [];
     // On Windows the clock of a new process stands still at first, which would count the measuring as work.
-    for (let round = 0; round < 60 && idle.filter(Boolean).length < 7; round++)
+    for (let round = 0; round < IDLE_BASELINE.latest && idle.filter(Boolean).length < IDLE_BASELINE.rounds; round++)
       idle.push((await this.busy(() => this.run(() => window.__fps.settle()))).task);
-    this.idle = median(idle.slice(-7));
+    this.idle = median(idle.slice(-IDLE_BASELINE.rounds));
     await this.animate(false);
     return true;
   }

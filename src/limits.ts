@@ -115,6 +115,27 @@ export const MAX_STOPPED = 4;
 /** Confetti and numbers that count up end by themselves until then. */
 export const LONGEST_ANIMATION_MS = 5000;
 
+/** Windows of watching for a second look, so that one burst of work is not taken for a loop. */
+export const SECOND_LOOK_WINDOWS = 3;
+/** Idle rounds that show the clock of a new process running, and after how many to stop waiting for them. */
+export const IDLE_BASELINE = { rounds: 7, latest: 60 };
+/** Times the memory limit below which collecting garbage may still bring a page under it. */
+export const MAY_SHRINK = 1.5;
+/** With fewer processors, two pages at once would take each other's. */
+export const CORES_FOR_TWO_PAGES = 4;
+/** A gap between two samples that is longer is a pause of the profiler, not time of the function before it. */
+export const MAX_SAMPLE_GAP_US = 5000;
+/** After so long no further round of profiling starts. */
+export const PROFILE_LIMIT_MS = 5000;
+/** A process that does nothing for so long never will again. */
+export const MAX_QUIET_SECONDS = 120;
+/** How many times the elements of the first scene another one needs, so that the first looks like a small variant. */
+export const MUCH_LARGER = 2;
+/** Of the components that use changed code, so many are measured; a check of a pull request has to end. */
+export const MAX_USERS = 5;
+/** After so long no changed component is started, and no user of changed code, which matters less. */
+export const LATEST_START = { changedMs: 240_000, usersMs: 60_000 };
+
 /** Numbers of items with which a list is measured. */
 export const SCALING_COUNTS = [50, 200, 800];
 /** Four times the items can take sixteen times as long, so stop well before it feels frozen. */

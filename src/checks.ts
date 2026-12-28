@@ -12,6 +12,7 @@ import {
   LONGEST_ANIMATION_MS,
   MAX_STOPPED,
   QUIET_SHARE,
+  SECOND_LOOK_WINDOWS,
 } from "./limits.js";
 import { findImport, findTags, adviseLighterImport, locateCode, locateStack } from "./locate.js";
 import { isCore, profile } from "./profile.js";
@@ -124,7 +125,7 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   let idle = await watchIdle(calm, strictness);
   while (idle.isBusy && Date.now() < deadline) idle = await watchIdle(calm, strictness);
   await calm.run(() => void (window.__fps.timers.runs = {}));
-  if (idle.isBusy) idle = await watchIdle(calm, strictness, 3);
+  if (idle.isBusy) idle = await watchIdle(calm, strictness, SECOND_LOOK_WINDOWS);
   const cause = idle.isBusy ? await causeOfUnrest(calm, idle, strictness) : undefined;
   await calm.device.browser.close();
   return cause ? [describeUnrest(stage, idle, cause)] : [];

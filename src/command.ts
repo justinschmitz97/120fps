@@ -33,7 +33,7 @@ export const COMMAND = commandIn(STARTED_IN);
 
 export const relative = (file: string) => path.relative(STARTED_IN, file).replaceAll("\\", "/");
 
-export function argument(file: string, exportName?: string): string {
+export function shellArgument(file: string, exportName?: string): string {
   const target = exportName ? `${relative(file)}#${exportName}` : relative(file);
   // Between double quotes, shells would put in the value of `$id`.
   if (target.includes("$")) return `'${target}'`;

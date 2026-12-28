@@ -37,10 +37,11 @@ function formsOf(value: string): string[] {
 }
 
 /** Variables whose value is a secret even if it is short or a plain word. */
-const SECRET = /(^|_)((PASS\w*|PWD|PIN|CODE|SECRET|TOKEN|KEY|SALT)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN|LOGIN)$)/i;
+const SECRET =
+  /(^|_)(([A-Z]*(PW|PWD|PASSWORD|SECRET|TOKEN|KEY|SALT)|PASS\w*|PIN|CODE)(_|$)|(AUTH|COOKIE|CREDENTIALS?|DSN|LOGIN)$)/i;
 
 /** Of these names, even a number or a short word is a secret. */
-const PASSWORD = /(^|_)(PASS\w*|PWD|SECRET)(_|$)/i;
+const PASSWORD = /(^|_)([A-Z]*(PW|PWD|PASSWORD|SECRET)|PASS\w*)(_|$)/i;
 
 /** What settings commonly hold: a number, a switch, a short word, a host. */
 const SETTING =

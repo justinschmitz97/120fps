@@ -3,7 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import { targetOf } from "./component.js";
 import { isMarkup } from "./component-files.js";
-import { captured, posix, RUNTIME, source } from "./files.js";
+import { captured, posix, RUNTIME, quotedPath } from "./files.js";
 import { packageDirectory } from "./packages.js";
 import { compilerOptions } from "./program.js";
 import { setupName } from "./project.js";
@@ -45,7 +45,7 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
   const answering = (what: string, remedy: string) =>
     `__data.answering(__compared, ${JSON.stringify(`${what} is made up${remedy} ${setup}.`)})`;
   const imports = [
-    `import * as __data from ${source(path.join(RUNTIME, "made-up-data.js"))};`,
+    `import * as __data from ${quotedPath(path.join(RUNTIME, "made-up-data.js"))};`,
     hasQueries ? `import { QueryClient as __Queries } from "${library}";` : "",
     // `user.role === "ADMIN"` says what a role looks like.
     `const __compared = ${comparedLiterals(code)}; const __answer = ${answering("What requests ask for", `, since no server answers here. For real data, stub ${hasNuxt ? "$fetch" : "fetch"} in`)}; __data.answerRequests(__answer);`,

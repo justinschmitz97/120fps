@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import type { Browser, CDPSession, Page } from "playwright-core";
+import { MAY_SHRINK } from "./limits.js";
 import { UserError } from "./types.js";
 
 export const GROWS =
@@ -32,7 +33,7 @@ export async function watchMemory(
     const answer = await Promise.race([heap, sleep(400)]);
     const bytes = answer ?? (await Promise.race([heap, largestProcess(browser)]));
     // Until somebody collects it, what earlier mounts left behind counts as well.
-    const mayShrink = !isCollected && bytes < maxBytes * 1.5;
+    const mayShrink = !isCollected && bytes < maxBytes * MAY_SHRINK;
     isCollected = bytes > maxBytes;
     if (isCollected && mayShrink) await Promise.race([cdp.send("HeapProfiler.collectGarbage"), sleep(1000)]);
     else if (isCollected) {
