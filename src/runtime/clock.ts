@@ -60,9 +60,11 @@ window.setInterval = ((...args: Parameters<typeof setInterval>) => {
 }) as typeof setInterval;
 // The two are interchangeable.
 window.clearInterval = window.clearTimeout = (id) => {
-  fps.handles?.delete(id);
-  timers.delete(id as number);
-  pending.delete(id);
+  // The browser also takes the id as a string, as one kept in a data attribute is.
+  const handle = Number(id);
+  fps.handles?.delete(handle);
+  timers.delete(handle);
+  pending.delete(handle);
   stopTimer(id);
 };
 
@@ -105,7 +107,7 @@ window.requestAnimationFrame = (callback) => {
   callbacks.set(--lastId, callback);
   return lastId;
 };
-window.cancelAnimationFrame = (id) => (id < 0 ? void callbacks.delete(id) : cancelFrame(id));
+window.cancelAnimationFrame = (id) => (id < 0 ? void callbacks.delete(Number(id)) : cancelFrame(id));
 
 function frame(): Promise<void> {
   draw();

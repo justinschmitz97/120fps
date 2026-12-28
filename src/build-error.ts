@@ -125,7 +125,9 @@ function explainSource(error: unknown, errors: BuildError[], project: Project): 
   const text = plainText(error);
   const reason = reasonOf(error, project).replace(/ \(\d+:\d+\)$/, "");
   const sheet = errors.find(({ id }) => /\.(css|s[ac]ss|less)$/.test(id ?? ""))?.id;
-  const at = placeOf(text, errors, project) ?? (sheet && lineInSheet(sheet, reason));
+  // What a config of the stylesheets requires with Node: the line to correct is there.
+  const [, importer] = (sheet && text.match(/Cannot find module [^\n]*\nRequire stack:\n- (.+)/)) || [];
+  const at = placeOf(text, errors, project) ?? (sheet && lineInSheet(importer?.trim() ?? sheet, reason));
   // Sass only marks the name, under the line that uses it.
   const [, used = "", indent = "", mark = ""] =
     text.match(/Undefined variable\.[^]*?\d+ [│|](.*)\n *[│|]( *)(\^+)/) ?? [];
@@ -137,6 +139,7 @@ function explainSource(error: unknown, errors: BuildError[], project: Project): 
     ...(!at && { fix: `Run the own build of ${where}: if that works, report this to 120fps.` }),
     ...(at && { at }),
     ...(sheet && { fix: variable ? DEFINE : "Correct the stylesheet, then measure again." }),
+    ...(importer && { fix: "Node finds no such file from here: build the package it is in, or correct the import." }),
     ...(wanted && installing(wanted, project)),
     ...(/sass\.initAsyncCompiler/.test(reason) && { fix: "Update sass in this project to 1.70 or later." }),
   });
