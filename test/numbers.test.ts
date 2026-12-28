@@ -228,8 +228,8 @@ it("runs the workload in a process that starts with the one of the page", async 
 
 it("gives both versions of a step one factor, that of the machine since shortly before it", async () => {
   const { Device }: typeof Browser = await import(new URL("browser.js", pathToFileURL(CLI)).href);
-  // Quick until long before the step, then half as fast; a phone takes 13 ms.
-  const paces = [...Array(4).fill(1), ...Array(12).fill(6.5)];
+  // Quick until long before the step, then half as fast; a phone takes 12.5 ms.
+  const paces = [...Array(4).fill(1), ...Array(12).fill(6.25)];
   const device = Object.assign(Object.create(Device.prototype), { paces });
   const cost = { script: 20, layout: 10, layouts: 1 };
   const rounds = [
