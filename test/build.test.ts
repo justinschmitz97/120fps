@@ -603,6 +603,18 @@ export const compile = async (css, { base, customCssResolver }) => {
         "error",
         expect.stringMatching(/ at missingImport\/src\/index\.css:2 → /),
       ],
+      missingFromConfig: [
+        {
+          ...react(),
+          "src/main.jsx": `import "./index.css";`,
+          "src/index.css": ".a {}\n",
+          "postcss.config.cjs": `module.exports = { plugins: [{ postcssPlugin: "kit", Once() { require("./kit.cjs"); } }] };`,
+          "kit.cjs": `require("./Missing");\n`,
+          "src/Card.jsx": PLAIN,
+        },
+        "error",
+        expect.stringMatching(/Cannot find module '\.\/Missing'.* at missingFromConfig\/kit\.cjs:1 → Node finds no such file/),
+      ],
       rejectedRule: [
         {
           ...react(),
