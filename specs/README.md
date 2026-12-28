@@ -2,6 +2,8 @@
 
 Current behavior, one file per topic. Before changing file, read spec
 covering it; delete removed behavior from spec.
+A limit of `src/limits.ts` is followed by its name in parentheses: a test
+compares both.
 
 | spec                      | covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -41,15 +43,17 @@ covering it; delete removed behavior from spec.
 - one component: no page load, no network time
 - not counted:
   - graphics card, CSS animations
-  - timers > 500 ms, timers set by timers
+  - timers > 500 ms (`STEPPED_TIMERS_MS`), timers set by timers
   - animation frames after those of step
 - controls: 8 + revealed ones, ≤ 12; interactions stop after 60 s
-- > 50,000 DOM nodes: fail, nothing else measured
-- > 1.5 GB per page: `error`
-- no answer within 15 s of processor time, 60 s on a busy machine: hang
+- > 50,000 (`MAX_NODES`) DOM nodes: fail, nothing else measured
+- > 1.5 GB (`PAGE_BYTES`) per page: `error`
+- no answer within 15 s (`HANG_MS`) of processor time, 60 s (`HUNG.latestMs`) on
+  a busy machine: hang
 - no named target:
-  - changed components: no new start after 4 min
-  - ≤ 5 nearest users of changed code, no new start after 60 s
+  - changed components: no new start after 4 min (`LATEST_START.changedMs`)
+  - ≤ 5 (`MAX_USERS`) nearest users of changed code, no new start after
+    60 s (`LATEST_START.usersMs`)
 - exclude one component: no option; name folders | files to measure
 - budgets: none per component
 - times: modeled on mid-range phone, not measured on one

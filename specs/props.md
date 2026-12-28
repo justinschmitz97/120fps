@@ -8,7 +8,8 @@ First match wins:
    - component, or props object laid over made up props
 2. `X.stories.tsx`: every story
    - React: `args`, `render`, decorators, `parameters`, `loaders`; Vue: `args`
-   - loader without answer after 1 s: story goes on with what is loaded
+   - loader without answer after 1 s (`LOADERS_MS`): story goes on with what
+     is loaded
 3. made up from prop types by TypeScript checker
 
 - `Table.tsx#Row`: looks for `Row.120fps.tsx` and `Row.stories.tsx`

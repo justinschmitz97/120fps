@@ -4,6 +4,7 @@ import { shellArgument, COMMAND, relative } from "./command.js";
 import { foldersUpTo } from "./files.js";
 import { removeCreated } from "./guard.js";
 import { whenAlone } from "./keeper.js";
+import { MCP_START_MS, WORKER_BYTES } from "./limits.js";
 import { isStopped } from "./measure.js";
 import { findProject } from "./find-project.js";
 import { describeError, formatReport, formatSummary } from "./report.js";
@@ -28,10 +29,7 @@ export interface Answer {
   isLast?: boolean;
 }
 
-/** Codex gives up after 60 s, and what has started by then still has to end. */
-const START_MS = 30_000;
 const LATE = "Not started, since the time was up.";
-const MAX_BYTES = 2e9;
 
 const hasRecord = recordLoaded();
 
@@ -69,7 +67,7 @@ async function work({ files, vs, isFull }: Job): Promise<Answer> {
   if (!targets.length && !skipped.length) return { text: `No component changed since ${base}.\n${whatElse(vs)}` };
   for (const target of targets) {
     const [limit = Infinity, why = ""] = target.latest ?? [];
-    target.latest = [start + Math.min(limit, START_MS), limit < START_MS ? why : LATE];
+    target.latest = [start + Math.min(limit, MCP_START_MS), limit < MCP_START_MS ? why : LATE];
   }
 
   const short = new ShortText(targets.length === 1);
@@ -86,7 +84,7 @@ async function work({ files, vs, isFull }: Job): Promise<Answer> {
     .map(({ file, exportName }) => [relative(file), ...(exportName ? [exportName] : [])].join("#"));
   if (late.length)
     texts.push(
-      `${late.length} not started within ${START_MS / 1000} s. ${howToGoOn(late, files, vs ?? (files.length ? undefined : "HEAD"))}`,
+      `${late.length} not started within ${MCP_START_MS / 1000} s. ${howToGoOn(late, files, vs ?? (files.length ? undefined : "HEAD"))}`,
     );
   return {
     text: texts.filter(Boolean).join("\n"),
@@ -111,7 +109,7 @@ process.on("message", (job: Job) => {
       clearInterval(signs);
       // Whatever created them may take them for done.
       const hasCreated = removeCreated();
-      const isFit = hasRecord && hasBrowser && !hasCreated && !isStopped() && process.memoryUsage.rss() < MAX_BYTES;
+      const isFit = hasRecord && hasBrowser && !hasCreated && !isStopped() && process.memoryUsage.rss() < WORKER_BYTES;
       if (process.connected) process.send?.({ ...answer, isLast: !isFit || answer.isLast });
       forgetTemporary();
     });

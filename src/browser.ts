@@ -5,7 +5,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page }
 import { queue } from "./guard.js";
 import { HangError, untilHung, withLimit } from "./hang.js";
 import { launch } from "./launch.js";
-import { PAGE_BYTES, IDLE_BASELINE } from "./limits.js";
+import { PAGE_BYTES, IDLE_BASELINE, FONTS_MS, HANG_PLACE, MAX_PAGES } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { GROWS, watchMemory } from "./memory.js";
 import { Network, ORIGIN } from "./network.js";
@@ -38,7 +38,6 @@ const pageScript = () => {
   const scripts = SCRIPTS.map((name) => codeOf(name).replace(/^import .*;$|^export (\{\};)?/gm, ""));
   return `(() => {${[...scripts, WITHOUT_ICE].join("\n")}\n})();`;
 };
-const MAX_PAGES = 60;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
 const REFERENCE_MS = 12.5;
@@ -249,7 +248,7 @@ export class Stage {
     if (!isReady) return false;
     // Playwright's own evaluate would count as a click for the next seconds.
     const fonts = this.run(() => document.fonts.ready.then(() => {}));
-    await withLimit(fonts, "loading fonts", 2000).catch(() => void (this.hasFallbackFonts = true));
+    await withLimit(fonts, "loading fonts", FONTS_MS).catch(() => void (this.hasFallbackFonts = true));
     const idle: number[] = [];
     // On Windows the clock of a new process stands still at first, which would count the measuring as work.
     for (let round = 0; round < IDLE_BASELINE.latest && idle.filter(Boolean).length < IDLE_BASELINE.rounds; round++)
@@ -347,17 +346,19 @@ export class Stage {
     await this.cdp.send("Debugger.enable");
     // It never ends, or fails only once the page is replaced.
     work().catch(() => {});
-    await sleep(1500);
+    await sleep(HANG_PLACE.afterMs);
     // A page that waits for a request answers not even this.
     const pausing = this.cdp.send("Debugger.pause").then(() => paused);
     // Without a pause there is no place to name, and the finding stands without it.
-    const stack = await withLimit(pausing, "the debugger", 3000).catch(() => "");
+    const stack = await withLimit(pausing, "the debugger", HANG_PLACE.pauseMs).catch(() => "");
     const at = locateStack(this, stack);
     if (at || !stack) return { at };
     // An effect that sets state each time ends every round, and the pause comes between two of them.
     await this.cdp.send("Debugger.disable");
-    const watching = profile(this, () => sleep(300));
-    const { functions } = await withLimit(watching, "the profiler", 5000).catch(() => ({ functions: [] }));
+    const watching = profile(this, () => sleep(HANG_PLACE.watchedMs));
+    const { functions } = await withLimit(watching, "the profiler", HANG_PLACE.profilerMs).catch(() => ({
+      functions: [],
+    }));
     return functions[0] ? { at: functions[0].at, fix: STARTS_OVER } : {};
   }
 

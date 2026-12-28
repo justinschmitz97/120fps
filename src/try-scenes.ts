@@ -1,6 +1,6 @@
 import { HangError, type Stage } from "./browser.js";
 import type { Thrown } from "./failure.js";
-import { FAR_TOO_SLOW, MAX_NODES, TOO_LONG } from "./limits.js";
+import { FAR_TOO_SLOW, MAX_NODES, TOO_LONG, LAZY_PARTS_MS } from "./limits.js";
 import { OTHER_VALUES } from "./props.js";
 import { UserError, type Report } from "./types.js";
 
@@ -71,7 +71,7 @@ async function mountScene(page: { stage: Stage; empty: number }, index: number, 
 const lookAt = (stage: Stage, isPatient: boolean) =>
   stage.run(async (isPatient) => {
     const { domNodes, unknownTags, lacks, stillShows, elementsIn, textOf } = window.__fps;
-    const deadline = performance.now() + (isPatient ? 1500 : 0);
+    const deadline = performance.now() + (isPatient ? LAZY_PARTS_MS : 0);
     while ((/^(nothing|a loading state)$/.test(lacks() ?? "") || stillShows()) && performance.now() < deadline)
       await new Promise((done) => setTimeout(done, 50));
     // A select of a library keeps a field for forms that nobody sees.

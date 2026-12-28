@@ -1,3 +1,4 @@
+import { STARTED_AFTER_MS } from "../limits.js";
 import { elementTree } from "./elements.js";
 import { resize, sceneMethods, storiesOf } from "./scenes.js";
 import type { Any, Harness } from "./state.js";
@@ -13,8 +14,6 @@ const standIn = (): unknown =>
     },
     apply: standIn,
   });
-
-const STARTED_AFTER_MS = 1000;
 
 interface AngularHarness extends Harness {
   core: Any;

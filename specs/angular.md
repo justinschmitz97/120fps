@@ -64,7 +64,8 @@
 
 - `bootstrapApplication(App, …)`: its providers; `bootstrapModule(…)`: those of
   the module
-- app initializers: go on after 1 s, since requests stay open
+- app initializers: go on after 1 s (`STARTED_AFTER_MS`),
+  since requests stay open
 - router: no navigation; `ActivatedRoute` with address of route that shows the
   component, each parameter `1`
 - `HttpClient`, animations: provided when asked for

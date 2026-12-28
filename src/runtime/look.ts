@@ -1,3 +1,4 @@
+import { SHORT_TEXT } from "../limits.js";
 import { elementsIn, textOf } from "./shadow.js";
 import { fps } from "./state.js";
 
@@ -47,12 +48,13 @@ export function lacks(): string | undefined {
     has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
     has('[class*="animate-pulse"]', 60);
   if (isOnlyText(/^fetching\b[\w ]{0,30}(…|\.{3})$/i, text)) return "a loading state";
-  if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
+  if (text.length < SHORT_TEXT.loading && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
     return "a loading state";
   // A frame around the root is the app's.
   if (!text && !elementsIn(document.body, ":not(#root)").some(isPainted)) return "nothing";
-  const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
-  if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
+  const isLogin =
+    text.length < SHORT_TEXT.login && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
+  if (!isLogin && (text.length > SHORT_TEXT.gate || has("input, select, textarea"))) return;
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
   if (isLogin || isGate.test(text) || isOnlyText(ASKS_TO_SIGN_IN, text))
     return "what it shows without a signed-in user";

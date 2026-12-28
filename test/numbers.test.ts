@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import type * as Browser from "../src/browser.js";
@@ -5,7 +7,7 @@ import type { Stage } from "../src/browser.js";
 import { askedFor } from "../src/causes.js";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { isMeasurable } from "../src/component-files.js";
-import { limitOf } from "../src/limits.js";
+import * as limits from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
@@ -285,7 +287,7 @@ it.each([
   ["in one that passes, as much as a quiet round would still show", 30, false, 7.5],
 ])("wants a cause to cost %s", (_, total, fails, limit) => {
   const [cost] = samples(total);
-  expect(limitOf({ cost: cost!, fails, relevantMs: 1, quiet: (total * 2) / 3 })).toBeCloseTo(limit);
+  expect(limits.limitOf({ cost: cost!, fails, relevantMs: 1, quiet: (total * 2) / 3 })).toBeCloseTo(limit);
 });
 
 it.each([
@@ -358,4 +360,25 @@ it("counts the time on a line that calls a slow function to that function", asyn
     ["brief", 0],
   ]);
   expect([...packages].map(([name, ms]) => [name, Math.round(ms)])).toEqual([["Table.jsx", 100]]);
+});
+
+it("specs state each limit that they name with the value of src/limits.ts", () => {
+  const scales: Record<string, number> = { s: 1000, min: 60_000, kB: 1000, GB: 1e9, "%": 0.01 };
+  const specs = path.join(import.meta.dirname, "../specs");
+  const stated = readdirSync(specs).flatMap((spec) => {
+    const text = readFileSync(path.join(specs, spec), "utf8");
+    return Array.from(text.matchAll(/\(`([A-Z][A-Z_]+)((?:\.\w+)*)`\)/g), ({ 1: name = "", 2: keys = "", index }) => {
+      // The last number before the name, such as `30 s` or `> 1,500 nodes, or`.
+      const [, number = "", unit = ""] =
+        /(\d[\d,.]*)\s*(?:(ms|s|min|kB|GB|%)(?![a-z]))?\D*$/.exec(text.slice(0, index)) ?? [];
+      const scale = name.endsWith("SECONDS") ? 1 : (scales[unit] ?? 1);
+      let value: any = limits;
+      for (const key of [name, ...keys.split(".").slice(1)]) value = value?.[key];
+      const written = Number((Number(number.replaceAll(",", "")) * scale).toFixed(6));
+      return { where: `${spec} ${name}${keys}`, written, value };
+    });
+  });
+  expect(stated.filter(({ written, value }) => written !== value)).toEqual([]);
+  // A pattern that finds no name would pass too.
+  expect(stated.length).toBeGreaterThan(40);
 });

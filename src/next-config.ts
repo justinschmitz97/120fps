@@ -6,6 +6,7 @@ import type { Alias, SassPreprocessorOptions } from "vite";
 import { withLimit } from "./browser.js";
 import { firstExisting, nearest, packageOf, pathIn, pathOf, posix } from "./files.js";
 import { withoutExit } from "./guard.js";
+import { NEXT_CONFIG_MS } from "./limits.js";
 import { packageNameOf, readPackage } from "./packages.js";
 import { NEXT_CONFIGS } from "./project.js";
 import { keep, whileLoading } from "./stale.js";
@@ -119,7 +120,7 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
   process.stdout.write = process.stderr.write.bind(process.stderr);
   try {
     const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
-    const loaded = await withoutExit(() => withLimit(loading, "it", 30_000));
+    const loaded = await withoutExit(() => withLimit(loading, "it", NEXT_CONFIG_MS));
     for (const name of loaded?.dependencies ?? []) keep(path.resolve(name));
     return settingsOf((loaded?.config ?? {}) as NextConfig, root, path.basename(file));
   } finally {

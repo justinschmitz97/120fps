@@ -25,8 +25,8 @@
 - answer: text for agents (see cli), without its last line
 - `isError`: wrong arguments, nothing but `error`
   - `fail`, `skip`: normal answers
-- no start of a component after 30 s; answer lists those left and `vs`, to call
-  again; > 10 left: command line that measures all
+- no start of a component after 30 s (`MCP_START_MS`); answer lists those
+  left and `vs`, to call again; > 10 left: command line that measures all
 
 ## processes
 
@@ -36,8 +36,9 @@
   - one call after another
 - keeper: detached process between both, so that worker can still remove files
   when client and server are killed
-  - ends worker that does not end by itself within 10 s, or gives no sign for
-    120 s in a call; that call answers that the project's code blocks it
+  - ends worker that does not end by itself within 10 s (`WORKER_END_MS`),
+    or gives no sign for 120 s (`MAX_QUIET_SECONDS`) in a call; that call
+    answers that the project's code blocks it
   - then removes temp folder and files that plugins created in project
 - worker replaced before next measurement when something it goes on using has
   changed, appeared or is gone, by size and time (also after pnpm has linked the
@@ -55,7 +56,7 @@
 - worker replaced after a call, so that browser is there for the next one:
   - any `error`: Node.js keeps an import that failed
   - files removed that the project's code had created
-  - > 2 GB
+  - > 2 GB (`WORKER_BYTES`)
   - run at a standstill (see measuring)
 - Node.js < 22.15 tells nothing about what it loads: new worker after every call
 - not seen, so may be old:

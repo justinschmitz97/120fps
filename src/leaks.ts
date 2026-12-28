@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Stage } from "./browser.js";
-import { LEAK_CYCLES, LONGEST_ANIMATION_MS } from "./limits.js";
+import { LEAK_CYCLES, LONGEST_ANIMATION_MS, LEAK_LOOK_MS } from "./limits.js";
 import { locateFrame, locateStack } from "./locate.js";
 import { isCore } from "./profile.js";
 import type { Finding, Location } from "./types.js";
@@ -40,8 +40,8 @@ export async function findLeaks(stage: Stage): Promise<Finding[]> {
   }
   let loops = (await findDue(stage, LEAK_CYCLES)).filter((timer) => !old.includes(timer));
   await stage.animate(true);
-  for (let waited = 0; loops.length && waited < LONGEST_ANIMATION_MS; waited += 1000) {
-    await sleep(1000);
+  for (let waited = 0; loops.length && waited < LONGEST_ANIMATION_MS; waited += LEAK_LOOK_MS) {
+    await sleep(LEAK_LOOK_MS);
     const again = await findDue(stage, LEAK_CYCLES);
     loops = loops.filter((timer) => again.includes(timer));
   }

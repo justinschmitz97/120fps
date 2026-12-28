@@ -46,7 +46,8 @@
 ## which components
 
 - changed or new component files
-- up to 5 that load changed code, nearest first, none started after 60 s;
+- up to 5 (`MAX_USERS`) that load changed code, nearest first, none started
+  after 60 s (`LATEST_START.usersMs`);
   others: `skip`
   - components that render a changed one count, through any number of files
   - found by import name: static, dynamic, `export … from`,
@@ -83,8 +84,10 @@
   - after 3: all of both sides < 1.5 ms
   - after 5: medians < 5 % or < 1 ms apart
   - after 3: control without effect, < 100 ms and not likely slower
-- change counts when ≥ 2.5 ms, ≥ 10 % and outside noise (rank test)
-  - ≥ 1.5 ms if one side takes 2.5 times as long as the other
+- change counts when ≥ 2.5 ms (`MIN_CHANGE.ms`), ≥ 10 % (`MIN_CHANGE.share`)
+  and outside noise (rank test)
+  - ≥ 1.5 ms (`MIN_CHANGE.tiny.ms`) if one side takes 2.5 times
+    (`MIN_CHANGE.tiny.times`) as long as the other
   - with ≥ 8 rounds also without slowest quarter of each side, test 1.17 times
     as strict
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
@@ -112,7 +115,8 @@
   - faster interaction: only if mount and update didn't get faster
   - metric unchanged: `remaining`, old side not explained
     - except causes that count renders (`wasted-renders`, `remount`, `cascade`)
-- old side searched with 0.6 × the limits; before `fixed`, the new side too
+- old side searched with 0.6 × (`ASKED_CLOSER`) the limits; before `fixed`, the new side
+  too
   - `fixed` only if above the full limit on the old side
 - same cause: same id, file and function, component, package or kind of leak
   - file git detects as moved: same file
