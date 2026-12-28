@@ -3,6 +3,7 @@ import path from "node:path";
 import ts = require("typescript");
 import type { Plugin } from "vite";
 import { declarationsFor, type AppFile } from "../app-shell.js";
+import { findEntry, localImports } from "../entry.js";
 import { captured, contentOf, nearest, posix, routeOf, sourceFiles } from "../files.js";
 import { importPackage, installing, packageDirectory, packageEntry } from "../packages.js";
 import { REACTIVITY } from "../profile.js";
@@ -39,6 +40,17 @@ const QUASAR = silent(
   `(app) => app.use(__Quasar, { components: __parts, directives: __parts, plugins: __parts })`,
 );
 
+/** What a file exports as a component without `defineComponent()`, perhaps by a name. */
+const OPTIONS =
+  /\bexport\s+default\s*\{|\bconst\s+(\w+)\s*=\s*\{[^]*\b(?:setup|render|template)\b[^]*\bexport\s+default\s+\1\b/;
+
+/** Around the pages of the app, so that what awaits in them shows. */
+function hasSuspense(project: Project): boolean {
+  const entry = findEntry(project);
+  const files = entry ? [entry, ...localImports(entry, project)] : [];
+  return files.some((file) => /<suspense\b/i.test(contentOf(file) ?? ""));
+}
+
 export const vue: Framework = {
   ...VUE,
   id: "vue",
@@ -49,9 +61,9 @@ export const vue: Framework = {
   layouts: [[/[\\/]app\.vue$/, /^(routes|pages)[\\/]/]],
   plugins: vuePlugins,
   imports: `import * as vue from "vue";`,
-  given: ({ dependencies }) => `vue, isNuxt: ${"nuxt" in dependencies}`,
+  given: (project) => `vue, isSuspended: ${"nuxt" in project.dependencies || hasSuspense(project)}`,
   propsOf(file, source, { root }, requested) {
-    const isOptions = !requested && /\bexport\s+default\s*\{/.test(source);
+    const isOptions = !requested && OPTIONS.test(source);
     if (!file.endsWith(".vue") && !isOptions) return;
     return { code: virtualScript(file, source, root), exportName: "default" };
   },
@@ -117,10 +129,11 @@ export const vue: Framework = {
 
 /** A guard or an unknown route name must not fail a click that works in the app, so nobody goes anywhere. */
 const vueRouter = ({ root }: Project, file: string) => {
-  // Without the parameters that the app's routes have, reading one of them fails.
+  // Without the parameters that the app's routes have and the component reads, reading one of them fails.
   const names = sourceFiles("**/{*rout*/**/*,*rout*}.{ts,js}", root).flatMap((routes) =>
     captured(readFileSync(routes, "utf8"), /(?<=\bpath:\s*["'`][^"'`]*):(\w+)/g),
   );
+  names.push(...captured(contentOf(file) ?? "", /\b(?:route|useRoute\(\))\.params\??\.(\w+)/g));
   const params = { ...routeOf(file, root).params, ...Object.fromEntries(names.map((name) => [name, "1"])) };
   // A link to a route that only the app has points to "/" and renders all the same.
   return silent(

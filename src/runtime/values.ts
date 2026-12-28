@@ -1,6 +1,6 @@
 /** Stand-ins for props that have no type: guesses from the name, and otherwise an object that copes with most uses. */
 const LIST =
-  /(items|options|data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
+  /(items|options|(?<!meta)data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
 const TEXT =
   /^(name|title|label|text|value|content|body|bio|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
 const NUMBER =
@@ -59,6 +59,8 @@ export function anyValue(key: string, index = 0, list = LIST.test(key), depth = 
   const name = camelCase(key);
   compared[DATA]?.add(key);
   if (compared[DATA] && UNSET.test(name)) return undefined;
+  // `column.render?.(row)`: whoever has a function there passes it, all others leave it out.
+  if (depth && /^(render|formatter)$/.test(name)) return undefined;
   if (/^on[A-Z]|^(set|handle|get|fetch|render)[A-Z]/.test(name)) return () => {};
   if (name === "children") return "Text";
   const literals = !list && Object.hasOwn(compared, key) && compared[key];

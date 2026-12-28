@@ -9,10 +9,10 @@ import { madeUpEnv } from "./env.js";
 import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
 import { captured, contentOf, quotedPath } from "./files.js";
 import { locateStack } from "./locate.js";
-import { madeUpData } from "./made-up-data.js";
+import { bringsData, madeUpData } from "./made-up-data.js";
 import { isProvider } from "./missing-provider.js";
 import { mappedPaths } from "./project.js";
-import { synthesizeProps, type Synthesized } from "./props.js";
+import { OTHER_VALUES, synthesizeProps, type Synthesized } from "./props.js";
 import { librariesOf } from "./value-writer.js";
 import { putTogether } from "./put-together.js";
 import { addKnownProvider } from "./providers.js";
@@ -69,7 +69,7 @@ export class Loader {
     const opened = await this.openBoth(input);
     const scenes = (await opened.ready()) && (await opened.addScenes(made.source, made.fallbacks));
     const { stage, healthy, error } = scenes
-      ? await tryScenes(opened, scenes, report, hangAdvice({ input, made, report }))
+      ? await tryScenes(opened, scenes, report, hangAdvice({ input, made, report }), input.isOther)
       : { stage: opened, healthy: [], error: (await opened.takeErrors())[0] };
     if (scenes && healthy[0]) {
       if (input.development) return this.load({ ...input, development: false });
@@ -106,6 +106,8 @@ export class Loader {
     if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
     const withData = scenes && (await this.loadWithData(input, stage, true));
     if (withData) return withData;
+    const withOthers = scenes && !error && (await this.loadWithOthers(input, scenes.names, stage));
+    if (withOthers) return withOthers;
     return this.loadTogether(explainFailure(attempt, this.emptyInApp), input);
   }
 
@@ -120,6 +122,23 @@ export class Loader {
       if (!(error instanceof UserError)) throw error;
       throw failure;
     }
+  }
+
+  /** Once with other values, if it threw nothing and shows nothing in any other way. */
+  private async loadWithOthers(input: BundleInput, names: string[], { device }: Stage): Promise<Mounted | undefined> {
+    const { made, report } = this;
+    if (input.isOther || input.shell || input.data || made.parts?.length || !names.includes(OTHER_VALUES)) return;
+    const first = { ...report, notes: [...report.notes] };
+    try {
+      const mounted = await this.load({ ...input, isOther: true });
+      report.notes.push("It shows nothing with the usual made-up values, so it was measured with others.");
+      if (!mounted.lacks) return mounted;
+      await mounted.stage.close();
+    } catch {
+      // What the usual values gave is the reason to name.
+      device.failure = undefined;
+    }
+    Object.assign(report, first);
   }
 
   /** The old version is built meanwhile. Nothing is timed before both are there. */
@@ -151,8 +170,8 @@ export class Loader {
     { gaps, network, device }: Stage,
     isNothing = false,
   ): Promise<Mounted | undefined> {
-    // Whoever writes a setup file, a story or a scene of their own decides what is there.
-    if (input.data || input.setup || input.sidecar || input.stories) return;
+    // Whoever sets up data, a story or a scene of their own decides what is there.
+    if (input.data || input.isOther || bringsData(input.setup) || input.sidecar || input.stories) return;
     const { report } = this;
     const first = { ...report };
     // What it asked for without an answer is what it now gets.

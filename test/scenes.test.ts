@@ -51,6 +51,7 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
         "{ user, columns, search }",
         'user?.roles.includes("admin") && columns.map((column) => column.key)[1] === "id-1" && search.toLowerCase() === ""',
       ),
+      Cells: `export default ({ columns, rows }) => { return rows.map((row) => columns.map((one) => <p key={one.key}>{one.render ? one.render(row) : row[one.key]}</p>)); };`,
       Memo: `import { memo } from "react";\nfunction Links({ links, tone = "calm", ...rest }) {\n  if (links.length !== 20 || tone !== "calm" || Object.keys(rest).length) throw new Error(JSON.stringify([links, tone, rest]));\n  return <p>{links.map(String)}</p>;\n}\nexport default memo(Links);\n`,
     };
     const files = Object.fromEntries(Object.entries(cases).map(([name, source]) => [`${name}.jsx`, source]));
@@ -64,6 +65,72 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
         .sort()
         .map((file) => [`${file} pass`]),
     );
+  });
+
+  it("is other values where the usual ones show nothing: the next choice, flags in data on, no default", async () => {
+    const root = tempDir({
+      ...react(),
+      "Other.tsx":
+        typed(
+          "{ locale, store, rows = noRows() }",
+          '{ locale: "en" | "de"; store: { isDemo: boolean; isHidden: boolean }; rows?: string[] }',
+          `return locale === "de" && store.isDemo && !store.isHidden && rows.length ? <p>{rows}</p> : null;`,
+        ) + "const noRows = (): string[] => [].slice(0);\n",
+      // Only its last scene has a prop at all.
+      "User.tsx": "export default ({ user = 0 }) => (user ? <p>{user}</p> : null);\n",
+      "Ready.jsx": `export default ({ status, rows }) => { if (status !== "ready") return null; return rows.map((row) => <p key={row.id}>{row.name}</p>); };\n`,
+    });
+    const { reports, output } = await measure(root, "Other.tsx", "User.tsx", "Ready.jsx");
+    expect(
+      reports.map(({ verdict, scene, props }) => [verdict, scene, props]),
+      output,
+    ).toEqual(
+      ["its types", "its types", "how its code uses them"].map((from) => [
+        "pass",
+        "other values",
+        `made up from ${from}`,
+      ]),
+    );
+    const says = /nothing with the usual made-up values/;
+    expect(reports.filter(({ notes }) => says.test(notes.join()))).toHaveLength(3);
+  });
+
+  it("is never other values where the usual ones show something, throw, or show data that is made up", async () => {
+    const price = (rates: string) =>
+      `const RATES = ${rates};\nexport default ({ kind }: { kind: "net" | "gross" }) => <p>{RATES[kind].digits}</p>;\n`;
+    const root = tempDir({
+      ...react(),
+      "Price.tsx": price("{ net: { digits: 2 }, gross: { digits: 3 } }"),
+      "orders.ts": `import { createContext } from "react";\nexport const Orders = createContext<{ id: string }[]>([]);\n`,
+      "Table.tsx": `import { useContext } from "react";
+import { Orders } from "./orders";
+export default ({ whenEmpty }: { whenEmpty: "hide" | "message" }) => {
+  const orders = useContext(Orders);
+  if (!orders.length) return whenEmpty === "message" ? <p>None</p> : null;
+  return orders.map(({ id }) => <p key={id}>{id}</p>);
+};
+`,
+      // Its other step is no state to measure.
+      "Plan.tsx": typed(
+        "{ step }",
+        '{ step: "review" | "failed" }',
+        `return step === "review" ? null : <p>{step}</p>;`,
+      ),
+      "Mode.jsx": `export default ({ rows, density }) => <div>{density !== "minimal" && rows.map((row) => <p key={row.id}>{row.name}</p>)}</div>;\n`,
+    });
+    commitAll(root);
+    write(root, { "Price.tsx": price("{ gross: { digits: 3 } }") });
+    const crashed = await measure(root, "Price.tsx", "--vs", "HEAD");
+    expect([crashed.code, crashed.reports[0]?.verdict], crashed.output).toEqual([2, "error"]);
+    const { reports, output } = await measure(root, "Table.tsx", "Mode.jsx", "Plan.tsx");
+    expect(
+      byName(reports).map(({ file, scene, domNodes }) => [file, scene, domNodes]),
+      output,
+    ).toEqual([
+      ["Mode.jsx", "default", 21],
+      ["Plan.tsx", "", 0],
+      ["Table.tsx", "default", 20],
+    ]);
   });
 
   it("is one scene for each member of a union and each flag, of which the slowest counts", async () => {
@@ -204,9 +271,13 @@ onMounted(() => {
 </script>
 <template><p><slot /><slot name="footer" /><slot name="icon">*</slot></p></template>
 `,
+      "Named.js": `import { h } from "vue";
+const Named = { props: { items: { type: Array, required: true } }, setup: ({ items }) => () => h("p", items.length === 20 ? "Named" : null.x) };
+export default Named;
+`,
     });
-    const { reports, output } = await measure(root, "Slots.vue");
-    expect(reports.map(shown), output).toEqual([["Slots.vue pass"]]);
+    const { reports, output } = await measure(root, "Slots.vue", "Named.js");
+    expect(reports.map(shown), output).toEqual([["Slots.vue pass"], ["Named.js pass"]]);
   });
 
   it("is how the project puts a set of parts together, unless that needs more than its tags", async () => {
@@ -237,6 +308,8 @@ export const TipTrigger = () => <button>Help</button>;
 export const TipContent = ({ children }) => useState(false)[0] && <p>{children}</p>;
 `,
       "Help.tsx": `import { Tip, TipContent, TipTrigger } from "./ui/tip";\nexport default () => <Tip><TipTrigger /><TipContent>Long</TipContent></Tip>;\n`,
+      // Shorter, but only what a script writes.
+      "scripts/Page.tsx": `import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/menu";\nexport default () => <Menu><MenuTrigger asChild><b /></MenuTrigger><MenuContent><MenuItem value="value">a</MenuItem></MenuContent></Menu>;\n`,
       "Small.tsx": `import { Menu, MenuContent } from "./ui/menu";\nexport default () => <Menu><MenuContent /></Menu>;\n`,
       "Page.tsx": `import { Chart, ChartTitle } from "./ui/chart";
 import { Menu, MenuContent, MenuItem as Item, MenuTrigger } from "./ui/menu";

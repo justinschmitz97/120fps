@@ -161,14 +161,14 @@
 ## stand-ins
 
 - common `next/*` modules
-- Gatsby: static queries get made-up data, with note
+- Gatsby: static queries get made-up data, with note; `siteMetadata` is an object
   - images of `gatsby-plugin-image`: empty boxes of their size
 - Next.js + Nuxt routes
   - parameters: `[name]` below `app` | `pages` = `"1"`, `[...name]` = `["1"]`
     - `[lang]`, `[locale]` = `"en"`
   - `usePathname`: route of file's own folder, else `/`; other names: undefined
 - Vue Router: each `:name` of `path: "…"` in files or folders named `*rout*`,
-  and of `pages/[name].vue`, is `"1"`
+  and of `pages/[name].vue`, is `"1"`; also names read from `route.params`
 - TanStack Start server functions: JSON of `GET /server-function`, which stays
   open unless stubbed
 - `astro:actions`, `astro:transitions/client`: do nothing, with note
@@ -180,10 +180,14 @@
 - `module.hot`: undefined
 - WXT: `storage`, `useAppConfig`, names of React | Vue, exports of
   `components`, `composables`, `hooks`, `utils` need no import
-- Plasmo: `data-base64:`, `data-text:`, also with `~` for the root
-- `window.docusaurus`, `chrome` + `browser` (extension packages), names of
-  `exposeInMainWorld` (Electron), Tauri's internals: one object that
-  answers nothing, with note
+- Plasmo: `data-base64:` (data URL), `data-text:`, also with `~` for the root
+- `window.docusaurus`, `chrome` + `browser` (extension packages, also by
+  workspace root or `manifest.json`), names of `exposeInMainWorld` (Electron),
+  Tauri's internals: one object that answers nothing, with note
+  - `chrome.storage.*.get`: empty, or the given defaults
+  - what a setup file sets there stays
+  - browser has its own `chrome`: only what that lacks
+- app's module of translations that does not resolve: left out, with note
 - `dotenv/config`: empty
 - Clerk (React): own hooks and components, made-up user and organization, note
 - `next-auth/react`: made-up user unless app passes a session, note once read
@@ -301,7 +305,8 @@
   - Vue Router installed and app's own not applied: empty router
   - `push` + `replace` stay on page, unknown route name resolves to `/`
   - Nuxt: `$route`, `$router`, `$config`, `$colorMode`
-  - setup that awaits, and all components in Nuxt: `<Suspense>` around it
+  - setup that awaits, all components in Nuxt, and app whose entry or a file it
+    imports has one: `<Suspense>` around it
     - Nuxt, still pending 0.3 s after a mount: from then on without it
   - child that awaits and does not show: named in note
   - Quasar CLI: Quasar with all its components, `quasar.css`
@@ -321,7 +326,8 @@
   - nothing or a loading state, also beside the rest
   - part that awaits
   - list without rows, see measuring
-  - not with setup file, sidecar or story, nor for `Skeleton.tsx` and the like
+  - not with sidecar or story, nor for `Skeleton.tsx` and the like
+  - not with a setup file that has data: `setup`, `fetch`, store, `value=`, …
   - kept only if data was read and nothing is missing then; else first try
     stays, with its notes and its reason
 - each with a note
@@ -343,6 +349,7 @@
 - `--vs`: old version gets the same; contexts it does not have are left out
 - data of a route's `loader` | `clientLoader`: by its return type, in
   `useLoaderData` and prop `loaderData`
+  - file without a loader: by `useLoaderData<T>()` | `as T`
 - file of a TanStack route: `Route.useLoaderData()` by the return type of its
   `loader`; `useRouteContext`, `useParams`, `useSearch`, `useLoaderDeps` by theirs
   - note names them

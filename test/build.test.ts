@@ -524,8 +524,12 @@ module.exports = { plugins: [{ name: "touch", transform: (code, id) => void (id.
           "node_modules/tailwindcss/package.json": '{ "version": "3.4.0", "main": "plugin.js" }',
           "node_modules/tailwindcss/tailwind.css": "@tailwind utilities;",
           "node_modules/tailwindcss/loadConfig.js": "module.exports = require;",
+          // The index of a package that is not built names its components, too.
+          "ui/index.js": `require("./Button"); exports.theme = require("./name.tsx").name;`,
+          "ui/Button.tsx": "export const Button = () => <button />;\n",
+          "ui/name.tsx": `export const name = "card";\n`,
           "node_modules/tailwindcss/plugin.js": `module.exports = ({ theme }) => ({ postcssPlugin: "tw", AtRule: { tailwind: (rule) => rule.replaceWith({ selector: "." + theme, nodes: [{ prop: "color", value: "rgb(1, 2, 3)" }] }) } });`,
-          "tailwind.config.js": `module.exports = { theme: "card" };`,
+          "tailwind.config.js": `module.exports = { theme: require("./ui").theme };`,
           "src/Card.vue": vueCard(styled("color"), "rgb(1, 2, 3)"),
         },
         "pass",
@@ -572,6 +576,17 @@ export const compile = async (css, { base, customCssResolver }) => {
         },
         "pass",
       ],
+      ofComponent: [
+        {
+          ...react(),
+          "postcss.config.cjs": `module.exports = { plugins: [require("./theme.tsx").brand] };`,
+          "theme.tsx": "export const brand = <b />;\n",
+          "Card.jsx": `import "./card.css";\n${PLAIN}`,
+          "card.css": "p { color: red }",
+        },
+        "error",
+        expect.stringContaining("cannot use brand of theme.tsx, which has JSX"),
+      ],
       missingPlugin: [
         {
           ...react(),
@@ -579,7 +594,9 @@ export const compile = async (css, { base, customCssResolver }) => {
           "src/Card.jsx": PLAIN,
         },
         "error",
-        expect.stringMatching(/"css-tools\/gone" from postcss\.config\.cjs is not installed → Run: npm add css-tools/),
+        expect.stringMatching(
+          /"css-tools\/gone" from postcss\.config\.cjs is not installed → Run in missingPlugin: npm add css-tools/,
+        ),
       ],
       failingConfig: [
         { ...react(), "postcss.config.mjs": `throw new Error("no colors");`, "src/Card.jsx": PLAIN },
@@ -823,7 +840,7 @@ export default {
         },
         "error",
         expect.stringMatching(
-          /^@vitejs\/plugin-vue-jsx is not installed; Vue needs it to compile Card\.jsx\. → Run: yarn add @vitejs\/plugin-vue-jsx/,
+          /^@vitejs\/plugin-vue-jsx is not installed; Vue needs it to compile Card\.jsx\. → Run in noVueJsx: yarn add @vitejs\/plugin-vue-jsx/,
         ),
       ],
     },
@@ -872,7 +889,7 @@ export default function Card() {
           "src/card.css": "p { color: red }\n",
           "src/Card.tsx": card(
             "[icon, text, css.trim().slice(0, 1)]",
-            ["aWNvbg==", "icon", "p"],
+            ["data:image/png;base64,aWNvbg==", "icon", "p"],
             `// @ts-nocheck
 import icon from "data-base64:~assets/icon.txt";
 import text from "data-text:../assets/icon.txt";
@@ -907,6 +924,15 @@ import css from "data-text:./card.css";`,
         },
         "error",
         expect.stringContaining("No plugin of this build reads src/data.yaml."),
+      ],
+      ofNext: [
+        {
+          "package.json": manifest({ next: "*", react: "*" }),
+          "src/rows.graphql": "query Rows { rows }\n",
+          "src/Card.jsx": `import data from "./rows.graphql"; export default () => <p>{data}</p>;`,
+        },
+        "error",
+        expect.stringContaining("reads src/rows.graphql. Measure a component without it."),
       ],
       native: [
         {
@@ -1145,7 +1171,7 @@ export default () => <p>{get(code)}</p>;
           "src/Card.jsx": missing("@acme/ui/button"),
         },
         "error",
-        expect.stringContaining("→ Build that package first, in packages/ui: npm run build"),
+        expect.stringContaining("→ Build that package first, in unbuilt/packages/ui: npm run build"),
       ],
       unbuiltSheet: [
         {
@@ -1155,7 +1181,7 @@ export default () => <p>{get(code)}</p>;
           "src/Card.jsx": PLAIN,
         },
         "pass",
-        "Measured without @acme/ui/theme.css, which does not resolve. Build that package first, in packages/ui: pnpm run build",
+        "Measured without @acme/ui/theme.css, which does not resolve. Build that package first, in unbuiltSheet/packages/ui: pnpm run build",
       ],
       unbuiltScript: [
         {
@@ -1164,7 +1190,7 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": missing("@acme/lib"),
         },
         "error",
-        expect.stringContaining("→ Build that package first, in packages/lib: pnpm run build:lib"),
+        expect.stringContaining("→ Build that package first, in unbuiltScript/packages/lib: pnpm run build:lib"),
       ],
       alias: [
         {
@@ -1175,10 +1201,20 @@ export default () => <p>{get(code)}</p>;
         "error",
         expect.stringContaining("→ tsconfig.json maps it to nowhere/x, which does not exist."),
       ],
+      ofSibling: [
+        {
+          ...MISSING,
+          "packages/ui/package.json": "{}",
+          "packages/ui/date.js": `import { format } from "date-fns";\nexport const day = format;\n`,
+          "Card.jsx": `import { day } from "./packages/ui/date";\nexport default () => <p>{day()}</p>;\n`,
+        },
+        "error",
+        expect.stringContaining("→ Run in ofSibling/packages/ui: pnpm add date-fns"),
+      ],
       unlisted: [
         { ...MISSING, "Card.jsx": missing("date-fns/format") },
         "error",
-        expect.stringContaining("→ Run: pnpm add date-fns"),
+        expect.stringContaining("→ Run in unlisted: pnpm add date-fns"),
       ],
       dynamic: [
         {
@@ -1186,7 +1222,7 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": `import { lazy } from "react";\nconst Chart = lazy(() => import("date-fns/format"));\nexport default () => <Chart />;\n`,
         },
         "error",
-        expect.stringContaining("→ Run: pnpm add date-fns"),
+        expect.stringContaining("→ Run in dynamic: pnpm add date-fns"),
       ],
       listed: [
         { ...MISSING, "Card.jsx": missing("@acme/listed/x") },
@@ -1200,12 +1236,12 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": missing("@acme/new"),
         },
         "error",
-        expect.stringContaining("→ List packages/new in package.json, then run: pnpm install"),
+        expect.stringContaining("→ List unlinked/packages/new in unlinked/package.json, then run: pnpm install"),
       ],
       movedAway: [
         { ...MISSING, "Card.jsx": missing("@acme/moved") },
         "error",
-        expect.stringContaining("→ Restore packages/moved, its folder."),
+        expect.stringContaining("→ Restore movedAway/packages/moved, its folder."),
       ],
     },
     "files that cannot be read": {
@@ -1216,6 +1252,11 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": card("name", "a", `import { name } from "utils/a";`),
         },
         "pass",
+      ],
+      loader: [
+        { ...MISSING, "Card.jsx": missing("raw-loader!./a.txt") },
+        "error",
+        expect.stringContaining("→ Loaders of webpack do not run here."),
       ],
       brokenJson: [
         { ...MISSING, "data.json": `{\n  "a": 1,\n  "b" 2\n}\n`, "Card.jsx": missing("./data.json") },

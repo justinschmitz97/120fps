@@ -31,7 +31,9 @@ export interface Interaction {
 const ORDER = "click opens|click submit|type|click|choose|press Arrow|drag|press|scroll|late|hover".split("|");
 /** The main one first. What looks like an earlier one comes late, and so do all but 5 buttons and the last, often the main one: others get their turn. */
 function inOrder<T extends { look: string }>(controls: T[]): T[] {
-  const rankOf = (look: string) => ORDER.findIndex((start) => look.startsWith(start));
+  // What a field does on Enter is why somebody types into it.
+  const isSent = (look: string) => /^press Enter .*\b(Enter|13)\b/s.test(look);
+  const rankOf = (look: string) => ORDER.findIndex((start) => (isSent(look) ? "type" : look).startsWith(start));
   const seen = new Set<string>();
   let buttons = 0;
   const sorted = controls.toSorted((a, b) => rankOf(a.look) - rankOf(b.look));
@@ -141,7 +143,11 @@ export async function perform(stage: Stage, interaction: Interaction): Promise<v
     const drop = kind === "drag" && (await stage.run((path) => window.__fps.dropPoint(path), interaction.path));
     await mouse.down();
     // In steps, since a drag only starts once the pointer has moved a little.
-    if (drop) await mouse.move(drop.x, drop.y, { steps: 5 });
+    if (drop) {
+      await mouse.move(drop.x, drop.y, { steps: 5 });
+      // Libraries look once per frame at what lies below the pointer.
+      await stage.run(() => window.__fps.settle());
+    }
     await mouse.up();
   };
   await stage.untilHung(act(), interaction.name);

@@ -44,6 +44,14 @@ export function findProject(file: string): Project {
   return { root, appRoot, workspace, dependencies, framework, viteConfig: firstExisting(root, VITE_CONFIGS) };
 }
 
+const UNSUPPORTED: Record<string, string> = {
+  "@builder.io/qwik": "Qwik",
+  "@qwik.dev/core": "Qwik",
+  "@stencil/core": "Stencil",
+  inferno: "Inferno",
+  mithril: "Mithril",
+};
+
 /** Only the name of one that is not supported. */
 function frameworkOf(file: string, dependencies: Project["dependencies"]): Framework | string {
   const ending = path.extname(file).slice(1);
@@ -66,6 +74,8 @@ function frameworkOf(file: string, dependencies: Project["dependencies"]): Frame
   const among = (found: string[]) => [...new Set(names.filter((name) => found.includes(name)).map(whose))];
   const { jsx, imports, types } = writtenIn(file, source);
   if (names.includes(jsx)) return whose(jsx);
+  const other = imports.find((name) => name in UNSUPPORTED);
+  if (other && !imports.some((name) => names.includes(name))) return UNSUPPORTED[other]!;
   const amongImports = (found: string[]) => among(found.filter((name) => !SAYS_NOTHING.test(name) && !isAside(name)));
   const imported = amongImports(imports);
   // It may show a part made with another.
