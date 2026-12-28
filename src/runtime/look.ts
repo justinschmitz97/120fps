@@ -24,19 +24,47 @@ export function stillShows(): string | undefined {
   return line ? `"${line}"` : has(WAITS) ? "a spinner or skeleton" : undefined;
 }
 
-const DENIES =
-  /^(access denied|you (do not|don.t) have (access|permission)\b[a-z' ]{0,40}|you are not (authori[sz]ed|allowed)\b[a-z' ]{0,40})[.!]?$/i;
-const ASKS_TO_SIGN_IN =
-  /^(please )?(sign|log) ?in (first|to (access|manage|leave|post|comment|reply)\b[a-z' ]{0,40})[.!]?$|^you (must|need to|have to) be (signed|logged) in\b[a-z' ]{0,40}[.!]?$/i;
-/** Whether one sentence is all there is, at most with a button or link to sign in. */
-function isOnlyText(sentence: RegExp, text: string): boolean {
-  const signIn = /\s*\b(sign|log) ?in$/i;
-  const others = elementsIn(
-    document.body,
-    "img, svg, canvas, video, audio, iframe, input, select, textarea, button, a",
-  );
-  const isSignIn = (one: Element) => /^(sign|log) ?in$/i.test(one.textContent.trim());
-  return others.every(isSignIn) && sentence.test(others.length ? text.replace(signIn, "") : text);
+const FOR_WHAT = "\\b[a-z' ]{0,50}$";
+const DENIES = RegExp(
+  [
+    "^(access|permission) (is )?denied$",
+    "^(forbidden|unauthori[sz]ed)( access)?$",
+    "^(not (allowed|authori[sz]ed)|insufficient permissions?|admins? only)$",
+    `^you (do not|don.t) have (the )?(required |necessary |sufficient )?(access|permissions?)${FOR_WHAT}`,
+    `^you (are not|aren.t) (allowed|authori[sz]ed|permitted)${FOR_WHAT}`,
+    `^this \\w+ is (restricted|only)${FOR_WHAT}`,
+  ].join("|"),
+  "i",
+);
+const ASKS_TO_SIGN_IN = RegExp(
+  [
+    "^(please|you (must|need to|have to)) (sign|log) ?in$",
+    `^((please|you (must|need to|have to)) )?(sign|log) ?in (first|to (see|view|continue|use|access|manage|leave|post|comment|reply))${FOR_WHAT}`,
+    `^you (must|need to|have to) be (signed|logged) in${FOR_WHAT}`,
+    "^you (are not|aren.t) (signed|logged) in$",
+  ].join("|"),
+  "i",
+);
+const LEADS_ON =
+  /^((sign|log) ?(in|up)( here| now| to\b.*)?|register|create (an )?account|request access|((go |take me )?back|go|return)\b[a-z ]{0,20})$/i;
+const HELPS = /^((please )?(contact|ask|try)|if you)\b|^(error )?40[13]$/i;
+/** Whether nothing else is there but this sentence, at most with a title, an icon, what to do about it, and links that lead on. */
+function isAllSaid(sentence: RegExp): boolean {
+  const nameOf = (one: Element) => one.textContent.trim().toLowerCase();
+  const isOther = (one: Element) =>
+    one.matches("svg")
+      ? one.getBoundingClientRect().height > 96
+      : !one.matches("a, button") || !LEADS_ON.test(nameOf(one));
+  const others = "img, svg, canvas, video, audio, iframe, input, select, textarea, a, button";
+  if (elementsIn(document.body, others).some(isOther)) return false;
+  const titles = elementsIn(document.body, "h1, h2, h3, h4, h5, h6").map(nameOf);
+  const sentences = textOf(document.body)
+    .split(/\n|(?<=[.!])\s+/)
+    .map((one) => one.trim().replace(/[.!:]+$/, ""))
+    .filter(Boolean);
+  const isFit = (one: string) =>
+    [sentence, HELPS, LEADS_ON].some((known) => known.test(one)) || titles.includes(one.toLowerCase());
+  return sentences.some((one) => sentence.test(one)) && sentences.every(isFit);
 }
 
 /** What is there in place of the component as users see it; undefined when nothing seems to be missing. */
@@ -46,17 +74,17 @@ export function lacks(): string | undefined {
   const isPulsing =
     has('[class*="animate-pulse"] > *, [class*="animate-pulse"] + [class*="animate-pulse"]') ||
     has('[class*="animate-pulse"]', 60);
-  if (isOnlyText(/^fetching\b[\w ]{0,30}(…|\.{3})$/i, text)) return "a loading state";
+  if (/^fetching\b[\w ]{0,30}(…|\.{3})$/i.test(text)) return "a loading state";
   if (text.length < 30 && (/^(loading|please wait)/i.test(text) || has(WAITS) || (!text && isPulsing)))
     return "a loading state";
   // A frame around the root is the app's.
   if (!text && !elementsIn(document.body, ":not(#root)").some(isPainted)) return "nothing";
+  if (text.length < 300 && isAllSaid(DENIES)) return "its text for a user without access";
+  if (text.length < 300 && isAllSaid(ASKS_TO_SIGN_IN)) return "its request to sign in";
   const isLogin = text.length < 300 && has('input[type="password"]') && /^((sign|log) ?in|login)$/im.test(text);
   if (!isLogin && (text.length > 120 || has("input, select, textarea"))) return;
   const isGate = /^(sign|log) ?in$|\b(sign|log) ?in to (see|view|continue|use)\b|\b(not|must be) (signed|logged) in\b/i;
-  if (isLogin || isGate.test(text) || isOnlyText(ASKS_TO_SIGN_IN, text))
-    return "what it shows without a signed-in user";
-  if (isOnlyText(DENIES, text)) return "its text for a user without access";
+  if (isLogin || isGate.test(text)) return "what it shows without a signed-in user";
   const noData = /^(oops|something went|not found|(could not|couldn.t|failed to|unable to) |no .*(yet|found)\b)/im;
   // Made-up data that does not fit ends in the component's own message, whatever it says.
   const hasFailed = fps.madeUp && (/^(error|failed)\b/im.test(text) || has('[role="alert"]'));
