@@ -22,7 +22,7 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
   const drawing = (name: string) =>
     `import { createElement } from "react";\nexport function ${name}() {\n  ${WORK}  return createElement("i", null, sum);\n}\n`;
   const PACKAGES = {
-    ...react({ loop: "*", tick: "*", chart: "*", map: "*", starved: "*", bus: "*" }),
+    ...react({ loop: "*", tick: "*", chart: "*", map: "*", starved: "*", bus: "*", sheet: "*" }),
     ...installed(
       "loop",
       `export function start(box) {
@@ -47,6 +47,10 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
     ),
     ...installed("chart", drawing("Chart")),
     ...installed("map", drawing("Atlas")),
+    ...installed(
+      "sheet",
+      'const { sheet } = document.head.appendChild(document.createElement("style"));\nexport function paint() {\n  for (let i = 0; i < 300; i++) sheet.insertRule(`.r${i} { color: red }`);\n}\n',
+    ),
     ...installed("bus", 'export const join = () => window.addEventListener("resize", () => {});\n'),
   };
   const MANY = "Array.from({ length: 500 }, (_, i) => ";
@@ -200,7 +204,7 @@ ${before}export default function Example() {
   useEffect(() => {
     let isOver = false;
     const work = () => {
-      ${working(20)}
+      ${working(60)}
       if (!isOver) next();
     };
     let next = () => {};
@@ -216,10 +220,11 @@ ${before}export default function Example() {
 `;
     const idle = (start: string, says = /./, before = ""): Case => [starting(start, before), [["idle-work", "", says]]];
     // The page only loads once it posts: on a busy machine, it may start after the look at what nobody touches.
-    const WORKER = `const running = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(1), 90)"])));
+    // It waits for the page each time, or a slow one would never get done with its messages.
+    const WORKER = `const running = new Worker(URL.createObjectURL(new Blob(["let id; onmessage = () => (clearTimeout(id), (id = setTimeout(() => postMessage(1), 90))); onmessage()"])));
 await new Promise((first) => (running.onmessage = first));\n`;
     return expectCauses(react(), {
-      Worker: idle("running.onmessage = () => isOver || work();", /./, WORKER),
+      Worker: idle("next = () => running.postMessage(1);\n    running.onmessage = work;\n    next();", /./, WORKER),
       Task: idle("next = () => void scheduler.postTask(work, { delay: 70 });\n    next();"),
       // Without a pause it is busy for all that a loaded machine leaves it, and never for more than a second.
       Spare: idle("next = () => void requestIdleCallback(work);\n    next();", /busy for (\d{3}|1000) ms/),
@@ -435,6 +440,35 @@ export default function Example() {
 }
 `,
         [["style-injection", "ref.current.textContent"]],
+      ],
+      Held: [
+        `import { useLayoutEffect, useRef } from "react";
+const text = {
+  toString() {
+  ${WORK}    return \`.held { order: \${Math.round(sum) % 9}; }\`;
+  },
+};
+export default function Example() {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    ref.current.textContent = text;
+  });
+  return <p className="held"><style ref={ref} />Held</p>;
+}
+`,
+        [[HOT, "useLayoutEffect(() =>"]],
+        [["style-injection", ""]],
+      ],
+      Library: [
+        `import { useLayoutEffect } from "react";
+import { paint } from "sheet";
+export default function Example() {
+  useLayoutEffect(paint);
+  return <p>Painted</p>;
+}
+`,
+        [],
+        [["style-injection", ""]],
       ],
     },
     "what renders in place, in tabs or behind a wrapper": {
@@ -713,6 +747,18 @@ function rankOf(row: { name: string }) {
 }
 </script>
 <template><ol><li v-for="row in rows" :key="row.name">{{ rankOf(row) }}</li></ol></template>
+`,
+        [["superlinear", "return [...props.rows]", /mostly in rankOf/]],
+      ],
+      // Laying out the texts takes longer than the ranks, and as much longer as there are more rows.
+      Hidden: [
+        `<script setup lang="ts">
+const props = defineProps<{ rows: { name: string; score: number }[] }>();
+function rankOf(row: { name: string }) {
+  return [...props.rows].sort((a, b) => a.score - b.score).findIndex((one) => one.name === row.name);
+}
+</script>
+<template><ol><li v-for="row in rows" :key="row.name"><p style="visibility: hidden; width: 90px">{{ "a word ".repeat(60) }}</p>{{ rankOf(row) }}</li></ol></template>
 `,
         [["superlinear", "return [...props.rows]", /mostly in rankOf/]],
       ],

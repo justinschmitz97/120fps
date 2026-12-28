@@ -4,6 +4,7 @@ import {
   FLAT_GROWTH,
   STEEP_GROWTH,
   EXPLAINED_GROWTH,
+  MOST,
   SCALING_COUNTS,
   SCALING_ROUNDS,
   SCALING_STOP_MS,
@@ -37,18 +38,22 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
       if (cost.total > SCALING_STOP_MS) sampled.splice(index + 1);
     }
   level(sampled.flatMap(({ costs }) => costs));
-  const pointsOf = (key: "total" | "script"): Point[] =>
-    sampled.map(({ count, costs }) => ({ count, ms: median(costs.map((cost) => cost[key])) }));
-  const totals = pointsOf("total");
+  const pointsOf = (msOf: (cost: Sample) => number): Point[] =>
+    sampled.map(({ count, costs }) => ({ count, ms: median(costs.map(msOf)) }));
+  const totals = pointsOf(({ total }) => total);
   /** Hidden in the total when drawing the items, which grows evenly, takes longer. */
-  const scripts = pointsOf("script");
+  const scripts = pointsOf(({ script }) => script);
+  const undrawn = pointsOf(({ total, layout }) => total - layout);
+  /** Chrome does not count promise callbacks as script, and Vue renders in one. */
+  const isCounted = (scripts.at(-1)?.ms ?? 0) > (undrawn.at(-1)?.ms ?? 0) * MOST;
+  const run = isCounted ? scripts : undrawn;
   const isFlat = totals.length > 1 && exponent([totals[0], totals.at(-1)]) < FLAT_GROWTH;
   const scaling: Scaling = { prop, points: totals, growth: isFlat ? "flat" : "linear" };
   const isSteep = (points: Point[]) =>
     exponent(points.slice(-2)) >= 1 + STEEP_GROWTH.above * strictness &&
     (points.at(-1)?.ms ?? 0) >= STEEP_GROWTH.ms * strictness;
-  const grown = [totals, scripts].find(isSteep);
-  const finding = grown && (await explainGrowth(stage, prop, render, grown, scripts, totals));
+  const grown = [totals, scripts, run].find(isSteep);
+  const finding = grown && (await explainGrowth(stage, prop, render, { grown, scripts, run, totals }));
   return finding ? { scaling: { ...scaling, growth: "superlinear" }, findings: [finding] } : { scaling, findings: [] };
 }
 
@@ -60,20 +65,18 @@ async function explainGrowth(
   stage: Stage,
   prop: string,
   render: (count: number) => () => Promise<void>,
-  grown: Point[],
-  scripts: Point[],
-  totals: Point[],
+  { grown, scripts, run, totals }: Record<"grown" | "scripts" | "run" | "totals", Point[]>,
 ): Promise<Finding | undefined> {
   const [previous, last] = grown.slice(-2);
-  const [script, total] = [scripts.at(-1), totals.at(-1)];
+  const script = (grown === scripts ? scripts : run).at(-1);
+  const total = totals.at(-1);
   if (!previous || !last || !script || !total) return;
-  const { functions, ms } = await profile(stage, render(last.count), () => stage.step("unmount"));
-  // Chrome does not count promise callbacks as script, and Vue renders in one.
-  const scriptMs = Math.max(script.ms, Math.min(ms, total.ms));
   const unexpected = last.ms - (previous.ms * last.count) / previous.count;
-  const hot = functions.find(({ share }) => share * scriptMs >= unexpected * EXPLAINED_GROWTH);
+  const needed = (unexpected * EXPLAINED_GROWTH) / script.ms;
+  const { functions } = await profile(stage, render(last.count), () => stage.step("unmount"), needed);
+  const hot = functions.find(({ share }) => share >= needed);
   // JavaScript that no function of the project explains is React or garbage collection.
-  if (grown === scripts && !hot) return;
+  if (grown !== totals && !hot) return;
   const advice = hot && adviseOn(stage, hot);
   const times = `${Math.round(last.ms / previous.ms)}× ${grown === totals ? "as long" : "the JavaScript time"}`;
   const items = `${last.count / previous.count}× the items`;
