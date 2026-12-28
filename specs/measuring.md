@@ -247,7 +247,8 @@ In this order, until one works:
   - code of the component's files that never ends while loading: `error` of kind
     `hang`
   - located with debugger; between two rounds of an effect that sets state each
-    time: component with profiler, advice names effect and timer
+    time: component with profiler, ≤ 6 looks of 300 ms, advice names effect
+    and timer
   - in one scene of several: scene left out, with note
   - names made-up props as possible cause
 - 120 s (`MAX_QUIET_SECONDS`) without progress: run ends, component

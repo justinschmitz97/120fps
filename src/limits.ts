@@ -139,8 +139,8 @@ export const HELD_MS = 300;
 export const STARTED_AFTER_MS = 1000;
 /** Timers up to so long that a step sets are part of its cost. */
 export const STEPPED_TIMERS_MS = 500;
-/** How a hang is located: when the debugger pauses, what the pause may take, how long is profiled and what that may take. */
-export const HANG_PLACE = { afterMs: 1500, pauseMs: 3000, watchedMs: 300, profilerMs: 5000 };
+/** How a hang is located: when the debugger pauses, what the pause may take, how long is profiled, how often at most and what that may take. */
+export const HANG_PLACE = { afterMs: 1500, pauseMs: 3000, watchedMs: 300, looks: 6, profilerMs: 5000 };
 /** Between two looks at what still runs after the unmount. */
 export const LEAK_LOOK_MS = 1000;
 /** Text so long at most is all a page shows: a "Loading" line, a gate for a missing user, a login form or a notice. */

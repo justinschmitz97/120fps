@@ -77,6 +77,11 @@ export default function Over() {
   const root = tempDir({ ...react(), "Over.jsx": over });
   const { reports, output } = await measure(root, "Over.jsx");
   const { kind, at, fix } = reports[0]!.error!;
-  expect([kind, at], output).toEqual(["hang", { file: "Over.jsx", line: 3 }]);
+  // Which line of the component was running is up to chance.
+  expect([kind, at?.file, over.split("\n")[at!.line - 1]], output).toEqual([
+    "hang",
+    "Over.jsx",
+    expect.stringMatching(/Over|useState|set\(|<p>/),
+  ]);
   expect(fix).toContain("an effect that sets state after every render");
 });

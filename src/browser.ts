@@ -356,11 +356,14 @@ export class Stage {
     if (at || !stack) return { at };
     // An effect that sets state each time ends every round, and the pause comes between two of them.
     await this.cdp.send("Debugger.disable");
-    const watching = profile(this, () => sleep(HANG_PLACE.watchedMs));
-    const { functions } = await withLimit(watching, "the profiler", HANG_PLACE.profilerMs).catch(() => ({
-      functions: [],
-    }));
-    return functions[0] ? { at: functions[0].at, fix: STARTS_OVER } : {};
+    // On a busy machine the page may hardly run during one look.
+    for (let look = 0; look < HANG_PLACE.looks; look++) {
+      const watching = profile(this, () => sleep(HANG_PLACE.watchedMs));
+      const seen = await withLimit(watching, "the profiler", HANG_PLACE.profilerMs).catch(() => undefined);
+      if (!seen) break;
+      if (seen.functions[0]) return { at: seen.functions[0].at, fix: STARTS_OVER };
+    }
+    return {};
   }
 
   async takeErrors(step = "that step") {
