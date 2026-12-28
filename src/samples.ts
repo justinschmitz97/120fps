@@ -8,11 +8,30 @@ export function median(values: number[]): number {
 }
 
 export function summarize(samples: Sample[]): Sample {
-  const of = (key: keyof Sample) => median(samples.map((sample) => sample[key]));
+  const of = (key: Exclude<keyof Sample, "speed">) => median(samples.map((sample) => sample[key]));
   return { total: of("total"), script: of("script"), layout: of("layout"), layouts: of("layouts") };
 }
 
-export const fastestOf = (samples: Sample[]) => Math.min(...samples.map(({ total }) => total));
+/** Rounds from which on their own moments tell the speed of the machine better than those before them. */
+const ENOUGH_MOMENTS = 4;
+
+/** Gives all rounds of a step one device factor: that of a single moment scatters by a quarter, their mean by much less. */
+export function level(rounds: Sample[]): void {
+  const speeds = rounds.flatMap(({ speed }) => speed ?? []);
+  if (speeds.length < ENOUGH_MOMENTS) return;
+  const factor = speeds.length / speeds.reduce((sum, { own }) => sum + 1 / own, 0);
+  for (const round of rounds) {
+    const times = factor / (round.speed?.factor ?? factor);
+    for (const part of ["total", "script", "layout"] as const) round[part] *= times;
+    if (round.speed) round.speed.factor = factor;
+  }
+}
+
+/** What it takes in a quiet moment: the fastest round alone may be a stray one. */
+export function quietOf(samples: Sample[]): number {
+  const totals = samples.map(({ total }) => total).sort((a, b) => a - b);
+  return totals[Math.floor(totals.length / 4)] ?? 0;
+}
 
 export function spreadOf(samples: Sample[]): number {
   const sorted = samples.map(({ total }) => total).sort((a, b) => a - b);

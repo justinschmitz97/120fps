@@ -4,7 +4,7 @@
 
 - metric cause: ≥ 5 % of metric, and
   - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms,
-    in its fastest round too
+    in a quiet round (lower quartile) too
   - metric fails, or, without old version, passes with ≥ 80 % of its budget:
     ≥ 1 ms, or ≥ half of it
     - passes: listed only, `style-injection` as in any metric that passes

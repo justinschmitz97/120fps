@@ -41,13 +41,14 @@ const pageScript = () => {
 const MAX_PAGES = 60;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
-const REFERENCE_MS = 13;
+const REFERENCE_MS = 6.75;
+/** Twice for every sample. */
 const RECENT = 8;
 
 /** Runs in the page. JSON or sums in its place are slowed down by a busy machine much less than components are. */
 function drawList(): void {
   const list = document.createElement("div");
-  for (let index = 0; index < 270; index++) {
+  for (let index = 0; index < 135; index++) {
     const row = document.createElement("p");
     const name = document.createElement("b");
     row.style.color = `rgb(${index % 255} 0 0)`;
@@ -97,7 +98,8 @@ export class Device {
     this.cdp = await this.pacer.newCDPSession(await this.pacer.newPage());
     await old?.close();
     await countCpuTime(this.cdp);
-    await this.pace(4);
+    await this.pace(RECENT);
+    this.paces.length -= RECENT;
     await this.pace(RECENT);
     return true;
   }
@@ -115,20 +117,25 @@ export class Device {
     return this.browser.newContext(options);
   }
 
-  /** Repeated after every sample: a busy machine slows down both alike, so that it cancels out. */
-  async pace(times = 1): Promise<void> {
+  /** Repeated before and after every sample: a busy machine slows down both alike, so that it cancels out. */
+  async pace(times = 1): Promise<number> {
     const before = await counters(this.browser, this.cdp);
     // Not one by one, since a build in this process holds up every answer; and apart, since only a task that is over counts.
     const expression = `(async () => { for (let left = ${times}; left--; left && (await new Promise((done) => setTimeout(done)))) (${drawList})(); })()`;
     await this.cdp.send("Runtime.evaluate", { expression, awaitPromise: true });
     const ms = ((await counters(this.browser, this.cdp)).TaskDuration - before.TaskDuration) * 1000;
     this.paces.push(...Array.from({ length: times }, () => ms / times));
+    return ms / times;
   }
 
   /** The mean, since short bursts of other programs reach the samples in between as well. */
   get factor(): number {
-    const recent = this.paces.slice(-RECENT);
-    return (REFERENCE_MS * recent.length) / recent.reduce((sum, ms) => sum + ms, 0);
+    return factorOf(this.paces.slice(-RECENT));
+  }
+
+  /** That of all samples since it was last asked for, which is what a report says. */
+  takeFactor(): number {
+    return factorOf(this.paces.splice(0));
   }
 
   async closePages(): Promise<void> {
@@ -136,6 +143,8 @@ export class Device {
     await Promise.all(pages.map(close));
   }
 }
+
+const factorOf = (paces: number[]) => (REFERENCE_MS * paces.length) / paces.reduce((sum, ms) => sum + ms, 0);
 
 /** Time in which other programs hold up the page does not count, except where the system cannot tell. */
 const countCpuTime = (cdp: CDPSession) =>
@@ -278,12 +287,14 @@ export class Stage {
     await this.device.isWarm;
     // Nobody clicks into a running animation, and without a frame limit it would draw hundreds of frames meanwhile.
     await this.run(() => window.__fps.finishAnimations());
+    const before = await this.device.pace();
     const { task, script, layout, layouts } = await this.busy(work);
-    await this.device.pace();
+    const paceMs = (before + (await this.device.pace())) / 2;
     const { factor } = this.device;
     // Paint and commit only show up in the task total, next to a constant for the measuring itself.
     const total = Math.max(script + layout, task - this.idle);
-    return { total: total * factor, script: script * factor, layout: layout * factor, layouts };
+    const speed = { factor, own: REFERENCE_MS / paceMs };
+    return { total: total * factor, script: script * factor, layout: layout * factor, layouts, speed };
   }
 
   private async busy(work: () => Promise<unknown>) {

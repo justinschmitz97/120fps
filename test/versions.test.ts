@@ -353,7 +353,11 @@ export default function Card() {
     const before = card("old", version === "3" ? "none" : "new");
     const { of } = await compare({ ...TAILWINDS[version], "Card.tsx": before }, { "Card.tsx": card("new", "old") });
     const { verdict, notes, metrics } = of("Card.tsx");
-    expect([verdict, notes, metrics.map(({ change }) => change)]).toEqual(["pass", [], ["same", "same"]]);
+    expect([verdict, onEveryMachine(notes), metrics.map(({ change }) => change)]).toEqual([
+      "pass",
+      [],
+      ["same", "same"],
+    ]);
   });
 
   const vuePart = (own: string) => ({
@@ -405,7 +409,11 @@ export default { plugins: [{ name: "by-name", transform }] };`,
     write(root, changed("new"));
     const { reports, output } = await measure(root, card, "--vs", "HEAD");
     const [{ verdict, notes, metrics }] = reports as [Report];
-    expect([verdict, notes, metrics.map(({ change }) => change)], output).toEqual(["pass", [], ["same", "same"]]);
+    expect([verdict, onEveryMachine(notes), metrics.map(({ change }) => change)], output).toEqual([
+      "pass",
+      [],
+      ["same", "same"],
+    ]);
   });
 
   it.each([

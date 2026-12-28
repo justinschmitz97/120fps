@@ -4,7 +4,7 @@ import { discover, fileOld, perform, prepare, type Interaction } from "./interac
 import { DEFAULT_BUDGETS, MIN_ROUNDS, relevantMs, ROUNDS, TRIED } from "./limits.js";
 import { locateCode } from "./locate.js";
 import { isReplaced } from "./renamed.js";
-import { isClearlySlower, summarize } from "./samples.js";
+import { isClearlySlower, level, summarize } from "./samples.js";
 import type { Report, Sample } from "./types.js";
 import { remount, type Measured, type Versions } from "./versions.js";
 
@@ -294,6 +294,7 @@ export class Interactions {
   private async judge(trial: Trial): Promise<void> {
     const { versions } = this;
     const { result, interaction, isPointless, left } = trial;
+    level([...result.after, ...result.before]);
     if (await this.didNothing(trial)) {
       this.old.delete(interaction.name);
       versions.idle.push(interaction.name);

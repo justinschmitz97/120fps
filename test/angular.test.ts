@@ -9,6 +9,7 @@ import {
   lineOf,
   manifest,
   measure,
+  onEveryMachine,
   run,
   shown,
   tempDir,
@@ -199,7 +200,7 @@ export const orders: Routes = [{ path: "orders/:id", component: Card }];
         },
       ),
     });
-    expect(reports["src/app/Shop.ts"]!.notes).toEqual(["Wrapped in providers from src/main.ts."]);
+    expect(onEveryMachine(reports["src/app/Shop.ts"]!.notes)).toEqual(["Wrapped in providers from src/main.ts."]);
   });
 
   it("starts from the file that angular.json names, with its production settings", { timeout: 300_000 }, async () => {
@@ -236,7 +237,9 @@ bootstrapApplication(App, { providers: [{ provide: "shop", useValue: "corner" }]
   }`,
       }),
     });
-    expect(reports["src/app/Title.ts"]!.notes).toEqual(["Wrapped in providers from src/main.browser.ts."]);
+    expect(onEveryMachine(reports["src/app/Title.ts"]!.notes)).toEqual([
+      "Wrapped in providers from src/main.browser.ts.",
+    ]);
   });
 
   it("leaves a component of another framework in the same workspace alone", { timeout: 300_000 }, async () => {

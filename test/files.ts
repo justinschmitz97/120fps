@@ -171,7 +171,12 @@ export const causes = ({ findings }: Report) => findings.map(({ id, at }) => `${
 
 /** Without what a slower or busier machine adds to any report. */
 export const onEveryMachine = (notes: string[]) =>
-  notes.filter((note) => !/varies by .* from round to round|^Close to budget, |^Fonts did not load within/.test(note));
+  notes.filter(
+    (note) =>
+      !/varies by .* from round to round|^Close to budget, |^Other programs kept |^Fonts did not load within/.test(
+        note,
+      ),
+  );
 
 /** What a reader sees of a component besides its numbers. */
 export const shown = ({ file, verdict, error, notes }: Report) =>

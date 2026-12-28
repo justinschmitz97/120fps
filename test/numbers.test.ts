@@ -4,10 +4,12 @@ import type * as Browser from "../src/browser.js";
 import type { Stage } from "../src/browser.js";
 import { askedFor } from "../src/causes.js";
 import { looksChanged, withStatus } from "../src/compare.js";
+import { isMeasurable } from "../src/component-files.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
+import { level, quietOf } from "../src/samples.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
@@ -223,6 +225,38 @@ it("runs the workload in a process that starts with the one of the page", async 
   expect(second.filter((id) => first.includes(id))).toEqual([]);
 });
 
+// Twice as slow a machine from the third round on, and each moment another tenth off.
+const paced = [2.2, 1.8, 1.1, 0.9].map((own) => ({ total: 40 / own, script: 20, layout: 10, layouts: 1, own }));
+it.each([
+  ["one factor to all rounds once there are enough", 4, 1.3202],
+  ["no other factor to a few rounds, whose moments may all be stray ones", 3, 2],
+])("gives %s", (_, count, factor) => {
+  const rounds = paced.slice(0, count).map(({ own, ...cost }) => ({ ...cost, speed: { factor: 2, own } }));
+  level(rounds);
+  const { total, script, layout, layouts } = paced[1]!;
+  const times = factor / 2;
+  expect(rounds[1]!.speed.factor).toBeCloseTo(factor, 3);
+  expect(rounds[1]!.total).toBeCloseTo(total * times, 2);
+  expect([rounds[1]!.script, rounds[1]!.layout, rounds[1]!.layouts]).toEqual([
+    expect.closeTo(script * times, 2),
+    expect.closeTo(layout * times, 2),
+    layouts,
+  ]);
+});
+
+it("takes no single fast round for a quiet moment", () => {
+  expect(quietOf(samples(30, 5, 20, 31, 22, 33, 29, 32))).toBe(22);
+});
+
+it.each([
+  ["a list of exports over several lines", "const Card = 1;\nexport {\n  type Props,\n  Card,\n};\n", true],
+  ["another name for a component", "export { card as Card };\n", true],
+  ["a list without a component", "export { useCard, Card as card };\n", false],
+  ["10,000 lines at once", `export const Big = () => <p />;\n${"// Text of a Row\n".repeat(1e4)}`, true],
+])("tells from %s whether a file has something to measure", (_, text, expected) => {
+  expect(isMeasurable("Card.tsx", text)).toBe(expected);
+});
+
 it("frees at once what nobody holds any more", async () => {
   const kept = [new Array(1000), new Array(1000)];
   const [first, second] = kept.map((one) => new WeakRef(one));
@@ -247,10 +281,10 @@ it.each([
   ["a twentieth of one that fails", 100, true, 5],
   ["1 ms in one that fails", 10, true, 1],
   ["half of one that fails with next to nothing", 1.2, true, 0.6],
-  ["in one that passes, as much as the fastest round would still show", 30, false, 7.5],
+  ["in one that passes, as much as a quiet round would still show", 30, false, 7.5],
 ])("wants a cause to cost %s", (_, total, fails, limit) => {
   const [cost] = samples(total);
-  expect(limitOf({ cost: cost!, fails, relevantMs: 1, fastest: (total * 2) / 3 })).toBeCloseTo(limit);
+  expect(limitOf({ cost: cost!, fails, relevantMs: 1, quiet: (total * 2) / 3 })).toBeCloseTo(limit);
 });
 
 it.each([

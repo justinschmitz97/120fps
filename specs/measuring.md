@@ -81,9 +81,13 @@
     run right after step, `Date.now()` + `performance.now()` jump ahead
   - without: longer timers, timers set by timers, idle callbacks
 - multiplied by device factor: fixed workload against mid-range phone
-  - workload: list of 270 rows built, laid out, removed; a busy machine slows it
+  - workload: list of 135 rows built, laid out, removed; a busy machine slows it
     down as much as components, JSON or sums much less
-  - runs after every sample; mean of last 8 counts
+  - runs before and after every sample; ≥ 4 rounds of a step: one factor, mean of
+    all their runs, both versions; fewer: mean of last 8 runs
+  - follows load, not clock speed: same machine, idle ~3.7, all processors
+    busy ~1.9
+  - JSON `deviceFactor`: mean of all samples of the component
   - in a process started together with that of the page: Windows runs one almost
     twice as fast in its first 3 s
 - empty step subtracted
@@ -99,6 +103,8 @@
   each time; first one runs cold and only counts with `--vs`
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number, ≥ 4 rounds that count: note
+- other programs took > 70 % of the processors meanwhile: one note says so, in
+  place of the one about spread
 - failing, but < 2 times the budget: measured again, lowest number counts
   - < 1.5 times: up to 3 times
 - no more rounds after 3, not with `--vs`:

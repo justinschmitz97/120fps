@@ -19,7 +19,7 @@ import {
 } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { missingParent } from "./missing-provider.js";
-import { spreadOf, summarize } from "./samples.js";
+import { level, spreadOf, summarize } from "./samples.js";
 import {
   ENDLESS_LOOP,
   type Budgets,
@@ -109,6 +109,7 @@ export class Versions {
         if (round >= 0 || (!this.before && cost.total > FAR_TOO_SLOW))
           one[stage === this.current ? "after" : "before"].push(cost);
       }
+    level([...one.after, ...one.before]);
   }
 
   /** So far from its budget, or so close to the old version, that another round would change nothing. */

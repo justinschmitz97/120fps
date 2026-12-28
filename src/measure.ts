@@ -2,13 +2,14 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
+import { watchOthers } from "./busy.js";
 import { explain } from "./causes.js";
 import { argument, COMMAND } from "./command.js";
 import { noteFewer, noteStyles } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
-import { MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
+import { BUSY_SHARE, MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { collectGarbage } from "./memory.js";
 import { checkInstalled } from "./packages.js";
@@ -106,7 +107,7 @@ async function release(starting: Promise<Device>, report: Report): Promise<void>
   // It may have died while warming up.
   if (await Promise.race([device.isWarm, false]).catch(() => false)) {
     const browserVersion = device.browser.version();
-    report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds: ROUNDS };
+    report.environment = { browserVersion, deviceFactor: device.takeFactor(), build: "production", rounds: ROUNDS };
   }
   if (device.note) report.notes.unshift(device.note);
   if (device.failure && report.error) report.error = describeError(device.failure);
@@ -173,11 +174,13 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   if (before) noteFewer(report, "mount", mounted.nodes, before.nodes);
 
   progress("measuring");
+  const others = await watchOthers(await device);
   const measured = await sampleRenders(versions);
   progress("interacting");
   measured.push(...(await new Interactions(versions).sample()));
   progress("finding causes");
   await versions.confirm(measured);
+  const busyShare = await others();
   report.metrics = measured.map((one) => versions.metricOf(one));
   await explain(versions, measured, before?.nodes ?? 0).catch(async (error: Error) => {
     const { message } = (await device).failure ?? error;
@@ -185,7 +188,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   });
   if (isUnchanged) for (const finding of report.findings) finding.status = "remaining";
   if (options.before) noteStyles(report.notes, measured, versions.current.bundle, options.before);
-  addNotes(versions, measured);
+  addNotes(versions, measured, busyShare);
   conclude(report, versions.current.bundle.files, versions.isCompared ? options.before : undefined);
 }
 
@@ -261,10 +264,15 @@ async function sampleRenders(versions: Versions): Promise<Measured[]> {
   return measured;
 }
 
-function addNotes({ current, before, gone, idle, report, budgets }: Versions, measured: Measured[]): void {
+function addNotes(
+  { current, before, gone, idle, report, budgets }: Versions,
+  measured: Measured[],
+  busyShare: number,
+): void {
   const added = report.metrics.filter(
     (metric) => metric.kind === "interaction" && metric.before === undefined && !idle.includes(metric.name),
   );
+  const isBusy = busyShare > BUSY_SHARE;
   const rough = report.metrics.filter(
     ({ total, spread }, index) =>
       (measured[index]?.after.length ?? 0) > MIN_ROUNDS.alone && spread > Math.max(ROUGH.ms, total * ROUGH.share),
@@ -278,11 +286,14 @@ function addNotes({ current, before, gone, idle, report, budgets }: Versions, me
       `New, so not compared: ${added.map((metric) => `${metric.name} (${msOf(metric)})`).join(", ")}. Gone: ${gone.join(", ")}.`,
     idle.length > 0 && `Not compared, since it did nothing in the old version: ${idle.join(", ")}.`,
     closeCalls(report.metrics, budgets),
-    ...rough.map(
-      ({ name, spread }) =>
-        `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
-    ),
+    // It is what makes them vary then, as far as anyone can tell.
+    isBusy
+      ? `Other programs kept ${Math.round(busyShare * 100)} % of the processors busy, so take the numbers as rough ones and run it again later.`
+      : rough.map(
+          ({ name, spread }) =>
+            `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
+        ),
     ...current.gaps,
   ];
-  report.notes = [...new Set(notes.filter((note) => typeof note === "string"))];
+  report.notes = [...new Set(notes.flat().filter((note) => typeof note === "string"))];
 }

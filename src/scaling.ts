@@ -9,7 +9,7 @@ import {
   SCALING_STOP_MS,
 } from "./limits.js";
 import { profile } from "./profile.js";
-import { median } from "./samples.js";
+import { level, median } from "./samples.js";
 import type { Finding, Sample, Scaling } from "./types.js";
 
 type Point = Scaling["points"][number];
@@ -36,6 +36,7 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
       one.spentMs += cost.total;
       if (cost.total > SCALING_STOP_MS) sampled.splice(index + 1);
     }
+  level(sampled.flatMap(({ costs }) => costs));
   const pointsOf = (key: "total" | "script"): Point[] =>
     sampled.map(({ count, costs }) => ({ count, ms: median(costs.map((cost) => cost[key])) }));
   const totals = pointsOf("total");
