@@ -16,8 +16,8 @@ export interface Component {
   scriptShare?: number;
 }
 
-/** With what React took itself, and the share of the elements that are not those from before. */
-type Cost = Sample & { reactMs: number; rebuilt: number };
+/** With what React took itself, the share of the elements that are not those from before, all that is no script to Chrome, and what so many milliseconds of the recorded round take in a measured one. */
+type Cost = Sample & { reactMs: number; rebuilt: number; restMs: number; msOf(recorded: number): number };
 
 /** Goes with every memo(): it compares the props and not what is in them. */
 export const IN_PLACE = "What it shows has to be replaced by a new object then, never changed in place.";
@@ -82,8 +82,14 @@ function findWaste(context: Context, all: RenderRecord[]): Candidate[] {
 const byName = ({ component }: Context, records: Rebuilt[]) =>
   [...Map.groupBy(records, ({ type }) => component(type).name)].map(([name, group]) => ({ name, group, ...group[0] }));
 
+/** The browser takes the elements away and shows new ones, which all look the same. Those in another place it would have to draw there anyway. */
+function browserMs({ commits, cost }: Context, records: Rebuilt[]): number {
+  const all = commits.reduce((sum, { remounted, rekeyed }) => sum + remounted.length + rekeyed.length, 0);
+  return (cost.restMs * cost.rebuilt * records.filter(({ isMoved }) => !isMoved).length) / all;
+}
+
 function findRemounts(context: Context): Candidate[] {
-  const { stage, component, cost, ownMs, reactMs } = context;
+  const { stage, component, ownMs, reactMs } = context;
   const remounted = context.commits.flatMap((commit) => commit.remounted);
   return byName(context, remounted).map(({ name, group, type, parents = [] }) => {
     const rebuilds = group.length > 1 ? `all ${group.length} of them` : "it";
@@ -94,9 +100,7 @@ function findRemounts(context: Context): Candidate[] {
     const styled = maker && /\bstyled[.(]/.test(source) && lineIn(maker, source, source.search(/\bstyled[.(]/));
     const title = `${styled ? "A styled component" : name} is defined while rendering, so every render rebuilds ${rebuilds} and loses their state`;
     const fix = `Move ${styled ? "this call" : name} to the top level of the file and pass it what it needs as props.`;
-    // The browser takes the elements away and shows new ones, which all look the same.
-    const browserMs = ((cost.total - cost.script) * cost.rebuilt * group.length) / remounted.length;
-    const ms = reactMs(group) + browserMs + (at ? ownMs(group) : 0);
+    const ms = reactMs(group) + browserMs(context, group) + (at ? ownMs(group) : 0);
     return { id: "remount", ms, title, fix, at: at ?? (styled || undefined) };
   });
 }
@@ -107,7 +111,8 @@ function findRekeyed(context: Context): Candidate[] {
   return byName(context, rekeyed).map(({ name, group, parents = [] }) => {
     const title = `${group.length}× ${name} is thrown away and rebuilt for data it already showed, because its key changes`;
     const place = lineOfProp(stage, parents.map(component), "key", (tag) => tag === name) ?? component(parents[0]);
-    return { id: "remount", ms: reactMs(group) + ownMs(group), title, fix: STABLE_KEY, at: place.at };
+    const ms = reactMs(group) + browserMs(context, group) + ownMs(group);
+    return { id: "remount", ms, title, fix: STABLE_KEY, at: place.at };
   });
 }
 
@@ -140,7 +145,7 @@ export function findRowProblems(stage: Stage, { shared }: Overview, script: numb
   return [...found, ...findNewKeys(stage, rebuiltMs)];
 }
 
-function findCascade({ stage, commits, component, cost, ownMs, reactMs }: Context): Candidate[] {
+function findCascade({ stage, commits, component, cost }: Context): Candidate[] {
   const causeOf = ({ setState }: Commit) =>
     setState.flatMap(({ type, effects }) =>
       effects.flatMap((code) => {
@@ -157,10 +162,9 @@ function findCascade({ stage, commits, component, cost, ownMs, reactMs }: Contex
   const times = later.length > ENDLESS_RENDERS ? "over and over without end" : `${later.length + 1}× instead of once`;
   const title = `${setter} renders ${times}, because an effect calls ${call}`;
   const fix = adviseEffect(code, call, stage.bundle.sourceOf(at.file));
-  // What only shows up in the second render has to be built once in any case.
-  const rerendered = reactMs(later.map(({ rerendered }) => ({ weight: rerendered })));
   const extraLayouts = Math.min(later.length, Math.max(0, cost.layouts - 1)) / Math.max(1, cost.layouts);
-  const ms = rerendered + ownMs(later.flatMap(({ renders }) => renders)) + cost.layout * extraLayouts;
+  // Each of them is drawn, too.
+  const ms = cost.msOf(later.reduce((sum, { ms }) => sum + ms, 0)) + (cost.total - cost.script) * extraLayouts;
   const better = runsAlways(stage.bundle, at) ? `${RUNS_ALWAYS} Better yet: ${fix}` : fix;
   return [{ id: "cascade", ms, title, fix: better, at }];
 }

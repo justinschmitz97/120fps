@@ -104,6 +104,7 @@
     - has `memo()` already, or did not render: not reported
 - `remount` of a component defined while rendering: also inside a wasted
   render; cost includes its part of layout and painting
+  - by keys, too, unless the items moved: those have to be drawn anyway
   - `styled()` in a component: place is that call
 - `remount` by keys: 0 ms for a list without keys
   - new key each time, like `Math.random()`: share of elements built anew × metric
@@ -126,7 +127,8 @@
     - list not visible: `lazyMount`, if not set; `keepMounted` or `forceRender`
       that is set: leave it out
   - cost: painting, one layout; for mount also React's time for that list
-- `cascade`: place is the effect; cost is what rendered a second time
+- `cascade`: place is the effect; cost: its later renders as timed in one
+  recorded round, their share of layout and painting
   - advice by what effect reads (browser, storage, subscription) and by where
     else the state is set
   - effect reads a ref or the page: keep it, `useLayoutEffect` or CSS

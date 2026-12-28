@@ -970,6 +970,18 @@ export default function List({ items }: { items: string[] }) {
     expect(reports[0]!.scaling, output).toMatchObject({ prop: "items", growth: "linear" });
   });
 
+  it("counts rows that a new key rebuilds in place with all that the browser does for them", async () => {
+    const row = "const Row = memo(({ row }) => <li><b>{row.id}</b> <i>row</i></li>);\nconst rows = ids.map((id) => ({ id }));\n";
+    const root = tempDir({
+      ...react(),
+      "List.jsx": `import { memo } from "react";\nlet last = 0;\n${LIST}${row}export default function List() {\n  last++;\n  return <ul>{rows.map((row) => <Row key={\`${"${last}-${row.id}"}\`} row={row} />)}</ul>;\n}\n`,
+    });
+    const { reports, output } = await measure(root, "List.jsx", "--budget", EVERY_CAUSE);
+    const rebuilt = reports[0]!.findings.find(({ id }) => id === "remount");
+    const total = reports[0]!.metrics.find(({ name }) => name === rebuilt?.metric)?.total ?? 0;
+    expect((rebuilt?.ms ?? 0) / total, output).toBeGreaterThan(0.7);
+  });
+
   it("names an effect that renders again where the frame in between comes too late", async () => {
     const root = tempDir({
       ...react(),
