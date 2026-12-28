@@ -1,6 +1,6 @@
 import type { MetricKind, Sample } from "./types.js";
 
-// Every number that decides a verdict or a finding. README.md and specs/ name the same ones.
+// Every number that decides a verdict or a finding. docs/reference.md and specs/ name the same ones.
 
 /** Main-thread milliseconds on the reference device (a mid-range phone): one long task, one frame at 120 fps, and what users still feel as instant. */
 export const DEFAULT_BUDGETS = { mount: 50, update: 8, interaction: 100 };

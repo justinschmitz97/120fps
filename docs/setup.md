@@ -58,6 +58,24 @@ export const providers = [{ provide: API_URL, useValue: "/api" }];
 
 ## CI
 
+A whole workflow for GitHub, `.github/workflows/speed.yml`:
+
+```yaml
+on: pull_request
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx 120fps --vs origin/${{ github.base_ref }}
+```
+
 Every CI needs the full history (GitHub: `fetch-depth: 0`, GitLab:
 `GIT_DEPTH: 0`), an install and `npx 120fps --vs origin/<target>`.
 
