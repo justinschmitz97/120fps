@@ -693,8 +693,8 @@ export default () => <p>{useState(1)[0]} {typeof createSignal}</p>;
     expect(said, output).toEqual({
       "Plain.tsx": "pass, changed data",
       "Typed.tsx": "pass, changed data",
-      "react/Hooked.tsx": "pass, undefined",
-      "react/Bridge.tsx": "pass, undefined",
+      "react/Hooked.tsx": "pass, null",
+      "react/Bridge.tsx": "pass, null",
       "react/Mixed.tsx": "pass, changed data",
       "react/old/Card.jsx": "pass, changed data",
     });
