@@ -62,7 +62,10 @@ async function addHints(report: Report, target: Target, isAlone: boolean): Promi
   const other = user ?? componentNear(file);
   // Said once, and only where there is one.
   const none = other ? "" : " There is no other component here to measure.";
-  error.message = error.message.replace(/ Measure (a component that uses it|the client components it renders)\.$/, none);
+  error.message = error.message.replace(
+    / Measure (a component that uses it|the client components it renders)\.$/,
+    none,
+  );
   if (other)
     error.fix = `Measure ${user ? "a component that uses it" : "another one"}: ${COMMAND} ${shellArgument(other)}`;
 }

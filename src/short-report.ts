@@ -87,7 +87,10 @@ function numbersOf(report: Report): string {
   const failing = problems(report);
   const textOf = (metric: Metric) => metricText(metric, report);
   // Also next to what still fails, or the change looks like it did nothing.
-  const faster = metrics.filter(isFaster).map(textOf).filter((text) => !failing.includes(text));
+  const faster = metrics
+    .filter(isFaster)
+    .map(textOf)
+    .filter((text) => !failing.includes(text));
   const news = [...capped(failing), ...capped(faster)];
   return [
     ...(news.length ? news : metrics.slice(0, 1).map(textOf)),

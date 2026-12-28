@@ -253,7 +253,9 @@ describe("the JSON report", () => {
     const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
     expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
     expect(json).toMatchObject({ update: null });
-    expect(toJson([report({})])).toMatch(/^ {6}\{ "before": null, "change": null, "name": "mount".*"fails": false \}$/m);
+    expect(toJson([report({})])).toMatch(
+      /^ {6}\{ "before": null, "change": null, "name": "mount".*"fails": false \}$/m,
+    );
     expect(json.untriedReasons).toEqual({
       "only the first 8 are tried": { press: 6, click: 5 },
       "something covers it": { click: 1 },
