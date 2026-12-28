@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters, styleText } from "node:util";
+import type { Secrets } from "./env.js";
 import { CLOSE_CALL } from "./limits.js";
 import {
   UserError,
@@ -75,33 +76,51 @@ const QUERY = /((?:\b(?:https?|wss?):\/\/|(?<![\w.])\/)[^\s"'`<>?#]*)\?[^\s"'`<>
 const LOGIN = /\b([a-z][\w+.-]*:\/\/)[^\s"'`<>/?#@:]*:[^\s"'`<>/?#]*@/gi;
 
 /** A number is not looked for inside another one, nor where the report gives a time or a size. */
-const without = (text: string, secret: string) =>
-  /^[\d.]+$/.test(secret)
-    ? text.replace(
-        RegExp(`(?<![\\d.])${secret.replaceAll(".", "\\.")}(?!\\.?\\d| ?(ms|s|kB|MB)\\b| ?[%×])`, "g"),
-        "***",
-      )
-    : text.replaceAll(secret, "***");
-
-/** Also the beginning that is left of a secret where a text was cut short. */
-function hide(text: string, secrets: string[]): string {
-  const left = (cut: string, secret: string) =>
-    secret.split("").findLastIndex((_, end) => end > 2 && cut.endsWith(secret.slice(0, end + 1))) + 1;
-  return secrets.reduce(without, text).replace(/[^…]+(?=…)/g, (cut) => {
-    const length = Math.max(0, ...secrets.map((secret) => left(cut, secret)));
-    return length ? `${cut.slice(0, -length)}***` : cut;
-  });
+function without(text: string, secret: string, isWord: boolean): string {
+  if (/^[\d.]+$/.test(secret))
+    return text.replace(
+      RegExp(`(?<![\\d.])${secret.replaceAll(".", "\\.")}(?!\\.?\\d| ?(ms|s|kB|MB)\\b| ?[%×])`, "g"),
+      "***",
+    );
+  // The setting "info" is no part of "information".
+  if (isWord && /^[a-z]+$/i.test(secret)) return text.replace(RegExp(`(?<![a-z])${secret}(?![a-z])`, "gi"), "***");
+  return text.replaceAll(secret, "***");
 }
 
+/** Also the beginning that is left of a secret where a text was cut short. */
+function hide(text: string, secrets: string[], areWords = false): string {
+  const left = (cut: string, secret: string) =>
+    secret.split("").findLastIndex((_, end) => end > 2 && cut.endsWith(secret.slice(0, end + 1))) + 1;
+  return secrets
+    .reduce((text, secret) => without(text, secret, areWords), text)
+    .replace(/[^…]+(?=…)/g, (cut) => {
+      const length = Math.max(0, ...secrets.map((secret) => left(cut, secret)));
+      return length ? `${cut.slice(0, -length)}***` : cut;
+    });
+}
+
+/** What the project says stands in quotes, after a failure, or in an address. */
+const OF_PROJECT =
+  /"(?!use (?:client|server)")[^"]*"(?: does not resolve)?|(?<=\b(?:failed|fails|[Ee]rror|built without it|of the app|finished files|style options of \S+|stopped): ).+|(?<=\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (?:\w+:\/\/[^/\s]+)?)\/\S*/gs;
+
+const hideOfProject = (text: string, words: string[]) =>
+  text.replace(OF_PROJECT, (part) => (part.endsWith('" does not resolve') ? part : hide(part, words, true)));
+
 /** The component's own texts end up in names and messages, so they must not redraw the terminal or flood it. */
-export function tidy(report: Report, secrets: string[] = []): Report {
+export function tidy(report: Report, { known, possible }: Secrets = { known: [], possible: [] }): Report {
   // A path that holds a value of a .env file still has to lead to the file.
   const places = new Set([report, report.error?.at, ...report.findings.map(({ at }) => at)].map((one) => one?.file));
+  const given = JSON.stringify(report.given ?? null, (_, value) =>
+    typeof value === "string" ? hide(value, possible, true) : value,
+  );
   return JSON.parse(
-    JSON.stringify(report, (key, value) => {
+    JSON.stringify({ ...report, ...(report.given && { given: JSON.parse(given) }) }, (key, value) => {
       if (typeof value === "number") return Math.round(value * 10) / 10;
       if (typeof value !== "string") return value;
-      const shown = places.has(value) ? value : hide(value, secrets).replace(LOGIN, "$1***@").replace(QUERY, "$1?***");
+      const isPlace = places.has(value);
+      // A fix is all advice, and its code to copy has quotes.
+      const own = isPlace || key === "fix" ? value : hideOfProject(value, possible);
+      const shown = isPlace ? value : hide(own, known).replace(LOGIN, "$1***@").replace(QUERY, "$1?***");
       const text = stripVTControlCharacters(shown).replace(/(?!\n)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ");
       // A fix can hold a whole setup file to copy.
       const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");
