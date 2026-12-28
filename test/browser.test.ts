@@ -133,10 +133,13 @@ if (browser.pages > 1 && !globalThis.isOver) { globalThis.isOver = true; await b
   });
 
   it("says when other programs take the processors and that matters, and blames no random data then", async () => {
-    const root = tempDir({ ...react(), "Card.jsx": `export default () => <p>{"x".repeat(Math.random() * 9)}</p>;\n` });
+    const root = tempDir({
+      ...react(),
+      "Card.jsx": `export default () => <p>{"x".repeat(1 + Math.random() * 9)}</p>;\n`,
+    });
     // Nobody is ever idle here, and what this run uses itself is next to nothing of it.
     const busy = `const os = process.getBuiltinModule("os"); const times = () => ({ user: Date.now() * 1e4, nice: 0, sys: 0, idle: 0, irq: 0 });
-os.cpus = () => [{ times: times() }]; process.getBuiltinModule("module").syncBuiltinESMExports();`;
+os.cpus = () => [{ model: "", times: times() }]; process.getBuiltinModule("module").syncBuiltinESMExports();`;
     const measureWith = async (...options: string[]) =>
       reportsOf(await run(root, ["Card.jsx", "--json", ...options], driving("", busy)));
     const [{ reports, output }, fast] = await Promise.all([measureWith("--budget", "mount=0.1"), measureWith()]);

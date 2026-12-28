@@ -123,9 +123,14 @@ async function findIdleWork(stage: Stage, strictness: number): Promise<Finding[]
   await calm.animate(true);
   const deadline = Date.now() + LONGEST_ANIMATION_MS;
   let idle = await watchIdle(calm, strictness);
-  while (idle.isBusy && Date.now() < deadline) idle = await watchIdle(calm, strictness);
+  let quiet = idle.isBusy ? 0 : 1;
+  // Quiet once may only mean that a busy machine came late to the next piece of work.
+  while (quiet < 2 && Date.now() < deadline) {
+    idle = await watchIdle(calm, strictness);
+    quiet = idle.isBusy ? 0 : quiet + 1;
+  }
   await calm.run(() => void (window.__fps.timers.runs = {}));
-  if (idle.isBusy) idle = await watchIdle(calm, strictness, SECOND_LOOK_WINDOWS);
+  if (quiet < 2) idle = await watchIdle(calm, strictness, SECOND_LOOK_WINDOWS);
   const cause = idle.isBusy ? await causeOfUnrest(calm, idle, strictness) : undefined;
   await calm.device.browser.close();
   return cause ? [describeUnrest(stage, idle, cause)] : [];

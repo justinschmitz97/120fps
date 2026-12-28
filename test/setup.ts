@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, globSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, globSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { remove } from "../src/scratch.js";
@@ -29,7 +29,7 @@ export default function setup() {
     const [parent, prefix] = [path.dirname(folder), path.basename(folder).replace(/\d+$/, "")];
     for (const name of existsSync(parent) ? readdirSync(parent) : []) {
       const pid = name.startsWith(prefix) && /^\d+$/.exec(name.slice(prefix.length))?.[0];
-      if (pid && !isRunning(Number(pid))) rmSync(path.join(parent, name), { recursive: true, force: true });
+      if (pid && !isRunning(Number(pid))) remove(path.join(parent, name));
     }
   }
   // And what a killed command line left in the temp folder stays until the next one, which a run of tests may not start.
@@ -42,5 +42,5 @@ export default function setup() {
   // Not a full build, since that empties the folder other runs are using.
   if (!existsSync(path.join(repository, "dist/vendor")))
     run("node_modules/vite/bin/vite.js", "build", "--config", "vendor.config.js");
-  return () => [SCRATCH, OUTSIDE].forEach((folder) => rmSync(folder, { recursive: true, force: true }));
+  return () => [SCRATCH, OUTSIDE].forEach(remove);
 }

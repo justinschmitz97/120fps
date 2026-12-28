@@ -46,7 +46,7 @@ function changedProject(): string {
     "src/Fine.tsx": "export default () => <p>Fine</p>;\n",
   });
   commitAll(root);
-  const busy = `<button onClick={() => { ${burn("1.4e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
+  const busy = `<button onClick={() => { ${burn("4e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
   write(root, {
     "src/Table.tsx": table("newWork", busy),
     "src/Fine.tsx": "export default () => <p>Still fine</p>;\n",
