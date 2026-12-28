@@ -44,7 +44,8 @@ const SECRET =
 const PASSWORD = /(^|_)([A-Z]*(PW|PWD|PASSWORD|SECRET)|PASS\w*)(_|$)/i;
 
 /** A plain word under one of these names is how the app is set up. */
-const CHOICE = /(^|_)(NAME|ENV|MODE|LEVEL|DRIVER|PROVIDER|ADAPTER|CLIENT|CONNECTION|DIALECT|HOST|THEME|LOCALE|REGION|TYPE|FORMAT|STAGE)$/i;
+const CHOICE =
+  /(^|_)(NAME|ENV|MODE|LEVEL|DRIVER|PROVIDER|ADAPTER|CLIENT|CONNECTION|DIALECT|HOST|THEME|LOCALE|REGION|TYPE|FORMAT|STAGE)$/i;
 
 /** What settings commonly hold: a number, a switch, a short word, a host. */
 const SETTING =
