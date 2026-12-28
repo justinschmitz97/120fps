@@ -143,9 +143,12 @@ async function candidates(): Promise<string[]> {
 export async function writtenByBuilds(): Promise<string[]> {
   removeCreated();
   if (!builds.length) return [];
+  // What this run prints may go into a file, which is written while builds run.
+  const outputs = [1, 2].map((descriptor) => fs.fstatSync(descriptor)).filter((stats) => stats.isFile());
   const written = [...new Set(await candidates())].filter((file) => {
-    const time = file && fs.lstatSync(file, { throwIfNoEntry: false })?.ctimeMs;
-    return time && builds.some(([start, end]) => time >= start && time <= end);
+    const stats = file && fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stats || outputs.some(({ ino, dev }) => stats.ino === ino && stats.dev === dev)) return false;
+    return builds.some(([start, end]) => stats.ctimeMs >= start && stats.ctimeMs <= end);
   });
   return written.sort();
 }
