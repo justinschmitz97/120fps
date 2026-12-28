@@ -38,7 +38,7 @@ jobs:
       - run: pnpm lint
         if: startsWith(matrix.part, '1/')
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
-      - run: pnpm test --shard=${{ matrix.part }}
+      - run: pnpm exec vitest run --shard=${{ matrix.part }}
 
   frameworks:
     runs-on: ubuntu-latest

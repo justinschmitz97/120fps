@@ -26,7 +26,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
-      - run: pnpm test --shard=${{ matrix.part }}
+      - run: pnpm exec vitest run --shard=${{ matrix.part }}
 
   publish:
     needs: check
