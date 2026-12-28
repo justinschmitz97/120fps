@@ -92,7 +92,8 @@
     as strict
 - slowest run × 1.5 < other side's fastest run: counts as outside noise
   - with ≥ 5 rounds: slowest and fastest of each side left out
-- likely slower or faster: measured again on two new pages, second result counts
+- likely slower or faster, or medians 1.5 times apart: measured again on two new
+  pages, second result counts
 - controls matched by name, else name without digits, else place, role and code
   of handler, else its turn on the page; without counterpart:
   `new, no old value`, budget counts, note names what is new and what is gone

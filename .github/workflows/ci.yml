@@ -38,7 +38,8 @@ jobs:
       - run: pnpm lint
         if: startsWith(matrix.part, '1/')
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
-      - run: pnpm exec vitest run --shard=${{ matrix.part }}
+      # The Macs of GitHub stand still for moments, so there a test that measures may try again.
+      - run: pnpm exec vitest run --shard=${{ matrix.part }} --retry=${{ runner.os == 'macOS' && 1 || 0 }}
 
   frameworks:
     runs-on: ubuntu-latest

@@ -66,6 +66,9 @@ it.each([
 it("asks for a closer look before it is certain, but not on two samples", () => {
   expect(looksChanged(samples(13, 14, 15), samples(10, 11, 12))).toBe(true);
   expect(looksChanged(samples(40, 41), samples(10, 11))).toBe(false);
+  // The machine stood still in two of five rounds.
+  expect(looksChanged(samples(21, 20, 60, 22, 70), samples(47, 46, 48, 45, 47))).toBe(true);
+  expect(looksChanged(samples(1, 1, 5, 1, 6), samples(2, 2, 2, 2, 2))).toBe(false);
 });
 
 it.each([

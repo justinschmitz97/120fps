@@ -61,7 +61,11 @@ export function noteStyles(notes: string[], measured: Sides[], { files, sheets }
 
 /** Worth a closer look, which is cheaper than many rounds for everything. */
 export function looksChanged(after: Sample[], before: Sample[]): boolean {
-  return before.length >= MIN_ROUNDS.alone && compareSamples(after, before, SUSPICIOUS).change !== "same";
+  if (before.length < MIN_ROUNDS.alone) return false;
+  const [low = 0, high = 0] = [after, before].map((all) => summarize(all).total).sort((a, b) => a - b);
+  // Two rounds in which the machine stood still are enough to hide that one side takes twice as long.
+  const isFarApart = high >= low * JUMP.times && high - low >= MIN_CHANGE.ms;
+  return isFarApart || compareSamples(after, before, SUSPICIOUS).change !== "same";
 }
 
 /** Chrome clears its memory in about every fourth round, which takes longer than many a change. */
