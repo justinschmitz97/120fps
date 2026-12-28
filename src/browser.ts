@@ -42,7 +42,7 @@ const pageScript = () => {
 const MAX_PAGES = 60;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
-const REFERENCE_MS = 6.75;
+const REFERENCE_MS = 6.6;
 /** Twice for every sample. */
 const RECENT = 8;
 

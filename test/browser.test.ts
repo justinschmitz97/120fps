@@ -146,7 +146,7 @@ os.cpus = () => [{ times: times() }]; process.getBuiltinModule("module").syncBui
     expect(reports[0]!.notes.filter((note) => /random data/.test(note))).toEqual([]);
   });
 
-  /** The work that stands for the speed of a machine; a mid-range phone takes 13.5 ms for it. */
+  /** The work that stands for the speed of a machine; a mid-range phone takes 13.2 ms for it. */
   const LIST = `import { useLayoutEffect } from "react";
 export default function List() {
   useLayoutEffect(() => {

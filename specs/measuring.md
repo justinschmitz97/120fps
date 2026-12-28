@@ -88,7 +88,7 @@
   - runs before and after every sample; mean of last 8 runs
     - ≥ 4 rounds of a step: halfway (√) between runs around the round and all
       runs around its rounds, both versions
-  - follows load, not clock speed: same machine, idle ~3.7, all processors
+  - follows load, not clock speed: same machine, idle ~3.6, all processors
     busy ~1.9
   - JSON `deviceFactor`: mean of all samples of the component
   - in a process started together with that of the page: Windows runs one almost
