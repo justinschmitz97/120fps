@@ -221,6 +221,14 @@ export default function AuthGuard() {
 `,
       // All there is of it, so it has nothing to stub.
       "Gate.tsx": "export default () => <p>Please sign in to continue</p>;\n",
+      // Its name does not make a sentence a form.
+      "Login.tsx": `export default () => <div><h2>Please sign in to continue</h2><a href="/login">Sign in</a></div>;\n`,
+      "Denied.tsx": `export default () => <div><svg width="24" height="24" /><h1>403</h1><p>You do not have access to this page. Please contact the owner.</p></div>;\n`,
+      "Boxes.tsx": `export default () => <div>{[1, 2].map((key) => <i key={key} className="animate-pulse" style={{ display: "block", height: 9 }} />)}</div>;\n`,
+      "SignIn.tsx":
+        "export default () => <main><h1>Sign in to continue</h1><button>Sign in with Google</button></main>;\n",
+      "Talk.tsx":
+        "export default () => <section><h2>Talk</h2><p>Log in to comment</p><p>Anna: Nice work</p></section>;\n",
       "Docks.tsx": "export default () => <h1>Loading docks</h1>;\n",
       "Line.tsx": until("Orders", '<div className="animate-pulse" style={{ height: 20 }} />'),
       "Users.tsx": until("Orders", "<p>Could not load the users.</p>"),
@@ -236,17 +244,20 @@ export default function AuthGuard() {
       ...onEveryMachine(notes).filter((note) => !note.includes("Server actions are stubbed")),
     ]);
     const stub = "To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.";
+    const alone = "Its code shows nothing else, so measure the component that comes after it.";
     expect(remarks, output).toEqual([
-      ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Account.tsx pass 1", `Only its request to sign in was measured. ${stub}`],
       ["Admin.tsx pass 1", `Only its text for a user without access was measured. ${stub}`],
-      ["AuthGuard.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["AuthGuard.tsx pass 1", `Only its request to sign in was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
       ["Bone.tsx pass 1"],
+      ["Boxes.tsx pass 3", `Only a loading state was measured. ${alone}`],
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Choice.tsx skip 0", "Choice alone is an empty frame for its parts ChoiceItem."],
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
+      ["Denied.tsx pass 4", `Only its text for a user without access was measured. ${alone}`],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Docks.tsx pass 1"],
       ["Dogs.tsx pass 1"],
@@ -254,11 +265,12 @@ export default function AuthGuard() {
       ["Fetch.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Framed.tsx skip 0", "It renders nothing on its own"],
-      ["Gate.tsx pass 1", "Only what it shows without a signed-in user was measured."],
+      ["Gate.tsx pass 1", `Only its request to sign in was measured. ${alone}`],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
       ["Line.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Loading.tsx pass 1", `Only a loading state was measured. ${stub}`],
+      ["Login.tsx pass 3", `Only its request to sign in was measured. ${alone}`],
       ["Marquee.tsx pass 1"],
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
@@ -279,12 +291,14 @@ export default function AuthGuard() {
         "Not in the project and no network here, so what these show or do is missing: pay.test.",
       ],
       ["Sheet.tsx skip 0", "Sheet alone is an empty frame for its parts SheetTitle, SheetContent."],
+      ["SignIn.tsx pass 3"],
       ["Spinner.tsx pass 2"],
       [
         "Stats.tsx pass 1",
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
         "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
       ],
+      ["Talk.tsx pass 4"],
       ["Tasks.tsx pass 3"],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
     ]);
