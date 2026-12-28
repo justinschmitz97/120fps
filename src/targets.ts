@@ -116,12 +116,14 @@ export function componentUsing(helper: string): string | undefined {
   return (users.find((user) => isSelfContained(...user)) ?? users.find(([, text]) => showsMarkup(text)))?.[0];
 }
 
-/** For one that cannot be measured: the nearest that surely can. */
+/** For one that cannot be measured: the nearest that surely can, else the nearest of a client that draws. */
 export function componentNear(file: string): string | undefined {
   const stepsTo = (other: string) => path.relative(path.dirname(file), other).split(path.sep).length;
-  const others = readAll().filter(
-    (other) => isSelfContained(...other) && path.resolve(other[0]) !== path.resolve(file),
-  );
+  const all = readAll().filter(([other]) => path.resolve(other) !== path.resolve(file));
+  const sure = all.filter((one) => isSelfContained(...one));
+  const drawn = ([other, text]: [string, string]) =>
+    isMeasurable(other, text) && /^\s*["']use client["']/m.test(text) && /<[a-z][\w-]*[\s/>]/.test(text);
+  const others = sure.length ? sure : all.filter(drawn);
   return others.sort(([a], [b]) => stepsTo(path.resolve(a)) - stepsTo(path.resolve(b)))[0]?.[0];
 }
 

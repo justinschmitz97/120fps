@@ -60,6 +60,9 @@ async function addHints(report: Report, target: Target, isAlone: boolean): Promi
   // A file that uses one that only runs on a server does so too.
   const user = /cannot run in a browser/.test(error.message) ? undefined : componentUsing(file);
   const other = user ?? componentNear(file);
+  // Said once, and only where there is one.
+  const none = other ? "" : " There is no other component here to measure.";
+  error.message = error.message.replace(/ Measure (a component that uses it|the client components it renders)\.$/, none);
   if (other)
     error.fix = `Measure ${user ? "a component that uses it" : "another one"}: ${COMMAND} ${shellArgument(other)}`;
 }

@@ -108,6 +108,36 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     expect(reports[0]?.error?.fix, output).toBe("Measure another one: npx 120fps ui/a/Near.tsx");
   });
 
+  it("names a client component that fetches, when no other shows something by itself", async () => {
+    const fetching = `"use client";
+export const Latest = () => <p>{useSuspenseQuery().name}</p>;
+`;
+    const root = tempDir({
+      "package.json": manifest({ react: "*", next: "*" }),
+      "app/page.tsx": `import { Latest } from "./latest";
+export default async function Page() {
+  return <Latest />;
+}
+`,
+      "app/latest.tsx": fetching,
+      "app/api.tsx": `export default async function api() {\n  return <p>{await load()}</p>;\n}\n`,
+    });
+    const [page, api] = await Promise.all([measure(root, "app/page.tsx"), measure(root, "app/api.tsx")]);
+    expect(page.reports[0]!.error!.message, page.output).toContain("npx 120fps app/latest.tsx");
+    expect(api.reports[0]!.error, api.output).toMatchObject({
+      message: expect.not.stringContaining("Measure the client components"),
+      fix: "Measure another one: npx 120fps app/latest.tsx",
+    });
+  });
+
+  it("says that there is no other component, in place of naming one that uses it", async () => {
+    const root = tempDir({ "package.json": manifest({ react: "*" }), "App.tsx": "export default () => <div />;\n" });
+    const { reports, output } = await measure(root, "App.tsx");
+    expect(reports[0]!.error!.message, output).toBe(
+      "It renders nothing on its own. There is no other component here to measure.",
+    );
+  });
+
   it("names every file a path could mean", async () => {
     const root = tempDir({ "apps/admin/src/Card.tsx": "", "apps/shop/src/Card.tsx": "" });
     const { stderr } = await run(root, ["src/Card.tsx"]);
