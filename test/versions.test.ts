@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PLAIN, react, VUE } from "./apps.js";
+import { PLAIN, react, VUE, working } from "./apps.js";
 import {
   at,
   byName,
@@ -290,8 +290,8 @@ export default function List({ items }: { items: string[] }) {
 }
 `;
     const { code, output, statuses } = await compare(
-      { "List.tsx": grows("isAgain", 15) },
-      { "List.tsx": grows("true", 10) },
+      { "List.tsx": grows("isAgain", 60) },
+      { "List.tsx": grows("true", 40) },
     );
     expect(statuses("List.tsx"), output).toEqual([expect.stringMatching(/^remaining: Cost grows faster than `items`/)]);
     expect(code, output).toBe(0);
@@ -622,7 +622,7 @@ ${comment}export default function Card({ size }: { size?: ${type} }) {
   it("measures what a branch changed with --vs main, with only the budgets that are set", async () => {
     const slow =
       "export default function Slow() {\n  const end = performance.now() + 40;\n  while (performance.now() < end);\n  return <p>slow</p>;\n}\n";
-    const start = `import { useState } from "react";\nexport default function Start() {\n  const [label] = useState(() => {\n    const end = performance.now() + 70;\n    while (performance.now() < end);\n    return "started";\n  });\n  return <p>{label}</p>;\n}\n`;
+    const start = `import { useState } from "react";\nexport default function Start() {\n  const [label] = useState(() => {\n    ${working(200)}\n    return "started";\n  });\n  return <p>{label}</p>;\n}\n`;
     const root = commitAll(
       tempDir({ ...react(), "Slow.tsx": slow, "Start.tsx": start, "theme.css": "p { color: red }" }),
     );

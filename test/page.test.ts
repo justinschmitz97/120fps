@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { describePlaces, react, VUE, working } from "./apps.js";
+import { describePlaces, react, VUE } from "./apps.js";
 import {
   at,
   byName,
@@ -149,7 +149,14 @@ export const SheetContent = () => <p>Content</p>;
 `,
       "Marquee.tsx": `import { useState, type ReactNode } from "react";
 export function Marquee({ children }: { children: ReactNode }) {
-  useState(() => ${working(8)});
+  // Costs are given in what drawing takes here, next to which a calculation takes one machine far longer than another.
+  useState(() => {
+    const list = document.createElement("ul");
+    for (let i = 0; i < 600; i++) list.append(Object.assign(document.createElement("li"), { textContent: "row " + i }));
+    document.body.append(list);
+    list.getBoundingClientRect();
+    list.remove();
+  });
   return <div style={{ background: "tomato" }}>{children}</div>;
 }
 export const MarqueeItem = () => <b>Item</b>;
