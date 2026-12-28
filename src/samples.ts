@@ -1,4 +1,4 @@
-import { ALMOST_AS_MUCH, CLEARLY_SLOWER } from "./limits.js";
+import { ALMOST_AS_MUCH, CLEARLY_SLOWER, NO_MATTER } from "./limits.js";
 import type { Sample } from "./types.js";
 
 export function median(values: number[]): number {
@@ -50,7 +50,7 @@ export function dearestFirst<T>(all: T[], msOf: (one: T) => number, inOrder: (a:
   return all.flatMap(() => {
     const most = Math.max(...left.map(msOf));
     return left.splice(
-      left.findIndex((one) => msOf(one) >= most * ALMOST_AS_MUCH),
+      left.findIndex((one) => msOf(one) >= Math.min(most * ALMOST_AS_MUCH, most - NO_MATTER)),
       1,
     );
   });

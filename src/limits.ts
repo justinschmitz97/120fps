@@ -57,6 +57,8 @@ const CAUSE = { share: 0.05, failing: 1, passing: 5 };
 export const relevantMs = (budget: number) => Math.min(10, budget / 4);
 /** Causes this close to the dearest one are as good a place to start: two runs can differ by as much. */
 export const ALMOST_AS_MUCH = 0.9;
+/** Milliseconds between two causes that nobody feels. */
+export const NO_MATTER = 1;
 /** Of the cost of many nodes: a mistake that costs as much comes before them, since they are the price of showing that much. */
 export const NODES_WEIGHT = 0.5;
 /** From this share on, one line or call stands for all the time of a function. */

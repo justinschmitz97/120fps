@@ -160,6 +160,7 @@ it.each([
   ["what one line ends before the nodes it draws again", ["large-dom 60", "remount 45", "hot-function 4"], [1, 0, 2]],
   ["the nodes first where little else costs much", ["hot-function 55", "large-dom 200"], [1, 0]],
   ["two functions that cost almost the same by their lines", ["hot-function 35", "hot-function 38"], [0, 1]],
+  ["two that are less than 1 ms apart by their lines", ["wasted-renders 1.7", "wasted-renders 2.6"], [0, 1]],
   ["the clearly dearer one first", ["hot-function 33", "hot-function 38"], [1, 0]],
   ["what a package takes to load last", ["heavy-import 38", "wasted-renders 4"], [1, 0]],
 ])("lists %s", (_, costs, order) => {

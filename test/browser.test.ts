@@ -140,7 +140,7 @@ os.cpus = () => [{ times: times() }]; process.getBuiltinModule("module").syncBui
     const { reports, output } = reportsOf(await run(root, ["Card.jsx", "--json"], driving("", busy)));
     expect(reports[0]!.notes, output).toContainEqual(
       expect.stringMatching(
-        /^Other programs kept (99|100) % of the processors busy, so take the numbers as rough ones/,
+        /^Other programs kept (99|100) % of the processors busy, so the numbers are rough: run it again later\.$/,
       ),
     );
     expect(reports[0]!.notes.filter((note) => /random data/.test(note))).toEqual([]);

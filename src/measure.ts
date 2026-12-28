@@ -264,15 +264,11 @@ async function sampleRenders(versions: Versions): Promise<Measured[]> {
   return measured;
 }
 
-function addNotes(
-  { current, before, gone, idle, report, budgets }: Versions,
-  measured: Measured[],
-  busyShare: number,
-): void {
+function addNotes(versions: Versions, measured: Measured[], busyShare: number): void {
+  const { current, before, gone, idle, report, budgets } = versions;
   const added = report.metrics.filter(
     (metric) => metric.kind === "interaction" && metric.before === undefined && !idle.includes(metric.name),
   );
-  const isBusy = busyShare > BUSY_SHARE;
   const rough = report.metrics.filter(
     ({ total, spread }, index) =>
       (measured[index]?.after.length ?? 0) > MIN_ROUNDS.alone && spread > Math.max(ROUGH.ms, total * ROUGH.share),
@@ -286,9 +282,9 @@ function addNotes(
       `New, so not compared: ${added.map((metric) => `${metric.name} (${msOf(metric)})`).join(", ")}. Gone: ${gone.join(", ")}.`,
     idle.length > 0 && `Not compared, since it did nothing in the old version: ${idle.join(", ")}.`,
     closeCalls(report.metrics, budgets),
-    // It is what makes them vary then, as far as anyone can tell.
-    isBusy
-      ? `Other programs kept ${Math.round(busyShare * 100)} % of the processors busy, so take the numbers as rough ones and run it again later.`
+    // Two versions feel it alike, which only matters once their rounds differ.
+    busyShare > BUSY_SHARE && (rough.length || !versions.isCompared)
+      ? `Other programs kept ${Math.round(busyShare * 100)} % of the processors busy, so the numbers are rough: run it again later.`
       : rough.map(
           ({ name, spread }) =>
             `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
