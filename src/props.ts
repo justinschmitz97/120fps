@@ -26,31 +26,6 @@ export interface Synthesized {
 /** The last of the fallbacks, only for a component that shows nothing in any other way. */
 export const OTHER_VALUES = "other values";
 
-/** The same props for both versions, so without those that only one of them has. */
-export function propsForBoth(
-  file: string,
-  exportName: string | undefined,
-  project: Project,
-  hasScenes: boolean,
-  overlay?: Overlay,
-): { made: Synthesized; note?: string } {
-  const made = synthesizeProps(file, exportName, project, { hasScenes });
-  if (typeof overlay?.get(file) !== "string") return { made };
-  try {
-    const known = synthesizeProps(file, made.exportName, project, { overlay }).props.map(([name]) => name);
-    const added = made.props.map(([name]) => name).filter((name) => !known.includes(name));
-    if (!added.length) return { made };
-    const shared = synthesizeProps(file, exportName, project, { hasScenes, known });
-    const left = added.filter((name) => !shared.props.some(([given]) => given === name));
-    const note = left.length ? `Not given, since the old version has no such prop: ${left.join(", ")}.` : undefined;
-    return { made: shared, note };
-  } catch (error) {
-    // Building the old version says what is wrong with it.
-    if (error instanceof UserError) return { made };
-    throw error;
-  }
-}
-
 type Given = [name: string, value: string];
 interface Variant {
   name: string;

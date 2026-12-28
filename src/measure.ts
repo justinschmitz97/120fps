@@ -16,7 +16,7 @@ import { checkInstalled } from "./packages.js";
 import { findProject } from "./find-project.js";
 import { findSetup, findSidecar } from "./project.js";
 import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
-import { propsForBoth } from "./props.js";
+import { synthesizeProps, type Synthesized } from "./props.js";
 import { propsAhead } from "./props-ahead.js";
 import { librariesOf } from "./value-writer.js";
 
@@ -28,6 +28,7 @@ import {
   type Budgets,
   type BundleInput,
   type Overlay,
+  type Project,
   type Report,
 } from "./types.js";
 import { GENERATE_PRISMA } from "./unwritten.js";
@@ -129,10 +130,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   progress("reading props");
   const sidecar = findSidecar(file, "120fps", exportName);
   const stories = sidecar ? undefined : findSidecar(file, "stories", exportName);
-  const { made, note } =
-    (await propsAhead(file, exportName)) ??
-    propsForBoth(file, exportName, project, !!(sidecar ?? stories), options.before);
-  if (note) report.notes.push(note);
+  const made = await synthesize(file, project, !!(sidecar ?? stories), options, report);
   report.component = made.exportName === "default" ? path.basename(file).replace(/\..*$/, "") : made.exportName;
 
   progress("building");
@@ -194,6 +192,31 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   if (options.before) noteStyles(report.notes, measured, versions.current.bundle, options.before);
   addNotes(versions, measured, busyShare);
   conclude(report, versions.current.bundle.files, versions.isCompared ? options.before : undefined);
+}
+
+/** The same props for both versions, so without those that only one of them has. */
+async function synthesize(
+  file: string,
+  project: Project,
+  hasScenes: boolean,
+  { before: overlay, exportName }: MeasureOptions,
+  report: Report,
+): Promise<Synthesized> {
+  const made = (await propsAhead(file, exportName)) ?? synthesizeProps(file, exportName, project, { hasScenes });
+  if (typeof overlay?.get(file) !== "string") return made;
+  try {
+    const known = synthesizeProps(file, made.exportName, project, { overlay }).props.map(([name]) => name);
+    const added = made.props.map(([name]) => name).filter((name) => !known.includes(name));
+    if (!added.length) return made;
+    const shared = synthesizeProps(file, exportName, project, { hasScenes, known });
+    const left = added.filter((name) => !shared.props.some(([given]) => given === name));
+    if (left.length) report.notes.push(`Not given, since the old version has no such prop: ${left.join(", ")}.`);
+    return shared;
+  } catch (error) {
+    // Building the old version says what is wrong with it.
+    if (error instanceof UserError) return made;
+    throw error;
+  }
 }
 
 async function loadOld(

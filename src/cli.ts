@@ -23,7 +23,7 @@ async function main(): Promise<number> {
   // The start of both takes as long as loading the compiler, which the texts above should not wait for.
   if (!init) {
     const named = positionals.map(splitTarget);
-    if (named[0] && isFile(named[0].name)) readAhead(path.resolve(named[0].name), vs, named[0].exportName);
+    if (named[0] && isFile(named[0].name)) readAhead(path.resolve(named[0].name), named[0].exportName);
     if (named.some(({ name }) => existsSync(name))) await startBrowser(true);
   }
   const { measureOne, selectTargets, whatElse } = await import("./targets.js");
