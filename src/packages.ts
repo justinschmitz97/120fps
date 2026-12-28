@@ -58,9 +58,14 @@ export function installing(specifier: string, project: Project, importer = proje
   const folder = own && path.dirname(own) !== workspace ? relative(path.dirname(own)) : "";
   const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
   const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
-  if (sibling) return { fix: `List ${relative(sibling)} in ${path.posix.join(folder, "package.json")}, then run: ${manager} install` };
+  if (sibling)
+    return {
+      fix: `List ${relative(sibling)} in ${path.posix.join(folder, "package.json")}, then run: ${manager} install`,
+    };
   // Anything else, like `@/x` or `virtual:x`, is no package's name.
-  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name) ? { fix: `Run${folder && ` in ${folder}`}: ${manager} add ${name}` } : {};
+  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name)
+    ? { fix: `Run${folder && ` in ${folder}`}: ${manager} add ${name}` }
+    : {};
 }
 
 const WRITES_FILES = /^(generate$|ready$|prepare$|build:|compile|bundle)/;

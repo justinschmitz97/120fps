@@ -45,7 +45,9 @@ export class PropCode {
     const declared = symbol && targetOf(symbol, checker).valueDeclaration;
     const list = declared && ts.isVariableDeclaration(declared) ? declared.initializer : (declared ?? given);
     // With entries, or from a call that makes some.
-    return !isList || /^(\(\) => )?\(?(\[\s*[^\]\s]|(new )?[\w.]+(<[^(]*>)?\((?!(\[\])?\)))/.test(list?.getText() ?? "");
+    return (
+      !isList || /^(\(\) => )?\(?(\[\s*[^\]\s]|(new )?[\w.]+(<[^(]*>)?\((?!(\[\])?\)))/.test(list?.getText() ?? "")
+    );
   }
 
   /** `error ? <Alert /> : <Table />`, `if (notice) return <p>…`, `children ?? <Months />`: with it the component shows something else. */

@@ -172,7 +172,10 @@ function parentOf(message: string, input: BundleInput, at?: Location): Provider 
 function parentInSet(name: string, { file, providers }: BundleInput): Parent | undefined {
   const text = readFileSync(file, "utf8");
   for (const set of new Set(captured(text, /<([A-Z]\w*)\.[A-Z]/g))) {
-    const [from] = captured(text, new RegExp(`import\\s*\\{[^}]*\\b${set}\\b[^}]*\\}\\s*from\\s*["']([^"'.][^"']*)`, "g"));
+    const [from] = captured(
+      text,
+      new RegExp(`import\\s*\\{[^}]*\\b${set}\\b[^}]*\\}\\s*from\\s*["']([^"'.][^"']*)`, "g"),
+    );
     const parts = (isProvider(name) ? ["Provider"] : ["Root", "List"]).map((part) => `${set}.${part}`);
     const part = parts.find((one) => !text.includes(`<${one}`) && !providers.some((present) => present.from === one));
     if (from && part && packageDirectory(packageNameOf(from), path.dirname(file))) return { name: part, file, from };

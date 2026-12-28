@@ -21,7 +21,8 @@ const NOTHING =
   ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Never | ts.TypeFlags.ESSymbolLike;
 
 /** Flags that take something off the page, or put something else in its place. */
-const HIDES = /hid|disab|delet|remov|archiv|dismiss|clos|load|pend|fetch|error|fail|invalid|empty|skip|^no[A-Z]|not[A-Z]/i;
+const HIDES =
+  /hid|disab|delet|remov|archiv|dismiss|clos|load|pend|fetch|error|fail|invalid|empty|skip|^no[A-Z]|not[A-Z]/i;
 
 const isBlank = (member: ts.Type) =>
   member.isLiteral() &&

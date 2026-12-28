@@ -102,7 +102,9 @@ export function loaderData(file: string, project: Project): string | undefined {
     const read = nodesIn(source, ts.isCallExpression).find((call) => callee(call) === "useLoaderData");
     const said = read && ts.isAsExpression(read.parent) ? read.parent : read;
     const type = said && checker.getTypeAtLocation(said);
-    return type && !(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) ? valueOf(type, "loader", checker, file) : undefined;
+    return type && !(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))
+      ? valueOf(type, "loader", checker, file)
+      : undefined;
   }
   const module = checker.getSymbolAtLocation(source);
   const exports = module ? checker.getExportsOfModule(module) : [];

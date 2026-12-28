@@ -70,14 +70,18 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
   it("is other values where the usual ones show nothing: the next choice, flags in data on, no default", async () => {
     const root = tempDir({
       ...react(),
-      "Other.tsx": typed(
-        "{ locale, store, rows = noRows() }",
-        '{ locale: "en" | "de"; store: { isDemo: boolean; isHidden: boolean }; rows?: string[] }',
-        `return locale === "de" && store.isDemo && !store.isHidden && rows.length ? <p>{rows}</p> : null;`,
-      ) + "const noRows = (): string[] => [].slice(0);\n",
+      "Other.tsx":
+        typed(
+          "{ locale, store, rows = noRows() }",
+          '{ locale: "en" | "de"; store: { isDemo: boolean; isHidden: boolean }; rows?: string[] }',
+          `return locale === "de" && store.isDemo && !store.isHidden && rows.length ? <p>{rows}</p> : null;`,
+        ) + "const noRows = (): string[] => [].slice(0);\n",
     });
     const { reports, output } = await measure(root, "Other.tsx");
-    expect(reports.map(({ verdict, scene }) => [verdict, scene]), output).toEqual([["pass", "other values"]]);
+    expect(
+      reports.map(({ verdict, scene }) => [verdict, scene]),
+      output,
+    ).toEqual([["pass", "other values"]]);
   });
 
   it("is one scene for each member of a union and each flag, of which the slowest counts", async () => {

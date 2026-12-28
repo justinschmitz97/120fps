@@ -161,7 +161,10 @@ export default function Subject({ tag, badge }: { tag: string; badge: string }) 
       "a list only where the one that its default names is empty",
       `import { some, none } from "./lists";\nconst made = Array.from({ length: 300 }, (_, i) => \`\${i}\`);\n${component(
         "{ some?: string[]; none?: string[]; made?: string[]; given?: string[] }",
-      ).replace("return null", "const { some: a = some, none: b = none, made: c = made, given = [] } = props; return null")}`,
+      ).replace(
+        "return null",
+        "const { some: a = some, none: b = none, made: c = made, given = [] } = props; return null",
+      )}`,
       { none: Array(20).fill(text), given: Array(20).fill(text) },
     ],
     NamedVue: [

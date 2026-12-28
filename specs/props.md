@@ -79,7 +79,9 @@ First match wins:
 - optional props declared by package: left out, except `children`
 - optional prop with default in code: default stays
   - except `[]`, `{}`, `""`, `null`, `open` and its kind
-  - list: only a literal with entries stays
+  - list: stays with entries, also as a constant, import, JSON or call with
+    arguments
+  - also from `const { x = 1 } = props` in the body
 
 ## without types
 
@@ -89,7 +91,7 @@ First match wins:
 - use decides shape: call, list method, component tag, field access
 - `Object.keys|values|entries(x)`: object with 20 entries
 - compared literals are given: `x === "a"`, `switch (x) { case "a": }`,
-  `xs.includes("a")` for a plural name
+  `xs.includes("a")` for a plural name; `x !== "a"` if there is no other
   - list items take them in turn; blank ones and `id`, `key`, `length` not
 - file with `@shopify/hydrogen`: `<Money data={x} />` and amounts of a cart are
   objects, amount as text, `USD`
@@ -115,12 +117,14 @@ First match wins:
 - optional prop in `if (x) return`, `x ? <A /> : …` or `x ?? <A />`: one scene
   without it
 - scene with > 2 times the elements of the first: takes its place
+- last, if nothing shows: `other values`, with the second value of each union,
+  boolean fields on, and a value for optional props with a default
 - slowest scene measured when > 1.25 times first scene + 4 ms
 
 ## vue
 
 - `defineProps` with types or runtime options, `defineModel`, `props:` option
-  - also of plain options that a `.js` | `.ts` file exports
+  - also of plain options that a `.js` | `.ts` file exports, also by a name
 - defaults: `withDefaults`, destructuring, `default:`
 - slots without content of their own: text, as prop `v-slots`
   - no template: slots that code calls, `slots.x()`

@@ -113,7 +113,8 @@ export function contextAt(message: string, { file, line }: Location, project: Pr
   const isMissing = (variable: string) => {
     // The message has the minified name, the line the written one.
     if (/is not a function/.test(message)) return new RegExp(`(?<![\\w.])${variable}(\\.\\w+)?\\(`).test(failing);
-    if (field) return subject === variable || [`${variable}.${field}`, `${variable}[`].some((it) => failing.includes(it));
+    if (field)
+      return subject === variable || [`${variable}.${field}`, `${variable}[`].some((it) => failing.includes(it));
     return (
       /\bthrow\b/.test(failing) &&
       new RegExp(`\\b${variable}\\b`).test(/\bif\s*\(/.test(failing) ? failing : `${lines[line - 2]} ${failing}`)

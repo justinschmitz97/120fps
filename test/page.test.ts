@@ -619,7 +619,7 @@ const { results } = await $fetch("/api/" + language);
     ]);
   });
 
-  it.each(["nuxt", "vue", "vue with <Suspense>"])("hides no component of %s behind a child that awaits", async (app) => {
+  it.each(["nuxt", "vue", "vue with <Suspense>"])("hides nothing of %s behind a child that awaits", async (app) => {
     const isSuspended = app !== "vue";
     const page = (text: string, name: string) =>
       `<script setup>\nimport Child from "./${name}.vue";\n</script>\n<template><h1>${text}</h1><p>All</p><Child /></template>\n`;
@@ -948,7 +948,16 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       "Card.astro": `<p>Hi</p>\n`,
       "Counter.tsx": `import { component$ } from "@builder.io/qwik";\nexport default component$(() => <p>1</p>);\n`,
     });
-    const names = ["Server.tsx", "Cookies.tsx", "Slow.tsx", "umi/Page.tsx", "Files.tsx", "Read.tsx", "Card.astro", "Counter.tsx"];
+    const names = [
+      "Server.tsx",
+      "Cookies.tsx",
+      "Slow.tsx",
+      "umi/Page.tsx",
+      "Files.tsx",
+      "Read.tsx",
+      "Card.astro",
+      "Counter.tsx",
+    ];
     const { code, reports, output } = await measure(root, ...names);
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([
