@@ -93,13 +93,17 @@ function hide(text: string, secrets: string[]): string {
   });
 }
 
+/** The one rounding of what is printed, or a note and the table give two numbers; one over its budget stays over it. */
+const tenth = (value: number, budget = Infinity) =>
+  Math.round((value > budget ? Math.max(value, budget + 0.1) : value) * 10) / 10;
+
 /** The component's own texts end up in names and messages, so they must not redraw the terminal or flood it. */
 export function tidy(report: Report, secrets: string[] = []): Report {
   // A path that holds a value of a .env file still has to lead to the file.
   const places = new Set([report, report.error?.at, ...report.findings.map(({ at }) => at)].map((one) => one?.file));
   return JSON.parse(
-    JSON.stringify(report, (key, value) => {
-      if (typeof value === "number") return Math.round(value * 10) / 10;
+    JSON.stringify(report, function (this: { budget?: number }, key, value) {
+      if (typeof value === "number") return tenth(value, key === "total" ? this.budget : undefined);
       if (typeof value !== "string") return value;
       const shown = places.has(value) ? value : hide(value, secrets).replace(LOGIN, "$1***@").replace(QUERY, "$1?***");
       const text = stripVTControlCharacters(shown).replace(/(?!\n)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ");
@@ -177,7 +181,8 @@ export function untriedLines(report: Report): string[] {
 function measured(report: Report): string[] {
   const scene = report.scene === "default" ? "" : `, scene "${report.scene}"`;
   const nodes = `${count(report.domNodes)} DOM node${report.domNodes === 1 ? "" : "s"}`;
-  const scaling = report.scaling ? [`  ${scalingText(report.scaling)}`] : [];
+  const { scaling: by, given } = report;
+  const scaling = by ? [`  ${scalingText(by, given?.[by.prop])}`] : [];
   return [
     `  props ${report.props}${scene} · ${nodes}`,
     "",
@@ -388,10 +393,14 @@ export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string
   return texts.length > 0 && `Close to budget, so another run may decide otherwise: ${texts.join(", ")}.`;
 }
 
-function scalingText({ prop, points, growth }: Scaling): string {
+function scalingText({ prop, points, growth }: Scaling, given?: unknown): string {
+  // A list is given as its first item and `… N more`.
+  const [, rest] = Array.isArray(given) ? (/^… (\d+) more$/.exec(String(given[1])) ?? []) : [];
+  const mounted = rest ? Number(rest) + 1 : given;
+  const above = typeof mounted === "number" ? ` (${count(mounted)} above)` : "";
   const costs = points.map((point) => `${ms(point.ms)} with ${point.count}`).join(", ");
   const trend = { flat: "does not grow", linear: "grows with them", superlinear: "grows faster than they do" }[growth];
-  return `mount with more items in \`${prop}\`: ${costs} (${trend})`;
+  return `mount by number of items in \`${prop}\`${above}: ${costs} (${trend})`;
 }
 
 const UNITS: Record<string, string> = { load: "of load time, in no step", idle: "per second without input" };
@@ -399,8 +408,10 @@ const UNITS: Record<string, string> = { load: "of load time, in no step", idle: 
 export const place = ({ file, line }: Location) => `${file}:${line}`;
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
 /** With a decimal when it would look the same as the budget that it is over. */
-export const msOf = ({ total, budget }: Metric) =>
-  total > budget && Math.round(total) === budget ? `${(Math.ceil(total * 10) / 10).toFixed(1)} ms` : ms(total);
+export function msOf({ total, budget }: Metric): string {
+  const shown = tenth(total, budget);
+  return shown > budget && Math.round(shown) === budget ? `${shown.toFixed(1)} ms` : ms(shown);
+}
 const ms = (value: number) =>
   value < 999.5 ? `${value < 9.95 ? value.toFixed(1) : count(value)} ms` : `${(value / 1000).toPrecision(3)} s`;
 

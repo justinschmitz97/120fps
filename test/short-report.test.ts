@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyReport, formatReport, toJson } from "../src/report.js";
+import { emptyReport, formatReport, msOf, tidy, toJson } from "../src/report.js";
 import { ShortText } from "../src/short-report.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 
@@ -206,12 +206,24 @@ describe("the text for people", () => {
         ],
         findings: [finding(`${step} throws: no`, 0, { id: "error", metric: step })],
         scaling: { prop: "rows", points: [{ count: 50, ms: 833 }], growth: "linear" },
+        given: { rows: [{ id: 1 }, "… 2 more"] },
       }),
     );
     expect(text).toMatch(/^  click "Recalculate all quarterly revenue numbe…" +throws$/m);
     expect(text).toMatch(/^  click "Month" → click "Year" +140 ms {2}over budget/m);
-    expect(text).toContain("mount with more items in `rows`: 833 ms with 50");
+    expect(text).toContain("mount by number of items in `rows` (3 above): 833 ms with 50");
     expect(text).not.toMatch(/1\.13 s|Why .*Recalculate/);
+  });
+
+  it.each<[number, number, string]>([
+    [100.21, 100, "100.2 ms"],
+    [100.04, 100, "100.1 ms"],
+    [50.46, 50, "51 ms"],
+    [99.97, 100, "100 ms"],
+  ])("gives %d the same number in a note as in the table", (total, budget, shown) => {
+    const measured = metric("mount", total, { budget, fails: total > budget });
+    expect(msOf(measured)).toBe(shown);
+    expect(msOf(tidy(report({ metrics: [measured] })).metrics[0]!)).toBe(shown);
   });
 });
 

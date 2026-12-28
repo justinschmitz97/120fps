@@ -55,6 +55,7 @@ export function describeLargeDom(
   cost: Sample,
   page: Overview,
   owners: (Component | undefined)[],
+  after = "",
 ): Candidate {
   const { nodes, count, isClosed } = page;
   const [owner, measured] = owners;
@@ -68,7 +69,7 @@ export function describeLargeDom(
   const items = `; ${owner?.name || "The component"} renders ${count.toLocaleString("en-US")} <${tag}>`;
   const isLarge = nodes > LARGE_DOM;
   const title = isLarge
-    ? `${nodes.toLocaleString("en-US")} DOM nodes${isList ? items : ""}`
+    ? `${nodes.toLocaleString("en-US")} DOM nodes${after}${isList ? items : ""}`
     : `${count.toLocaleString("en-US")} <${tag}> at once take the time, not a function of yours`;
   const advice = isList
     ? "Render only the rows in view (virtualize), a page of them, or for options the first matches of a search; find in page then only reaches those."

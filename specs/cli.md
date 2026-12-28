@@ -57,7 +57,7 @@
   - `setup`: also full disk, denied file, a command the build cannot run, with
     last two lines it wrote;
     `fix` says it is not the component and where to report it, with versions
-  - numbers: one decimal
+  - numbers: one decimal; a `total` over its `budget` stays over it
 - `--init`: writes sidecar `<name>.120fps.<ext>` with made up props
   - never overwrites
   - a file that fails is named, the rest is written, exit 2
@@ -124,6 +124,8 @@
   - `pass` with made-up props: also `--init`
 - ms: one decimal below 10, or if it is over budget but would look equal to
   it; else whole; from 1 s: seconds, 3 digits
+  - one rounding for table, notes, summary, Markdown and JSON
+- scaling line names the items the mount above had, when the props tell
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
   - else: one line per component; its step every 4.5 s until the next
