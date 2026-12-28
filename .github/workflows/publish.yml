@@ -20,6 +20,8 @@ jobs:
           package-manager-cache: false
       - name: The tag names the version of package.json
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - name: The links of README.md lead to this version
+        run: "! grep -o 'blob/v[0-9.]*' README.md | grep -vx \"blob/$GITHUB_REF_NAME\""
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
