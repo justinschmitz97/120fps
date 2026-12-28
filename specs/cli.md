@@ -86,6 +86,7 @@
 - `skip`: no component, set of parts nobody uses, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
   or broken without the change too; further cases: see comparing
+  - "uses it": an import that leads to the file, not a comment or a package
   - no other component to name for one that renders nothing: says so
   - code of a server: names a client component it renders, else another one that
     shows something by itself

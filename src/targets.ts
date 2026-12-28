@@ -105,13 +105,22 @@ const readAll = () => sourcesIn(".").map((file): [string, string] => [file, read
 
 /** For a file without a component: one that imports it, best one that needs nothing else. */
 export function componentUsing(helper: string): string | undefined {
-  const { base, name } = path.parse(helper);
-  const endings = [name, base].map((end) => `/${end}`);
+  const target = path.resolve(helper);
+  const { dir, name } = path.parse(target);
+  // The ways an import may write it: with its ending, without, or by its folder.
+  const names = [target, path.join(dir, name), ...(name === "index" ? [dir] : [])].map(posix);
+  const isImportOf = (specifier: string, user: string) => {
+    if (specifier.startsWith(".")) return names.includes(posix(path.resolve(path.dirname(user), specifier)));
+    // Behind an alias only the end is known; `lodash/set` is no `lib/set`.
+    const rest = specifier.replace(/^[@~#$]\/?/, "");
+    return rest.includes("/") && names.some((one) => one.endsWith(`/${rest}`));
+  };
   const users = readAll().filter(([file, text]) => {
-    // A link to a route of the same name is no use of it, and it is no user of itself.
-    const imported = captured(text, /(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g);
-    const isUser = imported.some((one) => endings.some((end) => one.endsWith(end)));
-    return isUser && path.resolve(file) !== path.resolve(helper) && isMeasurable(file, text);
+    // What a comment imports is no use of it, a link to a route neither, and it is no user of itself.
+    const code = text.replace(/\/\*[\s\S]*?\*\/|(?<![:"'])\/\/.*/g, "");
+    const imported = captured(code, /(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g);
+    const isUser = imported.some((one) => isImportOf(one, file));
+    return isUser && path.resolve(file) !== target && isMeasurable(file, text);
   });
   return (users.find((user) => isSelfContained(...user)) ?? users.find(([, text]) => showsMarkup(text)))?.[0];
 }

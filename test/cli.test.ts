@@ -83,6 +83,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       "package.json": manifest({ react: "*" }),
       "lib/format.tsx": "export const format = 1;\n",
       "0/Link.tsx": `export default () => <a href="/lib/format">format</a>;\n`,
+      "0/Package.tsx": `// ${use}import format from "lodash/format";\nexport default () => <p>{format}</p>;\n`,
       "a/main.tsx": `${use}createRoot(document.body).render(format);\n`,
       "b/Server.tsx": `${use}export default async function Server() {\n  return <p>{format}</p>;\n}\n`,
       "b/Header.tsx": `${use}export async function Header() {\n  return <p>{format}</p>;\n}\n`,
