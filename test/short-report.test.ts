@@ -70,6 +70,14 @@ describe("the text for coding agents", () => {
   After a change: npx 120fps src/Card.tsx --vs HEAD`);
   });
 
+  it("keeps the order of the findings where a later one costs more", () => {
+    const findings = [
+      finding("Row", 30, { id: "wasted-renders" }),
+      finding("1,600 DOM nodes", 90, { id: "large-dom" }),
+    ];
+    expect(shortReport(report({ verdict: "fail", metrics: [slow], findings }))).toMatch(/1\. Row\n[^]*2\. 1,600 DOM/);
+  });
+
   it("goes on below the title where a fix has code to copy", () => {
     const error = { message: "rows is not defined", at: { file: "src/a.ts", line: 2 }, fix: "Add:\n  rows = [];" };
     expect(shortReport(report({ verdict: "error", error }))).toBe(

@@ -7,7 +7,7 @@ const timers = new Map<number, { at: number; run: () => void }>();
 /** Instead of waiting for them, the page's clock jumps ahead. A debounce looks at it to see whether its time is up. */
 let skipped = 0;
 export const { setTimeout: startTimer, clearTimeout: stopTimer, setInterval: startInterval } = window;
-const now = performance.now.bind(performance);
+export const now = performance.now.bind(performance);
 /** All that are due, whatever the page is doing. */
 const pending = new Set<unknown>();
 /** What draws or tells the time by itself. */

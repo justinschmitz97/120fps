@@ -158,7 +158,8 @@ it("lists a function once, with the metric it costs the most, or the first one w
 
 it.each([
   ["what one line ends before the nodes it draws again", ["large-dom 60", "remount 45", "hot-function 4"], [1, 0, 2]],
-  ["the nodes first where little else costs much", ["hot-function 55", "large-dom 200"], [1, 0]],
+  ["it also in a run in which the nodes seem dearer", ["large-dom 101", "wasted-renders 38"], [1, 0]],
+  ["the nodes first where little else costs much", ["hot-function 55", "large-dom 300"], [1, 0]],
   ["two functions that cost almost the same by their lines", ["hot-function 35", "hot-function 38"], [0, 1]],
   ["two that are less than 1 ms apart by their lines", ["wasted-renders 1.7", "wasted-renders 2.6"], [0, 1]],
   ["the clearly dearer one first", ["hot-function 33", "hot-function 38"], [1, 0]],
