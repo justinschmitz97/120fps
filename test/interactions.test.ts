@@ -419,6 +419,25 @@ export default function Tabs() {
   describeSteps(
     "count only what took effect or much time, and only list what leads to another page",
     {
+      "a button whose icon is missing here": {
+        "Bare.tsx": [
+          `import { useState } from "react";
+const bare = { padding: 0, border: 0 };
+export default function Bare() {
+  const [text, setText] = useState("a");
+  return (
+    <p>
+      <button aria-label="Close" style={bare} onClick={() => setText("b")}><i /></button>
+      <button aria-label="Hidden" style={{ ...bare, visibility: "hidden" }} onClick={() => setText("c")} />
+      {text}
+    </p>
+  );
+}
+`,
+          [],
+          ['click "Close": it has no size here'],
+        ],
+      },
       "controls without an effect on the page": {
         "Dead.tsx": [
           `import { useState } from "react";

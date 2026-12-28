@@ -176,6 +176,7 @@
   - does not: what changes without it, ripple, page scroll, focus after a click
 - every control left out: in `untried` with name and reason
   - no listener, disabled, repeated row, covered, beyond limits, no effect,
+    button without content that has no size,
     drop target, hover of a library, upload, keyboard shortcuts of project,
     its double-clicks, context menus, wheel and touch events
 - name: accessible name ≤ 40 chars, else name of its icon in an icon set, else
