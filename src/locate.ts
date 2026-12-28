@@ -112,6 +112,9 @@ export function findImport(bundle: Bundle, target: string) {
   return found.find(({ takesAll }) => takesAll) ?? found[0];
 }
 
+/** What that says of an import without which nothing shows: loading it later gains nothing. */
+export const IS_NEEDED = /^This (needs|calls) |, so it cannot load later/;
+
 export function adviseLighterImport(statement: ReturnType<typeof findImport>, bundle: Bundle): string {
   const { at, names = [], from = "", takesAll } = statement ?? {};
   if (!at) return "Load it only when it is needed, with import().";

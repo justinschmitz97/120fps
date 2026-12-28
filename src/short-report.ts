@@ -51,9 +51,10 @@ export class ShortText {
     const repeated = [...this.limits].filter(([, count]) => count > 1).sort(([, a], [, b]) => b - a);
     const failing = rowsOf(reports).filter(({ report }) => report.verdict === "fail");
     const worst = failing.slice(0, 10).map(({ report }) => nameOf(report));
+    const rest = failing.length > worst.length ? ` and ${failing.length - worst.length} more` : "";
     return [
       countsOf(reports, base),
-      ...(failing.length > 1 ? [`Worst first: ${worst.join(", ")}`] : []),
+      ...(failing.length > 1 ? [`Worst first: ${worst.join(", ")}${rest}`] : []),
       ...rowsOf(skipped).map(({ report, names }) => `SKIP ${names}  ${report.error?.message}`),
       ...repeated.map(([limit, count]) => `${count} × ${limit}`),
     ].join("\n");
@@ -112,5 +113,7 @@ function causeLines(report: Report): string[] {
       ...whatToDo(cause, placeOf),
     ]),
     ...(left > 0 ? [`… ${left} more`] : []),
+    // Also next to a number that passes, or a comparison would not say what the change was for.
+    ...report.findings.filter(({ status }) => status === "fixed").map(labelled),
   ];
 }

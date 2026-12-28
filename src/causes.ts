@@ -5,6 +5,7 @@ import { findHeavyImports, runChecks } from "./checks.js";
 import { isSame, withStatus } from "./compare.js";
 import { diagnose } from "./diagnose.js";
 import { ASKED_CLOSER, CLOSE_CALL, DIAGNOSED_INTERACTIONS, limitOf, MORE_NODES, relevantMs } from "./limits.js";
+import { throwsAt } from "./report.js";
 import { dearestFirst, fastestOf, summarize } from "./samples.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
@@ -24,7 +25,8 @@ export async function explain(versions: Versions, measured: Measured[], nodesBef
   heavy?.catch(() => {});
   for (const [index, metric] of metrics.entries()) {
     const one = measured[index];
-    if (one && isAsked(metric)) findings.push(...(await findCauses(versions, one, metric, nodesBefore)));
+    if (one && isAsked(metric) && !throwsAt(findings, metric.name))
+      findings.push(...(await findCauses(versions, one, metric, nodesBefore)));
   }
   const checks = await runChecks(versions.current, 1, { heavy });
   report.scaling = checks.scaling;

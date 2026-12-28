@@ -16,6 +16,7 @@ const MAX_FINDINGS = 6;
 const MAX_LISTED = 40;
 const MAX_UNTRIED = 10;
 const MAX_NAME = 26;
+const MAX_COLUMN = 42;
 const MAX_TEXT = 400;
 
 export const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -45,7 +46,8 @@ const SYSTEM_ERRORS: Record<string, string> = {
   EACCES: "No permission: give your user access to that file or folder, then run it again.",
   ENOTDIR: "One of its folders is a file: correct the path. For the temp folder that is TEMP or TMPDIR.",
   EROFS: "The disk is read-only: run it where you may write, and have TEMP or TMPDIR point to such a folder.",
-  EPERM: "The system refused: close what holds that file, then run it again.",
+  EPERM:
+    "The system refused: close what holds that file, or make sure you may write there (temp folder: TEMP or TMPDIR).",
 };
 
 export function describeError(error: unknown): NonNullable<Report["error"]> {
@@ -149,8 +151,10 @@ const STATUS = {
 export const labelled = ({ title, status }: Finding) => (status ? `${STATUS[status]}: ${title}` : title);
 
 /** What a finding explains. */
-function groupOf({ status, metric, also = [] }: Finding, metrics: Metric[]): string {
-  const failing = [metric, ...also].flatMap((of) => metrics.filter(({ name, fails }) => fails && name === of))[0];
+function groupOf({ id, status, metric, also = [] }: Finding, metrics: Metric[]): string {
+  // An exception explains no time.
+  const names = id === "error" ? [] : [metric, ...also];
+  const failing = names.flatMap((of) => metrics.filter(({ name, fails }) => fails && name === of))[0];
   if (failing && !/remaining|fixed/.test(status ?? ""))
     return `Why ${failing.name} is ${failing.change === "slower" ? "slower" : "over budget"}`;
   return status ? STATUS[status] : "Also found";
@@ -165,7 +169,7 @@ export function untriedLines(report: Report): string[] {
   const texts = [...groups].map(([reason, many]) => {
     const kinds = Map.groupBy(many, ({ control }) => control.replace(/^.* → /, "").split(" ")[0]);
     const counts = Array.from(kinds, ([kind, { length }]) => `${length} ${kind}`).join(", ");
-    return `${many.length > 1 ? counts : short(many[0]?.control ?? "")} (${reason})`;
+    return `${many.length > 1 ? counts : many[0]?.control} (${reason})`;
   });
   return texts.length ? ["", `  not tried: ${texts.join("; ")}`] : [];
 }
@@ -186,12 +190,15 @@ function measured(report: Report): string[] {
 function metricLines(report: Report): string[] {
   const shown = shownMetrics(report);
   const isCompared = report.metrics.some(({ change }) => change);
-  return shown.map((metric) => {
+  // As the findings call it; a column for the longest, up to a width that still shows the numbers beside it.
+  const names = shown.map((metric) => (metric.kind === "update" ? calledAs(metric, report) : metric.name));
+  const width = Math.min(MAX_COLUMN, Math.max(MAX_NAME, ...names.map(({ length }) => length)));
+  return shown.map((metric, index) => {
+    const row = `  ${names[index]?.padEnd(width)}`;
+    if (throwsAt(report.findings, metric.name)) return `${row}    ${paint(BAD, "throws")}`;
     const texts = remarks(metric).map(([style, text]) => `  ${paint(style, text)}`);
     if (isCompared && !metric.change) texts.push("  new, no old value");
-    const alike = shown.filter(({ name }) => short(name) === short(metric.name));
-    const name = metric.kind === "update" || alike.length > 1 ? calledAs(metric, report) : short(metric.name);
-    return `  ${name.padEnd(MAX_NAME)} ${msOf(metric).padStart(9)}${texts.join("")}`;
+    return `${row} ${msOf(metric).padStart(9)}${texts.join("")}`;
   });
 }
 
@@ -271,6 +278,7 @@ export function toJson(reports: Report[], base?: string): string {
     base: base ?? null,
     environment: report.environment ?? null,
     given: report.given ?? null,
+    update: report.update ?? null,
     scaling: report.scaling ?? null,
     error: report.error ? { ...missing, ...(report.verdict === "skip" && { kind: "skip" }), ...report.error } : null,
     metrics: report.metrics.map((metric) => ({ before: null, change: null, ...metric })),
@@ -328,10 +336,15 @@ export function problems(report: Report): string[] {
   const { error, metrics, verdict } = report;
   if (error) return [error.message];
   return metrics
+    .filter(({ name }) => !throwsAt(report.findings, name))
     .filter(({ fails, total, budget }) => fails || (verdict === "pass" && total > budget))
     .sort((a, b) => excess(b) - excess(a))
     .map((metric) => metricText(metric, report));
 }
+
+/** What a step that throws took says nothing about how fast it is. */
+export const throwsAt = (findings: Finding[], step: string) =>
+  findings.some(({ id, metric, status }) => id === "error" && metric === step && status !== "fixed");
 
 /** As it is called in every output. */
 const calledAs = ({ name, kind }: Metric, { update = "same props" }: Pick<Report, "update"> = {}) =>
@@ -378,16 +391,10 @@ export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string
 function scalingText({ prop, points, growth }: Scaling): string {
   const costs = points.map((point) => `${ms(point.ms)} with ${point.count}`).join(", ");
   const trend = { flat: "does not grow", linear: "grows with them", superlinear: "grows faster than they do" }[growth];
-  return `mount by number of \`${prop}\`: ${costs} (${trend})`;
+  return `mount with more items in \`${prop}\`: ${costs} (${trend})`;
 }
 
 const UNITS: Record<string, string> = { load: "of load time, in no step", idle: "per second without input" };
-
-/** Of a control that another one reveals only the last step; the end stays, since it may be a number. */
-function short(name: string): string {
-  const step = name.replace(/^.* → /, "then ");
-  return step.length > MAX_NAME ? `${step.slice(0, MAX_NAME - 7)}…${step.slice(-6)}` : step;
-}
 
 export const place = ({ file, line }: Location) => `${file}:${line}`;
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
