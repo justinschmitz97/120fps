@@ -23,7 +23,7 @@ const isCounted = ({ id }: Finding) => id === "wasted-renders" || id === "remoun
 const isFixed = ({ status }: Finding) => status === "fixed";
 
 /** Adds to the report why its metrics take as long as they do, and what no metric shows. `nodesBefore`: of the old version. */
-export async function explain(versions: Versions, measured: Measured[], nodesBefore: number): Promise<void> {
+export async function explainMetrics(versions: Versions, measured: Measured[], nodesBefore: number): Promise<void> {
   const { before, report } = versions;
   const { metrics, findings } = report;
   const isAsked = askedFor(versions, metrics);

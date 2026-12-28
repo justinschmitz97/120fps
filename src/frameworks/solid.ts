@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import type { Plugin } from "vite";
-import { posix, RUNTIME, source, sourceFiles } from "../files.js";
+import { posix, RUNTIME, quotedPath, sourceFiles } from "../files.js";
 import { contextAt } from "../missing-provider.js";
 import { addKnownProvider } from "../providers.js";
 import { importPackage, installing, packageDirectory, readPackage } from "../packages.js";
@@ -40,8 +40,8 @@ export const solid: Framework = {
   plugins: async (input, own) => [webOf(input.project), ...(await compiler(input, own))],
   imports: `import * as solid from "solid-js";
 import { render } from "120fps:solid-web";
-import { anyData, anyValue as any } from ${source(path.join(RUNTIME, "values.js"))};
-import { elementsWith } from ${source(path.join(RUNTIME, "solid.js"))};
+import { anyData, anyValue as any } from ${quotedPath(path.join(RUNTIME, "values.js"))};
+import { elementsWith } from ${quotedPath(path.join(RUNTIME, "solid.js"))};
 const h = elementsWith(solid.createComponent);`,
   given: () => "solid, render, h",
   known: [

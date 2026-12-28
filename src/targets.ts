@@ -1,7 +1,7 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { changesSince } from "./changes.js";
-import { argument, COMMAND } from "./command.js";
+import { shellArgument, COMMAND } from "./command.js";
 import {
   componentEndings,
   isBeside,
@@ -80,7 +80,7 @@ function changedTargets({ components, leftOut, affected }: ReturnType<typeof cha
     ...shared.map((file): [string, string] => [file, everywhere]),
     ...leftOut.map((file): [string, string] => [
       file,
-      `Changed, but left out as build output. To measure it: ${COMMAND} ${argument(file)}`,
+      `Changed, but left out as build output. To measure it: ${COMMAND} ${shellArgument(file)}`,
     ]),
   ];
   return { targets, skipped };
@@ -98,7 +98,7 @@ function exampleFile(): string | undefined {
   const inside = files.filter((file) => /components[\\/]/.test(file));
   const isSure = (file: string) => isSelfContained(file, readFileSync(file, "utf8"));
   const file = inside.find(isSure) ?? files.find(isSure) ?? inside[0] ?? files[0];
-  return file && argument(file);
+  return file && shellArgument(file);
 }
 
 const readAll = () => sourcesIn(".").map((file): [string, string] => [file, readFileSync(file, "utf8")]);
@@ -153,7 +153,7 @@ function doesNotExist(name: string, exportName?: string): UserError {
   // The same path in several packages: each of them may be the one.
   const same = candidates.filter((file) => path.normalize(`/${file}`).endsWith(path.normalize(`/${name}`)));
   const similar = same.length ? [...new Set(same)].slice(0, 5) : [closest(name, candidates) ?? []].flat();
-  const names = similar.map((file) => argument(file, exportName)).join(" or ");
+  const names = similar.map((file) => shellArgument(file, exportName)).join(" or ");
   const fix = names ? `Did you mean ${names}?` : "Give the path from this folder.";
   return Object.assign(new UserError(`${name} does not exist in ${process.cwd()}.`, { fix }), { file: name });
 }

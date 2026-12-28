@@ -1,6 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import type { Device } from "./browser.js";
-import { argument, COMMAND, relative } from "./command.js";
+import { shellArgument, COMMAND, relative } from "./command.js";
 import { secretsAbove } from "./env.js";
 import { emptyReport, tidy } from "./report.js";
 import type { Selection, Target } from "./targets.js";
@@ -43,7 +43,7 @@ export async function measureAll(
 async function addHints(report: Report, target: Target, isAlone: boolean): Promise<void> {
   const { file, exportName, isNamed, isUser, latest } = target;
   const { metrics, findings, notes, next, verdict, error } = report;
-  const command = `${COMMAND} ${argument(file, exportName)}`;
+  const command = `${COMMAND} ${shellArgument(file, exportName)}`;
   if (isUser) notes.unshift("Measured because it uses code that changed.");
   const isStillOver = metrics.some(({ total, budget, change }) => change && total > budget);
   if (isStillOver && !metrics.some(({ change }) => change === "slower")) {
@@ -60,7 +60,8 @@ async function addHints(report: Report, target: Target, isAlone: boolean): Promi
   // A file that uses one that only runs on a server does so too.
   const user = /cannot run in a browser/.test(error.message) ? undefined : componentUsing(file);
   const other = user ?? componentNear(file);
-  if (other) error.fix = `Measure ${user ? "a component that uses it" : "another one"}: ${COMMAND} ${argument(other)}`;
+  if (other)
+    error.fix = `Measure ${user ? "a component that uses it" : "another one"}: ${COMMAND} ${shellArgument(other)}`;
 }
 
 /** A browser that has just been started has to be there to leave no files behind. */

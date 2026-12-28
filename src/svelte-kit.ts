@@ -13,7 +13,7 @@ import {
   pathIn,
   posix,
   RUNTIME,
-  source,
+  quotedPath,
   sourceFiles,
 } from "./files.js";
 import { attempt } from "./git.js";
@@ -65,7 +65,7 @@ export function kitPlugin({ file, project }: BundleInput, notes: string[]): Plug
     .replace(/\/\([^)]+\)/g, "")
     .replace(/\[+(?:\.{3})?([\w-]+)[^\]]*\]+/g, (_, name: string) => params[name] ?? "1");
   const [status, error] = path.basename(file) === "+error.svelte" ? [404, { message: "Not Found" }] : [200, null];
-  const page = `import { anyData } from ${source(path.join(RUNTIME, "values.js"))};
+  const page = `import { anyData } from ${quotedPath(path.join(RUNTIME, "values.js"))};
 const NOTE = ${JSON.stringify(`What page.data holds is made up, since no load runs here.`)};
 const data = new Proxy({}, { get: (made, key) => typeof key === "symbol" || key === "then" ? undefined : (__fps.notes.includes(NOTE) || __fps.notes.push(NOTE), made[key] ??= anyData(key)) });
 const page = { url: new URL(${JSON.stringify(address || "/")}, location.origin), params: ${JSON.stringify(params)}, route: { id: ${JSON.stringify(route)} }, status: ${status}, error: ${JSON.stringify(error)}, data, form: null, state: {} };`;

@@ -7,7 +7,7 @@ import { describeScene, isFrame, needsData } from "./describe-scene.js";
 import { localImports } from "./entry.js";
 import { madeUpEnv } from "./env.js";
 import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
-import { captured, contentOf, source } from "./files.js";
+import { captured, contentOf, quotedPath } from "./files.js";
 import { locateStack } from "./locate.js";
 import { madeUpData } from "./made-up-data.js";
 import { isProvider } from "./missing-provider.js";
@@ -43,7 +43,7 @@ function withoutPages(code: string, shell: string, { file, project }: BundleInpu
   for (const one of used) for (const next of localImports(one, project)) used.add(next);
   const asks = [...used].some((one) => /\b(create\w*Route|routeTree)\b/.test(contentOf(one) ?? ""));
   if (!tree || !root || asks) return code;
-  return code.replace(imported, `{ Route as routeTree }${from}${source(path.resolve(path.dirname(tree), root))}`);
+  return code.replace(imported, `{ Route as routeTree }${from}${quotedPath(path.resolve(path.dirname(tree), root))}`);
 }
 
 export class Loader {

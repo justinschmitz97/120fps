@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Plugin, Rollup } from "vite";
 import { modulesAt } from "./component-files.js";
-import { contentOf, foldersUpTo, onlyFor, pathIn, posix, RUNTIME, source } from "./files.js";
+import { contentOf, foldersUpTo, onlyFor, pathIn, posix, RUNTIME, quotedPath } from "./files.js";
 import { installing } from "./packages.js";
 import { mappedPaths } from "./project.js";
 import type { Project } from "./types.js";
@@ -71,7 +71,7 @@ export function unwrittenPlugin(project: Project, notes: string[]): Plugin {
       },
     ),
     load: onlyFor({ id: /^\0unwritten:/ }, (id: string) => ({
-      code: `module.exports = require(${source(path.join(RUNTIME, "unwritten.js"))}).unwrittenModule(${JSON.stringify(path.posix.parse(id).name)});`,
+      code: `module.exports = require(${quotedPath(path.join(RUNTIME, "unwritten.js"))}).unwrittenModule(${JSON.stringify(path.posix.parse(id).name)});`,
       moduleType: "js" as const,
     })),
   };

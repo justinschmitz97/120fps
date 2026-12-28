@@ -1,7 +1,7 @@
 import path from "node:path";
-import { RUNTIME, source } from "./files.js";
+import { RUNTIME, quotedPath } from "./files.js";
 
-const VALUES = source(path.join(RUNTIME, "values.js"));
+const VALUES = quotedPath(path.join(RUNTIME, "values.js"));
 const ROUTER = `{ push() {}, replace() {}, back() {}, forward() {}, refresh() {}, reload() {}, prefetch: async () => {}, pathname: PATH, route: PATH, asPath: PATH, basePath: BASE, query: PARAMS, isReady: true, events: { on() {}, off() {}, emit() {} } }`;
 
 /** The page data comes from Laravel or Rails; the rest of the library works without them. */

@@ -5,7 +5,7 @@ import type { Plugin, Rollup } from "vite";
 import { isStep } from "../advice.js";
 import { bodyAround, declarationsFor, type AppFile } from "../app-shell.js";
 import type { Stage } from "../browser.js";
-import { nearest, posix, RUNTIME, source, sourceFiles } from "../files.js";
+import { nearest, posix, RUNTIME, quotedPath, sourceFiles } from "../files.js";
 import { hashOf, Kept } from "../kept.js";
 import { routeData, silent } from "../made-up-data.js";
 import { contextAt, hookAt, isProvider, missingParent, parentInReach } from "../missing-provider.js";
@@ -114,7 +114,7 @@ export const react: Framework = {
   config: { oxc: { jsx }, build: { rollupOptions: { transform: { jsx } } } },
   plugins: async ({ project }, own, notes) => [(await reactCompiler(project, notes, own.reactCompiler)) ?? []].flat(),
   imports: `import * as React from "react";
-import { anyData, anyValue as any } from ${source(path.join(RUNTIME, "values.js"))};
+import { anyData, anyValue as any } from ${quotedPath(path.join(RUNTIME, "values.js"))};
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 const h = React.createElement;`,
