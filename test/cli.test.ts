@@ -259,7 +259,9 @@ console.log(packageDirectory("react", "app"), packageDirectory("vue", "app"));`;
       // Windows sets PROGRAMFILES anew from PROGRAMW6432 for every process.
       const programs = ["PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"];
       const places = ["HOMEDRIVE", "LOCALAPPDATA", "PLAYWRIGHT_BROWSERS_PATH", ...programs];
-      const env = { ...Object.fromEntries(places.map((name) => [name, root])), HTTPS_PROXY: "http://127.0.0.1:9" };
+      // Apart from the project, since the browser driver writes there while the project is built.
+      const empty = tempDir({});
+      const env = { ...Object.fromEntries(places.map((name) => [name, empty])), HTTPS_PROXY: "http://127.0.0.1:9" };
       const { code, stdout, stderr } = await run(root, ["Card.jsx"], { ...env, CHROME_PATH: "C:/none.exe" });
       const said = `${stdout}${stderr}`.replace(/^(Card\.jsx(: [\w ]+)?|No Chromium, Chrome or Edge found.*)…\n/gm, "");
       expect(said.replace(/(?<=start )\(.+?\)(?=\. connect)|\(120fps .*\)/g, "(…)")).toBe(
