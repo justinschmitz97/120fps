@@ -25,11 +25,17 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
   await stage.takeErrors();
   const render = (count: number) => () => stage.step("render", stage.scene, { key: prop, count });
   const sampled = SCALING_COUNTS.map((count) => ({ count, costs: [] as Sample[], spentMs: 0 }));
+  const pointsOf = (msOf: (cost: Sample) => number): Point[] =>
+    sampled.map(({ count, costs }) => ({ count, ms: median(costs.map(msOf)) }));
+  const isSteep = (points: Point[]) =>
+    exponent(points.slice(-2)) >= 1 + STEEP_GROWTH.above * strictness &&
+    (points.at(-1)?.ms ?? 0) >= STEEP_GROWTH.ms * strictness;
   // In turns, or a machine that gets faster or slower meanwhile would do so for one of the counts alone.
   for (let round = 0; round < SCALING_ROUNDS.most; round++)
     for (const [index, one] of sampled.entries()) {
-      // One long render says enough.
-      if (one.spentMs >= SCALING_ROUNDS.spentMs) continue;
+      // One long render says enough, but a steep one may only be a machine that stood still: of three it is left out.
+      const enoughMs = isSteep(pointsOf(({ total }) => total)) ? SCALING_ROUNDS.steepMs : SCALING_ROUNDS.spentMs;
+      if (one.spentMs >= enoughMs) continue;
       await stage.step("unmount");
       const cost = await stage.cost(render(one.count));
       if ((await stage.takeErrors()).length) return;
@@ -38,8 +44,6 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
       if (cost.total > SCALING_STOP_MS) sampled.splice(index + 1);
     }
   stage.device.level(sampled.flatMap(({ costs }) => costs));
-  const pointsOf = (msOf: (cost: Sample) => number): Point[] =>
-    sampled.map(({ count, costs }) => ({ count, ms: median(costs.map(msOf)) }));
   const totals = pointsOf(({ total }) => total);
   /** Hidden in the total when drawing the items, which grows evenly, takes longer. */
   const scripts = pointsOf(({ script }) => script);
@@ -49,9 +53,6 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
   const run = isCounted ? scripts : undrawn;
   const isFlat = totals.length > 1 && exponent([totals[0], totals.at(-1)]) < FLAT_GROWTH;
   const scaling: Scaling = { prop, points: totals, growth: isFlat ? "flat" : "linear" };
-  const isSteep = (points: Point[]) =>
-    exponent(points.slice(-2)) >= 1 + STEEP_GROWTH.above * strictness &&
-    (points.at(-1)?.ms ?? 0) >= STEEP_GROWTH.ms * strictness;
   const grown = [totals, scripts, run].find(isSteep);
   const finding = grown && (await explainGrowth(stage, prop, render, { grown, scripts, run, totals }));
   return finding ? { scaling: { ...scaling, growth: "superlinear" }, findings: [finding] } : { scaling, findings: [] };

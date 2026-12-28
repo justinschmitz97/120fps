@@ -164,12 +164,15 @@ export const MAX_USERS = 5;
 /** After so long no changed component is started, and no user of changed code, which matters less. */
 export const LATEST_START = { changedMs: 240_000, usersMs: 60_000 };
 
+/** Of its usual time, what one run of the fixed workload counts at most: a virtual machine may be stopped for a moment. */
+export const STOOD_STILL = 1.5;
+
 /** Numbers of items with which a list is measured. */
 export const SCALING_COUNTS = [50, 200, 800];
 /** Four times the items can take sixteen times as long, so stop well before it feels frozen. */
 export const SCALING_STOP_MS = 500;
-/** Rounds for each number of items, fewer when they add up to so many milliseconds. */
-export const SCALING_ROUNDS = { most: 3, spentMs: 300 };
+/** Rounds for each number of items, fewer when they add up to so many milliseconds; more of them if the cost looks steep. */
+export const SCALING_ROUNDS = { most: 3, spentMs: 300, steepMs: 1500 };
 /** Of the growth that is not even: a function with so much of it explains it. */
 export const EXPLAINED_GROWTH = 0.5;
 /** More renders than this count as a render without end. */

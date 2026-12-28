@@ -202,7 +202,10 @@ export default function List() {
     });
     const blind = `const open = context.newCDPSession.bind(context); context.newCDPSession = async (page) => { const session = await open(page); const send = session.send.bind(session);
 session.send = async (method, ...rest) => { const answer = await send(method, ...rest); return method === "Profiler.stop" ? { profile: { nodes: [], timeDeltas: [], samples: [] } } : answer; }; return session; };`;
-    const { reports, output } = reportsOf(await run(root, ["Card.jsx", "--json"], driving(blind)));
+    const { reports, output } = reportsOf(
+      // Far over it on every machine.
+      await run(root, ["Card.jsx", "--json", "--budget", "mount=5"], driving(blind)),
+    );
     expect(
       causes(reports[0]!).filter((cause) => cause.startsWith("hot-function")),
       output,

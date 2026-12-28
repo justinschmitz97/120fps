@@ -1,10 +1,16 @@
-import { ALMOST_AS_MUCH, CLEARLY_SLOWER, NO_MATTER } from "./limits.js";
+import { ALMOST_AS_MUCH, CLEARLY_SLOWER, NO_MATTER, STOOD_STILL } from "./limits.js";
 import type { Sample } from "./types.js";
 
 export function median(values: number[]): number {
   const sorted = values.toSorted((a, b) => a - b);
   const middle = sorted.slice((sorted.length - 1) >> 1, (sorted.length >> 1) + 1);
   return middle.reduce((sum, value) => sum + value, 0) / middle.length;
+}
+
+/** The mean, since short bursts of other programs reach the samples in between as well; but no machine that stood still. */
+export function usualOf(times: number[]): number {
+  const most = median(times) * STOOD_STILL;
+  return times.reduce((sum, ms) => sum + Math.min(ms, most), 0) / times.length;
 }
 
 export function summarize(samples: Sample[]): Sample {

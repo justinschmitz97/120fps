@@ -99,6 +99,8 @@
   - workload: list of 270 rows built, laid out, removed; a busy machine slows it
     down as much as components, JSON or sums much less
   - runs before and after every sample
+  - a run counts as 1.5 times (`STOOD_STILL`) the median at most: a virtual machine
+    may be stopped for a moment
   - one factor for all rounds of a step, both versions: mean of the runs since 4
     samples before it, so versions differ by the component alone
   - follows load, not clock speed: same machine, idle ~3.6, all processors

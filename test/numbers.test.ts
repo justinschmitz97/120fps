@@ -12,7 +12,7 @@ import { findCode } from "../src/locate.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
-import { quietOf } from "../src/samples.js";
+import { quietOf, usualOf } from "../src/samples.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
@@ -399,4 +399,11 @@ it("specs state each limit that they name with the value of src/limits.ts", () =
   expect(stated.filter(({ written, value }) => written !== value)).toEqual([]);
   // A pattern that finds no name would pass too.
   expect(stated.length).toBeGreaterThan(40);
+});
+
+it("takes the mean speed of the machine, but no moment in which it stood still", () => {
+  expect(usualOf([10, 12, 14, 12])).toBe(12);
+  // A burst of other programs reaches the samples as well.
+  expect(usualOf([10, 10, 10, 14])).toBe(11);
+  expect(usualOf([10, 10, 10, 10, 10, 10, 10, 400])).toBe(10.625);
 });

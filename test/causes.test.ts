@@ -1022,6 +1022,22 @@ export default function List({ items }: { items: string[] }) {
     expect(reports[0]!.scaling, output).toMatchObject({ prop: "items", growth: "linear" });
   });
 
+  it("does not take a moment in which the machine stands still for a cost that grows", async () => {
+    const root = tempDir({
+      ...react(),
+      "List.tsx": `let drawn = 0;
+export default function List({ items }: { items: string[] }) {
+  const isStill = items.length === 800 && ++drawn === 2;
+  let sum = 0;
+  for (let i = 0; i < items.length * (isStill ? 15_000 : 5000); i++) sum += Math.sqrt((i * sum) % 7);
+  return <ul title={String(sum > 0)}>{items.map((item, at) => <li key={at}>{item}</li>)}</ul>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "List.tsx");
+    expect(reports[0]!.scaling, output).toMatchObject({ prop: "items", growth: "linear" });
+  });
+
   it("counts rows that a new key rebuilds in place with all that the browser does for them", async () => {
     const row =
       "const Row = memo(({ row }) => <li><b>{row.id}</b> <i>row</i></li>);\nconst rows = ids.map((id) => ({ id }));\n";

@@ -12,7 +12,7 @@ import { Network, ORIGIN } from "./network.js";
 import { profile } from "./profile.js";
 import type { Action } from "./runtime/page.js";
 import type { Size } from "./runtime/state.js";
-import { median } from "./samples.js";
+import { median, usualOf } from "./samples.js";
 import { UserError, type Bundle, type Location, type Sample } from "./types.js";
 
 export const SCREEN_FRAMES = [
@@ -128,7 +128,6 @@ export class Device {
     this.paces.push(...Array.from({ length: times }, () => ms / times));
   }
 
-  /** The mean, since short bursts of other programs reach the samples in between as well. */
   get factor(): number {
     return factorOf(this.paces.slice(-RECENT));
   }
@@ -150,7 +149,7 @@ export class Device {
   }
 }
 
-const factorOf = (paces: number[]) => (REFERENCE_MS * paces.length) / paces.reduce((sum, ms) => sum + ms, 0);
+const factorOf = (paces: number[]) => REFERENCE_MS / usualOf(paces);
 
 /** Time in which other programs hold up the page does not count, except where the system cannot tell. */
 const countCpuTime = (cdp: CDPSession) =>
