@@ -21,8 +21,8 @@
   - several cost almost the same there: metric in which causes cost most
 - order: errors and hangs; certain bugs, causes of failing metrics and, next to
   one, of those with ≥ 80 % of their budget; others; `heavy-import`
-  - in there by cost, `large-dom` at half of its own: a mistake that costs half
-    as much comes first
+  - in there by cost, `large-dom` at a quarter of its own: a mistake that costs
+    a quarter as much comes first
   - within 10 % or 1 ms of the dearest left: what one line ends first (styles,
     layout in a loop, `remount`, `cascade`, `wasted-renders`), then functions, nodes;
     same kind: by file and line
