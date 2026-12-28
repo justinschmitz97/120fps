@@ -1,12 +1,13 @@
 # 120fps
 
-120fps finds out why a frontend component is slow, and which line of your code
-to change.
+Find out why a frontend component is slow, and which line of your code to change.
 
+Sample Command:
 ```bash
 npx 120fps src/InvoiceTable.tsx
 ```
 
+Sample Output:
 ```
 FAIL src/InvoiceTable.tsx
 
@@ -15,8 +16,7 @@ FAIL src/InvoiceTable.tsx
 
   1. formatDay is slow
      src/utils/format.ts:6  ~42 ms of mount (also slows update)
-     → Create the Intl.DateTimeFormat at the top level of the module, one per
-       locale and options, and reuse it.
+     → Create Intl.DateTimeFormat at top level of module and reuse it.
 ```
 
 Change the line, then ask whether it helped:
@@ -32,18 +32,17 @@ PASS src/InvoiceTable.tsx
   update (same props)           2.4 ms  25× faster than before (61 ms)
 ```
 
-Free and open source. It runs on your machine, without an account. Feel the
-difference on real samples: [120fps.justinschmitz.de](https://120fps.justinschmitz.de)
+Free and open source. It runs on your machine, without an account.
+
+Feel the difference on real samples: [120fps.justinschmitz.de](https://120fps.justinschmitz.de)
 
 ## What you get
 
-- **Nothing to set up.** Props come from your stories or are made up from your
-  types. The providers and global styles of your app are picked up.
-- **A line to change.** Each finding has the file and line, what it costs in
-  milliseconds, and what to do about it.
-- **Phone times on a laptop.** Measured in a real browser, shown as on a
-  mid-range phone.
-- **Proof that the fix worked.** `--vs` compares old and new, and ignores noise.
+- Props come from your stories or are made up from your types.
+- The providers and global styles of your app are picked up.
+- Each finding shows what it costs in milliseconds, and what to do.
+- Measured in a real browser, shown as on a mid-range phone.
+- `--vs` compares old and new, and ignores noise.
 
 ## Commands
 
@@ -57,8 +56,7 @@ difference on real samples: [120fps.justinschmitz.de](https://120fps.justinschmi
 
 ## Let your agent run it
 
-Two lines in `CLAUDE.md` or `AGENTS.md`. The agent fixes the line, measures
-again, and stops when it is fast.
+Two lines in your `*.md`. The agent fixes the line, measures again, and stops when it is fast.
 
 ```
 After changing a component, run `npx 120fps <file> --vs HEAD`.
@@ -69,8 +67,7 @@ There is an [MCP server](docs/reference.md#mcp-server), too.
 
 ## Let the pull request run it
 
-Add these steps to a job that runs on pull requests. A slower component fails
-it, and the report names the line.
+Add these steps to a job that runs on pull requests.
 
 ```yaml
 - uses: actions/checkout@v7
@@ -87,11 +84,12 @@ The whole file, also for pnpm, GitLab and containers: [CI setup](docs/setup.md#c
 
 ## Works with
 
-React, Preact, Vue 3, Svelte 5, Solid, Lit and Angular 17 or newer, in projects
-with Vite, Next.js, Nuxt, SvelteKit, Astro, webpack or the Angular CLI.
+React, Preact, Vue 3, Svelte 5, Solid, Lit and Angular 17 or newer.
+Including Vite, Next.js, Nuxt, SvelteKit, Astro, webpack or the Angular CLI.
 
-You need Node 22.12 or newer. It uses the Chrome, Edge or Chromium you have, or
-downloads Chromium once.
+You need Node 22.12 or newer.
+
+It uses the Chrome, Edge or Chromium you have, or downloads Chromium once.
 
 ## More
 
