@@ -14,7 +14,7 @@ import {
   relevantMs,
 } from "./limits.js";
 import { throwsAt } from "./report.js";
-import { dearestFirst, fastestOf, summarize } from "./samples.js";
+import { dearestFirst, quietOf, summarize } from "./samples.js";
 import type { Finding, Metric, Report, Sample } from "./types.js";
 import type { Measured, Versions } from "./versions.js";
 
@@ -101,7 +101,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   const isClose = !versions.isCompared && !fails && total > budget / CLOSE_CALL;
   const subject = { ...measured, fails, isClose, relevantMs: fails ? 1 : relevantMs(budget) };
   const askCloser = async (stage: Stage, samples: Sample[]) =>
-    (await diagnose(stage, { ...subject, cost: summarize(samples), fastest: fastestOf(samples) }, ASKED_CLOSER)).causes;
+    (await diagnose(stage, { ...subject, cost: summarize(samples), quiet: quietOf(samples) }, ASKED_CLOSER)).causes;
   const old = versions.before;
   const isSteady = change === "same";
   const isMoved = old && before.length > 0 && !isSteady;
@@ -109,7 +109,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
   // A metric this fast has no cause that would be listed.
   const diagnosed =
     total > subject.relevantMs
-      ? diagnose(versions.current, { ...subject, cost: summarize(after), fastest: fastestOf(after) })
+      ? diagnose(versions.current, { ...subject, cost: summarize(after), quiet: quietOf(after) })
       : { causes: [], rest: undefined };
   const [found, ahead] = await Promise.all([diagnosed, early]);
   if (found.rest) versions.report.notes.push(found.rest);
@@ -121,7 +121,7 @@ async function findCauses(versions: Versions, measured: Measured, metric: Metric
     ? withStatus(found.causes, known, versions.origin)
     : await compare(versions, found.causes, known, () => askCloser(versions.current, after));
   // What was only close to its limit was no cause to fix.
-  const oldLimit = isCompared ? limitOf({ ...subject, cost: summarize(before), fastest: fastestOf(before) }) : 0;
+  const oldLimit = isCompared ? limitOf({ ...subject, cost: summarize(before), quiet: quietOf(before) }) : 0;
   const hasGrown = versions.report.domNodes > nodesBefore * MORE_NODES;
   // Only a number that moved tells a change from what the profiler happened to see this time.
   return causes.flatMap((cause): Finding[] => {

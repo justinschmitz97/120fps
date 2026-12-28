@@ -9,6 +9,7 @@ import { PAGE_BYTES, IDLE_BASELINE } from "./limits.js";
 import { locateStack } from "./locate.js";
 import { GROWS, watchMemory } from "./memory.js";
 import { Network, ORIGIN } from "./network.js";
+import { profile } from "./profile.js";
 import type { Action } from "./runtime/page.js";
 import type { Size } from "./runtime/state.js";
 import { median } from "./samples.js";
@@ -41,7 +42,8 @@ const pageScript = () => {
 const MAX_PAGES = 60;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
-const REFERENCE_MS = 13;
+const REFERENCE_MS = 12.5;
+/** Of the times it took, two for every sample. */
 const RECENT = 8;
 
 /** Runs in the page. JSON or sums in its place are slowed down by a busy machine much less than components are. */
@@ -61,7 +63,7 @@ function drawList(): void {
 }
 
 export class Device {
-  private readonly paces: number[] = [];
+  readonly paces: number[] = [];
   browser!: Browser;
   private pacer!: BrowserContext;
   private cdp!: CDPSession;
@@ -98,6 +100,7 @@ export class Device {
     await old?.close();
     await countCpuTime(this.cdp);
     await this.pace(4);
+    this.paces.length -= 4;
     await this.pace(RECENT);
     return true;
   }
@@ -115,7 +118,7 @@ export class Device {
     return this.browser.newContext(options);
   }
 
-  /** Repeated after every sample: a busy machine slows down both alike, so that it cancels out. */
+  /** Repeated before and after every sample: a busy machine slows down both alike, so that it cancels out. */
   async pace(times = 1): Promise<void> {
     const before = await counters(this.browser, this.cdp);
     // Not one by one, since a build in this process holds up every answer; and apart, since only a task that is over counts.
@@ -127,8 +130,18 @@ export class Device {
 
   /** The mean, since short bursts of other programs reach the samples in between as well. */
   get factor(): number {
-    const recent = this.paces.slice(-RECENT);
-    return (REFERENCE_MS * recent.length) / recent.reduce((sum, ms) => sum + ms, 0);
+    return factorOf(this.paces.slice(-RECENT));
+  }
+
+  /** All rounds of a step get the same one, in both versions: what differs between them is then the component alone. */
+  level(rounds: Sample[]): void {
+    const since = Math.min(...rounds.flatMap(({ pacedAt }) => pacedAt ?? [])) - RECENT;
+    if (since === Infinity) return;
+    const factor = factorOf(this.paces.slice(Math.max(0, since)));
+    for (const round of rounds) {
+      for (const part of ["total", "script", "layout"] as const) round[part] *= factor / (round.factor ?? factor);
+      round.factor = factor;
+    }
   }
 
   async closePages(): Promise<void> {
@@ -136,6 +149,8 @@ export class Device {
     await Promise.all(pages.map(close));
   }
 }
+
+const factorOf = (paces: number[]) => (REFERENCE_MS * paces.length) / paces.reduce((sum, ms) => sum + ms, 0);
 
 /** Time in which other programs hold up the page does not count, except where the system cannot tell. */
 const countCpuTime = (cdp: CDPSession) =>
@@ -154,6 +169,8 @@ async function counters(browser: Browser, cdp: CDPSession): Promise<Counters> {
 // Whoever drives a page finds both here.
 export { HangError, withLimit };
 
+const STARTS_OVER =
+  "It starts over each time it is done: look for an effect that sets state after every render, or a timer that starts itself again.";
 export const CRASHED = "The page crashed twice. Most likely the component needs more memory than a browser gives it.";
 type Soon<Result> = Result | Promise<Result>;
 
@@ -275,15 +292,21 @@ export class Stage {
   }
 
   async cost(work: () => Promise<unknown>): Promise<Sample> {
-    await this.device.isWarm;
+    // The search for heavy imports starts a new pacer beside this.
+    const pace = async () => {
+      await this.device.isWarm;
+      await this.device.pace();
+    };
     // Nobody clicks into a running animation, and without a frame limit it would draw hundreds of frames meanwhile.
     await this.run(() => window.__fps.finishAnimations());
+    const pacedAt = this.device.paces.length;
+    await pace();
     const { task, script, layout, layouts } = await this.busy(work);
-    await this.device.pace();
+    await pace();
     const { factor } = this.device;
     // Paint and commit only show up in the task total, next to a constant for the measuring itself.
     const total = Math.max(script + layout, task - this.idle);
-    return { total: total * factor, script: script * factor, layout: layout * factor, layouts };
+    return { total: total * factor, script: script * factor, layout: layout * factor, layouts, factor, pacedAt };
   }
 
   private async busy(work: () => Promise<unknown>) {
@@ -310,7 +333,7 @@ export class Stage {
   }
 
   /** Runs work that never ends and asks the debugger where it is. */
-  async stuckAt(work: () => Promise<void>): Promise<Location | undefined> {
+  async stuckAt(work: () => Promise<void>): Promise<{ at?: Location; fix?: string }> {
     const urls = new Map<string, string>();
     this.cdp.on("Debugger.scriptParsed", ({ scriptId, url }) => urls.set(scriptId, url));
     const paused = new Promise<string>((resolve) =>
@@ -329,7 +352,14 @@ export class Stage {
     // A page that waits for a request answers not even this.
     const pausing = this.cdp.send("Debugger.pause").then(() => paused);
     // Without a pause there is no place to name, and the finding stands without it.
-    return locateStack(this, await withLimit(pausing, "the debugger", 3000).catch(() => ""));
+    const stack = await withLimit(pausing, "the debugger", 3000).catch(() => "");
+    const at = locateStack(this, stack);
+    if (at || !stack) return { at };
+    // An effect that sets state each time ends every round, and the pause comes between two of them.
+    await this.cdp.send("Debugger.disable");
+    const watching = profile(this, () => sleep(300));
+    const { functions } = await withLimit(watching, "the profiler", 5000).catch(() => ({ functions: [] }));
+    return functions[0] ? { at: functions[0].at, fix: STARTS_OVER } : {};
   }
 
   async takeErrors(step = "that step") {

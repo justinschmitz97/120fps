@@ -64,3 +64,19 @@ it("goes on after a click that waits for a request without an answer", { timeout
     ["Card.jsx", "pass"],
   ]);
 });
+
+it("names the component whose effect sets state after every render", { timeout: 600_000 }, async () => {
+  const over = `import { useEffect, useState } from "react";
+
+export default function Over() {
+  const [n, set] = useState(0);
+  useEffect(() => set(n + 1));
+  return <p>{n}</p>;
+}
+`;
+  const root = tempDir({ ...react(), "Over.jsx": over });
+  const { reports, output } = await measure(root, "Over.jsx");
+  const { kind, at, fix } = reports[0]!.error!;
+  expect([kind, at], output).toEqual(["hang", { file: "Over.jsx", line: 3 }]);
+  expect(fix).toContain("an effect that sets state after every render");
+});

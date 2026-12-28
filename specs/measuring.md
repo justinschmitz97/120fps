@@ -85,7 +85,12 @@
 - multiplied by device factor: fixed workload against mid-range phone
   - workload: list of 270 rows built, laid out, removed; a busy machine slows it
     down as much as components, JSON or sums much less
-  - runs after every sample; mean of last 8 counts
+  - runs before and after every sample
+  - one factor for all rounds of a step, both versions: mean of the runs since 4
+    samples before it, so versions differ by the component alone
+  - follows load, not clock speed: same machine, idle ~3.6, all processors
+    busy ~1.9
+  - JSON `deviceFactor`: mean of last 8 runs
   - in a process started together with that of the page: Windows runs one almost
     twice as fast in its first 3 s
 - empty step subtracted
@@ -101,6 +106,8 @@
   each time; first one runs cold and only counts with `--vs`
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number, ≥ 4 rounds that count: note
+- other programs took > 70 % of the processors meanwhile: one note says so, in
+  place of the one about spread; with `--vs` only when that one is due
 - failing, but < 2 times the budget: measured again, lowest number counts
   - < 1.5 times: up to 3 times
 - no more rounds after 3, not with `--vs`:
@@ -217,7 +224,8 @@ In this order, until one works:
   - in any case after 60 s
   - code of the component's files that never ends while loading: `error` of kind
     `hang`
-  - located with debugger
+  - located with debugger; between two rounds of an effect that sets state each
+    time: component with profiler, advice names effect and timer
   - in one scene of several: scene left out, with note
   - names made-up props as possible cause
 - 120 s without progress: run ends, component `error` of kind `hang` with name

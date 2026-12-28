@@ -109,6 +109,7 @@ export class Versions {
         if (round >= 0 || (!this.before && cost.total > FAR_TOO_SLOW))
           one[stage === this.current ? "after" : "before"].push(cost);
       }
+    this.current.device.level([...one.after, ...one.before]);
   }
 
   /** So far from its budget, or so close to the old version, that another round would change nothing. */
@@ -208,8 +209,8 @@ export class Versions {
       await this.replace(old);
       return void this.report.notes.push(inBoth);
     }
-    const at = await this.current.stuckAt(() => attempt(this.current));
-    this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix: ENDLESS_LOOP, at });
+    const { at, fix = ENDLESS_LOOP } = await this.current.stuckAt(() => attempt(this.current));
+    this.report.findings.push({ id: "hang", metric: name, ms: 0, title, fix, at });
     await this.replace(this.current);
   }
 }

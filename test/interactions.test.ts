@@ -1012,7 +1012,8 @@ export default function Save() {
     expect(stepsOf([whole!])["Whole.tsx"]![1]).toEqual(['hover "Sales": header covers it']);
     // Nor is a first click that ran cold blamed on random data.
     expect(save!.metrics.at(-1), reasons(save!)).toMatchObject({ name: 'click "Save"', fails: false });
-    expect(save!.notes).toEqual([]);
+    expect(save!.notes.filter((note) => /random data/.test(note))).toEqual([]);
+    expect(onEveryMachine(save!.notes)).toEqual([]);
   });
 
   it("drag past at least one frame, and press Enter where it sends something, before all the buttons had their turn", async () => {

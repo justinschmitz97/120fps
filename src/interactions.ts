@@ -294,6 +294,7 @@ export class Interactions {
   private async judge(trial: Trial): Promise<void> {
     const { versions } = this;
     const { result, interaction, isPointless, left } = trial;
+    versions.current.device.level([...result.after, ...result.before]);
     if (await this.didNothing(trial)) {
       this.old.delete(interaction.name);
       versions.idle.push(interaction.name);

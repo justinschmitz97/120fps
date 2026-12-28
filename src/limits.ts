@@ -24,6 +24,8 @@ export const PAGE_BYTES = 1.5e9;
 export const FAR_TOO_SLOW = 2000;
 /** The middle half of the rounds lies further apart than that. */
 export const ROUGH = { ms: 4, share: 0.4 };
+/** From this share of the processors in use by other programs on, numbers scatter visibly more than on a quiet machine. */
+export const BUSY_SHARE = 0.7;
 /** One sample against another. */
 export const CLEARLY_SLOWER = { times: 1.25, ms: 4 };
 
@@ -55,6 +57,8 @@ const CAUSE = { share: 0.05, failing: 1, passing: 5 };
 export const relevantMs = (budget: number) => Math.min(10, budget / 4);
 /** Causes this close to the dearest one are as good a place to start: two runs can differ by as much. */
 export const ALMOST_AS_MUCH = 0.9;
+/** Milliseconds between two causes that nobody feels. */
+export const NO_MATTER = 1;
 /** Of the cost of many nodes: a mistake that costs as much comes before them, since they are the price of showing that much. */
 export const NODES_WEIGHT = 0.5;
 /** From this share on, one line or call stands for all the time of a function. */
@@ -147,15 +151,15 @@ export interface Costly {
   cost: Sample;
   fails: boolean;
   relevantMs: number;
-  /** The total of the fastest round. */
-  fastest: number;
+  /** The total of a round in a quiet moment. */
+  quiet: number;
 }
 
 /** What a cause has to cost in this metric. */
-export function limitOf({ cost: { total }, fails, relevantMs, fastest }: Costly): number {
+export function limitOf({ cost: { total }, fails, relevantMs, quiet }: Costly): number {
   const least = Math.max(fails ? CAUSE.failing : CAUSE.passing, relevantMs, total * CAUSE.share);
   // Most of a metric that fails counts, however little that is: else a smaller cause would stand in its place.
   if (fails) return Math.min(least, total * UNEXPLAINED);
   // In one that passes, a busy moment must not lift a cause over a limit that it never reaches in a quiet one.
-  return (least * total) / fastest;
+  return (least * total) / quiet;
 }

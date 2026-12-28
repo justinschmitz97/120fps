@@ -4,7 +4,7 @@
 
 - metric cause: ≥ 5 % of metric, and
   - metric passes: ≥ 25 % of its budget, at least 5 ms, at most 10 ms,
-    in its fastest round too
+    in a quiet round (lower quartile) too
   - metric fails, or, without old version, passes with ≥ 80 % of its budget:
     ≥ 1 ms, or ≥ half of it
     - passes: listed only, `style-injection` as in any metric that passes
@@ -23,8 +23,8 @@
   one, of those with ≥ 80 % of their budget; others; `heavy-import`
   - in there by cost, `large-dom` at half of its own: a mistake that costs half
     as much comes first
-  - within 10 % of the dearest left: what one line ends first (styles, layout
-    in a loop, `remount`, `cascade`, `wasted-renders`), then functions, nodes;
+  - within 10 % or 1 ms of the dearest left: what one line ends first (styles,
+    layout in a loop, `remount`, `cascade`, `wasted-renders`), then functions, nodes;
     same kind: by file and line
 - cost of a slow function: charged to components calling it, never to others
   - time on a line that calls another slow function by name: that function's

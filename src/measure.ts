@@ -2,13 +2,14 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CRASHED, HangError, Stage, type Device } from "./browser.js";
 import { bundle } from "./bundle.js";
+import { shareOfOthers } from "./busy.js";
 import { explainMetrics } from "./causes.js";
 import { shellArgument, COMMAND } from "./command.js";
 import { noteFewer, noteStyles } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
-import { MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
+import { BUSY_SHARE, MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { collectGarbage } from "./memory.js";
 import { checkInstalled } from "./packages.js";
@@ -173,11 +174,14 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   if (before) noteFewer(report, "mount", mounted.nodes, before.nodes);
 
   progress("measuring");
-  const measured = await sampleRenders(versions);
-  progress("interacting");
-  measured.push(...(await new Interactions(versions).sample()));
-  progress("finding causes");
-  await versions.confirm(measured);
+  const measured: Measured[] = [];
+  const busyShare = await shareOfOthers(await device, async () => {
+    measured.push(...(await sampleRenders(versions)));
+    progress("interacting");
+    measured.push(...(await new Interactions(versions).sample()));
+    progress("finding causes");
+    await versions.confirm(measured);
+  });
   report.metrics = measured.map((one) => versions.metricOf(one));
   await explainMetrics(versions, measured, before?.nodes ?? 0).catch(async (error: Error) => {
     const { message } = (await device).failure ?? error;
@@ -185,7 +189,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   });
   if (isUnchanged) for (const finding of report.findings) finding.status = "remaining";
   if (options.before) noteStyles(report.notes, measured, versions.current.bundle, options.before);
-  addNotes(versions, measured);
+  addNotes(versions, measured, busyShare);
   conclude(report, versions.current.bundle.files, versions.isCompared ? options.before : undefined);
 }
 
@@ -261,7 +265,8 @@ async function sampleRenders(versions: Versions): Promise<Measured[]> {
   return measured;
 }
 
-function addNotes({ current, before, gone, idle, report, budgets }: Versions, measured: Measured[]): void {
+function addNotes(versions: Versions, measured: Measured[], busyShare: number): void {
+  const { current, before, gone, idle, report, budgets } = versions;
   const added = report.metrics.filter(
     (metric) => metric.kind === "interaction" && metric.before === undefined && !idle.includes(metric.name),
   );
@@ -278,11 +283,14 @@ function addNotes({ current, before, gone, idle, report, budgets }: Versions, me
       `New, so not compared: ${added.map((metric) => `${metric.name} (${msOf(metric)})`).join(", ")}. Gone: ${gone.join(", ")}.`,
     idle.length > 0 && `Not compared, since it did nothing in the old version: ${idle.join(", ")}.`,
     closeCalls(report.metrics, budgets),
-    ...rough.map(
-      ({ name, spread }) =>
-        `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
-    ),
+    // Two versions feel it alike, which only matters once their rounds differ.
+    busyShare > BUSY_SHARE && (rough.length || !versions.isCompared)
+      ? `Other programs kept ${Math.round(busyShare * 100)} % of the processors busy, so the numbers are rough: run it again later.`
+      : rough.map(
+          ({ name, spread }) =>
+            `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
+        ),
     ...current.gaps,
   ];
-  report.notes = [...new Set(notes.filter((note) => typeof note === "string"))];
+  report.notes = [...new Set(notes.flat().filter((note) => typeof note === "string"))];
 }

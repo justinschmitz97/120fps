@@ -1,4 +1,4 @@
-import { ALMOST_AS_MUCH, CLEARLY_SLOWER } from "./limits.js";
+import { ALMOST_AS_MUCH, CLEARLY_SLOWER, NO_MATTER } from "./limits.js";
 import type { Sample } from "./types.js";
 
 export function median(values: number[]): number {
@@ -8,11 +8,15 @@ export function median(values: number[]): number {
 }
 
 export function summarize(samples: Sample[]): Sample {
-  const of = (key: keyof Sample) => median(samples.map((sample) => sample[key]));
+  const of = (key: Exclude<keyof Sample, "factor" | "pacedAt">) => median(samples.map((sample) => sample[key]));
   return { total: of("total"), script: of("script"), layout: of("layout"), layouts: of("layouts") };
 }
 
-export const fastestOf = (samples: Sample[]) => Math.min(...samples.map(({ total }) => total));
+/** What it takes in a quiet moment: the fastest round alone may be a stray one. */
+export function quietOf(samples: Sample[]): number {
+  const totals = samples.map(({ total }) => total).sort((a, b) => a - b);
+  return totals[Math.floor(totals.length / 4)] ?? 0;
+}
 
 export function spreadOf(samples: Sample[]): number {
   const sorted = samples.map(({ total }) => total).sort((a, b) => a - b);
@@ -30,7 +34,7 @@ export function dearestFirst<T>(all: T[], msOf: (one: T) => number, inOrder: (a:
   return all.flatMap(() => {
     const most = Math.max(...left.map(msOf));
     return left.splice(
-      left.findIndex((one) => msOf(one) >= most * ALMOST_AS_MUCH),
+      left.findIndex((one) => msOf(one) >= Math.min(most * ALMOST_AS_MUCH, most - NO_MATTER)),
       1,
     );
   });

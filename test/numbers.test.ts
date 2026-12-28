@@ -4,10 +4,12 @@ import type * as Browser from "../src/browser.js";
 import type { Stage } from "../src/browser.js";
 import { askedFor } from "../src/causes.js";
 import { looksChanged, withStatus } from "../src/compare.js";
+import { isMeasurable } from "../src/component-files.js";
 import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
+import { quietOf } from "../src/samples.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
@@ -158,6 +160,7 @@ it.each([
   ["what one line ends before the nodes it draws again", ["large-dom 60", "remount 45", "hot-function 4"], [1, 0, 2]],
   ["the nodes first where little else costs much", ["hot-function 55", "large-dom 200"], [1, 0]],
   ["two functions that cost almost the same by their lines", ["hot-function 35", "hot-function 38"], [0, 1]],
+  ["two that are less than 1 ms apart by their lines", ["wasted-renders 1.7", "wasted-renders 2.6"], [0, 1]],
   ["the clearly dearer one first", ["hot-function 33", "hot-function 38"], [1, 0]],
   ["what a package takes to load last", ["heavy-import 38", "wasted-renders 4"], [1, 0]],
 ])("lists %s", (_, costs, order) => {
@@ -223,6 +226,38 @@ it("runs the workload in a process that starts with the one of the page", async 
   expect(second.filter((id) => first.includes(id))).toEqual([]);
 });
 
+it("gives both versions of a step one factor, that of the machine since shortly before it", async () => {
+  const { Device }: typeof Browser = await import(new URL("browser.js", pathToFileURL(CLI)).href);
+  // Quick until long before the step, then half as fast; a phone takes 12.5 ms.
+  const paces = [...Array(4).fill(1), ...Array(12).fill(6.25)];
+  const device = Object.assign(Object.create(Device.prototype), { paces });
+  const cost = { script: 20, layout: 10, layouts: 1 };
+  const rounds = [
+    { ...cost, total: 40, factor: 4, pacedAt: 12 },
+    { ...cost, total: 24, factor: 2, pacedAt: 14 },
+  ];
+  device.level(rounds);
+  // A second time changes nothing.
+  device.level(rounds);
+  expect(rounds).toEqual([
+    { total: 20, script: 10, layout: 5, layouts: 1, factor: 2, pacedAt: 12 },
+    { ...cost, total: 24, factor: 2, pacedAt: 14 },
+  ]);
+});
+
+it("takes no single fast round for a quiet moment", () => {
+  expect(quietOf(samples(30, 5, 20, 31, 22, 33, 29, 32))).toBe(22);
+});
+
+it.each([
+  ["a list of exports over several lines", "const Card = 1;\nexport {\n  type Props,\n  Card,\n};\n", true],
+  ["another name for a component", "export { card as Card };\n", true],
+  ["a list without a component", "export { useCard, Card as card };\n", false],
+  ["10,000 lines at once", `export const Big = () => <p />;\n${"// Text of a Row\n".repeat(1e4)}`, true],
+])("tells from %s whether a file has something to measure", (_, text, expected) => {
+  expect(isMeasurable("Card.tsx", text)).toBe(expected);
+});
+
 it("frees at once what nobody holds any more", async () => {
   const kept = [new Array(1000), new Array(1000)];
   const [first, second] = kept.map((one) => new WeakRef(one));
@@ -247,10 +282,10 @@ it.each([
   ["a twentieth of one that fails", 100, true, 5],
   ["1 ms in one that fails", 10, true, 1],
   ["half of one that fails with next to nothing", 1.2, true, 0.6],
-  ["in one that passes, as much as the fastest round would still show", 30, false, 7.5],
+  ["in one that passes, as much as a quiet round would still show", 30, false, 7.5],
 ])("wants a cause to cost %s", (_, total, fails, limit) => {
   const [cost] = samples(total);
-  expect(limitOf({ cost: cost!, fails, relevantMs: 1, fastest: (total * 2) / 3 })).toBeCloseTo(limit);
+  expect(limitOf({ cost: cost!, fails, relevantMs: 1, quiet: (total * 2) / 3 })).toBeCloseTo(limit);
 });
 
 it.each([

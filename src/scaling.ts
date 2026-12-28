@@ -36,6 +36,7 @@ export async function measureScaling(stage: Stage, strictness: number): Promise<
       one.spentMs += cost.total;
       if (cost.total > SCALING_STOP_MS) sampled.splice(index + 1);
     }
+  stage.device.level(sampled.flatMap(({ costs }) => costs));
   const pointsOf = (key: "total" | "script"): Point[] =>
     sampled.map(({ count, costs }) => ({ count, ms: median(costs.map((cost) => cost[key])) }));
   const totals = pointsOf("total");

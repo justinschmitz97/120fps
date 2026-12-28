@@ -34,9 +34,8 @@ export async function tryScenes(
     } catch (hang) {
       if (!(hang instanceof HangError)) throw hang;
       page.stage = await page.stage.reopen();
-      const at = await page.stage.stuckAt(() => page.stage.step("render", index));
-      if (!healthy.length)
-        throw new UserError(`Rendering it ${TOO_LONG} or never ends.`, { kind: "hang", at, fix: advice });
+      const { at, fix = advice } = await page.stage.stuckAt(() => page.stage.step("render", index));
+      if (!healthy.length) throw new UserError(`Rendering it ${TOO_LONG} or never ends.`, { kind: "hang", at, fix });
       const place = at ? `, see line ${at.line}` : "";
       report.notes.push(`Scene "${name}" ${TOO_LONG} to render or never ends${place}.`);
       page.stage = await page.stage.reopen();
