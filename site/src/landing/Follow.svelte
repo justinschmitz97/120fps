@@ -136,7 +136,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: radial-gradient(circle closest-side, oklch(0.2 0 0) 76%, #0000 84%) 0 0 / calc(100% / var(--columns))
+    background: radial-gradient(circle closest-side, oklch(0.25 0 0) 76%, #0000 84%) 0 0 / calc(100% / var(--columns))
       calc(100% / var(--rows));
   }
 

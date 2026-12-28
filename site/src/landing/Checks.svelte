@@ -1,7 +1,7 @@
 <script lang="ts">
   import Dots from "../Dots.svelte";
 
-  const CHECKS = ["It compiles.", "The tests pass.", "It is approved.", "Nobody timed it."];
+  const CHECKS = ["Code compiles.", "Tests pass.", "Reviewers approve.", "Frames drop."];
 </script>
 
 <ul>
@@ -41,6 +41,13 @@
   @media (width >= 64rem) {
     svg {
       width: calc(var(--pitch) * 10);
+    }
+  }
+
+  @media (width > 120rem) {
+    ul {
+      grid-template-columns: repeat(2, max-content);
+      column-gap: 1.5em;
     }
   }
 
