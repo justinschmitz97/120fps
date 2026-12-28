@@ -136,6 +136,13 @@
     line-height: 1.4;
   }
 
+  /* smaller than the phone it is seen on: at most 90% of the space in width and of the visible height */
+  @media (width < 30rem) {
+    .phone {
+      font-size: min(4.5cqw, 2.2svh, 0.95rem);
+    }
+  }
+
   /* the keys on its sides */
   .phone::before,
   .phone::after {
