@@ -90,7 +90,7 @@ export default (phase, { defaultConfig }) => ({
   webpack(config, { webpack: ofNext }) {
     new webpack.Compiler().run();
     const define = new ofNext.DefinePlugin({ BY_PLUGIN: '"by a plugin"', SUM: "1 + 1" });
-    config.plugins.push(define, new ofNext.ProvidePlugin({}), new (class OwnPlugin {})());
+    config.plugins.push(define, new ofNext.ProvidePlugin({}), new (class OwnPlugin {})(), { apply() {} });
     config.resolve.alias["webpack-alias"] = "./src/webpack.js";
     config.resolve.modules.push("src/shared");
     config.module.rules.push({ use: "raw-loader" });
@@ -118,7 +118,7 @@ export default (phase, { defaultConfig }) => ({
         },
         "pass",
         // No word about the React Compiler: Next.js runs it only when its config says so.
-        "Built without ProvidePlugin, OwnPlugin, SUM, raw-loader of next.config.mjs.",
+        "Built without ProvidePlugin, OwnPlugin, an unnamed plugin, SUM, raw-loader of next.config.mjs.",
       ],
       commonjs: [
         {

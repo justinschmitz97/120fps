@@ -190,7 +190,9 @@ function settingsOf(config: NextConfig, root: string, name: string) {
     ...(webpack ? [] : ["webpack()"]),
     ...["styledComponents", "emotion"].filter((one) => compiler?.[one]),
     ...(experimental?.swcPlugins ? ["swcPlugins"] : []),
-    ...plugins.flatMap((one) => (definitionsOf(one) ? [] : (one.name ?? one.constructor.name))),
+    ...plugins.flatMap((one) =>
+      definitionsOf(one) ? [] : (one.name ?? one.constructor.name.replace(/^Object$/, "an unnamed plugin")),
+    ),
     ...others,
     ...otherLoaders([webpack?.module?.rules, turbopack?.rules], root),
   ];
