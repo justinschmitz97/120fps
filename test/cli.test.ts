@@ -146,7 +146,10 @@ export default async function Page() {
       "x/build/B.tsx": COMPONENT,
     });
     const { code, reports, output } = await measure(root, "x");
-    expect(reports.map(shown), output).toEqual([["x/A.tsx pass"], ["x/build/B.tsx skip", expect.any(String)]]);
+    expect(
+      reports.map(({ file, verdict }) => `${file} ${verdict}`),
+      output,
+    ).toEqual(["x/build/B.tsx skip", "x/A.tsx pass"]);
     expect(code, output).toBe(0);
   });
 
