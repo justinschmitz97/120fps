@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.9.0
+## 1.0.0
 
 Rewritten from scratch. Breaking: options, report format, budgets, exit codes
-and some file names of 0.8 changed.
+and some file names of 0.x changed.
 
-### upgrade from 0.8
+### upgrade from 0.x
 
 - needs Node ≥ 22.12, before 22.0
 - CI: replace `--save-baseline`, `--check` and `--budget` with

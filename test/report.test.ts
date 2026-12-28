@@ -25,6 +25,7 @@ export default function Table() {
 /** Without what differs from run to run. */
 const steady = (text: string) =>
   text
+    .replace(/(?<=~[\d.]+ )s(?= of )/g, "ms")
     .replace(/(?<=N ms of |~[\d.]+ ms of ).*/g, "…")
     .replace(/(?<=Why )(mount|update|click "Open.*?")/g, "…")
     .replace(/(?<=→ Call \w+ once).*/g, "…")

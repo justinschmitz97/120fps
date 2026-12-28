@@ -1,6 +1,6 @@
 {
   "name": "120fps",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Finds out why a UI component is slow, and where in your code. Zero config, for React, Preact, Vue, Svelte, Solid, Lit and Angular.",
   "keywords": [
