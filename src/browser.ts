@@ -41,14 +41,14 @@ const pageScript = () => {
 const MAX_PAGES = 60;
 
 /** What the reference device, a mid-range phone, needs for the fixed workload. */
-const REFERENCE_MS = 6.6;
-/** Twice for every sample. */
+const REFERENCE_MS = 12.5;
+/** Of the times it took, two for every sample. */
 const RECENT = 8;
 
 /** Runs in the page. JSON or sums in its place are slowed down by a busy machine much less than components are. */
 function drawList(): void {
   const list = document.createElement("div");
-  for (let index = 0; index < 135; index++) {
+  for (let index = 0; index < 270; index++) {
     const row = document.createElement("p");
     const name = document.createElement("b");
     row.style.color = `rgb(${index % 255} 0 0)`;
@@ -62,7 +62,7 @@ function drawList(): void {
 }
 
 export class Device {
-  private readonly paces: number[] = [];
+  readonly paces: number[] = [];
   browser!: Browser;
   private pacer!: BrowserContext;
   private cdp!: CDPSession;
@@ -98,8 +98,8 @@ export class Device {
     this.cdp = await this.pacer.newCDPSession(await this.pacer.newPage());
     await old?.close();
     await countCpuTime(this.cdp);
-    await this.pace(RECENT);
-    this.paces.length -= RECENT;
+    await this.pace(4);
+    this.paces.length -= 4;
     await this.pace(RECENT);
     return true;
   }
@@ -118,14 +118,13 @@ export class Device {
   }
 
   /** Repeated before and after every sample: a busy machine slows down both alike, so that it cancels out. */
-  async pace(times = 1): Promise<number> {
+  async pace(times = 1): Promise<void> {
     const before = await counters(this.browser, this.cdp);
     // Not one by one, since a build in this process holds up every answer; and apart, since only a task that is over counts.
     const expression = `(async () => { for (let left = ${times}; left--; left && (await new Promise((done) => setTimeout(done)))) (${drawList})(); })()`;
     await this.cdp.send("Runtime.evaluate", { expression, awaitPromise: true });
     const ms = ((await counters(this.browser, this.cdp)).TaskDuration - before.TaskDuration) * 1000;
     this.paces.push(...Array.from({ length: times }, () => ms / times));
-    return ms / times;
   }
 
   /** The mean, since short bursts of other programs reach the samples in between as well. */
@@ -133,11 +132,15 @@ export class Device {
     return factorOf(this.paces.slice(-RECENT));
   }
 
-  /** That of all samples since it was last asked for, which is what a report says. */
-  takeFactor(): number {
-    const factor = factorOf(this.paces);
-    this.paces.splice(0, this.paces.length - RECENT);
-    return factor;
+  /** All rounds of a step get the same one, in both versions: what differs between them is then the component alone. */
+  level(rounds: Sample[]): void {
+    const since = Math.min(...rounds.flatMap(({ pacedAt }) => pacedAt ?? [])) - RECENT;
+    if (since === Infinity) return;
+    const factor = factorOf(this.paces.slice(Math.max(0, since)));
+    for (const round of rounds) {
+      for (const part of ["total", "script", "layout"] as const) round[part] *= factor / (round.factor ?? factor);
+      round.factor = factor;
+    }
   }
 
   async closePages(): Promise<void> {
@@ -291,18 +294,18 @@ export class Stage {
     // The search for heavy imports starts a new pacer beside this.
     const pace = async () => {
       await this.device.isWarm;
-      return this.device.pace();
+      await this.device.pace();
     };
     // Nobody clicks into a running animation, and without a frame limit it would draw hundreds of frames meanwhile.
     await this.run(() => window.__fps.finishAnimations());
-    const before = await pace();
+    const pacedAt = this.device.paces.length;
+    await pace();
     const { task, script, layout, layouts } = await this.busy(work);
-    const paceMs = (before + (await pace())) / 2;
+    await pace();
     const { factor } = this.device;
     // Paint and commit only show up in the task total, next to a constant for the measuring itself.
     const total = Math.max(script + layout, task - this.idle);
-    const speed = { factor, own: REFERENCE_MS / paceMs };
-    return { total: total * factor, script: script * factor, layout: layout * factor, layouts, speed };
+    return { total: total * factor, script: script * factor, layout: layout * factor, layouts, factor, pacedAt };
   }
 
   private async busy(work: () => Promise<unknown>) {

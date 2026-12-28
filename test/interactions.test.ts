@@ -1013,6 +1013,7 @@ export default function Save() {
     // Nor is a first click that ran cold blamed on random data.
     expect(save!.metrics.at(-1), reasons(save!)).toMatchObject({ name: 'click "Save"', fails: false });
     expect(save!.notes.filter((note) => /random data/.test(note))).toEqual([]);
+    expect(onEveryMachine(save!.notes)).toEqual([]);
   });
 
   it("drag past at least one frame, and press Enter where it sends something, before all the buttons had their turn", async () => {
