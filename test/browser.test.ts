@@ -132,18 +132,24 @@ if (browser.pages > 1 && !globalThis.isOver) { globalThis.isOver = true; await b
     expect(stderr.match(/page opened;/g)).toHaveLength(2);
   });
 
-  it("says when other programs take the processors, and blames no random data then", async () => {
+  it("says when other programs take the processors and that matters, and blames no random data then", async () => {
     const root = tempDir({ ...react(), "Card.jsx": `export default () => <p>{"x".repeat(Math.random() * 9)}</p>;\n` });
     // Nobody is ever idle here, and what this run uses itself is next to nothing of it.
     const busy = `const os = process.getBuiltinModule("os"); const times = () => ({ user: Date.now() * 1e4, nice: 0, sys: 0, idle: 0, irq: 0 });
 os.cpus = () => [{ times: times() }]; process.getBuiltinModule("module").syncBuiltinESMExports();`;
-    const { reports, output } = reportsOf(await run(root, ["Card.jsx", "--json"], driving("", busy)));
+    const measureWith = async (...options: string[]) =>
+      reportsOf(await run(root, ["Card.jsx", "--json", ...options], driving("", busy)));
+    const [{ reports, output }, fast] = await Promise.all([measureWith("--budget", "mount=0.1"), measureWith()]);
     expect(reports[0]!.notes, output).toContainEqual(
       expect.stringMatching(
         /^Other programs kept (99|100) % of the processors busy, so the numbers are rough: run it again later\.$/,
       ),
     );
     expect(reports[0]!.notes.filter((note) => /random data/.test(note))).toEqual([]);
+    expect(
+      fast.reports[0]!.notes.filter((note) => /Other programs|random data/.test(note)),
+      fast.output,
+    ).toEqual([]);
   });
 
   /** The work that stands for the speed of a machine; a mid-range phone takes 12.5 ms for it. */

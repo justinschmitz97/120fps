@@ -106,8 +106,9 @@
   each time; first one runs cold and only counts with `--vs`
 - spread: width of middle half of rounds
   - > 4 ms and > 40 % of number, ≥ 4 rounds that count: note
-- other programs took > 70 % of the processors meanwhile: one note says so, in
-  place of the one about spread; with `--vs` only when that one is due
+- other programs took > 70 % of the processors meanwhile: no note about spread;
+  instead one that says so, if a number is > 80 % of its budget, or with `--vs`
+  if one spreads that far
 - failing, but < 2 times the budget: measured again, lowest number counts
   - < 1.5 times: up to 3 times
 - no more rounds after 3, not with `--vs`:

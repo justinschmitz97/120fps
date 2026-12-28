@@ -9,7 +9,7 @@ import { noteFewer, noteStyles } from "./compare.js";
 import { SERVER_ONLY } from "./failure.js";
 import { pathIn, posix } from "./files.js";
 import { Interactions } from "./interactions.js";
-import { BUSY_SHARE, MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
+import { BUSY_SHARE, CLOSE_CALL, MAX_NODES, MIN_ROUNDS, ROUGH, ROUNDS } from "./limits.js";
 import { Loader, type Mounted } from "./load.js";
 import { collectGarbage } from "./memory.js";
 import { checkInstalled } from "./packages.js";
@@ -274,6 +274,10 @@ function addNotes(versions: Versions, measured: Measured[], busyShare: number): 
     ({ total, spread }, index) =>
       (measured[index]?.after.length ?? 0) > MIN_ROUNDS.alone && spread > Math.max(ROUGH.ms, total * ROUGH.share),
   );
+  // Two versions feel a busy machine alike, and what is far below its budget stays there.
+  const isDoubtful = versions.isCompared
+    ? rough.length > 0
+    : report.metrics.some(({ total, budget }) => total > budget / CLOSE_CALL);
   const notes = [
     ...report.notes,
     (current.hasFallbackFonts || before?.hasFallbackFonts) &&
@@ -283,9 +287,9 @@ function addNotes(versions: Versions, measured: Measured[], busyShare: number): 
       `New, so not compared: ${added.map((metric) => `${metric.name} (${msOf(metric)})`).join(", ")}. Gone: ${gone.join(", ")}.`,
     idle.length > 0 && `Not compared, since it did nothing in the old version: ${idle.join(", ")}.`,
     closeCalls(report.metrics, budgets),
-    // Two versions feel it alike, which only matters once their rounds differ.
-    busyShare > BUSY_SHARE && (rough.length || !versions.isCompared)
-      ? `Other programs kept ${Math.round(busyShare * 100)} % of the processors busy, so the numbers are rough: run it again later.`
+    busyShare > BUSY_SHARE
+      ? isDoubtful &&
+        `Other programs kept ${Math.round(busyShare * 100)} % of the processors busy, so the numbers are rough: run it again later.`
       : rough.map(
           ({ name, spread }) =>
             `${name} varies by ${Math.round(spread)} ms from round to round, so take its number as a rough one. Does it show random data?`,
