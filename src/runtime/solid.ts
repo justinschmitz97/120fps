@@ -48,21 +48,19 @@ function changed(value: unknown): unknown {
   return isPlain(value) ? { ...value } : value;
 }
 
-export async function start(harness: SolidHarness): Promise<void> {
-  const { solid, render, h, stories, setup, providers } = harness;
-  const { createSignal, createMemo, createComponent, createRoot } = solid;
-  const fps = window.__fps;
-  const component = harness.module[harness.exportName];
-  if (typeof component !== "function" && !stories && !harness.sidecar) {
-    const found = Object.keys(harness.module).filter((name) => typeof harness.module[name] === "function");
-    throw new Error(`"${harness.exportName}" is not a component. This file exports: ${found.join(", ") || "none"}`);
-  }
-  fps.measured = component;
+function checkIsComponent({ module, exportName, stories, sidecar }: SolidHarness): void {
+  if (typeof module[exportName] === "function" || stories || sidecar) return;
+  const found = Object.keys(module).filter((name) => typeof module[name] === "function");
+  throw new Error(`"${exportName}" is not a component. This file exports: ${found.join(", ") || "none"}`);
+}
 
-  let change: (() => void) | undefined;
-  /** What a parent does that keeps each prop in a signal; around a value it is one more object, since functions mean something else to a signal. */
+/** What a parent does that keeps each prop in a signal; `takes` gets how all the data is replaced, if there is any. */
+const controlledBy = (solid: Any, takes: (change: (() => void) | undefined) => void) =>
+  // Around a value the signal holds one more object, since functions mean something else to a signal.
   function Controlled({ of, props }: { of: Any; props: Record<string, unknown> }) {
-    const signals = Object.fromEntries(Object.entries(props).map(([key, value]) => [key, createSignal({ value })]));
+    const signals = Object.fromEntries(
+      Object.entries(props).map(([key, value]) => [key, solid.createSignal({ value })]),
+    );
     const set = (key: string, value: unknown) => signals[key]?.[1]({ value });
     const valueOf = (key: string) => solid.untrack(signals[key]![0]).value;
     const data = Object.keys(props).filter((key) => isData(props[key]));
@@ -71,7 +69,7 @@ export async function start(harness: SolidHarness): Promise<void> {
     const changing = lists.length ? lists : data;
     const setAll = () => changing.forEach((key) => set(key, changed(valueOf(key))));
     // Without it, Solid 1 runs what reads several of them once for each.
-    change = changing.length ? () => (solid.batch ? solid.batch(setAll) : setAll()) : undefined;
+    takes(changing.length ? () => (solid.batch ? solid.batch(setAll) : setAll()) : undefined);
     const getters = Object.entries<Any>(signals).map(([key, [read]]) => [
       key,
       { enumerable: true, configurable: true, get: () => read().value },
@@ -79,9 +77,56 @@ export async function start(harness: SolidHarness): Promise<void> {
     const keep = (values: object) => Object.entries(values).forEach(([key, value]) => set(key, value));
     const handlers = controlledProps(props, keep, ["onChange", "onInput"]);
     const constant = Object.entries(handlers).map(([key, value]) => [key, { enumerable: true, value }]);
-    return createComponent(of, Object.defineProperties({}, Object.fromEntries([...getters, ...constant])));
-  }
+    return solid.createComponent(of, Object.defineProperties({}, Object.fromEntries([...getters, ...constant])));
+  };
 
+/** Solid 2 collects changes until then, Solid 1 makes them at once. */
+function finish(solid: Any, work: () => void): void {
+  try {
+    work();
+    solid.flush?.();
+  } catch (error) {
+    window.dispatchEvent(new ErrorEvent("error", { error }));
+  }
+}
+
+/** The app on the page, within its providers, which is told what to draw. */
+function appOf({ solid, render, providers }: SolidHarness): (draw: Draw) => void {
+  const [shown, show] = solid.createSignal({ draw: () => null });
+  let isRunning = false;
+  let end = () => {};
+  // What is left of the app does not follow its signals any more, and Solid 2 stops altogether.
+  addEventListener("error", () => (isRunning = false));
+  return (draw) =>
+    finish(solid, () => {
+      if (isRunning) return show({ draw });
+      end();
+      solid.resetErrorHalt?.();
+      show({ draw });
+      solid.flush?.();
+      isRunning = true;
+      const scene: Draw = () => solid.createMemo(() => solid.untrack(shown().draw));
+      const app = providers.reduceRight((inner, provide) => provide(inner), scene);
+      end = render(app, document.querySelector("#root") as Element);
+    });
+}
+
+/** Of an event that bubbles only the element knows, by its name: `$$click`, in Solid 2 `_$$click`. */
+const handlersOf = (target: Element) =>
+  Object.entries(target).flatMap(([name, handler]): [string, unknown][] => {
+    const [, event] = /^_?\$\$([a-z]+)$/.exec(name) ?? [];
+    return event && handler ? [[event, handler]] : [];
+  });
+
+export async function start(harness: SolidHarness): Promise<void> {
+  const { solid, h, stories, setup, providers } = harness;
+  const fps = window.__fps;
+  checkIsComponent(harness);
+  const component = harness.module[harness.exportName];
+  fps.measured = component;
+
+  let change: (() => void) | undefined;
+  const Controlled = controlledBy(solid, (given) => (change = given));
   const sidecar = harness.sidecar?.default;
   if (typeof sidecar === "function") fps.scenes.push({ name: "sidecar", view: sidecar });
   else fps.overrides = sidecar;
@@ -89,37 +134,15 @@ export async function start(harness: SolidHarness): Promise<void> {
 
   if (setup?.default) providers.push((children) => h(setup.default, null, children));
   await setup?.setup?.();
-  const [shown, show] = createSignal({ draw: () => null });
-  let isRunning = false;
-  /** Solid 2 collects changes until then, Solid 1 makes them at once. */
-  const finish = (work: () => void) => {
-    try {
-      work();
-      solid.flush?.();
-    } catch (error) {
-      window.dispatchEvent(new ErrorEvent("error", { error }));
-    }
+  const app = appOf(harness);
+  const display = (draw: Draw) => {
+    change = undefined;
+    app(draw);
   };
-  let end = () => {};
-  // What is left of the app does not follow its signals any more, and Solid 2 stops altogether.
-  addEventListener("error", () => (isRunning = false));
-  const display = (draw: Draw) =>
-    finish(() => {
-      change = undefined;
-      if (isRunning) return show({ draw });
-      end();
-      solid.resetErrorHalt?.();
-      show({ draw });
-      solid.flush?.();
-      isRunning = true;
-      const scene: Draw = () => createMemo(() => solid.untrack(shown().draw));
-      const app = providers.reduceRight((inner, provide) => provide(inner), scene);
-      end = render(app, document.querySelector("#root") as Element);
-    });
   display(() => null);
 
   fps.adapter = {
-    ...sceneMethods(h, harness.libraries, (hook) => createRoot(hook)),
+    ...sceneMethods(h, harness.libraries, (hook) => solid.createRoot(hook)),
     render(index, size) {
       const { view, props = {} } = fps.scenes[index] ?? {};
       const sized = size ? resize(props, size.key, size.count) : props;
@@ -128,20 +151,15 @@ export async function start(harness: SolidHarness): Promise<void> {
           ? () => null
           : view
             ? h(view, null)
-            : () => createComponent(Controlled, { of: component, props: sized }),
+            : () => solid.createComponent(Controlled, { of: component, props: sized }),
       );
     },
-    update: () => finish(() => change?.()),
+    update: () => finish(solid, () => change?.()),
     hasUpdate: () => !!change,
     unmount: () => display(() => null),
     tree: () => elementTree(document.querySelector("#root") as Element),
     // The page's body for what a portal shows.
     isDelegate: (target) => target === document.body || (target as Element).id === "root",
-    // Of an event that bubbles only the element knows, by its name: `$$click`, in Solid 2 `_$$click`.
-    handlers: (target) =>
-      Object.entries(target).flatMap(([name, handler]): [string, unknown][] => {
-        const [, event] = /^_?\$\$([a-z]+)$/.exec(name) ?? [];
-        return event && handler ? [[event, handler]] : [];
-      }),
+    handlers: handlersOf,
   };
 }
