@@ -139,6 +139,17 @@ export default async function Page() {
     );
   });
 
+  it("says which files of a named folder it left out as build output", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*" }),
+      "x/A.tsx": "export default () => <p>A</p>;\n",
+      "x/build/B.tsx": COMPONENT,
+    });
+    const { code, reports, output } = await measure(root, "x");
+    expect(reports.map(shown), output).toEqual([["x/A.tsx pass"], ["x/build/B.tsx skip", expect.any(String)]]);
+    expect(code, output).toBe(0);
+  });
+
   it("names every file a path could mean", async () => {
     const root = tempDir({ "apps/admin/src/Card.tsx": "", "apps/shop/src/Card.tsx": "" });
     const { stderr } = await run(root, ["src/Card.tsx"]);

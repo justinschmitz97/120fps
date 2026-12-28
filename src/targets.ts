@@ -6,6 +6,8 @@ import {
   componentEndings,
   isBeside,
   isComponent,
+  isInOutput,
+  isMarkup,
   isMeasurable,
   isSelfContained,
   markupEndings,
@@ -41,7 +43,8 @@ const NAMED = { targets: [], skipped: [] };
 export function selectTargets(names: string[], ref?: string): Selection {
   const changes = ref || !names.length ? changesSince(ref ?? "HEAD", exampleFile) : undefined;
   const base = changes && (ref ?? "the last commit");
-  const expanded = names.flatMap(expand);
+  const built = new Set<string>();
+  const expanded = names.flatMap((name) => expand(name, built));
   const matched = [...new Map(expanded.map((one) => [`${one.file}#${one.exportName}`, one])).values()];
   // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
   const isMeant = ({ file }: Target) => !isBeside(file) || matched.every((one) => isBeside(one.file));
@@ -51,9 +54,13 @@ export function selectTargets(names: string[], ref?: string): Selection {
     file,
     "Cannot be compared: both sides use today's packages and config.",
   ]);
+  // One row for all of them, unless a name of its own reaches one.
+  const output = [...built]
+    .filter((file) => !matched.some((one) => one.file === file))
+    .map((file): [string, string] => [file, "Left out as build output. To measure one, name its file."]);
   return {
     targets: [...named, ...targets],
-    skipped: [...skipped, ...uncomparable],
+    skipped: [...skipped, ...output, ...uncomparable],
     leftOut: matched.length - named.length,
     overlay: changes?.overlay,
     base,
@@ -136,7 +143,7 @@ export function componentNear(file: string): string | undefined {
   return others.sort(([a], [b]) => stepsTo(path.resolve(a)) - stepsTo(path.resolve(b)))[0]?.[0];
 }
 
-function expand(target: string): Target[] {
+function expand(target: string, built: Set<string>): Target[] {
   // A file that exists may have a `#` in its own name or in a folder's.
   const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$-]+)$/.exec(target)) || [];
   if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
@@ -145,10 +152,10 @@ function expand(target: string): Target[] {
   if (exportName && isPattern)
     throw new UserError(`#${exportName} names an export of one file. Name that file in place of ${name}.`);
   const root = path.resolve(isFolder ? name : ".");
-  const files = (isFolder ? sourcesIn(name) : matches(posix(name)))
-    .map((file) => path.resolve(root, file))
-    .filter((file) => isComponent(file, root) || isBeside(file) || file.endsWith(".astro"))
-    .sort();
+  const found = (isFolder ? sourcesIn(name) : matches(posix(name))).map((file) => path.resolve(root, file));
+  const files = found.filter((file) => isComponent(file, root) || isBeside(file) || file.endsWith(".astro")).sort();
+  for (const file of found)
+    if ((/\.[jt]sx$/.test(file) || isMarkup(file)) && !isBeside(file) && isInOutput(file, root)) built.add(file);
   if (files.some((file) => !isBeside(file))) return files.map((file) => ({ file }));
   if (!isPattern) throw doesNotExist(name, exportName);
   const example = exampleFile();

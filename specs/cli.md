@@ -15,6 +15,7 @@
   `components`
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
+  - `.tsx`, `.jsx`, markup left out so under a named folder or glob: `skip`
 - `.js` counts as component only when it contains JSX or an element of Lit, `.ts`
   only the latter
 - no git, component or `package.json` here: says to run in the project folder
