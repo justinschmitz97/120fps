@@ -150,9 +150,10 @@
   - existing files stay unchanged, new ones deleted at exit
   - file of somebody else in folder that build created: stays, with folder
   - also in Node programs and worker threads they start; not in other programs
-    - changed by anybody during a build: command names it at the end on
-      `stderr`, with programs the build started + config or package that did;
-      never put back, since the user may have saved it
+    - build started a program or thread: command names files changed by anybody
+      during a build at the end on `stderr`, with that program + config or
+      package that did
+    - never put back, since the user may have saved it
     - also single ignored files, not whole ignored folders; without Git, or if
       Git takes > 1 s: every file outside `node_modules`, for ≤ 1 s
     - not in the MCP server
