@@ -80,8 +80,8 @@ First match wins:
 - optional props declared by package: left out, except `children`
 - optional prop with default in code: default stays
   - except `[]`, `{}`, `""`, `null`, `open` and its kind
-  - list: stays with entries, also as a constant, import, JSON or call with
-    arguments
+  - list: stays with entries, also as a constant, import, JSON,
+    `Array.from({…})` or call with a number
   - also from `const { x = 1 } = props` in the body
 
 ## without types
@@ -92,7 +92,7 @@ First match wins:
 - use decides shape: call, list method, component tag, field access
 - `Object.keys|values|entries(x)`: object with 20 entries
 - compared literals are given: `x === "a"`, `switch (x) { case "a": }`,
-  `xs.includes("a")` for a plural name; `x !== "a"` if there is no other
+  `xs.includes("a")` for a plural name
   - list items take them in turn; blank ones and `id`, `key`, `length` not
 - file with `@shopify/hydrogen`: `<Money data={x} />` and amounts of a cart are
   objects, amount as text, `USD`
@@ -118,8 +118,10 @@ First match wins:
 - optional prop in `if (x) return`, `x ? <A /> : …` or `x ?? <A />`: one scene
   without it
 - scene with > 2 times the elements of the first: takes its place
-- last, if nothing shows: `other values`, with the second value of each union,
-  boolean fields on, and a value for optional props with a default
+- `other values`, with note: only if nothing throws and nothing shows, with
+  made-up data neither, and no parts are named
+  - second value of each union, but no failed or empty state; boolean fields
+    on; optional props with a default; `"a"` of `x !== "a"`
 - slowest scene measured when > 1.25 times first scene + 4 ms
 
 ## vue

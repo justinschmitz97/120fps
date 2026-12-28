@@ -55,8 +55,8 @@ export function installing(specifier: string, project: Project, importer = proje
   const broken = links.find((one) => lstatSync(one, { throwIfNoEntry: false }) && !existsSync(one));
   if (broken) return { fix: `Restore ${relative(path.resolve(broken, "..", readlinkSync(broken)))}, its folder.` };
   if (name in dependencies) return { fix: `Run: ${manager} install` };
-  // In a workspace, only the package that imports it can list it.
-  const folder = own && path.dirname(own) !== workspace ? relative(path.dirname(own)) : "";
+  // Only the package that imports it can list it.
+  const folder = own ? relative(path.dirname(own)) : "";
   const manifests = filesIn(workspace, "{*,*/*}/package.json", (one) => path.basename(one) === "node_modules");
   const sibling = manifests.map((file) => path.dirname(file)).find((folder) => readPackage(folder).name === name);
   if (sibling)

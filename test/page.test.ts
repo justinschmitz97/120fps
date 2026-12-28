@@ -559,6 +559,21 @@ export default () => { if (found.size !== 4 || chrome.runtime.id !== "own") thro
         onlyApp("chrome and browser"),
         "Wrapped in providers from 120fps.setup.jsx.",
       ],
+      // As Chrome and Edge have it on every page.
+      "browser/Popup.jsx": [
+        {
+          ...react(),
+          "public/manifest.json": `{ "manifest_version": 3 }`,
+          "120fps.setup.jsx": `globalThis.chrome = { app: { id: "of the browser" } };\nexport default ({ children }) => children;\n`,
+          "Popup.jsx": `const found = await chrome.storage.sync.get({ size: 4 });
+chrome.runtime.sendMessage("hi");
+export default () => <p>{found.size + chrome.app.id}</p>;
+`,
+        },
+        "pass",
+        onlyApp("chrome and browser"),
+        "Wrapped in providers from 120fps.setup.jsx.",
+      ],
     },
     "what the preload script of Electron gives": {
       "electron/Ping.vue": [

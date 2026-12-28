@@ -51,7 +51,7 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
         "{ user, columns, search }",
         'user?.roles.includes("admin") && columns.map((column) => column.key)[1] === "id-1" && search.toLowerCase() === ""',
       ),
-      Guard: `export default ({ status, columns, rows }) => { if (status !== "ready") throw new Error(status); return rows.map((row) => columns.map((one) => <p key={one.key}>{one.render ? one.render(row) : row[one.key]}</p>)); };`,
+      Cells: `export default ({ columns, rows }) => { return rows.map((row) => columns.map((one) => <p key={one.key}>{one.render ? one.render(row) : row[one.key]}</p>)); };`,
       Memo: `import { memo } from "react";\nfunction Links({ links, tone = "calm", ...rest }) {\n  if (links.length !== 20 || tone !== "calm" || Object.keys(rest).length) throw new Error(JSON.stringify([links, tone, rest]));\n  return <p>{links.map(String)}</p>;\n}\nexport default memo(Links);\n`,
     };
     const files = Object.fromEntries(Object.entries(cases).map(([name, source]) => [`${name}.jsx`, source]));
@@ -78,13 +78,59 @@ ${check("{ cart }", 'cart.cost.totalAmount?.amount === "3" && cart.quantity * 2 
         ) + "const noRows = (): string[] => [].slice(0);\n",
       // Only its last scene has a prop at all.
       "User.tsx": "export default ({ user = 0 }) => (user ? <p>{user}</p> : null);\n",
+      "Ready.jsx": `export default ({ status, rows }) => { if (status !== "ready") return null; return rows.map((row) => <p key={row.id}>{row.name}</p>); };\n`,
     });
-    const { reports, output } = await measure(root, "Other.tsx", "User.tsx");
+    const { reports, output } = await measure(root, "Other.tsx", "User.tsx", "Ready.jsx");
     expect(
       reports.map(({ verdict, scene, props }) => [verdict, scene, props]),
       output,
-    ).toEqual(reports.map(() => ["pass", "other values", "made up from its types"]));
-    expect(reports).toHaveLength(2);
+    ).toEqual(
+      ["its types", "its types", "how its code uses them"].map((from) => [
+        "pass",
+        "other values",
+        `made up from ${from}`,
+      ]),
+    );
+    const says = /nothing with the usual made-up values/;
+    expect(reports.filter(({ notes }) => says.test(notes.join()))).toHaveLength(3);
+  });
+
+  it("is never other values where the usual ones show something, throw, or show data that is made up", async () => {
+    const price = (rates: string) =>
+      `const RATES = ${rates};\nexport default ({ kind }: { kind: "net" | "gross" }) => <p>{RATES[kind].digits}</p>;\n`;
+    const root = tempDir({
+      ...react(),
+      "Price.tsx": price("{ net: { digits: 2 }, gross: { digits: 3 } }"),
+      "orders.ts": `import { createContext } from "react";\nexport const Orders = createContext<{ id: string }[]>([]);\n`,
+      "Table.tsx": `import { useContext } from "react";
+import { Orders } from "./orders";
+export default ({ whenEmpty }: { whenEmpty: "hide" | "message" }) => {
+  const orders = useContext(Orders);
+  if (!orders.length) return whenEmpty === "message" ? <p>None</p> : null;
+  return orders.map(({ id }) => <p key={id}>{id}</p>);
+};
+`,
+      // Its other step is no state to measure.
+      "Plan.tsx": typed(
+        "{ step }",
+        '{ step: "review" | "failed" }',
+        `return step === "review" ? null : <p>{step}</p>;`,
+      ),
+      "Mode.jsx": `export default ({ rows, density }) => <div>{density !== "minimal" && rows.map((row) => <p key={row.id}>{row.name}</p>)}</div>;\n`,
+    });
+    commitAll(root);
+    write(root, { "Price.tsx": price("{ gross: { digits: 3 } }") });
+    const crashed = await measure(root, "Price.tsx", "--vs", "HEAD");
+    expect([crashed.code, crashed.reports[0]?.verdict], crashed.output).toEqual([2, "error"]);
+    const { reports, output } = await measure(root, "Table.tsx", "Mode.jsx", "Plan.tsx");
+    expect(
+      byName(reports).map(({ file, scene, domNodes }) => [file, scene, domNodes]),
+      output,
+    ).toEqual([
+      ["Mode.jsx", "default", 21],
+      ["Plan.tsx", "", 0],
+      ["Table.tsx", "default", 20],
+    ]);
   });
 
   it("is one scene for each member of a union and each flag, of which the slowest counts", async () => {

@@ -52,7 +52,8 @@
   - found by import name: static, dynamic, `export … from`,
     package name of workspace package, subpaths of its `exports`
   - relative import: only the file it points at, folders by their `index`
-  - tsconfig `paths` and `alias` of bundler configs before package names
+  - `@x/y`, `~x`: tsconfig `paths` | `alias` of the closest bundler config
+    above, as a whole path; not if a package of that name is installed
   - Sass and CSS: without extension, `_` or `./` too
   - data, images, fonts: by name with extension
 - repo with Nuxt, `unplugin-auto-import` or `unplugin-vue-components`:

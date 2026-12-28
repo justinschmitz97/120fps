@@ -525,8 +525,9 @@ module.exports = { plugins: [{ name: "touch", transform: (code, id) => void (id.
           "node_modules/tailwindcss/tailwind.css": "@tailwind utilities;",
           "node_modules/tailwindcss/loadConfig.js": "module.exports = require;",
           // The index of a package that is not built names its components, too.
-          "ui/index.js": `require("./Button"); exports.theme = "card";`,
+          "ui/index.js": `require("./Button"); exports.theme = require("./name.tsx").name;`,
           "ui/Button.tsx": "export const Button = () => <button />;\n",
+          "ui/name.tsx": `export const name = "card";\n`,
           "node_modules/tailwindcss/plugin.js": `module.exports = ({ theme }) => ({ postcssPlugin: "tw", AtRule: { tailwind: (rule) => rule.replaceWith({ selector: "." + theme, nodes: [{ prop: "color", value: "rgb(1, 2, 3)" }] }) } });`,
           "tailwind.config.js": `module.exports = { theme: require("./ui").theme };`,
           "src/Card.vue": vueCard(styled("color"), "rgb(1, 2, 3)"),
@@ -575,6 +576,17 @@ export const compile = async (css, { base, customCssResolver }) => {
         },
         "pass",
       ],
+      ofComponent: [
+        {
+          ...react(),
+          "postcss.config.cjs": `module.exports = { plugins: [require("./theme.tsx").brand] };`,
+          "theme.tsx": "export const brand = <b />;\n",
+          "Card.jsx": `import "./card.css";\n${PLAIN}`,
+          "card.css": "p { color: red }",
+        },
+        "error",
+        expect.stringContaining("cannot use brand of theme.tsx, which has JSX"),
+      ],
       missingPlugin: [
         {
           ...react(),
@@ -582,7 +594,9 @@ export const compile = async (css, { base, customCssResolver }) => {
           "src/Card.jsx": PLAIN,
         },
         "error",
-        expect.stringMatching(/"css-tools\/gone" from postcss\.config\.cjs is not installed → Run: npm add css-tools/),
+        expect.stringMatching(
+          /"css-tools\/gone" from postcss\.config\.cjs is not installed → Run in missingPlugin: npm add css-tools/,
+        ),
       ],
       failingConfig: [
         { ...react(), "postcss.config.mjs": `throw new Error("no colors");`, "src/Card.jsx": PLAIN },
@@ -826,7 +840,7 @@ export default {
         },
         "error",
         expect.stringMatching(
-          /^@vitejs\/plugin-vue-jsx is not installed; Vue needs it to compile Card\.jsx\. → Run: yarn add @vitejs\/plugin-vue-jsx/,
+          /^@vitejs\/plugin-vue-jsx is not installed; Vue needs it to compile Card\.jsx\. → Run in noVueJsx: yarn add @vitejs\/plugin-vue-jsx/,
         ),
       ],
     },
@@ -1200,7 +1214,7 @@ export default () => <p>{get(code)}</p>;
       unlisted: [
         { ...MISSING, "Card.jsx": missing("date-fns/format") },
         "error",
-        expect.stringContaining("→ Run: pnpm add date-fns"),
+        expect.stringContaining("→ Run in unlisted: pnpm add date-fns"),
       ],
       dynamic: [
         {
@@ -1208,7 +1222,7 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": `import { lazy } from "react";\nconst Chart = lazy(() => import("date-fns/format"));\nexport default () => <Chart />;\n`,
         },
         "error",
-        expect.stringContaining("→ Run: pnpm add date-fns"),
+        expect.stringContaining("→ Run in dynamic: pnpm add date-fns"),
       ],
       listed: [
         { ...MISSING, "Card.jsx": missing("@acme/listed/x") },
@@ -1222,7 +1236,7 @@ export default () => <p>{get(code)}</p>;
           "Card.jsx": missing("@acme/new"),
         },
         "error",
-        expect.stringContaining("→ List unlinked/packages/new in package.json, then run: pnpm install"),
+        expect.stringContaining("→ List unlinked/packages/new in unlinked/package.json, then run: pnpm install"),
       ],
       movedAway: [
         { ...MISSING, "Card.jsx": missing("@acme/moved") },

@@ -23,6 +23,9 @@ export interface Synthesized {
   parts?: string[];
 }
 
+/** The last of the fallbacks, only for a component that shows nothing in any other way. */
+export const OTHER_VALUES = "other values";
+
 type Given = [name: string, value: string];
 interface Variant {
   name: string;
@@ -106,7 +109,7 @@ class SceneWriter {
   scenes(props?: ts.Type, isForAnyTag?: boolean): Omit<Synthesized, "exportName"> {
     // Every member of a union is a complete set of props; the one with the most lists shows the most.
     const members = props?.isUnion() ? props.types : props ? [props] : [];
-    const [best, ...others] = members
+    const [best, ...further] = members
       .slice(0, MAX_MEMBERS)
       .map((member) => ({ ...this.propSet(member), label: this.labelOf(member, members) }))
       .sort((a, b) => listsIn(`${b.full}`) - listsIn(`${a.full}`) || b.full.length - a.full.length);
@@ -116,7 +119,9 @@ class SceneWriter {
     );
     const read = this.code.readNames().filter((name) => !typed.has(name));
     const full = [...(best?.full ?? []), ...read.map((name): Given => [name, this.values.untyped(name)])];
-    if (isForAnyTag && !typed.has("children")) full.push(["children", TEXT_ELEMENT]);
+    const asked = read.map((name): Given => [name, this.values.other(() => this.values.untyped(name)) ?? "undefined"]);
+    const others = [...(best?.others ?? []), ...asked];
+    if (isForAnyTag && !typed.has("children")) for (const one of [full, others]) one.push(["children", TEXT_ELEMENT]);
     const variants = best?.variants ?? [];
     const scenes = [scene("default", full)];
     if (best && best.required.length < full.length) scenes.push(scene("required props only", best.required));
@@ -124,10 +129,10 @@ class SceneWriter {
     if (switches.length) scenes.push(scene("every switch on", [...full, ...switches]));
     // An error message shows nothing without an error.
     if (best?.errors.length) scenes.push(scene("with an error", [...full, ...best.errors]));
-    if (best?.others.some(([name, value]) => !full.some((given) => given[0] === name && given[1] === value)))
-      scenes.push(scene("other values", best.others));
+    if (others.some(([name, value]) => !full.some((given) => given[0] === name && given[1] === value)))
+      scenes.push(scene(OTHER_VALUES, others));
     const fallbacks = scenes.length;
-    scenes.push(...others.map(({ label, full }, index) => scene(label ?? `other props ${index + 1}`, full)));
+    scenes.push(...further.map(({ label, full }, index) => scene(label ?? `other props ${index + 1}`, full)));
     const step = Math.ceil(variants.length / MAX_VARIANTS);
     for (const { label, name, value } of variants.filter((_, index) => index % step === 0)) {
       const rest = full.filter(([key]) => key !== name);
@@ -169,7 +174,10 @@ class SceneWriter {
       if (isSet) full.push([name, value]);
       // Its own default may be why it shows nothing.
       if (isSet || !(isBoolean(type) || isChoice(choicesOf(type))))
-        others.push([name, this.values.other(type, rangeName(name, type, properties)) ?? value]);
+        others.push([
+          name,
+          this.values.other(() => this.values.value(type, rangeName(name, type, properties))) ?? value,
+        ]);
       if (isSet && canMiss && this.code.hidesTheRest(name)) variants.push({ name, label: "none", value: "undefined" });
       if (isFromPackage(property)) continue;
       variants.push(...this.variantsOf(name, type, isSet ? value : undefined));

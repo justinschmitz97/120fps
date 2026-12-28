@@ -170,7 +170,8 @@ export default { ...config, future: config.future ?? {}, themeConfig: { colorMod
 
 const GLOBALS = "virtual:120fps-globals";
 /** Every field that nobody has set and every answer is itself again, it shows as nothing, and nobody who waits for it goes on. */
-const SILENT_GLOBAL = `const own = {}; const silent = new Proxy(() => {}, { apply: () => silent, set: (_, key, value) => ((own[key] = value), true), get: (_, key) => (key in own ? own[key] : key === Symbol.toPrimitive ? () => "" : silent) });`;
+/** Chrome and Edge have a `chrome` of their own on every page, without what only extensions get. */
+const SILENT_GLOBAL = `const filled = (own) => (own ? new Proxy(own, { get: (own, key) => own[key] ?? silent[key] }) : silent); const own = {}; const silent = new Proxy(() => {}, { apply: () => silent, set: (_, key, value) => ((own[key] = value), true), get: (_, key) => (key in own ? own[key] : key === Symbol.toPrimitive ? () => "" : silent) });`;
 /** As right after the extension was installed: nothing but the defaults that the code asks with. */
 const EMPTY_STORAGE = `const area = new Proxy({ async get(keys, done) { const found = keys?.constructor === Object ? { ...keys } : {}; (typeof keys === "function" ? keys : done)?.(found); return found; } }, { get: (own, key) => own[key] ?? silent });
 silent.storage = { local: area, sync: area, session: area, managed: area, onChanged: silent };`;
@@ -200,7 +201,7 @@ function hostPlugin({ dependencies, root, workspace }: Project, notes: string[])
     resolveId: (id) => (id === GLOBALS ? id : null),
     load: (id) =>
       id === GLOBALS
-        ? `${SILENT_GLOBAL} ${globals.includes("chrome") ? EMPTY_STORAGE : ""} for (const key of ${JSON.stringify(globals)}) globalThis[key] ??= silent;`
+        ? `${SILENT_GLOBAL} ${globals.includes("chrome") ? EMPTY_STORAGE : ""} for (const key of ${JSON.stringify(globals)}) globalThis[key] = filled(globalThis[key]);`
         : null,
     transform(code, id) {
       const isUsed = globals.some((name) => new RegExp(`(?<![\\w"'-])${name}(\\?)?\\.`).test(code));

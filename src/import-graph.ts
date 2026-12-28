@@ -4,7 +4,7 @@ import ts = require("typescript");
 import { isMarkup } from "./component-files.js";
 import { captured, isFile } from "./files.js";
 import { linesOf } from "./git.js";
-import { readPackage } from "./packages.js";
+import { packageDirectory, readPackage } from "./packages.js";
 
 export const STYLES = /\.(css|s[ac]ss|less)$/;
 const SCRIPT = /\.[cm]?[jt]sx?$/;
@@ -30,21 +30,46 @@ function keysOf(file: string): string[] {
   return [...keys, ...names, ...(isEntry ? [manifest.name] : [])];
 }
 
-/** What imports may start with, or be as a whole, and the file or folder that is meant. */
-type Alias = [start: string, target: string];
+/** `folder`: where its config is, for whose files it counts; `target`: the full path that `start`, which ends with a slash, stands for. */
+interface Alias {
+  folder: string;
+  start: string;
+  target: string;
+}
 
 /** `paths` of a tsconfig, and in other configs what stands behind `alias` and does not look like a word of the config. */
 function aliasesIn(file: string, text: string): Alias[] {
+  const folder = path.dirname(file);
   if (file.endsWith(".json")) {
     const { config } = ts.parseConfigFileTextToJson(file, text);
-    const paths: Record<string, string[]> = config?.compilerOptions?.paths ?? {};
-    return Object.entries(paths).map(([pattern, [target = ""]]) => [pattern.replace("*", ""), target]);
+    const { paths = {}, baseUrl = "." } = config?.compilerOptions ?? {};
+    return Object.entries<string[]>(paths).map(([pattern, [target = ""]]) => {
+      const [start, meant] = [pattern, target].map((one) => one.replace(/\/?\*$/, ""));
+      return { folder, start: `${start}/`, target: path.resolve(folder, baseUrl, meant ?? "") };
+    });
   }
   const [, listed = ""] = text.split(/\balias\b/);
   const named = listed.matchAll(/(?:\bfind:\s*)?["']?([@~$#][\w/-]*)["']?\s*[:,]\s*[^"'`]*["'`]([^"'`]+)["'`]/g);
-  return [...named].map(([, name = "", target = ""]) => [name, target]);
+  // Vite takes `/src` from the root of the project.
+  return [...named].map(([, start = "", target = ""]) => ({
+    folder,
+    start: `${start}/`,
+    target: path.join(folder, target),
+  }));
 }
 const CONFIG = /(^|\/)([jt]sconfig[^/]*\.json|(vite|webpack|next|nuxt|svelte|astro)[^/]*\.config\.[cm]?[jt]s)$/;
+
+/** The path that a name like `@hooks/size` or `~lib` means by the closest config, unless it is an installed package. */
+function aliased(specifier: string, importer: string, aliases: Alias[]): string[] {
+  const name = `${specifier}/`;
+  const [closest] = aliases
+    .filter(({ folder, start }) => name.startsWith(start) && isBelow(folder, importer))
+    .sort((a, b) => b.folder.length - a.folder.length || b.start.length - a.start.length);
+  // `"@"` alone is a text.
+  if (!closest || !/\w/.test(specifier) || packageDirectory(specifier, path.dirname(importer))) return [];
+  return [keyOf(path.resolve(closest.target, name.slice(closest.start.length)))];
+}
+const isBelow = (folder: string, file: string) => file.startsWith(folder + path.sep);
 
 /** Under which keys to look for what `importer` names with this. */
 function keysFor(specifier: string, importer: string, aliases: Alias[]): string[] {
@@ -54,12 +79,7 @@ function keysFor(specifier: string, importer: string, aliases: Alias[]): string[
   const isPackage = !specifier.includes("/") || /^@[\w-]+\/[^/]+$/.test(specifier);
   const isRelative = specifier.startsWith(".") || ((isSheet || importer.endsWith(".html")) && isPackage);
   const own = isPackage ? [specifier] : [];
-  if (isPackage && !isRelative) {
-    // `@hooks/size` and `~lib` may look like packages.
-    const [start, meant = ""] = aliases.find(([start]) => start && specifier.startsWith(start)) ?? [];
-    if (start === undefined) return own;
-    return [...own, `/${path.basename(keyOf(specifier === start ? meant : specifier))}`];
-  }
+  if (isPackage && !isRelative) return [...own, ...aliased(specifier, importer, aliases)];
   const target = isRelative ? path.resolve(path.dirname(importer), specifier) : specifier;
   // Sass leaves out the extension.
   const isShort = (isSheet || isMarkup(importer)) && !path.extname(specifier);

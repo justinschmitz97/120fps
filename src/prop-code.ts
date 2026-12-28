@@ -10,10 +10,16 @@ export const SKIPPED =
   /^(ref|key|as|asChild|render|component|className|classNames|style|sx|css|slots?|slotProps|default[A-Z].*|data-.*|aria-.*|dangerouslySetInnerHTML|errors?|errorMessage|(?!on[A-Z]|show|with)\w+(Error|_error)(Message)?)$/;
 export const ICON = `(p) => h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", className: p.className }, h("circle", { cx: 8, cy: 8, r: 6 }))`;
 
+/** A list with entries, or from a call that is told how many. */
+const FILLED = /^(\(\) => )?\(?(\[\s*[^\]\s]|Array\.from\(\{|(new )?[\w.]+(<[^(]*>)?\((?!\[\])[^)]*\d)/;
+
 export class PropCode {
   private readonly body: string;
   private readonly receiver: string;
   private readonly compared: string;
+  private readonly comparedInOther: string;
+  /** While the values of the scene `OTHER_VALUES` are written. */
+  isOther = false;
   /** Each prop that it destructures, with its default and the name it gets. */
   private readonly bound: Map<string, ts.BindingElement>;
 
@@ -25,6 +31,7 @@ export class PropCode {
     this.body = body?.getText() ?? "";
     this.receiver = name && ts.isIdentifier(name) ? name.text : "props";
     this.compared = comparedLiterals(this.body, declared?.getSourceFile().text);
+    this.comparedInOther = comparedLiterals(this.body, declared?.getSourceFile().text, true);
     const isProps = (node?: ts.Node) => node?.getText().replace(/^this\./, "") === this.receiver;
     const taken = body ? nodesIn(body, ts.isVariableDeclaration).filter(({ initializer }) => isProps(initializer)) : [];
     const patterns = [name, ...taken.map((one) => one.name)];
@@ -44,10 +51,7 @@ export class PropCode {
     const symbol = named && ts.isIdentifier(named) ? checker.getSymbolAtLocation(named) : undefined;
     const declared = symbol && targetOf(symbol, checker).valueDeclaration;
     const list = declared && ts.isVariableDeclaration(declared) ? declared.initializer : (declared ?? given);
-    // With entries, or from a call that makes some.
-    return (
-      !isList || /^(\(\) => )?\(?(\[\s*[^\]\s]|(new )?[\w.]+(<[^(]*>)?\((?!(\[\])?\)))/.test(list?.getText() ?? "")
-    );
+    return !isList || FILLED.test(list?.getText() ?? "");
   }
 
   /** `error ? <Alert /> : <Table />`, `if (notice) return <p>…`, `children ?? <Months />`: with it the component shows something else. */
@@ -91,14 +95,14 @@ export class PropCode {
   }
 
   any = (name: string, index: string, isList?: boolean, depth = 0) =>
-    `any(${JSON.stringify(name)}, ${index}, ${isList}, ${depth}, ${this.compared})`;
+    `any(${JSON.stringify(name)}, ${index}, ${isList}, ${depth}, ${this.isOther ? this.comparedInOther : this.compared})`;
 }
 
 /** Prices of a cart from Shopify, also where a file only hands them on. */
 const CART_MONEY = ["subtotalAmount", "totalAmount", "amountPerQuantity", "amountUsed"];
 
 /** `status === "open"` and `switch (kind) { case "a":` → what the code looks for, by the name it reads. */
-export function comparedLiterals(body: string, file = body): string {
+export function comparedLiterals(body: string, file = body, isOther = false): string {
   // `roles.includes("admin")` looks for it too; only a plural, since `url.includes("youtube")` is no whole value.
   const looksFor = (test: string) =>
     new RegExp(`(?<!typeof )(?<![\\w.])(?:\\w+\\??\\.)*(\\w+)(?:${test})["']([^"'\\n]*)["']`, "g");
@@ -109,8 +113,8 @@ export function comparedLiterals(body: string, file = body): string {
     const [, name] = block.match(/^(?:\w+\??\.)*(\w+)\)/) ?? [];
     if (name) found.push(...captured(block, /\bcase\s+["']([^"'\n]*)["']/g).map((value) => ({ name, value })));
   }
-  // `if (status !== "ready") return` asks for it, too.
-  found.push(...valuesIn("\\s*!==?\\s*").filter(({ name }) => !found.some((one) => one.name === name)));
+  // `if (status !== "ready") return` asks for it, `size !== "small" && <Table />` does not.
+  if (isOther) found.push(...valuesIn("\\s*!==?\\s*").filter(({ name }) => !found.some((one) => one.name === name)));
   // What shows nothing stays out, and ids have to differ.
   const usable = found.filter(({ name, value }) => !/^(id|key|length)$/.test(name) && !BLANK.test(value));
   const byName = [...Map.groupBy(usable, ({ name }) => name)];

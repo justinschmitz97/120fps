@@ -1,6 +1,7 @@
 import { HangError, type Stage } from "./browser.js";
 import type { Thrown } from "./failure.js";
 import { FAR_TOO_SLOW, MAX_NODES, TOO_LONG } from "./limits.js";
+import { OTHER_VALUES } from "./props.js";
 import { UserError, type Report } from "./types.js";
 
 /** What the harness draws for it is nothing but the providers. */
@@ -10,8 +11,14 @@ export type Scenes = Awaited<ReturnType<Stage["addScenes"]>>;
 
 export type Tried = { index: number; cost: number } & Awaited<ReturnType<typeof lookAt>>;
 
-/** Mounts every scene a few times. The first `fallbacks` scenes are attempts at one and the same thing. */
-export async function tryScenes(stage: Stage, { names, fallbacks }: Scenes, report: Report, advice: string) {
+/** Mounts every scene a few times. The first `fallbacks` scenes are attempts at one and the same thing; of them, `isOther` takes the one with other values. */
+export async function tryScenes(
+  stage: Stage,
+  { names, fallbacks }: Scenes,
+  report: Report,
+  advice: string,
+  isOther = false,
+) {
   const healthy: Tried[] = [];
   const page = { stage, empty: await emptyNodes(stage) };
   // Only the reason if nothing renders, since these may have nothing to do with the component.
@@ -19,6 +26,7 @@ export async function tryScenes(stage: Stage, { names, fallbacks }: Scenes, repo
   const errors: Thrown[] = [];
   for (const [index, name] of names.entries()) {
     if (index < fallbacks && healthy.length) continue;
+    if (isOther !== (index < fallbacks && name === OTHER_VALUES)) continue;
     if (fallbacks && index >= fallbacks && healthy[0]?.index !== 0) break;
     try {
       const tried = await mountScene(page, index, errors);

@@ -186,6 +186,7 @@
   Tauri's internals: one object that answers nothing, with note
   - `chrome.storage.*.get`: empty, or the given defaults
   - what a setup file sets there stays
+  - browser has its own `chrome`: only what that lacks
 - app's module of translations that does not resolve: left out, with note
 - `dotenv/config`: empty
 - Clerk (React): own hooks and components, made-up user and organization, note
@@ -294,8 +295,6 @@
       project's `DropdownMenu` beside `DropdownMenuItem`
     - else exported anywhere in project, also as `Aside.Provider = …`
     - not a `…Provider`: `open`, and inside parents added before
-    - `<Tabs.Trigger>` of a package: `Tabs.Root`, then `Tabs.List`;
-      `Tooltip.Provider` for a provider
   - Vue: component named by "must be used within X", open: project's
     `XProvider.vue` | `X.vue`, else `X` of Reka UI | Radix Vue
 - React, always, without note:

@@ -136,6 +136,25 @@ describe.concurrent("without a file, 120fps lists what a change affects", { time
       edited: ["ts/src/hooks/leaf.ts", "ts/src/lib/index.ts", "vite/src/api/users.ts", "list/src/state.js"],
       expected: ["list/src/State.jsx user", "ts/src/Size.tsx user", "ts/src/Total.tsx user", "vite/src/Users.tsx user"],
     },
+    "no users of a package or of another file whose name ends alike": {
+      files: {
+        "at/vite.config.ts": `export default { resolve: { alias: { "@": path.resolve(__dirname, "./src") } } };`,
+        "at/src/client.ts": "export const rows = 1;\n",
+        "at/src/Users.tsx": `import { rows } from "@/client";\n${view("users")}`,
+        "at/src/Query.tsx": `import { gql } from "@apollo/client";\n${view("query")}`,
+        "libs/tsconfig.json": `{ "compilerOptions": { "baseUrl": "packages", "paths": { "@libs/a": ["a/src/index.ts"], "@libs/b": ["b/src/index.ts"], "@parts/*": ["*"] } } }`,
+        "libs/packages/a/src/index.ts": "export const a = 1;\n",
+        "libs/packages/b/src/index.ts": "export const b = 1;\n",
+        "libs/A.tsx": `import { a } from "@libs/a";\n${view("a")}`,
+        "libs/B.tsx": `import { b } from "@libs/b";\n${view("b")}`,
+        "libs/node_modules/@parts/size/package.json": "{}",
+        "libs/packages/size.ts": "export const size = 1;\n",
+        "libs/Installed.tsx": `import { size } from "@parts/size";\n${view("installed")}`,
+        "Elsewhere.tsx": `import { a } from "@libs/a";\n${view("elsewhere")}`,
+      },
+      edited: ["at/src/client.ts", "libs/packages/a/src/index.ts", "libs/packages/size.ts"],
+      expected: ["at/src/Users.tsx user", "libs/A.tsx user", "libs/packages/size.ts unused"],
+    },
     "users through components, composables and the app's entry": {
       files: {
         "shop/Price.tsx": view("price"),

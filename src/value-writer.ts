@@ -67,8 +67,6 @@ const CLASSES: Record<string, [from: string, make: (library: string, value: stri
 export class ValueWriter {
   /** Inside a list the generated code can count with `i`. */
   private isInList = false;
-  /** For what `other` writes. */
-  private isOther = false;
 
   constructor(
     private readonly checker: ts.TypeChecker,
@@ -93,11 +91,11 @@ export class ValueWriter {
     return this.plainValue(type, name, within.length) ?? this.composedValue(type, name, within);
   }
 
-  /** For a component that shows nothing with the usual ones: the second of several choices, and flags in its data are on. */
-  other(type: ts.Type, name: string): string | undefined {
-    this.isOther = true;
-    const value = this.value(type, name);
-    this.isOther = false;
+  /** What `write` makes for a component that shows nothing with the usual ones: the second of several choices, flags in data are on. */
+  other(write: () => string | undefined): string | undefined {
+    this.code.isOther = true;
+    const value = write();
+    this.code.isOther = false;
     return value;
   }
 
@@ -108,7 +106,7 @@ export class ValueWriter {
     if (type.isStringLiteral() || type.isNumberLiteral()) return JSON.stringify(type.value);
     if (flags & ts.TypeFlags.BooleanLiteral) return checker.typeToString(type);
     if (flags & ts.TypeFlags.Boolean)
-      return String((!this.isData && OPEN.test(name)) || (this.isOther && depth > 0 && !HIDES.test(name)));
+      return String((!this.isData && OPEN.test(name)) || (this.code.isOther && depth > 0 && !HIDES.test(name)));
     if (flags & ts.TypeFlags.TemplateLiteral) {
       const filled = checker.typeToString(type).replace(/\$\{[^}]+\}/g, "16");
       return JSON.stringify(filled.replaceAll("`", ""));
@@ -169,8 +167,10 @@ export class ValueWriter {
     if (this.isInList && members.every((member) => member.isLiteral()))
       return `[${values.join(", ")}][i % ${values.length}]`;
     const texts = members.filter((member) => member.flags & TEXT_LIKE);
-    const [first = texts[0], second = first] = texts.filter((member) => !isBlank(member));
-    const preferred = this.isOther ? second : first;
+    const { isOther } = this.code;
+    const isFit = (one: ts.Type) => !isBlank(one) && !(isOther && one.isStringLiteral() && HIDES.test(one.value));
+    const [first = texts[0], second = first] = texts.filter(isFit);
+    const preferred = isOther ? second : first;
     const usable = values.filter((value) => value !== undefined);
     return (preferred && values[members.indexOf(preferred)]) ?? usable.sort((a, b) => listsIn(b) - listsIn(a))[0];
   }

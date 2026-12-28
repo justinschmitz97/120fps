@@ -159,13 +159,13 @@ export default function Subject({ tag, badge }: { tag: string; badge: string }) 
     ],
     Named: [
       "a list only where the one that its default names is empty",
-      `import { some, none } from "./lists";\nconst made = Array.from({ length: 300 }, (_, i) => \`\${i}\`);\n${component(
-        "{ some?: string[]; none?: string[]; made?: string[]; given?: string[] }",
+      `import { some, none, frozen } from "./lists";\nconst made = Array.from({ length: 300 }, (_, i) => \`\${i}\`);\n${component(
+        "{ some?: string[]; none?: string[]; frozen?: string[]; made?: string[]; given?: string[] }",
       ).replace(
         "return null",
-        "const { some: a = some, none: b = none, made: c = made, given = [] } = props; return null",
+        "const { some: a = some, none: b = none, frozen: d = frozen, made: c = made, given = [] } = props; return null",
       )}`,
-      { none: Array(20).fill(text), given: Array(20).fill(text) },
+      { none: Array(20).fill(text), frozen: Array(20).fill(text), given: Array(20).fill(text) },
     ],
     NamedVue: [
       "Vue the same",
@@ -219,7 +219,7 @@ function Home(props: { title: string }) { return null; }`;
       "Elements.tsx": `import type { ComponentType, ReactNode } from "react";\n${component(
         "{ trigger: JSX.Element; other: React.ReactElement; children: ReactNode; icon: ComponentType<{ className?: string }> }",
       )}`,
-      "lists.ts": `export const some = ["a"];\nexport const none: string[] = [];`,
+      "lists.ts": `export const some = ["a"];\nexport const none: string[] = [];\nexport const frozen = Object.freeze([] as string[]) as string[];`,
       "Row.vue": `<script lang="ts">\nexport interface RowProps { rows: { id: number; name: string }[] }\n</script>\n<template><p /></template>`,
       "Callbacks.tsx": component(
         "{ onSave: () => void; getLabel: (id: number) => string; isVisible: (row: string) => boolean; load: () => Promise<string[]>; when: Date }",
