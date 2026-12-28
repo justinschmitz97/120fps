@@ -127,7 +127,11 @@ export async function prepare(stage: Stage, interaction: Interaction): Promise<b
   const point = await stage.run((target) => window.__fps.aim(target), { path, kind, key, label, isInside });
   if (typeof point !== "object") return point ?? false;
   if (interaction.kind === "hover") hoverPoints.set(stage, [point.x, point.y]);
-  else await stage.untilHung(stage.page.mouse.move(point.x, point.y), interaction.name);
+  else {
+    // Chrome holds back the frame after a move for 1/60 s, unless others are on their way.
+    const drawing = stage.run(() => window.__fps.settle(true));
+    await Promise.all([drawing, stage.untilHung(stage.page.mouse.move(point.x, point.y), interaction.name)]);
+  }
   if (interaction.text) await stage.untilHung(stage.page.keyboard.type(interaction.text), interaction.name);
   await stage.run(() => window.__fps.settle(true));
   const hasNoFocus = () => document.activeElement === document.body;

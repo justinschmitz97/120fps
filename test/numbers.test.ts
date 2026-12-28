@@ -8,6 +8,7 @@ import { askedFor } from "../src/causes.js";
 import { looksChanged, withStatus } from "../src/compare.js";
 import { isMeasurable } from "../src/component-files.js";
 import * as limits from "../src/limits.js";
+import { findCode } from "../src/locate.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
@@ -361,6 +362,22 @@ it("counts the time on a line that calls a slow function to that function", asyn
     ["brief", 0],
   ]);
   expect([...packages].map(([name, ms]) => [name, Math.round(ms)])).toEqual([["Table.jsx", 100]]);
+});
+
+it.each([
+  ["the only one", "() => 1", undefined, "entry.js:1:14"],
+  ["of two the one kept in the variable", "() => 2", "last$3", "entry.js:3:15"],
+  ["two in a row without a name", "() => 2", "Card", undefined],
+  ["code that is nowhere", "() => 9", undefined, undefined],
+])("finds a function in the output: %s", (_, code, name, place) => {
+  const text = "// made\nconst first = () => 1;\nconst other = () => 2;\nconst last$1 = () => 2;\n";
+  const assets = new Map<string, string | Uint8Array>([
+    ["style.css", code],
+    ["entry.js", Buffer.from(text)],
+  ]);
+  const locate = (asset: string, line: number, column: number) => `${asset}:${line}:${column}`;
+  const { bundle } = { bundle: { assets, locate } } as unknown as Stage;
+  expect(findCode({ bundle }, code, name)?.at).toBe(place);
 });
 
 it("specs state each limit that they name with the value of src/limits.ts", () => {

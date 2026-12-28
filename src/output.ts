@@ -24,6 +24,8 @@ export function assemble(
   );
   const served = [...(project.framework.served?.(project) ?? []), { from: publicDir, at: "/" }];
   const isOwn = (id: string) => path.isAbsolute(id) && !packageOf(id);
+  // The search for causes goes through all files again and again.
+  const sources = new Map<string, string>();
   return {
     assets,
     publicFile: (name) =>
@@ -44,7 +46,10 @@ export function assemble(
     framework: project.framework,
     // The script, template and styles of a .vue file are modules of their own.
     files: [...new Set([...reachable.keys()].filter(isOwn).map((id) => path.normalize(pathOf(id))))],
-    sourceOf: (file) => overlay?.get(file) ?? contentOf(file) ?? "",
+    sourceOf(file) {
+      if (!sources.has(file)) sources.set(file, overlay?.get(file) ?? contentOf(file) ?? "");
+      return sources.get(file) ?? "";
+    },
     locate(asset, line, column) {
       const { originalSource, originalLine = 0 } = chunks.get(asset)?.locate(line, column) ?? {};
       if (!originalSource) return;
