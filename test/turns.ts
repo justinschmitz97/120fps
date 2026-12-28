@@ -1,7 +1,8 @@
 import { availableParallelism } from "node:os";
 
-/** Nearly every test is a browser, and more of them than cores would starve each other. */
-export const SIDE_BY_SIDE = Math.max(2, Math.min(5, Math.ceil(availableParallelism() / 2)));
+/** Nearly every test is a browser, and more of them than cores would starve each other. On a slow Mac a second one is enough for that. */
+export const SIDE_BY_SIDE =
+  process.platform === "darwin" ? 1 : Math.max(2, Math.min(5, Math.ceil(availableParallelism() / 2)));
 
 let free = SIDE_BY_SIDE;
 const waiting: (() => void)[] = [];

@@ -87,8 +87,11 @@ export function describeTopics<Case, Result>(
     // A hook, so that no test takes a place among the concurrent ones only to wait.
     beforeAll(async () => {
       result = await run(Object.assign({}, ...Object.values(topics)));
-    }, 600_000);
-    it.each(Object.entries(topics))("%s", (_, cases) => check(result, cases));
+    }, 1_200_000);
+    it.for(Object.entries(topics))("%s", async ([, cases], { task }) =>
+      // A second try has to measure again, or it would only read the same report.
+      check(task.result?.retryCount ? await run(cases) : result, cases),
+    );
   });
 }
 
