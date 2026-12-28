@@ -30,9 +30,8 @@ const UNLIMITED_FRAMES = [...SCREEN_FRAMES, "--disable-frame-rate-limit", "--dis
 /** The switch above does not hold for WebRTC, which would ask these servers for the address of this machine. */
 const WITHOUT_ICE = `RTCPeerConnection = webkitRTCPeerConnection = new Proxy(RTCPeerConnection, { construct: (Peer, [config]) => new Peer({ ...config, iceServers: [] }) });
 RTCPeerConnection.prototype.setConfiguration = () => {};`;
-const SCRIPTS = "state errors shadow clock look listeners fibers lists same commits controls actions unrest page".split(
-  " ",
-);
+const SCRIPTS =
+  "state errors shadow clock look listeners fibers lists same styles commits controls actions unrest page".split(" ");
 /** Compiled as modules, which a page cannot have before its own scripts: here they share one scope. */
 const pageScript = () => {
   const codeOf = (name: string) => readFileSync(new URL(`./runtime/${name}.js`, import.meta.url), "utf8");

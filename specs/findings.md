@@ -76,7 +76,7 @@
 | ----------------- | --------------------------------------------------------------------------------------------------------------- |
 | `hot-function`    | function takes the time, or a package behind one import                                                         |
 | `layout-thrash`   | > 10 layouts, > 15 % of the time, in a function that reads sizes                                                |
-| `style-injection` | slow function that adds style rules                                                                             |
+| `style-injection` | function of the project spends > 10 % of the JavaScript on adding style rules, each time                        |
 | `wasted-renders`  | same output rendered again: new prop, context value or parent                                                   |
 | `remount`         | component defined while rendering, key changes for same data, list ≥ 10 without keys (not in server components) |
 | `cascade`         | effect of the project sets state, so it renders again                                                           |
@@ -133,6 +133,8 @@
   - effect sets a flag to `true`: keep it, `memo()` what renders alike
 - `style-injection`: rule inserted, `<style>` made or its whole text written;
   place is the one of these lines that takes the most time
+  - timed in the page, without the longest call: one sheet per step is none
+  - added by a package: not reported
 - `layout-thrash`: advice reads what a write changes after that write
 - `heavy-import` helps no measured step: listed only with no other finding and
   no failing metric; `--vs`: `new` and `fixed` always
@@ -166,6 +168,8 @@
   - counts stop once one takes > 500 ms
   - script alone: only with project function that takes ≥ half of what is
     beyond linear growth
+    - Chrome counts less than half of what is no layout as script, as with
+      Vue: all but layout
 - fix text follows code: `Intl`, deep clone, nested search, sort, styles
   - `Intl.Collator` only for `localeCompare()` with options, else sort once
   - effect of React without a list of dependencies: says so, also for `cascade`

@@ -11,9 +11,10 @@ import {
   UNEXPLAINED,
   type Costly,
 } from "./limits.js";
-import { findCode, functionAt, lineIn } from "./locate.js";
-import { placeOf, profile, type HotFunction, type Profiled } from "./profile.js";
+import { findCode, functionAt, lineIn, locateFrame } from "./locate.js";
+import { functionAround, placeOf, profile, type HotFunction, type Named, type Profiled } from "./profile.js";
 import { findRenderProblems, findRowProblems, IN_PLACE, READS_LAYOUT, type Component } from "./renders.js";
+import type { StyleTimes } from "./runtime/styles.js";
 import type { Candidate, Location, Sample } from "./types.js";
 
 export interface Work {
@@ -51,8 +52,11 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   // Whatever renders for nothing is slow for that reason, which is a cause of its own.
   const wasted = new Set(renders.map(({ type, wasted }) => wasted && placeIn(components[type]?.at)));
   const functions = profiled.functions.filter(({ at }) => !wasted.has(placeIn(at)));
+  const adding = findStyleWork(stage, recorded.styles, functions, cost, wasted);
+  const added = adding.map(({ subject }) => subject);
   const candidates = [
-    ...findSlowFunctions(stage, functions, cost, name),
+    ...adding,
+    ...findSlowFunctions(stage, functions, cost, name).filter(({ subject }) => !added.includes(subject)),
     ...findRowProblems(stage, page, script, cost.total * rebuilt),
     ...findRenderProblems(stage, commits, components, {
       ...{ ...cost, reactMs, rebuilt },
@@ -139,11 +143,38 @@ function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: Sample,
       return { id: "layout-thrash", ms, title, fix, at: lineIn(hot.at, source, reads[0].index) };
     }
     const { fix, at } = adviseOn(stage, hot, metric);
-    if (fix === STYLE_ADVICE && share > STYLES_SHARE) {
-      const title = `${name} adds style rules each time, and each one makes the browser restyle the page`;
-      return { id: "style-injection", ms: cost.layout + share * cost.script, title, fix, at };
-    }
     const title = `${name} is slow${via ? `, mostly in ${via}` : ""}`;
-    return { id: "hot-function", ms, title, fix, at, subject: `${hot.at.file}:${hot.at.line} ${name}` };
+    return { id: "hot-function", ms, title, fix, at, subject: subjectOf(hot) };
+  });
+}
+
+const subjectOf = ({ name, at }: Named) => `${at.file}:${at.line} ${name}`;
+
+/** The page times what adds rules, since a slow machine takes too few samples to see it. */
+function findStyleWork(
+  stage: Stage,
+  styles: StyleTimes,
+  functions: HotFunction[],
+  cost: Sample,
+  wasted: Set<unknown>,
+): Candidate[] {
+  const lines = Object.entries(styles).flatMap(([frame, spent]) => {
+    const at = locateFrame(stage.bundle, frame);
+    // What a package adds is not for the project to change.
+    return at && !at.external ? [{ ...spent, at, by: functionAround(stage.bundle, at) }] : [];
+  });
+  return [...Map.groupBy(lines, ({ by }) => placeIn(by.at))].flatMap(([place, own]) => {
+    if (wasted.has(place)) return [];
+    const { by, at } = own.reduce((a, b) => (b.ms > a.ms ? b : a));
+    // One call says nothing: it may be a single sheet, or the machine held it up.
+    const ms = own.reduce((sum, one) => sum + one.ms, 0) - Math.max(...own.map(({ longest }) => longest));
+    const timed = (ms * stage.device.factor) / (cost.total - cost.layout);
+    if (timed <= STYLES_SHARE) return [];
+    const hot = functions.find((one) => placeIn(one.at) === place);
+    // Of many rounds, and with what else it does for them, like making the element.
+    const share = hot && hot.share > STYLES_SHARE ? hot.share : Math.min(1, timed);
+    const title = `${(hot ?? by).name} adds style rules each time, and each one makes the browser restyle the page`;
+    const found = { id: "style-injection" as const, ms: cost.layout + share * cost.script, title, fix: STYLE_ADVICE };
+    return [{ ...found, at, subject: subjectOf(hot ?? by) }];
   });
 }
