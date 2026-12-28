@@ -285,8 +285,8 @@ it("reads the props of the export that was named on a thread, and nothing where 
   };
   const root = tempDir({ "package.json": manifest({ react: "*" }), ...files });
   const [card, missing] = ["Card.tsx", "Missing.tsx"].map((name) => path.join(root, name)) as [string, string];
-  readAhead(card, undefined, "Row");
+  readAhead(card, "Row");
   readAhead(missing);
-  expect(await propsAhead(card, "Row")).toMatchObject({ made: { exportName: "Row", props: [["count", "20"]] } });
+  expect(await propsAhead(card, "Row")).toMatchObject({ exportName: "Row", props: [["count", "20"]] });
   expect(await propsAhead(missing)).toBeUndefined();
 });
