@@ -1,11 +1,21 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Stage } from "./browser.js";
 import { LEAK_CYCLES, LONGEST_ANIMATION_MS } from "./limits.js";
-import { locateStack } from "./locate.js";
+import { locateFrame, locateStack } from "./locate.js";
+import { isCore } from "./profile.js";
 import type { Finding, Location } from "./types.js";
 
-const findFrequent = (starts: string[], mounts: number) =>
-  [...Map.groupBy(starts, String)].filter(([, { length }]) => length >= mounts).map(([start]) => start);
+/** Without the framework, which starts the same effect from elsewhere when it was held up. */
+const withoutFramework = ({ bundle }: Stage, stack: string) =>
+  stack
+    .split("\n")
+    .filter((line) => !isCore(locateFrame(bundle, line)?.external ?? ""))
+    .join("\n");
+
+const findFrequent = (stage: Stage, starts: string[], mounts: number) =>
+  [...Map.groupBy(starts, (start) => withoutFramework(stage, start))]
+    .filter(([, { length }]) => length >= mounts)
+    .map(([start]) => start);
 
 /** What is due for so many mounts, by what started it, except what was due at the last look. */
 async function findDue(stage: Stage, mounts: number): Promise<string[]> {
@@ -15,7 +25,7 @@ async function findDue(stage: Stage, mounts: number): Promise<string[]> {
     timers.due = {};
     return starts;
   });
-  return findFrequent(due, mounts);
+  return findFrequent(stage, due, mounts);
 }
 
 export async function findLeaks(stage: Stage): Promise<Finding[]> {
@@ -39,7 +49,7 @@ export async function findLeaks(stage: Stage): Promise<Finding[]> {
   await stage.animate(false);
   const kindOf = (leak: string) => leak.split(" Error", 1).join();
   return [
-    ...findFrequent(handles, LEAK_CYCLES).flatMap((leak) => describeLeak(stage, leak, kindOf(leak))),
+    ...findFrequent(stage, handles, LEAK_CYCLES).flatMap((leak) => describeLeak(stage, leak, kindOf(leak))),
     ...loops.flatMap((leak) => describeLeak(stage, leak, `${kindOf(leak)} loop`)),
   ];
 }

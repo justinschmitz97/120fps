@@ -32,11 +32,14 @@ export function locateCode(stage: On, code: string): Location | undefined {
   return at?.external ? undefined : at;
 }
 
-export function locateStack(stage: On, stack: string): Location | undefined {
-  for (const [, asset = "", line, column] of stack.matchAll(/http:\/\/localhost(\/[^\s:)]+):(\d+):(\d+)/g)) {
-    const found = stage.bundle.locate(asset, Number(line) - 1, Number(column) - 1);
-    if (found && !found.external) return found;
-  }
+export function locateStack({ bundle }: On, stack: string): Location | undefined {
+  const frames = stack.split("\n").map((line) => locateFrame(bundle, line));
+  return frames.find((found) => found && !found.external);
+}
+
+export function locateFrame(bundle: Bundle, line: string): ReturnType<Bundle["locate"]> {
+  const [, asset, row, column] = /http:\/\/localhost(\/[^\s:)]+):(\d+):(\d+)/.exec(line) ?? [];
+  return asset ? bundle.locate(asset, Number(row) - 1, Number(column) - 1) : undefined;
 }
 
 /** The function that starts on this line with its last one, or all of a template or <script setup>. */

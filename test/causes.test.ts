@@ -280,6 +280,19 @@ export default function Example() {
         'import { useEffect } from "react";\nexport default function Resize() {\n  useEffect(() => {\n    window.addEventListener("resize", () => {});\n  }, []);\n  return <p>Resize</p>;\n}\n',
         [["leak", "addEventListener("]],
       ],
+      // React starts the effect from elsewhere when it renders again first, as it also does on a busy machine.
+      Rerendered: [
+        `import { useEffect, useLayoutEffect, useState } from "react";
+let mounts = 0;
+export default function Rerendered() {
+  const [isOdd, setOdd] = useState(false);
+  useLayoutEffect(() => setOdd(mounts++ % 2 === 1), []);
+  useEffect(() => window.addEventListener("scroll", () => {}), []);
+  return <p>{String(isOdd)}</p>;
+}
+`,
+        [["leak", "addEventListener("]],
+      ],
       Bars: [
         'export default () => <div><style>{"@keyframes grow { from { width: 9px } to { width: 900px } } b { display: block; animation: grow 1s infinite }"}</style>{Array.from({ length: 1500 }, (_, i) => <b key={i}>{i}</b>)}</div>;\n',
         [["idle-work", "", /→ No JavaScript runs/]],
