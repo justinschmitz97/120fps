@@ -50,6 +50,7 @@
     `untriedCount`, per reason and kind in `untriedReasons`
   - "Changed while this ran": also a note of the first entry
   - `findings[].minor`: needs no work, `minor:` in the text
+  - `requests`: see measuring
   - `error`: `kind`, `message`, `at`, `fix`; unexpected crash: `internal`
     - `skip`: nothing there to measure
     - `build`: does not compile; `render`: throws or shows nothing; `hang`;
