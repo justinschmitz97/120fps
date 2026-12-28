@@ -59,7 +59,7 @@ export const relevantMs = (budget: number) => Math.min(10, budget / 4);
 export const ALMOST_AS_MUCH = 0.9;
 /** Milliseconds between two causes that nobody feels. */
 export const NO_MATTER = 1;
-/** Of the cost of many nodes: they are the price of showing that much, so a mistake comes first. What the same nodes cost varies by half from run to run; with this share, no component whose cause is known swaps the two. */
+/** Of the cost of many nodes: they are the price of showing that much, so a mistake comes first. Their cost varies by half from run to run, which must not swap the two. */
 export const NODES_WEIGHT = 0.25;
 /** From this share on, one line or call stands for all the time of a function. */
 export const CLEAR_SHARE = 0.4;

@@ -204,14 +204,12 @@ function metricLines(report: Report): string[] {
 
 type Ranked = Finding & { group: string; isMinor: boolean };
 
-/** The causes of what fails first and then, like within each group, what costs most. */
+/** By what they belong to, each group in the order in which the verdict has put its findings. */
 export function rankedFindings(report: Report): Ranked[] {
   const { findings, metrics } = report;
-  // An exception has no cost, but matters more than one.
-  const costOf = ({ id, ms }: Finding) => (id === "idle-work" ? ms : ms || Infinity);
   const isMinor = minorIn(report);
   return [...Map.groupBy(findings, (finding) => groupOf(finding, metrics))].flatMap(([group, all]) =>
-    all.sort((a, b) => costOf(b) - costOf(a) || 0).map((one) => ({ ...one, group, isMinor: isMinor(one) })),
+    all.map((one) => ({ ...one, group, isMinor: isMinor(one) })),
   );
 }
 
