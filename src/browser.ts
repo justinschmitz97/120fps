@@ -290,7 +290,10 @@ export class Stage {
 
   async cost(work: () => Promise<unknown>): Promise<Sample> {
     // The search for heavy imports starts a new pacer beside this.
-    const pace = () => this.device.isWarm!.then(() => this.device.pace());
+    const pace = async () => {
+      await this.device.isWarm;
+      return this.device.pace();
+    };
     // Nobody clicks into a running animation, and without a frame limit it would draw hundreds of frames meanwhile.
     await this.run(() => window.__fps.finishAnimations());
     const before = await pace();
