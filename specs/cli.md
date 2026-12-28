@@ -110,8 +110,8 @@
   - findings: below what they explain, failing metrics first; exceptions,
     hangs and leaks first in their group, then by ms
     - heading left out if there is one group and no old version
-  - interaction names cut to 26 characters, whole if two would look the same;
-    `then click "B"`: control revealed by another one
+  - interactions called as in findings; `click "A" → click "B"`: B revealed by A
+  - step that throws: `throws` instead of time, no causes sought for its time
   - `pass` and every metric within budget: `minor:` instead of a number, unless
     `superlinear` above `mount` budget
   - over budget, but not slower than old version: passes, says so, lists causes

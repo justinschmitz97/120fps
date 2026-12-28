@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyReport, toJson } from "../src/report.js";
+import { emptyReport, formatReport, toJson } from "../src/report.js";
 import { ShortText } from "../src/short-report.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 
@@ -182,6 +182,29 @@ describe("the text for coding agents", () => {
     expect(short.summary(reports)).toBe(
       "3 components: 0 fail, 0 error, 3 pass; 1 skipped\nSKIP src/c.tsx  exports no component\n3 × note: No network here.",
     );
+  });
+});
+
+describe("the text for people", () => {
+  it("calls a step by its whole name, and gives one that throws no time", () => {
+    const step = 'click "Recalculate all quarterly revenue numbe…"';
+    const long = 'click "Month" → click "Year"';
+    const text = formatReport(
+      report({
+        verdict: "fail",
+        metrics: [
+          metric("mount", 31),
+          metric(step, 1130, { kind: "interaction", budget: 100, fails: true }),
+          metric(long, 140, { kind: "interaction", budget: 100, fails: true }),
+        ],
+        findings: [finding(`${step} throws: no`, 0, { id: "error", metric: step })],
+        scaling: { prop: "rows", points: [{ count: 50, ms: 833 }], growth: "linear" },
+      }),
+    );
+    expect(text).toMatch(/^  click "Recalculate all quarterly revenue numbe…" +throws$/m);
+    expect(text).toMatch(/^  click "Month" → click "Year" +140 ms {2}over budget/m);
+    expect(text).toContain("mount with more items in `rows`: 833 ms with 50");
+    expect(text).not.toMatch(/1\.13 s|Why .*Recalculate/);
   });
 });
 
