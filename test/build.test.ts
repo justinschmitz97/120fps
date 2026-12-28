@@ -613,7 +613,9 @@ export const compile = async (css, { base, customCssResolver }) => {
           "src/Card.jsx": PLAIN,
         },
         "error",
-        expect.stringMatching(/Cannot find module '\.\/Missing'.* at missingFromConfig\/kit\.cjs:1 → Node finds no such file/),
+        expect.stringMatching(
+          /Cannot find module '\.\/Missing'.* at missingFromConfig\/kit\.cjs:1 → Node finds no such file/,
+        ),
       ],
       rejectedRule: [
         {

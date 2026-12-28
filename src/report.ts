@@ -46,7 +46,8 @@ const SYSTEM_ERRORS: Record<string, string> = {
   EACCES: "No permission: give your user access to that file or folder, then run it again.",
   ENOTDIR: "One of its folders is a file: correct the path. For the temp folder that is TEMP or TMPDIR.",
   EROFS: "The disk is read-only: run it where you may write, and have TEMP or TMPDIR point to such a folder.",
-  EPERM: "The system refused: close what holds that file, or make sure you may write there (temp folder: TEMP or TMPDIR).",
+  EPERM:
+    "The system refused: close what holds that file, or make sure you may write there (temp folder: TEMP or TMPDIR).",
 };
 
 export function describeError(error: unknown): NonNullable<Report["error"]> {

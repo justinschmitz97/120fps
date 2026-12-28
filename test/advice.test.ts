@@ -203,11 +203,7 @@ export default function Card() {
           `import { Table } from "big";\nexport default () => <button onClick={() => {\n  document.title = String(Table.call(null));\n}}>Save</button>;\n`,
           [["heavy-import", 'from "big"', /→ Load Table once it is needed: with await import\("big"\)/]],
         ],
-        Hooked: [
-          `import { useBig } from "big";\nexport default () => <p>{useBig()}</p>;\n`,
-          [],
-          ["heavy-import"],
-        ],
+        Hooked: [`import { useBig } from "big";\nexport default () => <p>{useBig()}</p>;\n`, [], ["heavy-import"]],
         Loading: [
           `import {\n  Table,\n} from "big";\nexport const width = Table();\nexport default () => <p>{width}</p>;\n`,
           [],

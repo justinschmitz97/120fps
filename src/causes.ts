@@ -25,7 +25,8 @@ export async function explain(versions: Versions, measured: Measured[], nodesBef
   heavy?.catch(() => {});
   for (const [index, metric] of metrics.entries()) {
     const one = measured[index];
-    if (one && isAsked(metric) && !throwsAt(findings, metric.name)) findings.push(...(await findCauses(versions, one, metric, nodesBefore)));
+    if (one && isAsked(metric) && !throwsAt(findings, metric.name))
+      findings.push(...(await findCauses(versions, one, metric, nodesBefore)));
   }
   const checks = await runChecks(versions.current, 1, { heavy });
   report.scaling = checks.scaling;
