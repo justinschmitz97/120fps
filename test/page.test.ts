@@ -946,8 +946,9 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       "Files.tsx": `import { EventEmitter } from "node:events";\nclass Feed extends EventEmitter {}\nexport default () => <p>{String(new Feed())}</p>;\n`,
       "Read.tsx": `import fs from "node:fs";\nexport default () => <p>{fs.readFileSync("a.txt", "utf8")}</p>;\n`,
       "Card.astro": `<p>Hi</p>\n`,
+      "Counter.tsx": `import { component$ } from "@builder.io/qwik";\nexport default component$(() => <p>1</p>);\n`,
     });
-    const names = ["Server.tsx", "Cookies.tsx", "Slow.tsx", "umi/Page.tsx", "Files.tsx", "Read.tsx", "Card.astro"];
+    const names = ["Server.tsx", "Cookies.tsx", "Slow.tsx", "umi/Page.tsx", "Files.tsx", "Read.tsx", "Card.astro", "Counter.tsx"];
     const { code, reports, output } = await measure(root, ...names);
     const said = reports.map(({ file, verdict, error }) => `${file} ${verdict} ${error?.message}`);
     expect(said, output).toEqual([
@@ -958,6 +959,7 @@ export default () => <Suspense fallback={<p>One moment</p>}><Rows /></Suspense>;
       expect.stringMatching(/^Files\.tsx skip .*needs Node\.js/),
       expect.stringMatching(/^Read\.tsx skip Read\.tsx needs Node\.js/),
       expect.stringMatching(/^Card\.astro skip .* written for Astro\./),
+      expect.stringMatching(/^Counter\.tsx skip .* written for Qwik\. 120fps measures React, /),
     ]);
     expect(code, output).toBe(2);
   });

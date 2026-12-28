@@ -635,6 +635,27 @@ const teamOf = (route) => route.params.team;
       ],
     },
     "a parent that a part asks for, of the project or a library": {
+      set: [
+        {
+          ...react(),
+          ...installed(
+            "radix-ui",
+            `${context}const Around = createContext([]);
+const part = (name) => ({ children }) => createElement(Around.Provider, { value: [...useContext(Around), name] }, children);
+const Trigger = ({ children }) => {
+  const around = useContext(Around).join();
+  if (!around) throw new Error("\`TabsTrigger\` must be used within \`Tabs\`");
+  if (around !== "Root,List") throw new Error("\`RovingFocusGroupItem\` must be used within \`RovingFocusGroup\`");
+  return children;
+};
+export const Tabs = { Root: part("Root"), List: part("List"), Trigger };`,
+          ),
+          "src/Card.jsx": `import { Tabs } from "radix-ui";\nexport default () => <Tabs.Trigger><p>First</p></Tabs.Trigger>;\n`,
+        },
+        "pass",
+        from("Tabs.Root"),
+        from("Tabs.List"),
+      ],
       parent: [
         {
           ...VUE,

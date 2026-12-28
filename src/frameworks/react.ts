@@ -5,11 +5,11 @@ import type { Plugin, Rollup } from "vite";
 import { isStep } from "../advice.js";
 import { bodyAround, declarationsFor, type AppFile } from "../app-shell.js";
 import type { Stage } from "../browser.js";
-import { nearest, posix, RUNTIME, source, sourceFiles } from "../files.js";
+import { captured, nearest, posix, RUNTIME, source, sourceFiles } from "../files.js";
 import { hashOf, Kept } from "../kept.js";
 import { routeData, silent } from "../made-up-data.js";
 import { contextAt, hookAt, isProvider, missingParent, parentInReach } from "../missing-provider.js";
-import { importFile, importPackage, packageDirectory, readPackage } from "../packages.js";
+import { importFile, importPackage, packageDirectory, packageNameOf, readPackage } from "../packages.js";
 import type { HotFunction } from "../profile.js";
 import { synthesizeProps } from "../props.js";
 import { librariesOf } from "../value-writer.js";
@@ -164,8 +164,19 @@ function parentOf(message: string, input: BundleInput, at?: Location): Provider 
   if (!name) return;
   const own =
     (asking && parentInReach(name, asking, from?.file ?? file, project)) ||
-    (name !== "Provider" && exportedParent(name, project));
+    (name !== "Provider" && (exportedParent(name, project) || parentInSet(name, input)));
   return own ? wrapIn(own, input) : undefined;
+}
+
+/** `<Tabs.Trigger>` of `import { Tabs } from "radix-ui"`: what the others of its set go into. */
+function parentInSet(name: string, { file, providers }: BundleInput): Parent | undefined {
+  const text = readFileSync(file, "utf8");
+  for (const set of new Set(captured(text, /<([A-Z]\w*)\.[A-Z]/g))) {
+    const [from] = captured(text, new RegExp(`import\\s*\\{[^}]*\\b${set}\\b[^}]*\\}\\s*from\\s*["']([^"'.][^"']*)`, "g"));
+    const parts = (isProvider(name) ? ["Provider"] : ["Root", "List"]).map((part) => `${set}.${part}`);
+    const part = parts.find((one) => !text.includes(`<${one}`) && !providers.some((present) => present.from === one));
+    if (from && part && packageDirectory(packageNameOf(from), path.dirname(file))) return { name: part, file, from };
+  }
 }
 
 type Parent = NonNullable<ReturnType<typeof parentInReach>> & { isDefault?: boolean; isBare?: boolean };
@@ -184,10 +195,12 @@ export function wrapIn(own: Parent, { project, providers }: BundleInput): Provid
     .map(([key, value]) => `${JSON.stringify(key)}: ${value}`);
   // A closed menu or dialog would leave its parts out.
   if (!isProvider(own.name)) props.unshift('"open": true');
+  // Several parts of one set may be needed.
+  const local = `__${own.name.replace(".", "_")}`;
   return {
     from: own.name,
-    imports: `import { ${own.isDefault ? "default" : exported} as __${exported} } from ${JSON.stringify(own.from)};`,
-    wrap: `(node) => React.createElement(__${own.name}, { ${props.join(", ")} }, node)`,
+    imports: `import { ${own.isDefault ? "default" : exported} as ${local} } from ${JSON.stringify(own.from)};`,
+    wrap: `(node) => React.createElement(${local}${part ? `.${part}` : ""}, { ${props.join(", ")} }, node)`,
   };
 }
 

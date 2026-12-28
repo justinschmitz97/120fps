@@ -218,9 +218,13 @@ onMounted(() => {
 </script>
 <template><p><slot /><slot name="footer" /><slot name="icon">*</slot></p></template>
 `,
+      "Named.js": `import { h } from "vue";
+const Named = { props: { items: { type: Array, required: true } }, setup: ({ items }) => () => h("p", items.length === 20 ? "Named" : null.x) };
+export default Named;
+`,
     });
-    const { reports, output } = await measure(root, "Slots.vue");
-    expect(reports.map(shown), output).toEqual([["Slots.vue pass"]]);
+    const { reports, output } = await measure(root, "Slots.vue", "Named.js");
+    expect(reports.map(shown), output).toEqual([["Slots.vue pass"], ["Named.js pass"]]);
   });
 
   it("is how the project puts a set of parts together, unless that needs more than its tags", async () => {

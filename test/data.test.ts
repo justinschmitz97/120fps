@@ -144,11 +144,31 @@ export const useSelector = (select) => select(useContext(ReactReduxContext).stor
         "pass",
         "What the Redux store does not have yet is made up. For real data, dispatch it in the setup() of 120fps.setup.tsx.",
       ],
-      // Whoever writes a setup file decides what is there.
+      ofFunction: [
+        {
+          ...react(),
+          "money.ts": `${HOOKS}export const MoneyContext = createContext<((amount: number) => string) | null>(null);\nexport const useMoney = () => useContext(MoneyContext)!;`,
+          "Card.tsx": `import { useMoney } from "./money";\nexport default () => { const money = useMoney(); return <p>{money(1)}</p>; };\n`,
+        },
+        "pass",
+        madeUp("MoneyContext"),
+      ],
+      withTheme: [
+        {
+          ...react(),
+          "120fps.setup.tsx": `export default ({ children }: any) => <div className="dark">{children}</div>;\n`,
+          "posts.ts": `${HOOKS}export const PostsContext = createContext<{ title: string }[]>([]);`,
+          "Card.tsx": rows("const rows = useContext(PostsContext);", `import { PostsContext } from "./posts";`),
+        },
+        "pass",
+        madeUp("PostsContext"),
+        "Wrapped in providers from 120fps.setup.tsx.",
+      ],
+      // Whoever sets up data decides what is there.
       withSetup: [
         {
           ...react(),
-          "120fps.setup.tsx": "export default ({ children }: any) => children;\n",
+          "120fps.setup.tsx": "export const setup = () => {};\n",
           "posts.ts": `${HOOKS}export const PostsContext = createContext<{ title: string }[]>([]);`,
           "Card.tsx": rows("const rows = useContext(PostsContext);", `import { PostsContext } from "./posts";`),
         },

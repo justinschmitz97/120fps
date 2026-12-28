@@ -40,6 +40,10 @@ const QUASAR = silent(
   `(app) => app.use(__Quasar, { components: __parts, directives: __parts, plugins: __parts })`,
 );
 
+/** What a file exports as a component without `defineComponent()`, perhaps by a name. */
+const OPTIONS =
+  /\bexport\s+default\s*\{|\bconst\s+(\w+)\s*=\s*\{[^]*\b(?:setup|render|template)\b[^]*\bexport\s+default\s+\1\b/;
+
 /** Around the pages of the app, so that what awaits in them shows. */
 function hasSuspense(project: Project): boolean {
   const entry = findEntry(project);
@@ -59,7 +63,7 @@ export const vue: Framework = {
   imports: `import * as vue from "vue";`,
   given: (project) => `vue, isSuspended: ${"nuxt" in project.dependencies || hasSuspense(project)}`,
   propsOf(file, source, { root }, requested) {
-    const isOptions = !requested && /\bexport\s+default\s*\{/.test(source);
+    const isOptions = !requested && OPTIONS.test(source);
     if (!file.endsWith(".vue") && !isOptions) return;
     return { code: virtualScript(file, source, root), exportName: "default" };
   },

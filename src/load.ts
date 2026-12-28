@@ -46,6 +46,10 @@ function withoutPages(code: string, shell: string, { file, project }: BundleInpu
   return code.replace(imported, `{ Route as routeTree }${from}${source(path.resolve(path.dirname(tree), root))}`);
 }
 
+/** Setup files that do more than put a theme or a router around the component. */
+const BRINGS_DATA =
+  /\bsetup\b|\bfetch\b|axios|\bmsw\b|mock|quer(y|ies)|store|state|session|user|data|\bvalue=|globalThis|window/i;
+
 /** How many times the elements of the first scene another one needs, so that the first looks like a small variant. */
 const MUCH_LARGER = 2;
 
@@ -154,8 +158,9 @@ export class Loader {
     { gaps, network, device }: Stage,
     isNothing = false,
   ): Promise<Mounted | undefined> {
-    // Whoever writes a setup file, a story or a scene of their own decides what is there.
-    if (input.data || input.setup || input.sidecar || input.stories) return;
+    // Whoever sets up data, a story or a scene of their own decides what is there; a theme around it says nothing about that.
+    const hasOwnData = input.setup && BRINGS_DATA.test(contentOf(input.setup) ?? "");
+    if (input.data || hasOwnData || input.sidecar || input.stories) return;
     const { report } = this;
     const first = { ...report };
     // What it asked for without an answer is what it now gets.
