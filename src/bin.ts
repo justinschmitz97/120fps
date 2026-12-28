@@ -17,4 +17,5 @@ process.env.ROLLDOWN_WORKER_THREADS ??= "4";
 const [, , command, ...rest] = process.argv;
 if (command === "mcp" && !rest.length) await import("./mcp.js");
 else if (command === "mcp-keeper") (await import("./keeper.js")).keepWorker();
+else if (command === "read-props") await import("./read-props.js");
 else await import(command === "mcp-worker" ? "./worker.js" : "./cli.js");

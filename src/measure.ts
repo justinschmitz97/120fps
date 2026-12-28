@@ -17,6 +17,7 @@ import { findProject } from "./find-project.js";
 import { findSetup, findSidecar } from "./project.js";
 import { endAtStandstill, noteProgress, Standstill } from "./progress.js";
 import { synthesizeProps, type Synthesized } from "./props.js";
+import { propsAhead } from "./props-ahead.js";
 import { librariesOf } from "./value-writer.js";
 
 import { withNewName } from "./renamed.js";
@@ -129,7 +130,7 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
   progress("reading props");
   const sidecar = findSidecar(file, "120fps", exportName);
   const stories = sidecar ? undefined : findSidecar(file, "stories", exportName);
-  const made = synthesize(file, project, !!(sidecar ?? stories), options, report);
+  const made = await synthesize(file, project, !!(sidecar ?? stories), options, report);
   report.component = made.exportName === "default" ? path.basename(file).replace(/\..*$/, "") : made.exportName;
 
   progress("building");
@@ -194,14 +195,14 @@ async function run(file: string, options: MeasureOptions, report: Report, buildN
 }
 
 /** The same props for both versions, so without those that only one of them has. */
-function synthesize(
+async function synthesize(
   file: string,
   project: Project,
   hasScenes: boolean,
   { before: overlay, exportName }: MeasureOptions,
   report: Report,
-): Synthesized {
-  const made = synthesizeProps(file, exportName, project, { hasScenes });
+): Promise<Synthesized> {
+  const made = (await propsAhead(file, exportName)) ?? synthesizeProps(file, exportName, project, { hasScenes });
   if (typeof overlay?.get(file) !== "string") return made;
   try {
     const known = synthesizeProps(file, made.exportName, project, { overlay }).props.map(([name]) => name);

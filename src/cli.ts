@@ -1,8 +1,11 @@
 import { appendFileSync, existsSync } from "node:fs";
+import path from "node:path";
 import type { Device } from "./browser.js";
-import { shellArgument, COMMAND, relative } from "./command.js";
+import { shellArgument, COMMAND, relative, splitTarget } from "./command.js";
+import { isFile } from "./files.js";
 import { writtenByBuilds } from "./guard.js";
 import { HELP, parseCommand } from "./options.js";
+import { readAhead } from "./props-ahead.js";
 import * as format from "./report.js";
 import { closeBrowser, measureAll } from "./run.js";
 import { remove, useScratch } from "./scratch.js";
@@ -17,8 +20,12 @@ async function main(): Promise<number> {
   const { help, version, json, vs, init, budgets, positionals } = parseCommand();
   if (help) return print(HELP.replaceAll("npx 120fps", COMMAND));
   if (version) return print(format.VERSION);
-  // Its start takes as long as loading the compiler, which the texts above should not wait for.
-  if (!init && positionals.some((name) => existsSync(name.replace(/#[\w$]+$/, "")))) await startBrowser(true);
+  // The start of both takes as long as loading the compiler, which the texts above should not wait for.
+  if (!init) {
+    const named = positionals.map(splitTarget);
+    if (named[0] && isFile(named[0].name)) readAhead(path.resolve(named[0].name), named[0].exportName);
+    if (named.some(({ name }) => existsSync(name))) await startBrowser(true);
+  }
   const { measureOne, selectTargets, whatElse } = await import("./targets.js");
   const selection = selectTargets(positionals, vs);
   const { targets, skipped, base } = selection;
