@@ -3,7 +3,8 @@ import { stripVTControlCharacters } from "node:util";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { secretsAbove } from "../src/env.js";
-import { emptyReport, tidy } from "../src/report.js";
+import { emptyReport, formatReport, tidy } from "../src/report.js";
+import type { Finding } from "../src/types.js";
 import { react } from "./apps.js";
 import { commitAll, measure, preload, run, shown, tempDir, write } from "./files.js";
 
@@ -227,6 +228,15 @@ export default function Label() {
     const secrets = secretsAbove(path.join(root, "A.tsx"));
     expect(secrets).toEqual(expect.arrayContaining(Object.values(words)));
     for (const setting of Object.values(settings)) expect(secrets).not.toContain(setting);
+  });
+
+  it("shows six findings and says how many more there are", () => {
+    const findings = Array.from({ length: 8 }, (_, index): Finding => ({
+      ...{ id: "hot-function", metric: "mount", ms: 80 - index, title: `cause ${index}`, fix: "Fix it." },
+    }));
+    const text = formatReport({ ...emptyReport("A.tsx"), verdict: "fail", findings });
+    expect(text.match(/cause \d/g)).toEqual(["cause 0", "cause 1", "cause 2", "cause 3", "cause 4", "cause 5"]);
+    expect(text).toContain("  … 2 more findings in --json");
   });
 
   const refuse = (error: string) =>
