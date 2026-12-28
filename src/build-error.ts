@@ -1,3 +1,4 @@
+import module from "node:module";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { markupEndings } from "./component-files.js";
@@ -139,8 +140,11 @@ function explainSource(error: unknown, errors: BuildError[], project: Project): 
   // A plugin that breaks on a file says neither which one it is nor what it was reading.
   const own = !at && errors.find(({ plugin }) => plugin && !/^(vite|120fps|builtin|rolldown)\b(?!-)/.test(plugin));
   const by = own ? ` in the plugin ${own.plugin}${own.id ? ` on ${pathIn(project.root, own.id)}` : ""}` : "";
+  // Only from there on a plugin gets the Vite that it was made for.
+  const isTooNew = own && !module.registerHooks && / is not a function/.test(reason);
+  const run = isTooNew ? "Use Node 22.15 or newer. If it fails there, too, run" : "Run";
   return new UserError(`Build failed${by}: ${variable ? `Sass does not know ${variable}.` : reason}`, {
-    ...(!at && { fix: `Run the own build of ${where}: if that works, report this to 120fps.` }),
+    ...(!at && { fix: `${run} the own build of ${where}: if that works, report this to 120fps.` }),
     ...(at && { at }),
     ...(sheet && { fix: variable ? DEFINE : "Correct the stylesheet, then measure again." }),
     ...(importer && { fix: "Node finds no such file from here: build the package it is in, or correct the import." }),

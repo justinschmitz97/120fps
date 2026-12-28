@@ -40,7 +40,8 @@
   - older one: bundled Vite, note names both versions; default import of a
     CommonJS package as before Vite 8: its `default`
     - plugins import project's own `vite`, with exports only the bundled one
-      has added, but not `rolldownVersion`; from Node 22.15
+      has added, but not `rolldownVersion`; from Node 22.15; below it, plugin
+      fails with "is not a function": advice names that version
   - output stays in memory, never written into project
 - JSX in `.js`: compiled whatever `jsx` of tsconfig says, not in Vue
 - `postcss.config` plugin: package, file inside one, like

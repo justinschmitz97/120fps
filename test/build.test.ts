@@ -1,9 +1,12 @@
 import { cpSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import module, { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { attributes, card, PLAIN, react, styled, VUE, vueCard, describeApps, describeAppsIn } from "./apps.js";
 import { at, type Files, installed, manifest, measure, OUTSIDE, reportsOf, run, tempDir, write } from "./files.js";
+
+/** Only then plugins get it: Node has the hooks since 22.15. */
+const hasOwnVite = "registerHooks" in module;
 
 const MISSING = { "pnpm-lock.yaml": "", ...react({ "@acme/listed": "*" }) };
 
@@ -360,7 +363,10 @@ export default defineConfig({ plugins: [asks(), { name: "messages", enforce: "pr
             `import en from "./en.json"; import chart from "chart"; import asked from "./asked.js";`,
           ),
         },
-        "pass",
+        hasOwnVite ? "pass" : "error",
+        ...(hasOwnVite
+          ? []
+          : [expect.stringMatching(/^Build failed in the plugin asks: .* → Use Node 22\.15 or newer\. /)]),
         "Built with Vite 8, not with your project's Vite 5.",
       ],
       brokenPlugins: [
