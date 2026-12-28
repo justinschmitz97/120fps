@@ -135,6 +135,7 @@
 - `layout-thrash`: advice reads what a write changes after that write
 - `heavy-import` helps no measured step: listed only with no other finding and
   no failing metric; `--vs`: `new` and `fixed` always
+  - component, hook or load-time use, which nothing shows without: only `--vs`
 - `heavy-import`: place is the import statement, `* as` before others, never
   a type import; cost is its code running once
   - `await import()` in a handler or async function; for rendering, a lazy

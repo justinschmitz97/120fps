@@ -162,6 +162,7 @@ export default function Card() {
       },
     ));
 
+  // Loading it later would gain nothing where nothing shows without it.
   const HEAVY = `const end = performance.now() + 60;\nwhile (performance.now() < end);\nconst text = ["${"x".repeat(400_000)}"];\nexport const z = { object: () => text.length }; export const Table = () => text.length; export default z; export const object = () => text.length; export const useBig = () => text.length;`;
   it("names what of a large package an import could leave out", () =>
     expectCauses(
@@ -182,15 +183,18 @@ export default function Card() {
         ],
         Hooked: [
           `import { useBig } from "big";\nexport default () => <p>{useBig()}</p>;\n`,
-          [["heavy-import", 'from "big"', /→ This calls useBig while rendering, so move the part with it/]],
+          [],
+          ["heavy-import"],
         ],
         Loading: [
           `import {\n  Table,\n} from "big";\nexport const width = Table();\nexport default () => <p>{width}</p>;\n`,
-          [["heavy-import", 'from "big"', /→ This needs Table to show up, so move the part with it/]],
+          [],
+          ["heavy-import"],
         ],
         Files: [
           `import { Column } from "big/col";\nimport { Table } from "big/sheet";\nexport default () => <p>{Table() + Column()}</p>;\n`,
-          [["heavy-import", 'from "big/col"', /→ This needs Column, Table to show up/]],
+          [],
+          ["heavy-import"],
         ],
         Whole: [
           `import type { Row } from "big";\nimport * as z from "big";\nconst pick = (all) => Object.keys(all);\nexport const all = pick(z);\nexport default () => <p>{all}</p>;\n`,
@@ -202,7 +206,8 @@ export default function Card() {
         ],
         Made: [
           `import { object } from "big";\nexport const width = object();\nexport default () => <p>{width}</p>;\n`,
-          [["heavy-import", 'from "big"', /→ Made\.tsx calls object as it loads, so it cannot load later/]],
+          [],
+          ["heavy-import"],
         ],
         Lookup: [
           `import * as z from "big";\nexport default ({ name = "object" }) => <p>{String(z[name])}</p>;\n`,
