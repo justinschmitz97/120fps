@@ -87,8 +87,10 @@ export default (phase, { defaultConfig }) => ({
     resolveAlias: { "turbo-alias": "./src/turbo.js" },
     rules: { "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" } },
   },
-  webpack(config) {
+  webpack(config, { webpack: ofNext }) {
     new webpack.Compiler().run();
+    const define = new ofNext.DefinePlugin({ BY_PLUGIN: '"by a plugin"', SUM: "1 + 1" });
+    config.plugins.push(define, new ofNext.ProvidePlugin({}), new (class OwnPlugin {})());
     config.resolve.alias["webpack-alias"] = "./src/webpack.js";
     config.resolve.modules.push("src/shared");
     config.module.rules.push({ use: "raw-loader" });
@@ -100,12 +102,13 @@ export default (phase, { defaultConfig }) => ({
           "src/shared/name.js": `export default "by its folder";`,
           "src/shared/react.js": "",
           "src/Card.jsx": card(
-            "[a, b, c, DEFINED, process.env.FROM_CONFIG, process.env.NEXT_PUBLIC_VERSION, import.meta.env.BUN_PUBLIC_A]",
+            "[a, b, c, DEFINED, BY_PLUGIN, process.env.FROM_CONFIG, process.env.NEXT_PUBLIC_VERSION, import.meta.env.BUN_PUBLIC_A]",
             [
               "by turbopack",
               "by webpack",
               "by its folder",
               "by the compiler",
+              "by a plugin",
               "phase-production-build from-dotenv",
               "by the config",
               "from-bun",
@@ -115,7 +118,7 @@ export default (phase, { defaultConfig }) => ({
         },
         "pass",
         // No word about the React Compiler: Next.js runs it only when its config says so.
-        "Built without raw-loader of next.config.mjs.",
+        "Built without ProvidePlugin, OwnPlugin, SUM, raw-loader of next.config.mjs.",
       ],
       commonjs: [
         {
@@ -246,7 +249,7 @@ export default { env: { PLACE: place + path.basename(__dirname) } };`,
           ),
         },
         "pass",
-        "Built without babel.plugins of package.json.",
+        "Built without the Babel plugins macros of package.json.",
         "Built without yaml-loader, loaders/texts.js, tools.swc, SUM of webpack.config.js.",
       ],
       workerOfMonaco: [
@@ -334,16 +337,27 @@ module.exports = { webpack: { plugins: { add: [define({ FIRST: 1 }), [define({ S
         {
           "package.json": manifest({ react: "*" }, { type: "module" }),
           ...installed("chart", "exports.__esModule = true; exports.default = 'the chart';", {}),
-          "node_modules/vite/package.json": `{ "version": "5.4.0" }`,
-          "node_modules/vite/dist/node/index.js": "",
-          "vite.config.js": `export default { plugins: [{ name: "messages", enforce: "pre",
-  transform: (code, id) => (id.endsWith(".json") ? "export default " + code : null) }] };`,
+          "node_modules/vite/package.json": `{ "version": "5.4.0", "type": "module", "exports": "./dist/node/index.js" }`,
+          "node_modules/vite/dist/node/index.js": `export { defineConfig };\nconst defineConfig = (config) => ({ ...config, define: { VITE: "5" } });`,
+          ...installed(
+            "asks-vite",
+            `export default () => ({ name: "asks", async load(id) {
+  if (!id.endsWith("asked.js")) return null;
+  const vite = await import("vite");
+  if ("rolldownVersion" in vite) throw new Error("taken for Vite 8");
+  return (this.meta.rolldownVersion ? await vite.transformWithOxc("export default <i /> as object", "a.tsx") : { code: "" }).code;
+} });`,
+          ),
+          "src/asked.js": "",
+          "vite.config.js": `import { defineConfig } from "vite"; import asks from "asks-vite";
+export default defineConfig({ plugins: [asks(), { name: "messages", enforce: "pre",
+  transform: (code, id) => (id.endsWith(".json") ? "export default " + code : null) }] });`,
           "src/en.json": `{ "hi": "from messages" }`,
           // The older Vite imports CommonJS as browsers do, Node gives all of \`exports\`.
           "src/Card.jsx": card(
-            "[en.hi, chart]",
-            ["from messages", "the chart"],
-            `import en from "./en.json"; import chart from "chart";`,
+            "[en.hi, chart, asked.type, VITE]",
+            ["from messages", "the chart", "i", 5],
+            `import en from "./en.json"; import chart from "chart"; import asked from "./asked.js";`,
           ),
         },
         "pass",
@@ -764,9 +778,12 @@ export const compile = async (css, { base, customCssResolver }) => {
         {
           ...COMPILER,
           ...isCompiled(true),
-          "babel.config.mjs": `export default { presets: ["babel-plugin-react-compiler"] };`,
+          "babel.config.mjs": `import lodash from "babel-plugin-lodash";
+export default { plugins: ["babel-plugin-react-compiler", [lodash, {}], ["inline-svg", {}]],
+  env: { test: { plugins: ["istanbul"] } } };`,
         },
         "pass",
+        "Built without the Babel plugins lodash, inline-svg of babel.config.mjs.",
       ],
       compilerInBrokenConfig: [
         {
@@ -982,14 +999,14 @@ import css from "data-text:./card.css";`,
         },
         "error",
         expect.stringMatching(
-          /^Build failed: .*boom.* → Run the own build of .+: if that works, report this to 120fps\./,
+          /^Build failed in the plugin stops on src\/Card\.jsx: boom.* → Run the own build of .+: if that works, report this to 120fps\./,
         ),
       ],
       syntax: [
         { ...react({}, { babel: { plugins: ["macros"] } }), "Card.jsx": "export default () => <p>{</p>;\n" },
         "error",
         expect.stringMatching(/ at syntax\/Card\.jsx:1 → /),
-        "Built without babel.plugins of package.json.",
+        "Built without the Babel plugins macros of package.json.",
       ],
       macro: [
         {
@@ -1000,7 +1017,7 @@ import css from "data-text:./card.css";`,
         },
         "error",
         expect.stringContaining('→ "node.macro" is a Babel macro'),
-        "Built without babel.plugins of package.json.",
+        "Built without the Babel plugins macros of package.json.",
       ],
       ranMacro: [
         {

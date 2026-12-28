@@ -277,7 +277,7 @@ export default function Label() {
     expect(shown(reports[0]!)).toEqual([
       "Card.jsx error",
       expect.stringMatching(/^Build failed: .* at Card\.jsx:1/),
-      "Built without babel.plugins of package.json.",
+      "Built without the Babel plugins macros of package.json.",
     ]);
   });
 });

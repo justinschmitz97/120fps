@@ -30,7 +30,7 @@ import {
   type Project,
   type Vite,
 } from "./types.js";
-import { bundlerConfig, turnsCompilerOn, userConfig, type OwnConfig } from "./user-config.js";
+import { bundlerConfig, lendExports, turnsCompilerOn, userConfig, type OwnConfig } from "./user-config.js";
 
 /** `notes` are filled even when the build fails: what it left out may be the reason. */
 export const bundle = (input: BundleInput, notes: string[] = []) =>
@@ -180,7 +180,9 @@ async function loadVite(project: Project, notes: string[]) {
   const isOlder = major < 8;
   if (isOlder) notes.push(`Built with Vite 8, not with your project's Vite ${major}.`);
   const own = directory && !isOlder && (await importPackage("vite", project.root));
-  return { vite: (own || (await import("vite"))) as Vite, isOlder };
+  const vite: Vite = own || (await import("vite"));
+  if (directory && isOlder) lendExports(vite, directory);
+  return { vite, isOlder };
 }
 
 function defaults({ project, development, overlay }: BundleInput, env: ReturnType<typeof environment>): InlineConfig {
