@@ -55,6 +55,13 @@
     gap: clamp(2.5rem, 5vw, 5rem);
   }
 
+  :global([data-fresh]) footer {
+    content-visibility: auto;
+    contain-intrinsic-height: auto 600px;
+    margin-inline: calc(var(--gutter) * -1);
+    padding-inline: var(--gutter);
+  }
+
   .ask {
     display: flex;
     flex-wrap: wrap;

@@ -16,8 +16,6 @@
   ] as const;
 
   let version = $state<"before" | "after">("before");
-
-  const component = $derived(demo[version].component);
 </script>
 
 <!-- whole numbers, because the decimal point of the dot font reads as a plus -->
@@ -36,7 +34,7 @@
         </label>
       {/each}
     </fieldset>
-    {#key component}<Live component={live ? component : null} task={demo.task} />{/key}
+    {#key version}<Live demo={live ? demo[version].name : null} task={demo.task} />{/key}
   </div>
   <div class="fix"><CodeBlock kind="diff" title={demo.place} code={demo.fix} /></div>
 </div>

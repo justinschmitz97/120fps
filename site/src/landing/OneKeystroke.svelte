@@ -102,6 +102,14 @@
     min-width: 0;
   }
 
+  /* laid out only when somebody comes near; as wide as the page, so the focus rings at the edges are not cut off */
+  :global([data-fresh]) .hero ~ section {
+    content-visibility: auto;
+    contain-intrinsic-height: auto 1200px;
+    margin-inline: calc(var(--gutter) * -1);
+    padding-inline: var(--gutter);
+  }
+
   /* covers half the gap above and below, so nothing around it moves */
   .strip {
     margin: calc(var(--gap) / -2) calc(var(--gutter) * -1);

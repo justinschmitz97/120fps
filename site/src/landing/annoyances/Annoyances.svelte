@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { prefersReducedMotion } from "svelte/motion";
   import Button from "../../Button.svelte";
   import { pathOf } from "../../patterns";
   import Call, { call } from "./Call.svelte";
@@ -23,7 +24,7 @@
   ];
   const FINGERTIP = pathOf(["..###..", ".#####.", "#######", "#######", "#######", ".#####.", "..###.."]);
 
-  const isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isCalm = prefersReducedMotion.current;
   let isPlaying = $state(!isCalm);
   let isInView = $state(false);
   let current = $state(0);

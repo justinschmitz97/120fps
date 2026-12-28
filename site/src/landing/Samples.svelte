@@ -7,12 +7,40 @@
   const id = $props.id();
 
   let open = $state<number | null>(0);
-  let running = $state<number | null>(0);
+  let running = $state<number | null>(null);
   let isInstant = $state(false);
-  let heights = $state(demos.map(() => 0));
+  let sizes = $state<ResizeObserverSize[][]>([]);
   let list: HTMLElement;
 
-  const tallest = $derived(Math.max(...heights));
+  const tallest = $derived(Math.max(0, ...sizes.map((size) => size?.[0].blockSize ?? 0)));
+
+  /** The first sample is slow on purpose, so it only starts when somebody comes near it and has stopped scrolling. */
+  function startNearby(samples: HTMLElement) {
+    let rest: ReturnType<typeof setTimeout>;
+    const waitForRest = () => {
+      clearTimeout(rest);
+      rest = setTimeout(() => {
+        running = open;
+        stop();
+      }, 150);
+    };
+    const nearby = new IntersectionObserver(
+      ([{ isIntersecting }]) => {
+        if (!isIntersecting) return;
+        nearby.disconnect();
+        addEventListener("scroll", waitForRest);
+        waitForRest();
+      },
+      { rootMargin: "800px" },
+    );
+    const stop = () => {
+      nearby.disconnect();
+      removeEventListener("scroll", waitForRest);
+      clearTimeout(rest);
+    };
+    nearby.observe(samples);
+    return stop;
+  }
 
   async function bringIntoView(top: number) {
     if (top >= 0) return;
@@ -42,6 +70,7 @@
   style:--tallest="{tallest}px"
   style:--rows={demos.length}
   bind:this={list}
+  {@attach startNearby}
 >
   {#each demos as demo, i}
     <div class={{ sample: true, open: i === open }}>
@@ -57,7 +86,7 @@
           </span>
         </button>
       </h3>
-      <div id="{id}-{i}" class="panel" inert={i !== open} bind:offsetHeight={heights[i]}>
+      <div id="{id}-{i}" class="panel" inert={i !== open} bind:borderBoxSize={sizes[i]}>
         <SampleBody {demo} live={i === running} />
       </div>
     </div>

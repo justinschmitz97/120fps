@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { prefersReducedMotion } from "svelte/motion";
   import { demos } from "./content";
 
   const LINES = ["We code", "slow interfaces", "faster than ever."];
@@ -7,7 +8,7 @@
   const BEGIN_MS = 500;
 
   function flip(letter: Element, line: string, delay = 0) {
-    if (letter.getAnimations().length || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (prefersReducedMotion.current) return;
     const turn = (degrees: number) => `perspective(3em) rotateX(${degrees}deg)`;
     // a slow letter shows three steps of each half and never the edge, where it would be gone
     const [away, back] = isSlow(line) ? ["steps(3, end)", "steps(3, start)"] : ["ease-in", "ease-out"];
@@ -22,6 +23,11 @@
     );
   }
 
+  function flipAgain(letter: Element, line: string) {
+    // the question makes the browser lay out the page, so only the pointer asks it, for one letter
+    if (!letter.getAnimations().length) flip(letter, line);
+  }
+
   /** The letters of a board do not turn in order. The slow ones only start when the app gets to them. */
   const delayOf = (i: number, line: string) => BEGIN_MS + (isSlow(line) ? (i % 2) * slowMs : ((i * 5) % 7) * 45);
 </script>
@@ -34,7 +40,7 @@
         <span
           class="place"
           role="presentation"
-          onpointerenter={(event) => flip(event.currentTarget.firstElementChild!, line)}
+          onpointerenter={(event) => flipAgain(event.currentTarget.firstElementChild!, line)}
         >
           <span class="letter" {@attach (element) => flip(element, line, delayOf(i, line))}>{letter}</span>
         </span>

@@ -1,6 +1,26 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/doto/full.css";
 
+/* Arial with the measures of Geist, so nothing moves when Geist arrives */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial");
+  size-adjust: 104.2%;
+  ascent-override: 96.5%;
+  descent-override: 28.3%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Geist Fallback";
+  font-weight: 600 900;
+  src: local("Arial Bold");
+  size-adjust: 101.2%;
+  ascent-override: 99.3%;
+  descent-override: 29.2%;
+  line-gap-override: 0%;
+}
+
 :root {
   color-scheme: dark;
 
@@ -27,7 +47,7 @@
   --fail-surface: oklch(0.36 0.1 25);
   --focus: oklch(0.74 0.13 262);
 
-  --font-text: "Geist Variable", system-ui, sans-serif;
+  --font-text: "Geist Variable", "Geist Fallback", system-ui, sans-serif;
   --font-dot: "Doto Variable", ui-monospace, monospace;
   --font-code: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
   --text-sm: 0.8125rem;

@@ -43,7 +43,7 @@ it("can be paused and played again", () => {
   }
   vi.stubGlobal("ResizeObserver", Observer);
   vi.stubGlobal("IntersectionObserver", Observer);
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
   const examples = mount(Annoyances, { target: document.body });
   onTestFinished(() => unmount(examples));
   flushSync();

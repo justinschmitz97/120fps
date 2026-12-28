@@ -17,6 +17,11 @@
         background: #000;
       }
     </style>
+    <!-- a reload or a way back needs the real height of every section to find its place again -->
+    <script>
+      if (performance.getEntriesByType("navigation")[0]?.type === "navigate")
+        document.documentElement.dataset.fresh = "";
+    </script>
   </head>
   <body>
     <div id="page"></div>

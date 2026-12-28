@@ -10,13 +10,25 @@ Element.prototype.getAnimations = () => [];
 const animate = vi.fn<Element["animate"]>();
 Element.prototype.animate = animate;
 class Observer {
-  observe() {}
+  observe(_: Element) {}
   unobserve() {}
   disconnect() {}
 }
 vi.stubGlobal("ResizeObserver", Observer);
-vi.stubGlobal("IntersectionObserver", Observer);
-vi.stubGlobal("matchMedia", () => ({ matches: false }));
+const arrivals = new Map<Element, () => void>();
+vi.stubGlobal(
+  "IntersectionObserver",
+  class extends Observer {
+    constructor(private report: (entries: { isIntersecting: boolean }[]) => void) {
+      super();
+    }
+    observe(element: Element) {
+      arrivals.set(element, () => this.report([{ isIntersecting: true }]));
+    }
+  },
+);
+const scrollToSamples = () => arrivals.get(document.querySelector(".samples:has(> .sample)")!)!();
+vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
 
 function openPage() {
   const page = mount(OneKeystroke, { target: document.body });
@@ -83,9 +95,12 @@ it("reports one lag for the click and input events of a single tap", () => {
   vi.useRealTimers();
 });
 
-it("runs the slow gallery first and the fixed one after the switch", async () => {
+it("runs the slow gallery first, once somebody comes near, and the fixed one after the switch", async () => {
   openPage();
   const slider = () => document.querySelector("[aria-label='Zoom']");
+  await import("../demos");
+  expect(slider()).toBeNull();
+  scrollToSamples();
   await vi.waitFor(() => expect(slider()).not.toBeNull());
   const slow = slider();
 
@@ -104,6 +119,7 @@ it("starts with the first sample, opens one at a time and closes it with a secon
   const search = rows.find((row) => row.textContent.includes("Search"))!;
   const slider = () => document.querySelector("[aria-label='Zoom']");
   const field = () => document.querySelector("[aria-label='Search customers']");
+  scrollToSamples();
   await vi.waitFor(() => expect(slider()).not.toBeNull());
   expect(opened()).toEqual(["Gallery"]);
   expect(field()).toBeNull();

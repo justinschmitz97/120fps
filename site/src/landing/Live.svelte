@@ -1,9 +1,8 @@
 <script lang="ts">
-  import type { ComponentType } from "react";
   import Island from "./Island.svelte";
   import { FRAMES_ALLOWED, framesIn, recordLag } from "./lag";
 
-  let { component, task }: { component: ComponentType | null; task: string } = $props();
+  let { demo, task }: { demo: string | null; task: string } = $props();
 
   let lag = $state(0);
 </script>
@@ -12,7 +11,7 @@
   <span class="task">{task}</span>
   <!-- the gallery measures its covers when it mounts, and in a closed row they have no size -->
   <div class="slot">
-    {#if component}<Island {component} />{/if}
+    {#if demo}<Island name={demo} />{/if}
   </div>
   <div class="device">
     <span class="frames" style:--frames={framesIn(lag)} style:--allowed={FRAMES_ALLOWED} aria-hidden="true"></span>

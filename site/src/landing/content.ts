@@ -1,71 +1,52 @@
-import type { ComponentType } from "react";
-import Chat from "../demos/Chat";
-import SlowChat from "../demos/Chat.before";
-import CustomerSearch from "../demos/CustomerSearch";
-import SlowCustomerSearch from "../demos/CustomerSearch.before";
-import Gallery from "../demos/Gallery";
-import SlowGallery from "../demos/Gallery.before";
-import GuestList from "../demos/GuestList";
-import SlowGuestList from "../demos/GuestList.before";
-import IconPicker from "../demos/IconPicker";
-import SlowIconPicker from "../demos/IconPicker.before";
-import OrderForm from "../demos/OrderForm";
-import SlowOrderForm from "../demos/OrderForm.before";
-
 const scans = import.meta.glob<string>("./scans/*", { query: "?raw", import: "default", eager: true });
 
-function measured(component: ComponentType, scan: string) {
+function measured(name: string, scan: string) {
   const output = scans[`./scans/${scan}.txt`].trim();
   const [, ms] = output.match(/^ {2}(?:type|press|click) .*? {2,}([\d.]+) ms/m)!;
-  return { component, output, ms: Number(ms) };
+  return { name, output, ms: Number(ms) };
 }
 
-const demo = (
-  file: string,
-  slow: ComponentType,
-  fast: ComponentType,
-  text: Record<"title" | "task" | "cause", string>,
-) => ({
+const demo = (file: string, text: Record<"title" | "task" | "cause", string>) => ({
   ...text,
   command: `npx 120fps src/ui/${file}.tsx`,
   place: scans[`./scans/${file}.before.txt`].match(/src\/\S+:\d+/)![0],
   fix: scans[`./scans/${file}.fix.diff`].trimEnd(),
-  before: measured(slow, `${file}.before`),
-  after: measured(fast, `${file}.after`),
+  before: measured(`${file}.before`, `${file}.before`),
+  after: measured(file, `${file}.after`),
 });
 
 export type Demo = ReturnType<typeof demo>;
 
-export const search = demo("CustomerSearch", SlowCustomerSearch, CustomerSearch, {
+export const search = demo("CustomerSearch", {
   title: "Search",
   task: "Type a name",
   cause: "Each letter sorts 2,700 names again, and every single comparison sets up the alphabet from scratch.",
 });
 
 export const demos = [
-  demo("Gallery", SlowGallery, Gallery, {
+  demo("Gallery", {
     title: "Gallery",
     task: "Drag the slider",
     cause: "An effect measures a cover, resizes it, then measures the next. The browser lays out the page 241 times.",
   }),
   search,
-  demo("GuestList", SlowGuestList, GuestList, {
+  demo("GuestList", {
     title: "Guest list",
     task: "Hide the duplicates",
     cause: "To find duplicates, all names are cleaned up again for each of the 600 guests.",
   }),
-  demo("IconPicker", SlowIconPicker, IconPicker, {
+  demo("IconPicker", {
     title: "Icon picker",
     task: "Open the icons",
     cause: "All 1,500 icons are built at once, although only a few rows are in view.",
   }),
-  demo("Chat", SlowChat, Chat, {
+  demo("Chat", {
     title: "Chat",
     task: "Type a message",
     cause:
       "Each letter draws all 500 old messages again and formats every date anew, although nothing in them changed.",
   }),
-  demo("OrderForm", SlowOrderForm, OrderForm, {
+  demo("OrderForm", {
     title: "Order form",
     task: "Add all guests",
     cause:
