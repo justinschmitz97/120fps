@@ -481,7 +481,7 @@ export default { plugins: [{ name: "routes", resolveId(id) {
         },
         "error",
         expect.stringMatching(
-          /^A command that your build runs failed: node routes\.cjs\. No database Set DB_URL → .*: node routes\.cjs\nThis is about this machine/,
+          /^A command that your build runs failed: node routes\.cjs\. No database Set DB_URL → Run it in your project folder to see more\.\nThis is about this machine/,
         ),
       ],
       page: [
