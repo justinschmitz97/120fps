@@ -1,6 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Alias, SassPreprocessorOptions } from "vite";
 import { withLimit } from "./browser.js";
@@ -8,6 +6,7 @@ import { firstExisting, nearest, packageOf, pathIn, pathOf, posix } from "./file
 import { withoutExit } from "./guard.js";
 import { packageNameOf, readPackage } from "./packages.js";
 import { NEXT_CONFIGS } from "./project.js";
+import { temporaryModule } from "./scratch.js";
 import { keep, whileLoading } from "./stale.js";
 import type { Project } from "./types.js";
 
@@ -46,6 +45,33 @@ export function otherLoaders(rules: unknown, root: string): string[] {
   return [...new Set(loadersIn(rules, "").map(nameOf))].filter((name) => !DONE_BY_VITE.test(name));
 }
 
+type BundlerPlugin = Record<string, any>;
+
+/** What webpack's or Rspack's DefinePlugin and EnvironmentPlugin put in place of names in the code. */
+function definitionsOf(plugin?: BundlerPlugin): object | undefined {
+  if (plugin?.name === "DefinePlugin") return plugin._args[0];
+  const { definitions, keys, defaultValues } = plugin ?? {};
+  const set = (key: string) => [`process.env.${key}`, JSON.stringify(process.env[key] ?? defaultValues[key])];
+  return definitions ?? (defaultValues && Object.fromEntries(keys.map(set)));
+}
+
+const flatten = (given: object, prefix = ""): [name: string, code: string][] =>
+  Object.entries(given).flatMap(([name, value]) =>
+    value && typeof value === "object" ? flatten(value, `${prefix}${name}.`) : [[prefix + name, String(value)]],
+  );
+
+/** As Vite takes them, which knows no expressions but names and values. */
+export function definesOf(plugins: (BundlerPlugin | undefined)[], given: object = {}) {
+  const isPlain = ([name, code]: [string, string]) =>
+    /^[\w$.]+$/.test(name) && /^([\w$.]+|"([^"\\]|\\.)*"|[[{][^]*)$/.test(code);
+  const defined = flatten({ ...given, ...Object.assign({}, ...plugins.map(definitionsOf)) });
+  const define = defined.filter((one) => isPlain(one) && one[0] !== "process.env.NODE_ENV");
+  return {
+    define: Object.fromEntries(define),
+    others: defined.filter((one) => !isPlain(one)).map(([name]) => name),
+  };
+}
+
 interface Turbopack {
   resolveAlias?: object;
   rules?: unknown;
@@ -54,7 +80,7 @@ interface Turbopack {
 interface WebpackConfig {
   resolve?: { alias?: object; modules?: string[] };
   module?: { rules?: unknown };
-  plugins?: unknown[];
+  plugins?: BundlerPlugin[];
 }
 
 interface NextConfig {
@@ -78,7 +104,16 @@ function webpackSettings(config: NextConfig, dir: string): WebpackConfig | undef
   const resolve = { alias: {}, fallback: {}, extensions: [], modules: ["node_modules"] };
   const module = { rules: [images] };
   const given = { context: dir, resolve, module, plugins: [], externals: [], experiments: {}, optimization: {} };
-  const webpack = new Proxy({}, { get: () => class {} });
+  // Next.js brings webpack along; its plugins only have to tell later what they were given.
+  const pluginOf = (_: object, name: string) =>
+    class {
+      name = name;
+      _args: unknown[];
+      constructor(...args: unknown[]) {
+        this._args = args;
+      }
+    };
+  const webpack = new Proxy({}, { get: pluginOf });
   const app = { distDir: ".next", ...config };
   const options = { isServer: false, dev: false, dir, config: app, defaultLoaders: { babel: {} }, webpack };
   // Some plugins build a worker of their own right here, into the project.
@@ -95,12 +130,22 @@ function webpackSettings(config: NextConfig, dir: string): WebpackConfig | undef
 function callerOf(file: string, workspace: string): string {
   const { type } = readPackage(path.dirname(nearest(path.dirname(file), ["package.json"], { workspace }) ?? ""));
   const ext = type === "module" || /\.m[jt]s$/.test(file) ? "mjs" : "cts";
-  const caller = path.join(mkdtempSync(path.join(tmpdir(), `120f${process.pid}-`)), `next-config.${ext}`);
   const code = `import * as given from ${JSON.stringify(posix(file))};
 const config = given.default?.default ?? given.default ?? given;
 export default () => typeof config === "function" ? config("phase-production-build", { defaultConfig: {} }) : config;`;
-  writeFileSync(caller, code);
-  return caller;
+  return temporaryModule(`next-config.${ext}`, code);
+}
+
+/** Next.js follows the paths of the tsconfig in its config, too. */
+async function withPaths(vite: typeof import("vite"), caller: string, root: string) {
+  const { module, dependencies } = await vite.runnerImport<{ default: () => unknown }>(caller, {
+    root,
+    configFile: false,
+    logLevel: "silent",
+    define: { __dirname: JSON.stringify(root) },
+    resolve: { tsconfigPaths: true },
+  });
+  return { config: await module.default(), dependencies };
 }
 
 const configs: Record<string, ReturnType<typeof readConfig>> = {};
@@ -118,7 +163,13 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
   // What the config prints must not end up in the report.
   process.stdout.write = process.stderr.write.bind(process.stderr);
   try {
-    const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
+    const caller = callerOf(file, workspace);
+    const loading = vite.loadConfigFromFile({} as never, caller, root, "silent").catch(async (error) => {
+      if (!/^Cannot find (package|module) /.test((error as Error).message)) throw error;
+      return withPaths(vite, caller, root).catch(() => {
+        throw error;
+      });
+    });
     const loaded = await withoutExit(() => withLimit(loading, "it", 30_000));
     for (const name of loaded?.dependencies ?? []) keep(path.resolve(name));
     return settingsOf((loaded?.config ?? {}) as NextConfig, root, path.basename(file));
@@ -131,12 +182,15 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
 function settingsOf(config: NextConfig, root: string, name: string) {
   const { compiler, experimental, sassOptions = {} } = config;
   const webpack = webpackSettings(config, root);
+  const plugins = (webpack?.plugins ?? []).filter(Boolean);
+  const { define, others } = definesOf(plugins);
   const turbopack = config.turbopack ?? experimental?.turbo;
   const leftOut = [
     ...(webpack ? [] : ["webpack()"]),
     ...["styledComponents", "emotion"].filter((one) => compiler?.[one]),
     ...(experimental?.swcPlugins ? ["swcPlugins"] : []),
-    ...(webpack?.plugins?.length ? ["webpack plugins"] : []),
+    ...plugins.flatMap((one) => (definitionsOf(one) ? [] : (one.name ?? one.constructor.name))),
+    ...others,
     ...otherLoaders([webpack?.module?.rules, turbopack?.rules], root),
   ];
   const { prependData, additionalData = prependData, loadPaths = [], includePaths = [] } = sassOptions;
@@ -153,7 +207,7 @@ function settingsOf(config: NextConfig, root: string, name: string) {
     config: {
       resolve: { alias: toAliases({ ...webpack?.resolve?.alias, ...turbopack?.resolveAlias }, root) },
       modules: moduleFolders(webpack?.resolve?.modules, root),
-      define: Object.fromEntries(values.map(([name, value]) => [name, JSON.stringify(value)])),
+      define: { ...define, ...Object.fromEntries(values.map(([name, value]) => [name, JSON.stringify(value)])) },
       css: { preprocessorOptions: { scss: sass, sass } },
       reactCompiler: config.reactCompiler ?? experimental?.reactCompiler ?? false,
     },

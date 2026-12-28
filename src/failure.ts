@@ -85,7 +85,7 @@ export function explainFailure(attempt: Attempt, emptyInApp?: NothingToMeasure):
 
 /** A macro is nothing without Babel, which the bundle notes say did not run. */
 function unrunMacro({ input, stage, at }: Attempt): string | undefined {
-  if (!stage.bundle.notes.some((note) => /^Built without (babel\.)?plugins/.test(note))) return;
+  if (!stage.bundle.notes.some((note) => /^Built without the Babel plugins /.test(note))) return;
   const sources = [at?.file, input.file].map((file) => (file && contentOf(file)) || "");
   return captured(sources.join("\n"), /from\s+["']([^"']+[./]macro)["']/g)[0];
 }
