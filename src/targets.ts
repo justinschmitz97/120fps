@@ -1,7 +1,7 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { changesSince } from "./changes.js";
-import { shellArgument, COMMAND } from "./command.js";
+import { shellArgument, COMMAND, splitTarget } from "./command.js";
 import {
   componentEndings,
   isBeside,
@@ -144,8 +144,7 @@ export function componentNear(file: string): string | undefined {
 }
 
 function expand(target: string, built: Set<string>): Target[] {
-  // A file that exists may have a `#` in its own name or in a folder's.
-  const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$-]+)$/.exec(target)) || [];
+  const { name, exportName } = splitTarget(target);
   if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
   const isFolder = existsSync(name);
   const isPattern = isFolder || /[*?{]/.test(name);

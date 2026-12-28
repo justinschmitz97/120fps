@@ -33,6 +33,12 @@ export const COMMAND = commandIn(STARTED_IN);
 
 export const relative = (file: string) => path.relative(STARTED_IN, file).replaceAll("\\", "/");
 
+/** `Table.tsx#Row`. A file that exists may have a `#` in its own name or in a folder's. */
+export function splitTarget(target: string): { name: string; exportName?: string } {
+  const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$-]+)$/.exec(target)) || [];
+  return { name, exportName };
+}
+
 export function shellArgument(file: string, exportName?: string): string {
   const target = exportName ? `${relative(file)}#${exportName}` : relative(file);
   // Between double quotes, shells would put in the value of `$id`.

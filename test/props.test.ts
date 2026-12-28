@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { installed, manifest, run, tempDir, type Files } from "./files.js";
+import type * as Ahead from "../src/props-ahead.js";
+import { CLI, installed, manifest, run, tempDir, type Files } from "./files.js";
 
 const component = (props: string, parameter = "props") =>
   `export default function Subject(${parameter}: ${props}) { return null; }`;
@@ -273,4 +275,18 @@ function Home(props: { title: string }) { return null; }`;
     ])
       expect(output).toMatch(new RegExp(`^${file}\\.tsx: .*${message}`, "m"));
   });
+});
+
+// The run would only take longer without it, and nothing else would tell.
+it("reads the props of the export that was named on a thread, and nothing where that fails", async () => {
+  const { readAhead, propsAhead }: typeof Ahead = await import(new URL("props-ahead.js", pathToFileURL(CLI)).href);
+  const files = {
+    "Card.tsx": `export const Card = () => null;\nexport const Row = (props: { count: number }) => null;`,
+  };
+  const root = tempDir({ "package.json": manifest({ react: "*" }), ...files });
+  const [card, missing] = ["Card.tsx", "Missing.tsx"].map((name) => path.join(root, name)) as [string, string];
+  readAhead(card, "Row");
+  readAhead(missing);
+  expect(await propsAhead(card, "Row")).toMatchObject({ exportName: "Row", props: [["count", "20"]] });
+  expect(await propsAhead(missing)).toBeUndefined();
 });
