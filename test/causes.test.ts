@@ -258,6 +258,25 @@ export default function Example() {
           ["idle-work", "    requestAnimationFrame(count"],
         ],
       ],
+      // What runs most often is not the culprit, so more than one timer has to be stopped.
+      Behind: [
+        `import { useEffect, useRef } from "react";
+export default function Behind() {
+  const box = useRef(null);
+  useEffect(() => {
+    const tick = setInterval(() => {}, 20);
+    const look = () => {
+      ${working(40)}
+      box.current.title = Math.random();
+    };
+    const id = setInterval(look, 120);
+    return () => (clearInterval(tick), clearInterval(id));
+  }, []);
+  return <p ref={box}>Behind</p>;
+}
+`,
+        [["idle-work", "setInterval(look"]],
+      ],
       Timers: [
         `import { useEffect, useRef, useState } from "react";
 import { start } from "loop";
@@ -336,6 +355,18 @@ export default function Spinner() {
       ],
     },
   });
+
+  it("names a page of 2,000 nodes as large, also where it is within its budget", () =>
+    expectCauses(
+      react(),
+      {
+        Table: [
+          `export default () => <ul>{${MANY}<li key={i}><b>{i}</b><i /><u /></li>)}</ul>;\n`,
+          [["large-dom", "<li key"]],
+        ],
+      },
+      "mount=1000,update=1000",
+    ));
 
   describeCauses(PACKAGES, "mount=1,interaction=1", "names the one of several alike that costs the time", {
     "a component among several alike": {

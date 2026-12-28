@@ -493,6 +493,18 @@ export const useSelector = () => { const { store } = useStoreContext(); return s
         "Took the variables no .env file sets from the .env example.",
         ".env.development has another value for NEXT_PUBLIC_SET: measured as in production.",
       ],
+      prefixes: [
+        {
+          ...react(),
+          ".env":
+            "NEXT_PUBLIC_A=next\nREACT_APP_A=cra\nPUBLIC_A=astro\nGATSBY_A=gatsby\nEXPO_PUBLIC_A=expo\nBUN_PUBLIC_A=bun\nA=hidden\n",
+          "Card.jsx": card(
+            "[process.env.NEXT_PUBLIC_A, process.env.REACT_APP_A, process.env.PUBLIC_A, process.env.GATSBY_A, process.env.EXPO_PUBLIC_A, process.env.BUN_PUBLIC_A, String(process.env.A)]",
+            ["next", "cra", "astro", "gatsby", "expo", "bun", "undefined"],
+          ),
+        },
+        "pass",
+      ],
       madeUp: [
         {
           ...react(),
