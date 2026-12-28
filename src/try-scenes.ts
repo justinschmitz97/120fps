@@ -1,6 +1,6 @@
 import { HangError, type Stage } from "./browser.js";
 import type { Thrown } from "./failure.js";
-import { FAR_TOO_SLOW, MAX_NODES, TOO_LONG, LAZY_PARTS_MS } from "./limits.js";
+import { FAR_TOO_SLOW, MAX_NODES, TOO_LONG } from "./limits.js";
 import { OTHER_VALUES } from "./props.js";
 import { UserError, type Report } from "./types.js";
 
@@ -72,21 +72,16 @@ async function mountScene(page: { stage: Stage; empty: number }, index: number, 
 
 /** What is on the page, as soon as there is something to see. */
 const lookAt = (stage: Stage, isPatient: boolean) =>
-  stage.run(
-    async (patience) => {
-      const { domNodes, unknownTags, lacks, stillShows, elementsIn, textOf } = window.__fps;
-      const deadline = performance.now() + patience;
-      while ((/^(nothing|a loading state)$/.test(lacks() ?? "") || stillShows()) && performance.now() < deadline)
-        await new Promise((done) => setTimeout(done, 50));
-      // A select of a library keeps a field for forms that nobody sees.
-      const others =
-        "img,svg,canvas,input:not([aria-hidden=true]),button,select:not([aria-hidden=true]),textarea,a,[role=button]";
-      const isBare = /^(Text)?$/.test(textOf(document.body).trim()) && !elementsIn(document.body, others).length;
-      const missing = { lacks: lacks(), still: stillShows(), ...window.__fps.adapter.gaps() };
-      return { nodes: domNodes(), isBare, unknown: unknownTags(), ...missing };
-    },
-    isPatient ? LAZY_PARTS_MS : 0,
-  );
+  stage.run(async (isPatient) => {
+    const { awaitContent, domNodes, unknownTags, lacks, stillShows, elementsIn, textOf } = window.__fps;
+    if (isPatient) await awaitContent();
+    // A select of a library keeps a field for forms that nobody sees.
+    const others =
+      "img,svg,canvas,input:not([aria-hidden=true]),button,select:not([aria-hidden=true]),textarea,a,[role=button]";
+    const isBare = /^(Text)?$/.test(textOf(document.body).trim()) && !elementsIn(document.body, others).length;
+    const missing = { lacks: lacks(), still: stillShows(), ...window.__fps.adapter.gaps() };
+    return { nodes: domNodes(), isBare, unknown: unknownTags(), ...missing };
+  }, isPatient);
 
 /** The providers' own markup is not the component's. */
 export async function emptyNodes(stage: Stage): Promise<number> {

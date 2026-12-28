@@ -6,7 +6,7 @@ import { isMarkup } from "./component-files.js";
 import { captured, contentOf, posix, RUNTIME, quotedPath } from "./files.js";
 import type { Network } from "./network.js";
 import { packageDirectory } from "./packages.js";
-import { compilerOptions } from "./program.js";
+import { compilerOptions, createHost, UNREAD } from "./program.js";
 import { setupName } from "./project.js";
 import { comparedLiterals, PropCode } from "./prop-code.js";
 import { UNSET } from "./runtime/values.js";
@@ -32,6 +32,26 @@ export const bringsData = (setup = "") =>
     contentOf(setup) ?? "",
   );
 
+function programOf(file: string, project: Project): ts.Program {
+  const options = compilerOptions(file, project);
+  const [host, whole] = [createHost(options, project), ts.createCompilerHost(options)];
+  const { getSourceFile } = host;
+  // What a loader returns may come from `fetch`, unlike a type of props.
+  host.getSourceFile = (name, ...rest) => (UNREAD.test(name) ? whole.getSourceFile : getSourceFile)(name, ...rest);
+  return ts.createProgram([file], options, host);
+}
+
+/** It is asked for again with each set of providers. By the object of the project, which every measurement has of its own. */
+const read = new WeakMap<Project, ReturnType<typeof readsOf>>();
+
+/** The code of a component with all of the project that it uses, and the contexts that it reads. */
+function readsOf(file: string, project: Project): { code: string; contexts: Context[] } {
+  if (isMarkup(file)) return { code: readFileSync(file, "utf8"), contexts: [] };
+  const program = programOf(file, project);
+  const own = program.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
+  return { code: own.map(({ text }) => text).join("\n"), contexts: contextsOf(program, file) };
+}
+
 /** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. With `isNothing` it showed nothing or threw. */
 export function madeUpData(
   { file, project }: BundleInput,
@@ -44,13 +64,11 @@ export function madeUpData(
   const hasNuxt =
     isNothing && "nuxt" in project.dependencies && /\bawait\b|\$fetch|\buse(Fetch|AsyncData)\b/.test(text);
   if (!isAsking && !hasNuxt && !/^\s*import\s/m.test(text)) return [];
-  const program = isMarkup(file) ? undefined : ts.createProgram([file], compilerOptions(file, project));
-  const own = program?.getSourceFiles().filter(({ fileName }) => !fileName.includes("/node_modules/"));
-  const code = own?.map(({ text }) => text).join("\n") ?? text;
+  const { code, contexts } = read.get(project) ?? readsOf(file, project);
+  read.set(project, { code, contexts });
   const library = `@tanstack/${project.framework.id}-query`;
   const hasQueries = /\buse\w*Quer(y|ies)\b/.test(code) && packageDirectory(library, path.dirname(file));
   const hasStore = /["']react-redux["']/.test(code) && packageDirectory("react-redux", path.dirname(file));
-  const contexts = program ? contextsOf(program, file) : [];
   if (!isAsking && !hasNuxt && !hasQueries && !hasStore && !contexts.length) return [];
   const setup = setupName(project);
   const answering = (what: string, remedy: string) =>
@@ -106,7 +124,7 @@ export function loaderData(file: string, project: Project): string | undefined {
   const text = readFileSync(file, "utf8");
   const isRoute = /\bexport\b[^;=]*\b(clientLoader|loader)\b/.test(text);
   if (!isRoute && !/\buseLoaderData\b/.test(text)) return;
-  const program = ts.createProgram([file], compilerOptions(file, project));
+  const program = programOf(file, project);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(posix(file)) as ts.SourceFile;
   if (!isRoute) {
@@ -138,7 +156,7 @@ export function routeData({ file, project }: BundleInput): Provider[] {
   const text = readFileSync(file, "utf8");
   const hooks = new Set(captured(text, /\bRoute\.(use(?:LoaderData|LoaderDeps|RouteContext|Params|Search))\(/g));
   if (!hooks.size || !/\bRoute\s*=\s*create\w*Route/.test(text)) return [];
-  const program = ts.createProgram([file], compilerOptions(file, project));
+  const program = programOf(file, project);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(posix(file)) as ts.SourceFile;
   const calls = nodesIn(source, ts.isCallExpression);

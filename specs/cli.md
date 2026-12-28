@@ -206,3 +206,6 @@
   - `old-builds`, 20 MB: see comparing
   - `react-compiler`, 10 MB: one per file content, path, options and versions of
     compiler and Babel
+  - `sheets`, 20 MB: compiled Sass + Less, one per file content, path, options,
+    aliases and versions of the compilers and Autoprefixer, valid until a file it
+    uses or a name beside one changes; none with another PostCSS plugin

@@ -94,11 +94,11 @@ describe.concurrent("interactions", { timeout: 600_000 }, () => {
           'type "City"',
         ],
         [
-          `press Enter in "Name": ${BEYOND}`,
-          `press Enter in "City": ${BEYOND}`,
           'click "Delete": disabled',
           'click "Help": nothing listens to it',
           `click "Noop": ${NO_CHANGE}`,
+          `press Enter in "Name": ${BEYOND}`,
+          `press Enter in "City": ${BEYOND}`,
         ],
       ],
       "Picker.tsx": [
@@ -408,9 +408,9 @@ export default function Tabs() {
 `,
         ['press ArrowRight in "Views"'],
         [
+          `press Escape in "Views": ${NO_CHANGE}`,
           'click "Today": nothing listens to it',
           'click "Day": nothing listens to it',
-          `press Escape in "Views": ${NO_CHANGE}`,
         ],
       ],
     },

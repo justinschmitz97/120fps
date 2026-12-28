@@ -8,9 +8,9 @@ import { localImports } from "./entry.js";
 import { madeUpEnv } from "./env.js";
 import { explainFailure, forServer, hangAdvice, type Thrown } from "./failure.js";
 import { captured, contentOf, quotedPath } from "./files.js";
-import { locateStack } from "./locate.js";
+import { locateFrame, locateStack } from "./locate.js";
 import { bringsData, madeUpData } from "./made-up-data.js";
-import { isProvider } from "./missing-provider.js";
+import { isProvider, missingParent } from "./missing-provider.js";
 import { mappedPaths } from "./project.js";
 import { OTHER_VALUES, synthesizeProps, type Synthesized } from "./props.js";
 import { librariesOf } from "./value-writer.js";
@@ -101,7 +101,8 @@ export class Loader {
     const attempt = { input, stage, made, report, error, at };
     const onServer = forServer(attempt, !!scenes);
     if (onServer) throw onServer;
-    const changes = this.nextAttempt(input, !!scenes, error, at);
+    const thrownBy = error?.stack.split("\n").flatMap((line) => locateFrame(stage.bundle, line)?.external ?? [])[0];
+    const changes = this.nextAttempt(input, !!scenes, error, at, thrownBy);
     // Development mode has done its work once its message is known; a later one may need it again.
     if (changes) return this.load({ ...input, development: input.development && undefined, ...changes });
     const withData = scenes && (await this.loadWithData(input, stage, true));
@@ -197,20 +198,29 @@ export class Loader {
     return usual && !isClearlySlower(slowest.cost, usual.cost) ? usual : slowest;
   }
 
-  private nextAttempt(input: BundleInput, hasLoaded: boolean, error?: Thrown, at?: Location) {
+  private nextAttempt(input: BundleInput, hasLoaded: boolean, error?: Thrown, at?: Location, thrownBy?: string) {
     if (error) {
-      const { message } = error;
-      if (input.development === undefined && /^"?(NG0?)?\d*"?$|minified|errors\.md#\d|svelte\.dev\/e\//i.test(message))
-        return { development: true };
+      // In production it throws without a message, and a build in development mode only for that takes a second.
+      const isMute = !error.message && /^(next|use)-intl$/.test(thrownBy ?? "");
+      const message = isMute ? "No intl context found" : error.message;
       const providers = addKnownProvider(message, input);
       if (providers) return { providers };
-      const needsEnv = !input.madeUp && (!hasLoaded || /env|url|key|secret|token/i.test(message));
+      if (
+        input.development === undefined &&
+        /^"?(NG0?)?\d*"?$|minified|errors\.md#\d|svelte\.dev\/e\//i.test(error.message)
+      )
+        return { development: true };
+      const isAsking = !!missingParent(message).name;
+      const needsEnv = !input.madeUp && !isAsking && (!hasLoaded || /env|url|key|secret|token/i.test(message));
       const madeUp = needsEnv ? madeUpEnv(input.project) : {};
       if (Object.keys(madeUp).length) return { madeUp };
       const own = input.project.framework.parentOf?.(message, input, at);
       // The part asks for its parent first and then for what lies between them.
       const others = input.providers.filter(({ from }) => from !== own?.from);
-      if (own) return { providers: isProvider(own.from) ? [own, ...others] : [...others, own] };
+      // Those of packages need nothing of the app, but its own often need them.
+      const inside = others.filter(({ from }) => /^[A-Z]/.test(from));
+      const outside = others.filter((one) => !inside.includes(one));
+      if (own) return { providers: [...outside, ...(isProvider(own.from) ? [own, ...inside] : [...inside, own])] };
     }
     if (!input.stories) return;
     const reason = `${path.basename(input.stories)} did not render (${error?.message ?? "empty"})`;
