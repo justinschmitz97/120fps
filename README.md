@@ -41,10 +41,9 @@ difference on real samples: [120fps.justinschmitz.de](https://120fps.justinschmi
   types. The providers and global styles of your app are picked up.
 - **A line to change.** Each finding has the file and line, what it costs in
   milliseconds, and what to do about it.
-- **Phone times on a laptop.** It runs a production build in a real browser and
-  converts the times to those of a mid-range phone.
-- **Proof that the fix worked.** With `--vs` it measures the old and the new
-  version in turns and only reports a difference that is larger than the noise.
+- **Phone times on a laptop.** Measured in a real browser, shown as on a
+  mid-range phone.
+- **Proof that the fix worked.** `--vs` compares old and new, and ignores noise.
 
 ## Commands
 
