@@ -108,7 +108,7 @@ claude mcp add 120fps -- node node_modules/120fps/dist/bin.js mcp
 - props, first match: `Table.120fps.tsx` (default export: props or a component),
   `Table.stories.tsx`, else made up
 - your app's providers and global styles are picked up; add others in a
-  [setup file](https://github.com/justinschmitz97/120fps/blob/v0.9.0/docs/setup.md)
+  [setup file](docs/setup.md)
 
 ## exit codes
 
@@ -135,8 +135,8 @@ Skipped changes are listed and leave the exit code.
 - Svelte, Solid: `update` changes data; unused effects are not found
 - Angular: no page inside `<router-outlet>`, no own webpack config
 
-More: [what it finds](https://github.com/justinschmitz97/120fps/blob/v0.9.0/specs/findings.md#ids),
-[numbers](https://github.com/justinschmitz97/120fps/blob/v0.9.0/specs/measuring.md#cost),
-[all limits](https://github.com/justinschmitz97/120fps/blob/v0.9.0/specs/README.md#limits),
-[command line](https://github.com/justinschmitz97/120fps/blob/v0.9.0/specs/cli.md),
-[changelog](https://github.com/justinschmitz97/120fps/blob/v0.9.0/CHANGELOG.md).
+More: [what it finds](specs/findings.md#ids),
+[numbers](specs/measuring.md#cost),
+[all limits](specs/README.md#limits),
+[command line](specs/cli.md),
+[changelog](CHANGELOG.md).

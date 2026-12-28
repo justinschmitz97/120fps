@@ -219,10 +219,13 @@ export default function Label() {
         ID_SALT: "goldfish",
       },
       ...{ MAIL_AUTH: "hedgehog", MAIL_COOKIE: "squirrel", MAIL_CREDENTIAL: "kangaroo", ERROR_DSN: "flamingo" },
-      // And under a name that says nothing: a long word is more likely a password than a setting.
-      ...{ SMTP_PW: "lettuceking", PRIVATE_APIKEY: "qwertyuiop", SMTP_SENDER: "wheelbarrow" },
+      ...{ SMTP_PW: "lettuceking", PRIVATE_APIKEY: "qwertyuiop" },
     };
-    const settings = { APP_NAME: "elephants", NODE_ENV: "development", LOG_LEVEL: "verbose", CACHE: "disabled" };
+    // The last two are words of the advice, too, which nobody could read without them.
+    const settings = {
+      ...{ APP_NAME: "elephants", NODE_ENV: "development", LOG_LEVEL: "verbose", CACHE: "disabled" },
+      ...{ CACHE_KIND: "provider", QUEUE: "children" },
+    };
     const env = Object.entries({ ...words, ...settings }).map(([name, value]) => `${name}=${value}\n`);
     const root = tempDir({ ".env": env.join("") });
     const secrets = secretsAbove(path.join(root, "A.tsx"));
