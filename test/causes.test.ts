@@ -971,7 +971,8 @@ export default function List({ items }: { items: string[] }) {
   });
 
   it("counts rows that a new key rebuilds in place with all that the browser does for them", async () => {
-    const row = "const Row = memo(({ row }) => <li><b>{row.id}</b> <i>row</i></li>);\nconst rows = ids.map((id) => ({ id }));\n";
+    const row =
+      "const Row = memo(({ row }) => <li><b>{row.id}</b> <i>row</i></li>);\nconst rows = ids.map((id) => ({ id }));\n";
     const root = tempDir({
       ...react(),
       "List.jsx": `import { memo } from "react";\nlet last = 0;\n${LIST}${row}export default function List() {\n  last++;\n  return <ul>{rows.map((row) => <Row key={\`${"${last}-${row.id}"}\`} row={row} />)}</ul>;\n}\n`,
