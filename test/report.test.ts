@@ -31,7 +31,7 @@ const steady = (text: string) =>
     .replace(/<br>[^|]*/g, "<br>… ")
     .replace(/[\d.]+[%×](?= slower)/g, "N×")
     .replace(/[\d.]+(?= m?s\b|× (slower|those))/g, "N")
-    .replace(/ +(?=N m?s\b)/g, " ")
+    .replace(/ +N m?s\b/g, " N ms")
     .replace(/(120fps|browser) \d+\.[\d.]+\d/g, "$1 V")
     .split("\n")
     .map((line) => line.trimEnd())
@@ -46,7 +46,7 @@ function changedProject(): string {
     "src/Fine.tsx": "export default () => <p>Fine</p>;\n",
   });
   commitAll(root);
-  const busy = `<button onClick={() => { ${burn("4e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
+  const busy = `<button onClick={() => { ${burn("2.5e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
   write(root, {
     "src/Table.tsx": table("newWork", busy),
     "src/Fine.tsx": "export default () => <p>Still fine</p>;\n",
