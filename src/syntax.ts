@@ -32,7 +32,7 @@ export function nodesIn<Kind extends ts.Node>(node: ts.Node, is: (node: ts.Node)
 export const lineOf = (node: ts.Node, position = node.getStart()) =>
   node.getSourceFile().getLineAndCharacterOfPosition(position).line + 1;
 
-const isFunction = (node: ts.Node): node is ts.FunctionLikeDeclaration =>
+export const isFunction = (node: ts.Node): node is ts.FunctionLikeDeclaration =>
   ts.isFunctionLike(node) && "body" in node && !!node.body;
 
 /** The function or class that starts on this line; of several the function with this name, else the outermost. */

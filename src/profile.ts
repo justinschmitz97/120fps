@@ -5,7 +5,7 @@ import { isMarkup } from "./component-files.js";
 import { posix } from "./files.js";
 import { FACTS } from "./frameworks/facts.js";
 import { CLEAR_SHARE, MAX_SAMPLE_GAP_US, PROFILE_LIMIT_MS } from "./limits.js";
-import { functionNode, once, rolesOf } from "./syntax.js";
+import { functionNode, isFunction, lineOf, nodesIn, once, parse, rolesOf } from "./syntax.js";
 import type { Framework } from "./frameworks/index.js";
 import type { Location } from "./types.js";
 
@@ -315,6 +315,16 @@ export interface Named {
   name: string;
   at: Location;
   kind?: string;
+}
+
+/** The function around a line of the project, called as in a profile. */
+export function functionAround(bundle: Stage["bundle"], { file, line }: Location): Named {
+  const around = nodesIn(parse(bundle, file), isFunction)
+    .filter((node) => lineOf(node) <= line && line <= lineOf(node, node.end))
+    .map((node) => describe(bundle, node.name?.getText() ?? "", { file, line: lineOf(node) }, ""))
+    .reverse();
+  // A callback, like the one for map(), is part of the function around it.
+  return around.find(({ kind }) => kind !== CALLBACK) ?? around[0] ?? { name: path.basename(file), at: { file, line } };
 }
 
 /** "An effect in useCards.ts" for a function that has no name of its own. */

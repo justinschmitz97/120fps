@@ -74,7 +74,7 @@ export const UNEXPLAINED = 0.5;
 export const LARGE_DOM = 1500;
 export const LONG_LIST = 100;
 export const THRASHING = { layouts: 10, share: 0.15 };
-/** Of a metric in a function that adds style rules. */
+/** Of the JavaScript of a metric, when a function spends it on adding style rules. */
 export const STYLES_SHARE = 0.1;
 
 /** Growth as a power of the number of items: 1 is even. */

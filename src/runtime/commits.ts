@@ -3,9 +3,11 @@ import { listElement, longestList, type Overview } from "./lists.js";
 import { looksSame, typeId } from "./same.js";
 import { elementsIn, partsOf } from "./shadow.js";
 import { fps, type Commit, type Rebuilt, type RenderRecord } from "./state.js";
+import { timeStyles, type StyleTimes } from "./styles.js";
 
 let before: Overview;
 let elementBefore: Element | undefined;
+let stopStyles: () => StyleTimes;
 let deleted: { type: Function; key: string | null; props: object }[] = [];
 
 function hookStateChanged(prev: Fiber, next: Fiber): boolean {
@@ -196,6 +198,7 @@ export function startRecording(): void {
   elementBefore = listElement;
   for (const element of [appRoot(), ...elementsIn(appRoot())])
     Reflect.set(element, "__fpsOld", partsOf(element).length);
+  stopStyles = timeStyles();
 }
 
 /** Elements that took the place of others, not what was only added, like a panel that opened. */
@@ -213,6 +216,7 @@ function countRebuilt(): number {
 export function stopRecording(scene: number) {
   const { commits, types, scenes, measured } = fps;
   fps.commits = null;
+  const styles = stopStyles();
   const elements = elementsIn(appRoot());
   const page = longestList();
   const isGone = page.weight < before.weight / 2;
@@ -225,6 +229,8 @@ export function stopRecording(scene: number) {
     // The scene of a story or sidecar may hand it new props each time.
     self: scenes[scene]?.view || !measured ? -1 : types.indexOf(measured),
     page,
+    /** By the line that adds style rules. */
+    styles,
     /** The longest list that was drawn or removed meanwhile. */
     list: isGone ? before : isDrawn ? page : undefined,
   };
