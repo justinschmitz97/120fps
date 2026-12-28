@@ -92,7 +92,8 @@ export async function describeScene(stage: Stage, { names, given }: Scenes, scen
     ? `made up, put together as in ${input.together.from}`
     : path.basename(input.sidecar ?? input.stories ?? "");
   report.props = given ? written : madeUp;
-  const fromPage = await stage.run(() => window.__fps.notes);
+  const { fromPage, asked } = await stage.run(() => ({ fromPage: window.__fps.notes, asked: [...window.__fps.asked] }));
+  for (const request of asked) stage.network.all.add(request);
   report.notes.push(
     ...unregistered,
     ...(given ? missingPreview(input) : []),

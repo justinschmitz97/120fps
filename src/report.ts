@@ -34,6 +34,7 @@ export const emptyReport = (file: string): Report => ({
   metrics: [],
   untried: [],
   notes: [],
+  requests: [],
   next: [],
 });
 
@@ -72,6 +73,11 @@ export function describeError(error: unknown): NonNullable<Report["error"]> {
 /** What an address carries after `?` may let somebody in. */
 const QUERY = /((?:\b(?:https?|wss?):\/\/|(?<![\w.])\/)[^\s"'`<>?#]*)\?[^\s"'`<>#)]*=[^\s"'`<>#)]*/g;
 
+/** A part of an address that no person would write: long, or going back and forth between digits and letters, or a long number. */
+const TOKEN =
+  /(?<=\/)(?:(?=[^/]*\d)(?=[^/]*[a-z])(?![^/]*\.[a-z]\w{1,4}(?:\/|$))[^/]{20,}|(?=(?:[a-z]*\d+[a-z]+){2})[a-z\d]{10,}(?![a-z\d])|\d{9,}(?![a-z\d]))/gi;
+export const withoutTokens = (address: string) => address.replace(TOKEN, "…");
+
 /** `user:password@` of an address. */
 const LOGIN = /\b([a-z][\w+.-]*:\/\/)[^\s"'`<>/?#@:]*:[^\s"'`<>/?#]*@/gi;
 
@@ -99,12 +105,19 @@ function hide(text: string, secrets: string[], areWords = false): string {
     });
 }
 
-/** What the project says stands in quotes, after a failure, or in an address. */
+/** The path of an address, or that of a request to the app's own server. */
+const REQUESTED = /(?<=\w:\/\/[^\s"'`<>/]+|\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) )\/[^\s"'`<>,]+/g;
+
+/** What the project says stands in quotes or after a failure. */
 const OF_PROJECT =
-  /"(?!use (?:client|server)")[^"]*"(?: does not resolve)?|(?<=\b(?:failed|fails|[Ee]rror|built without it|of the app|finished files|style options of \S+|stopped): ).+|(?<=\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (?:\w+:\/\/[^/\s]+)?)\/\S*/gs;
+  /"(?!use (?:client|server)")[^"]*"(?: does not resolve)?|(?<=\b(?:failed|fails|[Ee]rror|built without it|of the app|finished files|style options of \S+|stopped): ).+/gs;
 
 const hideOfProject = (text: string, words: string[]) =>
-  text.replace(OF_PROJECT, (part) => (part.endsWith('" does not resolve') ? part : hide(part, words, true)));
+  [OF_PROJECT, REQUESTED].reduce(
+    (text, where) =>
+      text.replace(where, (part) => (part.endsWith('" does not resolve') ? part : hide(part, words, true))),
+    text,
+  );
 
 /** The component's own texts end up in names and messages, so they must not redraw the terminal or flood it. */
 export function tidy(report: Report, { known, possible }: Secrets = { known: [], possible: [] }): Report {
@@ -120,7 +133,9 @@ export function tidy(report: Report, { known, possible }: Secrets = { known: [],
       const isPlace = places.has(value);
       // A fix is all advice, and its code to copy has quotes.
       const own = isPlace || key === "fix" ? value : hideOfProject(value, possible);
-      const shown = isPlace ? value : hide(own, known).replace(LOGIN, "$1***@").replace(QUERY, "$1?***");
+      const shown = isPlace
+        ? value
+        : hide(own, known).replace(LOGIN, "$1***@").replace(QUERY, "$1?***").replace(REQUESTED, withoutTokens);
       const text = stripVTControlCharacters(shown).replace(/(?!\n)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ");
       // A fix can hold a whole setup file to copy.
       const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");

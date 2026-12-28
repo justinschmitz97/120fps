@@ -212,7 +212,7 @@ export class Stage {
       // For the whole context, so that a new tab stays offline as well; it may be gone before `close`.
       context.on("page", (popup) => void popup.close().catch(() => {}));
       // Nothing asks the network for anything before the page goes to the bundle.
-      await context.routeWebSocket(/.*/, (socket) => void stage.network.missing.add(new URL(socket.url()).host));
+      await context.routeWebSocket(/.*/, (socket) => stage.network.noteSocket(socket.url()));
       await context.route("**/*", (route) => stage.network.answer(route));
       await page.addInitScript(pageScript());
       await countCpuTime(cdp);
