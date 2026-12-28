@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -32,6 +32,15 @@ export const scratchOf = (pid = 0): string[] =>
     .filter((name) => name.startsWith(`120f${pid}-`))
     .map((name) => path.join(tmpdir(), name));
 
+const newFolder = () => mkdtempSync(path.join(tmpdir(), `120f${process.pid}-`));
+
+/** A module of ours for Node.js to load, and gives its path. */
+export function temporaryModule(name: string, code: string): string {
+  const file = path.join(newFolder(), name);
+  writeFileSync(file, code);
+  return file;
+}
+
 /** A temp folder for this run, which a later one removes if it was killed. Short, for the socket paths of macOS. */
 export function useScratch(): string {
   const temp = tmpdir();
@@ -42,7 +51,7 @@ export function useScratch(): string {
   const cache = path.join(temp, "120fps-compile-cache");
   for (const version of existsSync(cache) ? readdirSync(cache) : [])
     if (readdirSync(path.join(cache, version)).length > MAX_COMPILED) remove(path.join(cache, version));
-  const own = mkdtempSync(path.join(temp, `120f${process.pid}-`));
+  const own = newFolder();
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = own;
   return own;
 }

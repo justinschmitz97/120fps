@@ -21,8 +21,8 @@
   - several cost almost the same there: metric in which causes cost most
 - order: errors and hangs; certain bugs, causes of failing metrics and, next to
   one, of those with ≥ 80 % of their budget; others; `heavy-import`
-  - in there by cost, `large-dom` at half of its own: a mistake that costs half
-    as much comes first
+  - in there by cost, `large-dom` at a quarter of its own: a mistake that costs
+    a quarter as much comes first
   - within 10 % or 1 ms of the dearest left: what one line ends first (styles,
     layout in a loop, `remount`, `cascade`, `wasted-renders`), then functions, nodes;
     same kind: by file and line
@@ -65,6 +65,7 @@
     - interaction: give it less to show, not "only once it is open"
     - element that is all its component shows: never "render once in view",
       give it less, in what is passed to it and put inside
+      - `<Row>`, `<Stack>` and the like: a `<div>` with CSS instead
     - prop like `data` or `options`: named as what to pass less in
     - no element, no import: not reported
   - note with split into script, layout, painting and what to try for the
@@ -104,6 +105,7 @@
     - has `memo()` already, or did not render: not reported
 - `remount` of a component defined while rendering: also inside a wasted
   render; cost includes its part of layout and painting
+  - by keys, too, unless the items moved: those have to be drawn anyway
   - `styled()` in a component: place is that call
 - `remount` by keys: 0 ms for a list without keys
   - new key each time, like `Math.random()`: share of elements built anew × metric
@@ -126,7 +128,8 @@
     - list not visible: `lazyMount`, if not set; `keepMounted` or `forceRender`
       that is set: leave it out
   - cost: painting, one layout; for mount also React's time for that list
-- `cascade`: place is the effect; cost is what rendered a second time
+- `cascade`: place is the effect; cost: its later renders as timed in one
+  recorded round, their share of layout and painting
   - advice by what effect reads (browser, storage, subscription) and by where
     else the state is set
   - effect reads a ref or the page: keep it, `useLayoutEffect` or CSS

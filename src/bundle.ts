@@ -30,7 +30,7 @@ import {
   type Project,
   type Vite,
 } from "./types.js";
-import { bundlerConfig, userConfig, type OwnConfig } from "./user-config.js";
+import { bundlerConfig, lendExports, turnsCompilerOn, userConfig, type OwnConfig } from "./user-config.js";
 
 /** `notes` are filled even when the build fails: what it left out may be the reason. */
 export const bundle = (input: BundleInput, notes: string[] = []) =>
@@ -55,9 +55,11 @@ async function build(given: BundleInput, notes: string[]): Promise<Bundle> {
   process.env.NODE_ENV = "production";
   const { vite, isOlder } = await loadVite(project, notes);
   const own = await userConfig(vite, project, notes).catch((error): OwnConfig => {
-    const name = path.basename(project.viteConfig ?? bundlerConfig(project) ?? "package.json");
-    notes.push(`${name} could not be loaded, built without it: ${reasonOf(error, project)}`);
-    return {};
+    const config = path.resolve(project.root, project.viteConfig ?? bundlerConfig(project) ?? "package.json");
+    const reactCompiler = turnsCompilerOn(contentOf(config));
+    const kept = reactCompiler ? ", but with the React Compiler" : "";
+    notes.push(`${path.basename(config)} could not be loaded, built without it${kept}: ${reasonOf(error, project)}`);
+    return { reactCompiler };
   });
   project.appRoot = own.root ?? project.appRoot;
   const all = findGlobalImports(project, input.file);
@@ -178,7 +180,9 @@ async function loadVite(project: Project, notes: string[]) {
   const isOlder = major < 8;
   if (isOlder) notes.push(`Built with Vite 8, not with your project's Vite ${major}.`);
   const own = directory && !isOlder && (await importPackage("vite", project.root));
-  return { vite: (own || (await import("vite"))) as Vite, isOlder };
+  const vite: Vite = own || (await import("vite"));
+  if (directory && isOlder) lendExports(vite, directory);
+  return { vite, isOlder };
 }
 
 function defaults({ project, development, overlay }: BundleInput, env: ReturnType<typeof environment>): InlineConfig {

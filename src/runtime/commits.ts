@@ -1,3 +1,4 @@
+import { now } from "./clock.js";
 import { childrenOf, componentOf, flagsOf, nameOf, react, type Fiber } from "./fibers.js";
 import { listElement, longestList, type Overview } from "./lists.js";
 import { looksSame, typeId } from "./same.js";
@@ -8,6 +9,10 @@ import { timeStyles, type StyleTimes } from "./styles.js";
 let before: Overview;
 let elementBefore: Element | undefined;
 let stopStyles: () => StyleTimes;
+/** When the last commit was done, with its effects and what the recording did. */
+let doneAt = 0;
+/** What the recording itself took. */
+let recordingMs = 0;
 let deleted: { type: Function; key: string | null; props: object }[] = [];
 
 function hookStateChanged(prev: Fiber, next: Fiber): boolean {
@@ -95,6 +100,10 @@ function addRender(commit: Commit, fiber: Fiber, type: Function, parents: number
 const objectsIn = (props: object) =>
   Object.values(props).filter((value) => value && typeof value === "object" && !value.$$typeof);
 const textsIn = (props: object) => JSON.stringify(Object.values(props).filter((value) => typeof value === "string"));
+const showsSame = (old: object, next: object) => {
+  const own = objectsIn(next);
+  return own.length ? own.every((value) => objectsIn(old).includes(value)) : textsIn(old) === textsIn(next);
+};
 
 /** Adds components to the commit that were mounted anew although they were there: defined while rendering, or under a new key. */
 function rebuildFinder(commit: Commit) {
@@ -102,6 +111,7 @@ function rebuildFinder(commit: Commit) {
   const nameIn = (type: Function) => type.name || String(type);
   const removed = new Map(deleted.map(({ type }) => [nameIn(type), type]));
   const keys = new Set(deleted.map(({ key }) => key));
+  const inOrder = Map.groupBy(deleted, ({ type }) => type);
   const objects = new Set(deleted.flatMap(({ props }) => objectsIn(props)));
   const texts = new Set(deleted.map(({ props }) => textsIn(props)));
   const showedSameData = (props: object) => {
@@ -111,7 +121,7 @@ function rebuildFinder(commit: Commit) {
   };
   return ({ key, memoizedProps }: Fiber, type: Function, parents: number[]): Rebuilt | undefined => {
     const old = removed.get(nameIn(type));
-    const rebuilt = { type: typeId(type), parents, weight: 1 };
+    const rebuilt: Rebuilt = { type: typeId(type), parents, weight: 1 };
     // After a change of state it may also be another component that one function made, like the next of several tabs.
     const measured = fps.measured ? fps.types.indexOf(fps.measured) : -1;
     const own = parents.slice(0, parents.indexOf(measured) + 1 || undefined);
@@ -119,15 +129,19 @@ function rebuildFinder(commit: Commit) {
       own.some((one) => String(fps.types[one]).includes(String(type))) ||
       !commit.setState.some((one) => own.includes(one.type));
     if (isMadeHere && old && old !== type && String(old) === String(type)) commit.remounted.push(rebuilt);
-    else if (old === type && key && !keys.has(key) && showedSameData(memoizedProps)) commit.rekeyed.push(rebuilt);
-    else return;
+    else if (old === type && key && !keys.has(key) && showedSameData(memoizedProps)) {
+      // One after the other they took the places of the old ones.
+      const { props = {} } = inOrder.get(type)?.shift() ?? {};
+      rebuilt.isMoved = !showsSame(props, memoizedProps);
+      commit.rekeyed.push(rebuilt);
+    } else return;
     return rebuilt;
   };
 }
 
 function record(root: Fiber): Commit {
   const lists = { renders: [], setState: [], remounted: [], rekeyed: [] };
-  const commit: Commit = { ...lists, weight: 0, rerendered: 0, causesNext: false };
+  const commit: Commit = { ...lists, weight: 0, rerendered: 0, causesNext: false, ms: now() - doneAt };
   const addRebuilt = rebuildFinder(commit);
   /** `isInside`: below the measured component; `wasted`: the topmost thing around it that was rendered for nothing. */
   const visit = (fiber: Fiber, parents: number[], isInside: boolean, wasted?: Rebuilt | RenderRecord) => {
@@ -178,13 +192,17 @@ const hook = {
     // Libraries have roots of their own, like the wave of a button in antd.
     if (!react.root || root.containerInfo?.id === "root") react.root = root;
     if (!fps.commits) return;
+    const start = now();
     fps.commits.push(record(root));
     deleted = [];
     markCause(root);
+    doneAt = now();
+    recordingMs += doneAt - start;
   },
   onPostCommitFiberRoot(_id: number, root: Fiber) {
     // Users see this render before the next one. Here a frame may come too late for that, and then both are laid out as one.
     if (markCause(root)) document.body.getBoundingClientRect();
+    doneAt = now();
   },
 };
 Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook });
@@ -194,6 +212,7 @@ const appRoot = () => document.getElementById("root")!;
 /** From now on it keeps what React does, and which elements are there already. */
 export function startRecording(): void {
   fps.commits = [];
+  recordingMs = 0;
   before = longestList();
   elementBefore = listElement;
   for (const element of [appRoot(), ...elementsIn(appRoot())])
@@ -225,6 +244,7 @@ export function stopRecording(scene: number) {
   return {
     rebuilt: countRebuilt() / Math.max(1, elements.length),
     commits: commits ?? [],
+    recordingMs,
     types: types.map((type) => ({ name: type.name, code: String(type) })),
     // The scene of a story or sidecar may hand it new props each time.
     self: scenes[scene]?.view || !measured ? -1 : types.indexOf(measured),

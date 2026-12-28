@@ -55,6 +55,9 @@ and some file names of 0.8 changed.
   where one side takes 2.5 times as long) and 10 %. Default budgets count there only for new
   components and new controls
 - findings name file and line in your code, with a fix
+- besides clicks it types into fields, presses keys, drags and hovers
+- what a component needs and you did not give is made up: props, context values
+  and answers to requests; the report says so
 - the app's own providers, global styles and Tailwind are picked up
 - errors and endless loops are located in your source
 - `--vs` names the stylesheets that changed when style and layout got slower
@@ -65,14 +68,14 @@ and some file names of 0.8 changed.
 
 ## 0.8.0
 
-- breaking: `EXPLORE_BUDGET_WARNING` takes a third parameter, the unit; only for
-  scripts that import it
+- breaking, only for scripts that import from `120fps`: the text of the warning
+  about too little time to explore needs the unit as a third value
 - `--explore-budget` limits the whole exploration of a run, up to 10 s more; it
   used to count per prop combination. Raise it if a run now stops too early
-- a changed stylesheet list or regenerated Nuxt type files make a baseline
-  record once more
+- after you change which stylesheets are loaded, or Nuxt writes its types again,
+  the stored numbers are recorded once more
 - new: `--baseline-file <path>`, to keep the baseline out of the repository
-- `--ci`, `--report-md` and `--report-junit` show the verdicts of all components
+- the CI output and reports list the result of every component
 - an error while the page loads ends the run at once with the cause
 - unbuilt packages of a workspace are measured from their sources
 - Vue: components and functions that Nuxt or unplugin import by themselves work,
@@ -82,16 +85,17 @@ and some file names of 0.8 changed.
 
 ## 0.7.0
 
-- breaking: `import` from `120fps` only offers `analyze`, `buildReport`,
-  `parseArgs`, the report types and a few helpers; use the command for the rest
+- breaking: scripts that `import` from `120fps` get only the functions to measure,
+  to build a report and to read options; use the command for the rest
 - breaking: Babel macros, `.less` and `.styl` files without their compiler end
   the run before the browser starts; install the compiler, or use
   `--no-preflight` for macros
-- `renderAttribution` counts one render only, so its values are lower than in
-  0.6; compare no older numbers of this field
+- the time per React component counts one render only, so it is lower than in
+  0.6; do not compare it with older numbers
 - `X.120fps.props.tsx` is read before `X.props.tsx`; the old name still works
-- new: `FPS120_READY_TIMEOUT_MS`, how long to wait for a page, default 90000
-- new: `phaseTimings` in the report, where the time of a run went
+- new: the variable `FPS120_READY_TIMEOUT_MS` sets how long to wait for a page,
+  default 90 s
+- new: the report says where the time of a run went
 - Sass works without `sass` in the project
 - PostCSS is configured the way Next.js reads it; Tailwind 4 themes load
 - a stylesheet that does not compile is left out and named

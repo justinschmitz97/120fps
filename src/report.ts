@@ -93,6 +93,10 @@ function without(text: string, secret: string, isWord: boolean): string {
   return text.replaceAll(secret, "***");
 }
 
+/** The one rounding of what is printed, or a note and the table give two numbers; one over its budget stays over it. */
+const tenth = (value: number, budget = Infinity) =>
+  Math.round((value > budget ? Math.max(value, budget + 0.1) : value) * 10) / 10;
+
 /** Also the beginning that is left of a secret where a text was cut short. */
 function hide(text: string, secrets: string[], areWords = false): string {
   const left = (cut: string, secret: string) =>
@@ -127,20 +131,23 @@ export function tidy(report: Report, { known, possible }: Secrets = { known: [],
     typeof value === "string" ? hide(value, possible, true) : value,
   );
   return JSON.parse(
-    JSON.stringify({ ...report, ...(report.given && { given: JSON.parse(given) }) }, (key, value) => {
-      if (typeof value === "number") return Math.round(value * 10) / 10;
-      if (typeof value !== "string") return value;
-      const isPlace = places.has(value);
-      // A fix is all advice, and its code to copy has quotes.
-      const own = isPlace || key === "fix" ? value : hideOfProject(value, possible);
-      const shown = isPlace
-        ? value
-        : hide(own, known).replace(LOGIN, "$1***@").replace(QUERY, "$1?***").replace(REQUESTED, withoutTokens);
-      const text = stripVTControlCharacters(shown).replace(/(?!\n)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ");
-      // A fix can hold a whole setup file to copy.
-      const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");
-      return line.length > MAX_TEXT && key !== "fix" ? `${line.slice(0, MAX_TEXT)}…` : line;
-    }),
+    JSON.stringify(
+      { ...report, ...(report.given && { given: JSON.parse(given) }) },
+      function (this: { budget?: number }, key, value) {
+        if (typeof value === "number") return tenth(value, key === "total" ? this.budget : undefined);
+        if (typeof value !== "string") return value;
+        const isPlace = places.has(value);
+        // A fix is all advice, and its code to copy has quotes.
+        const own = isPlace || key === "fix" ? value : hideOfProject(value, possible);
+        const shown = isPlace
+          ? value
+          : hide(own, known).replace(LOGIN, "$1***@").replace(QUERY, "$1?***").replace(REQUESTED, withoutTokens);
+        const text = stripVTControlCharacters(shown).replace(/(?!\n)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ");
+        // A fix can hold a whole setup file to copy.
+        const line = key === "fix" ? text : text.replace(/\s*\n\s*/g, " ");
+        return line.length > MAX_TEXT && key !== "fix" ? `${line.slice(0, MAX_TEXT)}…` : line;
+      },
+    ),
   );
 }
 
@@ -197,12 +204,13 @@ function groupOf({ id, status, metric, also = [] }: Finding, metrics: Metric[]):
 const byReason = ({ untried }: Report) =>
   Map.groupBy(untried, ({ reason }) => reason.replace(/, so .*| \(\d+ alike\)$/g, ""));
 
+const kindOf = ({ control }: Report["untried"][number]) => control.replace(/^.* → /, "").split(" ")[0];
+
 /** By reason, with what the controls would have been used for; one alone by its name. */
 export function untriedLines(report: Report): string[] {
   const groups = byReason(report);
   const texts = [...groups].map(([reason, many]) => {
-    const kinds = Map.groupBy(many, ({ control }) => control.replace(/^.* → /, "").split(" ")[0]);
-    const counts = Array.from(kinds, ([kind, { length }]) => `${length} ${kind}`).join(", ");
+    const counts = Array.from(Map.groupBy(many, kindOf), ([kind, { length }]) => `${length} ${kind}`).join(", ");
     return `${many.length > 1 ? counts : many[0]?.control} (${reason})`;
   });
   return texts.length ? ["", `  not tried: ${texts.join("; ")}`] : [];
@@ -211,7 +219,8 @@ export function untriedLines(report: Report): string[] {
 function measured(report: Report): string[] {
   const scene = report.scene === "default" ? "" : `, scene "${report.scene}"`;
   const nodes = `${count(report.domNodes)} DOM node${report.domNodes === 1 ? "" : "s"}`;
-  const scaling = report.scaling ? [`  ${scalingText(report.scaling)}`] : [];
+  const { scaling: by, given } = report;
+  const scaling = by ? [`  ${scalingText(by, given?.[by.prop])}`] : [];
   return [
     `  props ${report.props}${scene} · ${nodes}`,
     "",
@@ -238,14 +247,12 @@ function metricLines(report: Report): string[] {
 
 type Ranked = Finding & { group: string; isMinor: boolean };
 
-/** The causes of what fails first and then, like within each group, what costs most. */
+/** By what they belong to, each group in the order in which the verdict has put its findings. */
 export function rankedFindings(report: Report): Ranked[] {
   const { findings, metrics } = report;
-  // An exception has no cost, but matters more than one.
-  const costOf = ({ id, ms }: Finding) => (id === "idle-work" ? ms : ms || Infinity);
   const isMinor = minorIn(report);
   return [...Map.groupBy(findings, (finding) => groupOf(finding, metrics))].flatMap(([group, all]) =>
-    all.sort((a, b) => costOf(b) - costOf(a) || 0).map((one) => ({ ...one, group, isMinor: isMinor(one) })),
+    all.map((one) => ({ ...one, group, isMinor: isMinor(one) })),
   );
 }
 
@@ -305,8 +312,16 @@ export function environmentLine(reports: Report[]): string {
   return `120fps ${version} · browser ${by.browserVersion} · ${by.build} build · times of a mid-range phone, ${by.deviceFactor}× those of this machine`;
 }
 
+const TEXT = String.raw`"(?:[^"\\\n]|\\.)*"`;
+const FLAT = RegExp(String.raw`\{(?:\n *${TEXT}: (?:${TEXT}|[\w.+-]+|\[\]|\{\}),?)+\n *\}`, "g");
+
 export function toJson(reports: Report[], base?: string): string {
   const missing = { kind: "usage", at: null, fix: null };
+  // What the text calls by its name has to be among the few that are listed.
+  const namedFirst = (report: Report) => {
+    const alone = new Set([...byReason(report).values()].flatMap((many) => (many.length === 1 ? many : [])));
+    return [...alone, ...report.untried.filter((one) => !alone.has(one))];
+  };
   const complete = worstFirst(reports).map((report) => ({
     ...report,
     base: base ?? null,
@@ -324,11 +339,17 @@ export function toJson(reports: Report[], base?: string): string {
       ...finding,
       minor: minorIn(report)(finding),
     })),
-    untried: report.untried.slice(0, MAX_UNTRIED),
+    untried: namedFirst(report).slice(0, MAX_UNTRIED),
     untriedCount: report.untried.length,
-    untriedReasons: Object.fromEntries(Array.from(byReason(report), ([reason, { length }]) => [reason, length])),
+    untriedReasons: Object.fromEntries(
+      Array.from(byReason(report), ([reason, many]) => [
+        reason,
+        Object.fromEntries(Array.from(Map.groupBy(many, kindOf), ([kind, { length }]) => [kind, length])),
+      ]),
+    ),
   }));
-  return JSON.stringify(complete, null, 2);
+  // An entry of plain values goes on one line: an agent pays for every byte of the indentation.
+  return JSON.stringify(complete, null, 2).replace(FLAT, (entry) => entry.replace(/\n */g, " "));
 }
 
 export function formatMarkdown(reports: Report[], base?: string): string {
@@ -422,10 +443,14 @@ export function closeCalls(metrics: Metric[], budgets: Partial<Budgets>): string
   return texts.length > 0 && `Close to budget, so another run may decide otherwise: ${texts.join(", ")}.`;
 }
 
-function scalingText({ prop, points, growth }: Scaling): string {
+function scalingText({ prop, points, growth }: Scaling, given?: unknown): string {
+  // A list is given as its first item and `… N more`.
+  const [, rest] = Array.isArray(given) ? (/^… (\d+) more$/.exec(String(given[1])) ?? []) : [];
+  const mounted = rest ? Number(rest) + 1 : given;
+  const above = typeof mounted === "number" ? ` (${count(mounted)} above)` : "";
   const costs = points.map((point) => `${ms(point.ms)} with ${point.count}`).join(", ");
   const trend = { flat: "does not grow", linear: "grows with them", superlinear: "grows faster than they do" }[growth];
-  return `mount with more items in \`${prop}\`: ${costs} (${trend})`;
+  return `mount by number of items in \`${prop}\`${above}: ${costs} (${trend})`;
 }
 
 const UNITS: Record<string, string> = { load: "of load time, in no step", idle: "per second without input" };
@@ -433,26 +458,36 @@ const UNITS: Record<string, string> = { load: "of load time, in no step", idle: 
 export const place = ({ file, line }: Location) => `${file}:${line}`;
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
 /** With a decimal when it would look the same as the budget that it is over. */
-export const msOf = ({ total, budget }: Metric) =>
-  total > budget && Math.round(total) === budget ? `${(Math.ceil(total * 10) / 10).toFixed(1)} ms` : ms(total);
+export function msOf({ total, budget }: Metric): string {
+  const shown = tenth(total, budget);
+  return shown > budget && Math.round(shown) === budget ? `${shown.toFixed(1)} ms` : ms(shown);
+}
 const ms = (value: number) =>
   value < 999.5 ? `${value < 9.95 ? value.toFixed(1) : count(value)} ms` : `${(value / 1000).toPrecision(3)} s`;
+
+/** What has to stay on one line: a command to copy, a number with its unit, a limit with what it limits. */
+const WHOLE =
+  /(?:npx|pnpm|yarn|bunx) 120fps(?: (?:--vs \S+|--budget \S+|--[\w-]+|"[^"]*"|'[^']*'|<file>|\S*[./]\S*))*|(?:(?:(?:barely |still )?over budget|than before|same as before) \()?\d[\d,.]* (?:m?s|kB|MB|DOM)\b\)?/g;
+const GLUE = "\u0001";
 
 /** Goes on below the start of the text and breaks only between words, so a `file:line` stays in one piece. */
 export function wrap(text: string, width: number): string {
   const lengthOf = (part: string) => stripVTControlCharacters(part).length;
-  return text.replace(/^.+$/gm, (line) => {
+  return text.replace(/^.+$/gm, (padded) => {
+    // Columns leave no room on a narrow screen.
+    const line = width < 60 ? padded.replace(/(\S) {3,}(?=[\d,.]+ m?s\b)/, "$1  ") : padded;
     const [lead = ""] =
       /^ *(\d+\. |→ |note: |[A-Z]{4,5} +|\S.*? {2,}(?=[\d,.]+ m?s\b))?/.exec(stripVTControlCharacters(line)) ?? [];
     // Under the number of a row, unless that leaves no room on a narrow screen.
     const indent = " ".repeat(lead.length > width / 2 ? 4 : lead.length);
     const lines: string[] = [];
     let last = "";
-    for (const word of line.match(/ *\S+/g) ?? []) {
+    const glued = line.replace(WHOLE, (whole) => whole.replaceAll(" ", GLUE));
+    for (const word of glued.match(/ *\S+/g) ?? []) {
       const isFull = lengthOf(last.trimEnd()) > indent.length && lengthOf(last + word) > width;
       if (isFull) lines.push(last);
       last = isFull ? indent + word.trimStart() : last + word;
     }
-    return [...lines, last].join("\n");
+    return [...lines, last].join("\n").replaceAll(GLUE, " ");
   });
 }

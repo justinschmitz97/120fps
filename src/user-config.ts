@@ -1,14 +1,15 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import * as module from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ts = require("typescript");
 import type { Plugin, UserConfig } from "vite";
 import { captured, contentOf } from "./files.js";
 import { withoutExit } from "./guard.js";
-import { moduleFolders, nextConfig, otherLoaders, toAliases } from "./next-config.js";
+import { definesOf, moduleFolders, nextConfig, otherLoaders, toAliases } from "./next-config.js";
 import { nuxtStyleOptions } from "./nuxt.js";
-import { importFile, readPackage } from "./packages.js";
+import { importFile, packageEntry, readPackage } from "./packages.js";
+import { temporaryModule } from "./scratch.js";
 import { keep } from "./stale.js";
 import { nodesIn, parseText } from "./syntax.js";
 import type { Project, Vite } from "./types.js";
@@ -121,19 +122,67 @@ function standIn(config: string, id: string): string | undefined {
   return `const none = () => []; export { ${["none as default", ...given]} };`;
 }
 
+const nameOf = (one: ts.PropertyAssignment) => one.name.getText().replace(/["']/g, "");
+
+/** By name, without what this build does itself. Read from the text, since a config in JavaScript may ask Babel for something. */
+function babelPlugins(config = ""): string[] {
+  const code = parseText("babel.js", /^\s*\{/.test(config) ? `(${config})` : config);
+  const isOther = (node: ts.Node) => ts.isPropertyAssignment(node) && /^(test|development)$/.test(nameOf(node));
+  const named = nodesIn(code, ts.isPropertyAssignment)
+    .filter((one) => nameOf(one) === "plugins" && !ts.findAncestor(one, isOther))
+    .flatMap(({ initializer }) =>
+      ts.isArrayLiteralExpression(initializer) ? [...initializer.elements] : [initializer],
+    )
+    .map((one) => (ts.isArrayLiteralExpression(one) ? one.elements[0] : one))
+    .map((plugin) => (plugin && ts.isStringLiteral(plugin) ? plugin.text : (plugin?.getText() ?? "")));
+  return [...new Set(named)].filter((name) => name && !/react-compiler|transform-runtime|plugin-syntax-/.test(name));
+}
+
+/** Also for a config that cannot run: without the compiler, the advice would be another one. */
+export const turnsCompilerOn = (config = "") =>
+  /^(?!\s*\/\/).*(react-compiler|reactCompiler(Preset\(|["']?\s*:\s*(?!false|undefined)\S))/m.test(config);
+
+const lent = new Set<string>();
+/** A plugin sees by whom it is called, and then asks the Vite that it imports, an older one, for what only the newer has. */
+export function lendExports(vite: Vite, older: string): void {
+  const entry = packageEntry(older);
+  if (lent.has(entry)) return;
+  lent.add(entry);
+  const own = captured(readFileSync(entry, "utf8"), /^export \{([^}]*)\}/gm).join();
+  // By `rolldownVersion`, others tell which of the two they have imported.
+  const missing = Object.keys(vite).filter((name) => !new RegExp(`\\b${name}\\b`).test(`${own} rolldownVersion`));
+  const { href } = pathToFileURL(entry);
+  const from = JSON.stringify(import.meta.resolve("vite"));
+  const code = `export * from ${JSON.stringify(href)};\nexport { ${missing} } from ${from};`;
+  const { href: both } = pathToFileURL(temporaryModule("vite.mjs", code));
+  // Node has it since 22.15.
+  module.registerHooks?.({
+    resolve(id, context, next) {
+      const found = next(id, context);
+      const isAsked = found.url === href && id === "vite";
+      return isAsked ? { ...found, url: both } : found;
+    },
+  });
+}
+
 async function withoutVite(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
   const textOf = (file = "") => contentOf(path.join(project.root, file)) ?? "";
   const [babel = ""] = globSync("{.babelrc{,.*},babel.config.*}", { cwd: project.root });
-  if (/\bplugins\b/.test(textOf(babel))) notes.push(`Built without plugins of ${babel}.`);
   const own = manifestOf(project).babel;
-  if (own?.plugins) notes.push("Built without babel.plugins of package.json.");
+  for (const [file, text] of [
+    [babel, textOf(babel)],
+    ["package.json", JSON.stringify(own)],
+  ]) {
+    const plugins = babelPlugins(text);
+    if (plugins.length) notes.push(`Built without the Babel plugins ${plugins.join(", ")} of ${file}.`);
+  }
   const next = await nextConfig(vite, project);
   if (next) notes.push(...next.notes);
   if (next) return next.config;
   const css = await nuxtStyleOptions(vite, project, notes);
   // Expo brings the compiler along and only needs the switch.
   const files = [babel, bundlerConfig(project), ...globSync("app.{json,config.*}", { cwd: project.root })];
-  const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test(JSON.stringify(own) + files.map(textOf));
+  const reactCompiler = turnsCompilerOn(JSON.stringify(own) + files.map(textOf));
   return { reactCompiler, ...(await bundlerSettings(project, notes)), ...(css && { css }) };
 }
 
@@ -159,14 +208,11 @@ async function bundlerSettings(project: Project, notes: string[]): Promise<OwnCo
   const { module, plugins = [], resolve, source, tools, webpack } = [called].flat()[0] || {};
   // Craco takes a list, or one to `add`, whose entries may be lists of a plugin and its place.
   const added = [webpack?.plugins?.add ?? webpack?.plugins ?? []].flat(2);
-  const defined = flatten({ ...source?.define, ...Object.assign({}, ...[...plugins, ...added].map(definitionsOf)) });
-  // Vite takes no other expressions.
-  const isPlain = ([name, code]: [string, string]) =>
-    /^[\w$.]+$/.test(name) && /^([\w$.]+|"([^"\\]|\\.)*"|[[{][^]*)$/.test(code);
+  const { define, others } = definesOf([...plugins, ...added], source?.define);
   const leftOut = [
     ...otherLoaders(module?.rules, root),
     ...Object.keys(tools ?? {}).map((name) => `tools.${name}`),
-    ...defined.flatMap((one) => (isPlain(one) ? [] : one[0])),
+    ...others,
   ];
   if (leftOut.length) notes.push(`Built without ${leftOut.join(", ")} of ${file}.`);
   // Parcel reads them from package.json, and Craco has webpack's in a field of their own.
@@ -174,19 +220,6 @@ async function bundlerSettings(project: Project, notes: string[]): Promise<OwnCo
   return {
     resolve: { alias: toAliases(alias, root) },
     modules: moduleFolders(resolve?.modules, root),
-    define: Object.fromEntries(defined.filter((one) => isPlain(one) && one[0] !== "process.env.NODE_ENV")),
+    define,
   };
 }
-
-/** What webpack's or Rspack's DefinePlugin and EnvironmentPlugin put in place of names in the code. */
-function definitionsOf(plugin?: Record<string, any>): object | undefined {
-  if (plugin?.name === "DefinePlugin") return plugin._args[0];
-  const { definitions, keys, defaultValues } = plugin ?? {};
-  const set = (key: string) => [`process.env.${key}`, JSON.stringify(process.env[key] ?? defaultValues[key])];
-  return definitions ?? (defaultValues && Object.fromEntries(keys.map(set)));
-}
-
-const flatten = (given: object, prefix = ""): [name: string, code: string][] =>
-  Object.entries(given).flatMap(([name, value]) =>
-    value && typeof value === "object" ? flatten(value, `${prefix}${name}.`) : [[prefix + name, String(value)]],
-  );

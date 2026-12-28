@@ -39,12 +39,13 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
   const script = Math.min(measured.total - measured.layout, Math.max(measured.script, profiled.ms));
   const cost = { ...measured, script };
   await prepare(stage);
-  const { layouts } = await stage.cost(async () => {
+  const recording = await stage.cost(async () => {
     await stage.run(() => window.__fps.startRecording());
     await work(stage);
   });
   const recorded = await stage.run((scene) => window.__fps.stopRecording(scene), stage.scene);
   const { commits, self, page, list } = recorded;
+  const recordedMs = recording.script / (recording.factor ?? 1) - recorded.recordingMs;
   const components = recorded.types.map((type) => describeComponent(stage, type, profiled));
   const reactMs = measured.script * profiled.rendering;
   const rebuilt = name === "mount" ? 0 : recorded.rebuilt;
@@ -59,15 +60,17 @@ export async function diagnose(stage: Stage, subject: Subject, strictness = 1) {
     ...findSlowFunctions(stage, functions, cost, name).filter(({ subject }) => !added.includes(subject)),
     ...findRowProblems(stage, page, script, cost.total * rebuilt),
     ...findRenderProblems(stage, commits, components, {
-      ...{ ...cost, reactMs, rebuilt },
-      layouts: Math.max(cost.layouts, layouts),
+      ...{ ...cost, reactMs, rebuilt, restMs: measured.total - measured.script },
+      layouts: Math.max(cost.layouts, recording.layouts),
+      msOf: (ms) => measured.script * Math.min(1, ms / recordedMs),
     }).filter(({ at }) => at),
   ];
   // New rules restyle every node, which is no fault of the nodes.
   if (page.nodes > LARGE_DOM && !candidates.some(({ id }) => id === "style-injection")) {
     const building = name === "mount" ? (reactMs * page.weight) / page.size : 0;
     const drawing = { ...cost, total: cost.total + building };
-    candidates.push(describeLargeDom(stage, drawing, page, [components[page.type], components[self]]));
+    const after = name === "mount" ? "" : ` after ${name}`;
+    candidates.push(describeLargeDom(stage, drawing, page, [components[page.type], components[self]], after));
   }
   // What fails a run by itself has to be as much as in any other metric that passes.
   let causes = candidates.filter(({ id, ms }) => ms >= (ALWAYS_FAILS.includes(id) ? needed : listed));
@@ -126,7 +129,7 @@ function breakDown({ total, script, layout }: Sample): string {
     [total - script - layout, "painting and the rest", "Look for costly drawing: canvas, blur, shadows, large images."],
   ];
   parts.sort(([a], [b]) => b - a);
-  return `${parts.map(([ms, what]) => `${Math.round(ms)} ms ${what}`).join(", ")}. ${parts[0]?.[2]}`;
+  return `${parts.map(([ms, what]) => `${Math.floor(ms)} ms ${what}`).join(", ")}. ${parts[0]?.[2]}`;
 }
 
 function findSlowFunctions(stage: Stage, functions: HotFunction[], cost: Sample, metric: string): Candidate[] {

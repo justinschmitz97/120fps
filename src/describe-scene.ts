@@ -18,8 +18,11 @@ import { UserError, type BundleInput, type Project, type Report } from "./types.
 
 /** Files whose job it is to show what others only show until their data is there. */
 const IS_MEANT =
-  /(?<!up|down)load(er|ing)|progress|skeleton|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
+  /(?<!up|down)load(er|ing)|progress|skeleton|\bbones?\b|shimmer|placeholder|spinner|(sign|log)-?(in|up|out)|auth|alert|error|catch|empty|found|toast|offline/i;
 
+/** In any of the frameworks: a condition, a state, something from outside, or something that comes later. */
+const CAN_CHANGE =
+  /\bif\b|&&|\|\||(?<!\?)\?(?![?:])|\b(use[A-Z]\w*|require|import|ref|inject|when|until|input|(create)?(signal|resource|async|store))\(|\bawait\b|\bng(If|Switch)\b|@(defer|switch)\b|<(Show|Switch|Suspense)\b|\$(state|derived|props)\b|\btemplateUrl\b/i;
 /** Whether it never shows anything else: no condition, no hook, and nothing but packages and styles that it uses. */
 function isAllOfIt(code: string, { dependencies, root }: Project): boolean {
   const imports = [...code.matchAll(/\bimport\s(?:([^;"']*?)\sfrom)?\s*["']([^"']+)["']/g)];
@@ -31,17 +34,18 @@ function isAllOfIt(code: string, { dependencies, root }: Project): boolean {
   const known = new Set(imports.flatMap(([, names]) => names?.match(/\w+/g) ?? []));
   const parts = captured(code, /(?<!\w)<([A-Z]\w*|component\b|\w+-[\w-]+)/g);
   return (
-    imports.every(([, , from]) => isKnown(from)) &&
-    parts.every((name) => known.has(name)) &&
-    !/\bif\b|&&|\|\||(?<!\?)\?(?![?:])|\buse[A-Z]\w*\(|\bawait\b|\bimport\(|\brequire\(/.test(code)
+    imports.every(([, , from]) => isKnown(from)) && parts.every((name) => known.has(name)) && !CAN_CHANGE.test(code)
   );
 }
 
 /** What a component may only show until it knows who looks at it, or its data. */
-const UNTIL_KNOWN = /loading state|signed-in user|without access/;
+const UNTIL_KNOWN = /loading state|signed-in user/;
+/** Said in one sentence, so there is no form to measure, whatever the file is called. */
+const AT_A_GATE = /request to sign in|without access/;
 
 /** Not of such a text when the code goes on to show something else, and has no login form of its own. */
 function isMeant({ file, project }: BundleInput, lacks = ""): boolean {
+  if (AT_A_GATE.test(lacks)) return false;
   const code = readFileSync(file, "utf8");
   const branches = code.match(/(\breturn|[?:])\s*\(?\s*<\w|\bv-else\b/g) ?? [];
   const hooks = /\b(use(State|Reducer|SWR|Fetch|AsyncData|Auth|Session|User|\w*Query)|ref)\b/;
@@ -134,17 +138,17 @@ function missingPreview({ stories, project, shell }: BundleInput): string[] {
 }
 
 function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] {
-  const { lacks, waitsFor, awaits, hasOthers, still } = scene;
+  const { lacks, waitsFor, awaits, hasOthers, still, isBare } = scene;
   const parts = [...new Set(waitsFor.filter(Boolean))].map((name) => `<${name}>`).join(", ");
   if (parts && !hasOthers) throw isAsyncOnly(input, parts);
   const code = readFileSync(input.file, "utf8");
   const isWhole = isAllOfIt(code, input.project);
-  // A gate or a loading text with nothing behind it is a stand-in, unless its file is named after it.
+  // With nothing behind it, it is a stand-in, but not so a title like "Loading docks", or the button that leads to a login.
+  const isTitle = lacks === "a loading state" && !still && !isBare;
   const isStub =
     isWhole &&
-    UNTIL_KNOWN.test(lacks ?? "") &&
-    (lacks !== "a loading state" || !!still?.startsWith('"')) &&
-    !/<(a|button|input|\w*Link)\b/.test(code);
+    !isTitle &&
+    (AT_A_GATE.test(lacks ?? "") || (UNTIL_KNOWN.test(lacks ?? "") && !/<(a|button|input|\w*Link)\b/.test(code)));
   const isMissing = lacks && !isMeant(input, lacks) && (!isWhole || isStub);
   const without = [...new Set(awaits)].map((name) => (name ? `<${name}>` : "a component")).join(", ");
   // What is made up in the browser would not reach it either.
@@ -165,7 +169,8 @@ function missingParts(stage: Stage, scene: Tried, input: BundleInput): string[] 
   if (!missing) return [];
   // Requests that nobody answers have a remedy in a note of their own.
   const remedy = ` To measure the rest, stub what it waits for or reads in ${setupName(input.project)}.`;
-  return [requests || isStub ? missing : missing + remedy];
+  if (isStub) return [`${missing} Its code shows nothing else, so measure the component that comes after it.`];
+  return [requests ? missing : missing + remedy];
 }
 
 function hiddenParts({ empty }: Tried, { together }: BundleInput): string[] {

@@ -65,13 +65,17 @@ export function fileOld(filed: Map<string, Interaction>, controls: Interaction[]
   return [...left];
 }
 
+/** Which of several that are called alike; a bare number reads like a count. */
+const ordinal = (n: number) => `${n}${["st", "nd", "rd"][((((n + 90) % 100) - 10) % 10) - 1] ?? "th"}`;
+
 type Found = Awaited<ReturnType<typeof window.__fps.findControls>>["found"][number];
 
 function nameOf(stage: Stage, { action, label, near, tag, code }: Found): string {
   const [kind, key] = action.split(" ");
   // The text of whatever scrolls says nothing about it.
   const short = (text: string) => (text.length > 40 ? `${text.slice(0, 39)}…` : text);
-  const text = kind !== "scroll" && short(label);
+  // The cells of a calendar, or the numbers of a pager, name nothing.
+  const text = kind !== "scroll" && !/^[^\p{L}]{20,}/u.test(label) && short(label);
   const at = !text && code ? locateCode(stage, code) : undefined;
   const place = kind !== "scroll" && !at && near ? ` near "${short(near)}"` : "";
   const which = `${text ? `"${text}"` : `${tag}${at ? ` (${path.basename(at.file)}:${at.line})` : ""}`}${place}`;
@@ -91,7 +95,7 @@ export async function discover(stage: Stage): Promise<{ controls: Interaction[];
     const used = (timesUsed.get(name) ?? 0) + 1;
     timesUsed.set(name, used);
     const label = one.label.replace(/\S*\d\S*/g, "");
-    const spot = { name: used > 1 ? `${name} (${used})` : name, path: one.path, label };
+    const spot = { name: used > 1 ? `${name} (${ordinal(used)})` : name, path: one.path, label };
     const isForeign = (kind === "hover" || one.isGesture) && !locateCode(stage, one.code);
     // Libraries listen for gestures on every button they draw.
     if (isForeign && one.isGesture) continue;

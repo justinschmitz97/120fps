@@ -15,7 +15,10 @@ export interface RenderRecord {
   weight: number;
 }
 
-export type Rebuilt = Pick<RenderRecord, "type" | "parents" | "weight">;
+export interface Rebuilt extends Pick<RenderRecord, "type" | "parents" | "weight"> {
+  /** What it shows was in another place before. */
+  isMoved?: boolean;
+}
 
 export interface Commit {
   renders: RenderRecord[];
@@ -28,6 +31,8 @@ export interface Commit {
   causesNext: boolean;
   weight: number;
   rerendered: number;
+  /** Milliseconds since the one before was done, without those of the recording. */
+  ms: number;
 }
 
 export interface Scene {

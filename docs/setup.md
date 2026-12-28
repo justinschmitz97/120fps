@@ -55,3 +55,18 @@ import { API_URL } from "./src/api";
 
 export const providers = [{ provide: API_URL, useValue: "/api" }];
 ```
+
+## CI
+
+Every CI needs the full history (GitHub: `fetch-depth: 0`, GitLab:
+`GIT_DEPTH: 0`), an install and `npx 120fps --vs origin/<target>`.
+
+pnpm: `pnpm add -D 120fps` once (`-Dw` in a workspace root), add
+`pnpm/action-setup` before `setup-node` (needs `packageManager`), then
+`pnpm install --frozen-lockfile` and `pnpm exec 120fps --vs origin/<target>`.
+
+Linux container (`node`, slim), as root:
+`npx playwright-core install-deps chromium`; Alpine: `apk add chromium`.
+
+Only some components: `npx 120fps src/checkout --vs origin/main`. What a run had
+no time for is listed.

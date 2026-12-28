@@ -15,6 +15,7 @@
   `components`
   - judged from the git top, same answer from every current folder
   - such a folder beside `package.json`: always output
+  - `.tsx`, `.jsx`, markup left out so under a named folder or glob: `skip`
 - `.js` counts as component only when it contains JSX or an element of Lit, `.ts`
   only the latter
 - no git, component or `package.json` here: says to run in the project folder
@@ -45,8 +46,9 @@
   - nothing changed: one `skip` entry, empty `file`, reason in `error`
   - run aborts (wrong usage, no browser, …): one entry, verdict `error`,
     `file` only for a missing one; message on stderr too
-  - `untried`: first 10, all counted in `untriedCount`, per reason in
-    `untriedReasons`
+  - `untried`: 10, those alone for their reason first; all counted in
+    `untriedCount`, per reason and kind in `untriedReasons`
+  - "Changed while this ran": also a note of the first entry
   - `findings[].minor`: needs no work, `minor:` in the text
   - `requests`: see measuring
   - `error`: `kind`, `message`, `at`, `fix`; unexpected crash: `internal`
@@ -55,10 +57,11 @@
       `setup`: browser or packages missing; `usage`: command
     - page closed while in use (memory, crash): that reason
   - strings on one line, except `fix`
+  - an object of plain values is one line, to keep the whole report small
   - `setup`: also full disk, denied file, a command the build cannot run, with
     last two lines it wrote;
     `fix` says it is not the component and where to report it, with versions
-  - numbers: one decimal
+  - numbers: one decimal; a `total` over its `budget` stays over it
 - `--init`: writes sidecar `<name>.120fps.<ext>` with made up props
   - never overwrites
   - a file that fails is named, the rest is written, exit 2
@@ -85,6 +88,8 @@
 - `skip`: no component, set of parts nobody uses, async server component, server-only code,
   or renders nothing standalone; or uses changed code, but beyond 5 measured
   or broken without the change too; further cases: see comparing
+  - "uses it": an import that leads to the file, not a comment or a package
+  - no other component to name for one that renders nothing: says so
   - code of a server: names a client component it renders, else another one that
     shows something by itself
 - `error`: component fails to build or mount, or 120fps itself fails
@@ -125,6 +130,8 @@
   - `pass` with made-up props: also `--init`
 - ms: one decimal below 10, or if it is over budget but would look equal to
   it; else whole; from 1 s: seconds, 3 digits
+  - one rounding for table, notes, summary, Markdown and JSON
+- scaling line names the items the mount above had, when the props tell
 - progress on stderr: current file, `2 of 5` when several
   - terminal: one line that also names step
   - else: one line per component; its step every 4.5 s until the next
@@ -135,9 +142,10 @@
   - same `skip` reason shares one row
 - nothing measured: ends with command for a component that exists
 - text for agents: stdout no terminal, `CI` unset or empty, no `--json`; no color
-  - first line: verdict, file, what fails, else what got faster, else mount;
-    ≤ 5 numbers; `props made up`, or `props from <story or sidecar file>`
+  - first line: verdict, file, what fails and what got faster, else mount;
+    ≤ 5 numbers of each; `props made up`, or `props from <story or sidecar file>`
   - `fail`: ends with how to check a change, when the report has that hint
+  - what got faster follows what fails, with its old number
   - ≤ 3 causes, of failing metrics and new ones; others only counted
     - those there before the change: only if there is no other
     - `minor` left out; `fixed`: title, also next to `pass`
@@ -155,6 +163,8 @@
   - last line: `--json` has all; nothing measured: command as above
 - last line, not for agents: 120fps and browser version, build, device factor
 - terminal: wrapped to its width, at least 40 columns
+  - never split: a number and its unit, a limit with what it limits, a command
+  - below 60 columns: names not padded to a column
 - colors: terminal only; `NO_COLOR` and `FORCE_COLOR` win; no green
 - text of component (labels, exceptions): control characters removed,
   one line, cut after 400 characters

@@ -59,8 +59,8 @@ export const relevantMs = (budget: number) => Math.min(10, budget / 4);
 export const ALMOST_AS_MUCH = 0.9;
 /** Milliseconds between two causes that nobody feels. */
 export const NO_MATTER = 1;
-/** Of the cost of many nodes: a mistake that costs as much comes before them, since they are the price of showing that much. */
-export const NODES_WEIGHT = 0.5;
+/** Of the cost of many nodes: they are the price of showing that much, so a mistake comes first. Their cost varies by half from run to run, which must not swap the two. */
+export const NODES_WEIGHT = 0.25;
 /** From this share on, one line or call stands for all the time of a function. */
 export const CLEAR_SHARE = 0.4;
 /** Of a metric, when a package or a render has to explain what no function does. */
