@@ -193,6 +193,8 @@ export default function Sdk() {
 `,
       "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");
     new Image().src = "/reset/SG.1234567890abcdefgh.x1y2z3a4b5";
+    const request = new XMLHttpRequest(); request.open("PUT", "https://count.test/v1/8f14e45fceea167a?key=1"); request.send();
+    new WebSocket("wss://live.test/rooms/v2"); new EventSource("/events");
     const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:count.test" }] });
     if (peer.getConfiguration().iceServers.length) throw new Error("It would ask a server for the address.");`),
       // Neither a hidden spinner nor one without height waits, as Vuetify has in each field.
@@ -295,12 +297,23 @@ export default function AuthGuard() {
       ["Spinner.tsx pass 2"],
       [
         "Stats.tsx pass 1",
+        "No network here. To measure with data, stub EventSource in 120fps.setup.tsx for: /events.",
+        "No network here. To measure with data, stub WebSocket in 120fps.setup.tsx for: wss://live.test/rooms/v2.",
+        "No network here. To measure with data, stub XMLHttpRequest in 120fps.setup.tsx for: PUT https://count.test/v1/….",
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
         "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
       ],
       ["Talk.tsx pass 4"],
       ["Tasks.tsx pass 3"],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
+    ]);
+    expect(byFile.find(({ file }) => file === "Stats.tsx")?.requests.toSorted(), output).toEqual([
+      "GET /api/…/rows",
+      "GET /events",
+      "GET /reset/…",
+      "POST https://count.test/x",
+      "PUT https://count.test/v1/…",
+      "WebSocket wss://live.test/rooms/v2",
     ]);
     expect(byFile.find(({ file }) => file === "Go.tsx")?.error?.fix, output).toMatch(
       /^Without the state that line checks, like a signed-in user, .* in 120fps\.setup\.tsx/,
@@ -334,7 +347,9 @@ export const Rows = () => (useState(false)[0] ? <ul /> : <p>Loading…</p>);
       ...react(),
       "Card.tsx": "export default () => <p>Card</p>;\n",
       "change.cjs": `const fs = require("node:fs"); fs.writeFileSync("a.txt", "changed"); fs.writeFileSync("other.txt", "");`,
+      "thread.mjs": `import fs from "node:fs"; fs.writeFileSync(new URL("b.txt", import.meta.url), "changed");`,
       "vite.config.mjs": `import { execFileSync } from "node:child_process";
+import { Worker } from "node:worker_threads";
 import fs from "node:fs";
 const at = (name) => new URL(name, import.meta.url);
 const file = fs.openSync(at("a.txt"), "w");
@@ -346,6 +361,7 @@ fs.rmSync(at("other.txt"), { force: true });
 const stream = fs.createWriteStream(at("a.txt"));
 await new Promise((resolve) => stream.end("changed", resolve));
 execFileSync(process.execPath, ["change.cjs"], { cwd: import.meta.dirname });
+await new Promise((resolve) => new Worker(at("thread.mjs")).on("exit", resolve));
 if (!fs.existsSync(at("other.txt"))) throw new Error("what a program makes for the build is not there");
 fs.writeFileSync(at("own.txt"), "");
 if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
@@ -389,7 +405,7 @@ export default {};
     }
     const { code, stderr, output } = await run(root, ["Card.tsx"]);
     expect(stderr, output).toMatch(
-      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
+      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, .+, maybe node(\.exe)? \(vite\.config\.mjs\)\.$/m,
     );
     expect(code, output).toBe(0);
     // And where Git does not answer, as without a repository.
@@ -674,7 +690,7 @@ const { results } = await $fetch("/api/" + language);
       ["app/pages/index.vue pass"],
       [
         "app/pages/Latest.vue pass",
-        "What requests ask for is made up, since no server answers here. For real data, stub $fetch in 120fps.setup.ts.",
+        "What requests ask for is made up, since no server answers here. For real data, stub $fetch in 120fps.setup.ts for: GET /api/en.",
       ],
       [
         "app/pages/Extra.vue pass",

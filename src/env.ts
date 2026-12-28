@@ -60,27 +60,55 @@ function isSecret(name: string, value: string): boolean {
   return SECRET.test(name) ? !isNamed : value.length >= (MIXED.test(value) ? 4 : 6) && !/^[a-z]{1,11}$/i.test(value);
 }
 
-/** Its forms, and those of the password in it if it is an address with one. */
-function hiddenForms(name: string, value: string): string[] {
-  const password = unescape(/^[a-z][\w+.-]*:\/\/[^/\s]*?:([^/\s]+)@/i.exec(value)?.[1] ?? "");
-  const alone = password && isSecret("PASSWORD", password) ? formsOf(password) : [];
-  return [...(isSecret(name, value) ? formsOf(value) : []), ...alone];
-}
+/** A variable that by its name sets how something works, with a value that looks like it. */
+const SETTING_NAME =
+  /(^|_)(ENV|MODE|LEVEL|DRIVER|PROVIDER|TYPE|KIND|HOST|HOSTNAME|DOMAIN|REGION|ZONE|LOCALE|LANG|LANGUAGE|TZ|TIMEZONE|STAGE|THEME|VERSION|PORT|TTL|TIMEOUT|INTERVAL|LIMIT|MAX|MIN|SIZE|COUNT)$|^(APP|PROJECT|SERVICE|SITE)_NAME$/i;
+
+const COMMON =
+  /^(true|false|null|none|undefined|auto|default|enabled|disabled|production|development|staging|preview|test|local|localhost(:\d+)?|root|admin|info|debug|warn|error|verbose|silent|json|memory|redis|postgres|mysql|sqlite)$/i;
+
+/** Nobody can tell a name of a queue from a password that is a plain word. */
+const maySecret = (name: string, value: string) =>
+  !COMMON.test(value) &&
+  !name.toLowerCase().includes(value.toLowerCase()) &&
+  !(SETTING_NAME.test(name) && SETTING.test(value));
 
 const envFolders = new Set<string>();
 
-/** Every form in which a secret of a `.env` file above `file` may end up in a text, the longest first. */
-export function secretsAbove(file: string): string[] {
+function variablesAbove(file: string): [name: string, value?: string][] {
   const directory = path.dirname(file);
-  const forms = [directory, ...envFolders]
+  const variables = [directory, ...envFolders]
     .flatMap((folder) => globSync(".env{,.*}", { cwd: folder }).map((name) => path.join(folder, name)))
     .filter((name) => !/\.(example|sample|template)$/.test(name))
     .flatMap(variablesIn)
-    .filter(([name]) => !["VITE_", ...PUBLIC].some((prefix) => name.startsWith(prefix)))
-    .flatMap(([name, value = ""]) => hiddenForms(name, value));
+    .filter(([name]) => !["VITE_", ...PUBLIC].some((prefix) => name.startsWith(prefix)));
   const isTop = existsSync(path.join(directory, ".git")) || directory === path.dirname(directory);
-  const all = new Set(isTop ? forms : [...forms, ...secretsAbove(directory)]);
-  return [...all].sort((a, b) => b.length - a.length);
+  return isTop ? variables : [...variables, ...variablesAbove(directory)];
+}
+
+/** Every form in which a value may end up in a text, the longest first. */
+export interface Secrets {
+  known: string[];
+  /** Words and numbers of variables that do not say what they are: hidden in the texts of the project, since in those of 120fps they are only words. */
+  possible: string[];
+}
+
+/** Of the `.env` files above `file`. */
+export function secretsAbove(file: string): Secrets {
+  const variables = variablesAbove(file).map(([name, value = ""]) => [name, value] as const);
+  // The password in an address is one by itself, too.
+  const passwords = variables.flatMap(([, value]) => {
+    const [, password] = /^[a-z][\w+.-]*:\/\/[^/\s]*?:([^/\s]+)@/i.exec(value) ?? [];
+    return password ? [["PASSWORD", unescape(password)] as const] : [];
+  });
+  const formsWhere = (isMeant: (name: string, value: string) => boolean) => {
+    const values = [...variables, ...passwords].filter(([name, value]) => isMeant(name, value));
+    return [...new Set(values.flatMap(([, value]) => formsOf(value)))].sort((a, b) => b.length - a.length);
+  };
+  return {
+    known: formsWhere(isSecret),
+    possible: formsWhere((name, value) => !isSecret(name, value) && maySecret(name, value)),
+  };
 }
 
 /** A value for each variable the sources read, for when the component does not load without. */

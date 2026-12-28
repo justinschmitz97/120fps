@@ -1,18 +1,27 @@
 import type { Any } from "./state.js";
 import { anyData, PROBED, UNSET, type Compared } from "./values.js";
 
-/** Makes up what a place has under a name once the app runs. */
-type Answer = (name: string) => unknown;
+/** Makes up what a place has under a name once the app runs. `request`: how it was asked for. */
+type Answer = (name: string, request?: string) => unknown;
 
 function noteOnce(note: string): void {
   const { notes } = window.__fps;
   if (!notes.includes(note)) notes.push(note);
 }
 
-/** `note` is what the report says as soon as one of these values is used. */
+/** `note` is what the report says as soon as one of these values is used, with the requests for them. */
 export function answering(compared: Compared, note: string): Answer {
-  return (name) => {
-    noteOnce(note);
+  const own = new Set<string>();
+  const said = () => {
+    const more = own.size > 3 ? ` and ${own.size - 3} more` : "";
+    return `${note}${own.size ? ` for: ${[...own].slice(0, 3).join(", ")}${more}` : ""}.`;
+  };
+  return (name, request) => {
+    const { notes, asked } = window.__fps;
+    const place = notes.indexOf(said());
+    if (request) own.add(request);
+    if (request) asked.add(request);
+    notes[place < 0 ? notes.length : place] = said();
     return anyData(name, 0, undefined, 0, compared);
   };
 }
@@ -28,7 +37,8 @@ export function answerQueries({ prototype }: Any, answer: Answer): void {
   const { defaultQueryOptions } = prototype;
   prototype.defaultQueryOptions = function (given: Any) {
     const options = defaultQueryOptions.call(this, given);
-    const data = () => answer(nameIn([options.queryKey].flat(9)));
+    const key = [options.queryKey].flat(9);
+    const data = () => answer(nameIn(key), `the query ${key.filter((part) => typeof part !== "object").join("/")}`);
     const initialData = options.getNextPageParam ? () => ({ pages: [data()], pageParams: [0] }) : data;
     return { ...options, initialData: options.initialData ?? initialData, staleTime: Infinity };
   };
@@ -52,7 +62,8 @@ export function answerRequests(answer: Answer): void {
     // A loop that waits for another answer than the made-up one would never end.
     if (++count > MAX_ANSWERS) return;
     const text = JSON.stringify({ madeUp: href });
-    if (!answers.has(text)) answers.set(text, answer(nameIn(pathname.split("/"))));
+    if (!answers.has(text))
+      answers.set(text, answer(nameIn(pathname.split("/")), `GET ${href.replace(`${location.origin}/`, "/")}`));
     return `data:application/json,${encodeURIComponent(text)}`;
   };
   JSON.parse = (text, reviver) => (answers.has(text) ? answers.get(text) : parse(text, reviver));
@@ -82,7 +93,7 @@ export function answerNuxt(answer: Answer): void {
   const answers = new Map<string, unknown>();
   Object.assign(globalThis, {
     $fetch: async (asked: string) => {
-      if (!answers.has(asked)) answers.set(asked, answer(nameIn(asked.split("/"))));
+      if (!answers.has(asked)) answers.set(asked, answer(nameIn(asked.split("/")), `GET ${asked}`));
       return answers.get(asked);
     },
   });

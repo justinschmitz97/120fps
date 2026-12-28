@@ -85,6 +85,8 @@ export interface Report {
   /** Controls that were found, but not measured. */
   untried: { control: string; reason: string }[];
   notes: string[];
+  /** Those of the page that got no answer or a made-up one, in full. */
+  requests: string[];
   next: string[];
   error?: { kind?: ErrorKind; message: string; at?: Location; fix?: string };
 }

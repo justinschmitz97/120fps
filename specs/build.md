@@ -148,9 +148,10 @@
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
-  - also in Node programs they start; not in workers or other programs
+  - also in Node programs and worker threads they start; not in other programs
     - changed by anybody during a build: command names it at the end on
-      `stderr`; never put back, since the user may have saved it
+      `stderr`, with programs the build started + config or package that did;
+      never put back, since the user may have saved it
     - also single ignored files, not whole ignored folders; without Git, or if
       Git takes > 1 s: every file outside `node_modules`, for ≤ 1 s
     - not in the MCP server

@@ -115,7 +115,7 @@ function explainText(text: string, { project, file }: BundleInput): UserError | 
   // The reason comes last; cmd.exe needs two lines for it.
   const reason = written.trim().split(/\s*\n/).slice(-2).join(" ");
   const message = `A command that your build runs failed: ${command}${reason && `. ${reason}`}`;
-  return new UserError(message, { kind: "setup", fix: `Run it in your project folder to see more: ${command}` });
+  return new UserError(message, { kind: "setup", fix: "Run it in your project folder to see more." });
 }
 
 const DEFINE =

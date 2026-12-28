@@ -172,11 +172,14 @@
 - values of `.env*` files above the component and in Vite's `envDir` → `***`
   - also URL-encoded, base64, JSON-escaped, on one line, line by line
   - cut text: also a value's beginning before `…`, from 4 chars
-  - kept: names with public prefix, paths in `file`; numbers, `true`, `false`,
-    words under 8 letters, `disabled`, `production`, `development`, host names
+  - kept: names with public prefix, paths in `file`
   - other names: masked from 6 chars
-  - word under 12 letters kept if name ends in `NAME`, `ENV`, `MODE`, `LEVEL`,
-    `DRIVER`, `PROVIDER`, `TYPE`, `HOST`, `REGION`, …
+  - word under 12 letters, or number, of a name that does not say what it is:
+    `***` only in texts of the project, from 4 chars
+    - texts of the project: in `"…"`, after `Build failed:` and the like, path of
+      a request, `given`; not in `fix` nor in 120fps's own words
+    - kept: `true`, `info`, `postgres` and other usual settings; names that end in
+      `ENV`, `MODE`, `LEVEL`, `HOST`, `REGION`, `PORT`, `TTL`, …; part of name
   - name says secret (`*_TOKEN`, `*_KEY`, `*APIKEY`, `*_PW`, `*_PIN`, …, ends
     in `AUTH`, `COOKIE`, `CREDENTIALS`, `DSN`, `LOGIN`): else masked from 4
     chars, unless part of the name

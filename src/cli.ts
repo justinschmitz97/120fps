@@ -67,10 +67,11 @@ let written: Promise<string> | undefined;
 function changedWhileRan(): Promise<string> {
   // Only a hint, for which no result may be lost.
   return (written ??= writtenByBuilds()
-    .catch(() => [])
-    .then((files) => {
+    .catch(() => ({ files: [], programs: [] }))
+    .then(({ files, programs }) => {
       const names = files.length > 5 ? [...files.slice(0, 5), `${files.length - 5} more`] : files;
-      const why = "If nobody saved them, a plugin or config started a program that did.";
+      const started = programs.length ? `, maybe ${programs.slice(0, 3).join(" or ")}` : "";
+      const why = `If nobody saved them, a plugin or config started a program that did${started}.`;
       return files.length ? `Changed while this ran: ${names.join(", ")}. ${why}` : "";
     }));
 }

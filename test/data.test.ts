@@ -3,8 +3,9 @@ import { expectAll, react, describeApps } from "./apps.js";
 import { commitAll, installed, measure, shown, tempDir, write } from "./files.js";
 
 const HOOKS = `import { createContext, createElement, useContext, useEffect, useState } from "react";\n`;
-const REQUESTS =
-  "What requests ask for is made up, since no server answers here. For real data, stub fetch in 120fps.setup.tsx.";
+const answered = (request: string, stub = "fetch") =>
+  `What requests ask for is made up, since no server answers here. For real data, stub ${stub} in 120fps.setup.tsx for: ${request}.`;
+const REQUESTS = answered("GET /api/posts");
 const madeUp = (context: string) => `Values of ${context} are made up, since nothing sets them here.`;
 /** Shows nothing until it has rows with a title each. */
 const rows = (setup: string, imports = "") => `${HOOKS}${imports}
@@ -69,7 +70,7 @@ describe.concurrent("a component that shows nothing without its app's data", { t
   }, []);`),
         },
         "pass",
-        REQUESTS,
+        answered("GET /api/posts", "XMLHttpRequest"),
       ],
       queried: [
         {
@@ -85,7 +86,7 @@ export const useQuery = (options) => ({ data: new QueryClient().defaultQueryOpti
           ),
         },
         "pass",
-        REQUESTS,
+        answered("the query posts"),
       ],
     },
     "for contexts, stores and setup files": {

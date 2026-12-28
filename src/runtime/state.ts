@@ -108,6 +108,8 @@ export interface State {
   /** The names of the data that is made up here; absent when none is. */
   madeUp?: Set<string>;
   notes: string[];
+  /** The requests that got a made-up answer. */
+  asked: Set<string>;
   ready: boolean;
   /** Whether the app gets every frame, or only those that a step waits for. */
   isLive: boolean;
@@ -130,6 +132,7 @@ export interface State {
 const start: Omit<State, "adapter"> = {
   errors: [],
   notes: [],
+  asked: new Set(),
   scenes: [],
   types: [],
   commits: null,

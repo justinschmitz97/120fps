@@ -25,8 +25,13 @@
 - no network beyond build and `public/`:
   - other images answered with pixel, videos and sounds with silence, fetch and
     WebSocket never answered, rest 404
-  - unanswered fetches, files, workers, iframes not loaded: named in note,
-    also on `skip` and `error`; long parts of path with digits: `…`
+  - `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` without answer: a note
+    each says what to stub, up to 3 addresses; also on `skip` and `error`
+  - made-up answers: note names up to 3 requests or queries they are for
+  - files, workers, iframes not loaded, beacons: named in note
+  - JSON `requests`: all of them with method and address
+  - no query; part of path with ≥ 20 characters and digits, ≥ 10 that go back
+    and forth between digits and letters, or ≥ 9 digits: `…`
 - language `en-US`, whatever the machine uses
 - offline by browser flag as well: no name resolves, no preconnect
 - WebRTC: no ICE servers, no remote candidates
