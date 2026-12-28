@@ -23,6 +23,7 @@ const namesIn = (folder: string, recursive = false): string[] => {
   try {
     return readdirSync(folder, { encoding: "utf8", recursive });
   } catch {
+    // Often looked for and not there; once it is, its names make the state another one.
     return [];
   }
 };
@@ -38,6 +39,7 @@ function stateOf(file: string): string {
     if (stat?.isDirectory()) return "folder";
     return stat ? `${stat.size} ${stat.ctimeMs}` : "none";
   } catch {
+    // A path through a file, or one that may not be read: as good as absent, until it can be.
     return "none";
   }
 }
