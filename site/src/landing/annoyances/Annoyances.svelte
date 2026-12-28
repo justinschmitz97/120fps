@@ -8,8 +8,8 @@
   import Search, { search } from "./Search.svelte";
   import Tickets, { tickets } from "./Tickets.svelte";
 
-  /** until then the wave runs through the headline next to it */
-  const BEGIN_MS = 4200;
+  /** until then the letters of the headline next to it flip over */
+  const BEGIN_MS = 3000;
   const FADE_MS = 200;
   const RING_MS = 500;
   /** the moment in the first scene that says it all without motion */

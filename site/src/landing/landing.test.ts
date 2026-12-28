@@ -7,6 +7,8 @@ import { COLUMNS, createTrail, ROWS } from "./trail";
 
 // jsdom has no layout and no animations, so every motion is over at once
 Element.prototype.getAnimations = () => [];
+const animate = vi.fn<Element["animate"]>();
+Element.prototype.animate = animate;
 class Observer {
   observe() {}
   unobserve() {}
@@ -21,6 +23,16 @@ function openPage() {
   onTestFinished(() => unmount(page));
   flushSync();
 }
+
+it("flips every letter of the headline once, and again under the pointer", () => {
+  animate.mockClear();
+  openPage();
+  const letters = document.querySelectorAll("h1 .letter");
+  expect(animate.mock.contexts).toEqual([...letters]);
+
+  letters[0].parentElement!.dispatchEvent(new Event("pointerenter"));
+  expect(animate.mock.contexts.slice(letters.length)).toEqual([letters[0]]);
+});
 
 it("reads the time of the interaction out of each recorded scan", () => {
   expect(demos.map(({ before, after }) => [before.ms, after.ms])).toEqual([
