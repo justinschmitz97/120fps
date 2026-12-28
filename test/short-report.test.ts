@@ -160,7 +160,7 @@ describe("the text for coding agents", () => {
       report({ verdict: "fail", metrics: [{ ...slow, total: 60 + index }], file: `${name}.tsx` }),
     );
     expect(new ShortText(false).summary(reports)).toBe(
-      "12 components: 12 fail, 0 error, 0 pass\nWorst first: l.tsx, k.tsx, j.tsx, i.tsx, h.tsx, g.tsx, f.tsx, e.tsx, d.tsx, c.tsx",
+      "12 components: 12 fail, 0 error, 0 pass\nWorst first: l.tsx, k.tsx, j.tsx, i.tsx, h.tsx, g.tsx, f.tsx, e.tsx, d.tsx, c.tsx and 2 more",
     );
   });
 
@@ -182,6 +182,13 @@ describe("the text for coding agents", () => {
     expect(short.summary(reports)).toBe(
       "3 components: 0 fail, 0 error, 3 pass; 1 skipped\nSKIP src/c.tsx  exports no component\n3 × note: No network here.",
     );
+  });
+});
+
+describe("the text for coding agents, after a change", () => {
+  it("says what the change fixed, also where the component passes", () => {
+    const findings = [finding("a leak", 0, { status: "fixed" })];
+    expect(shortReport(report({ findings }))).toBe("PASS src/Card.tsx  mount 31 ms\n  Fixed by this change: a leak");
   });
 });
 
@@ -216,6 +223,7 @@ describe("the JSON report", () => {
     }));
     const [json] = JSON.parse(toJson([report({ findings: [finding("small", 4)], untried })]));
     expect(json.findings).toMatchObject([{ title: "small", minor: true }]);
+    expect(json).toMatchObject({ update: null });
     expect(json.untriedReasons).toEqual({ "something covers it": 1, "only the first 8 are tried": 11 });
   });
 });
