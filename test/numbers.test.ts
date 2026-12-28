@@ -9,7 +9,7 @@ import { limitOf } from "../src/limits.js";
 import { bytesOf, collectGarbage } from "../src/memory.js";
 import { profile, shareOfFramework } from "../src/profile.js";
 import { closeCalls, metricText } from "../src/report.js";
-import { level, quietOf } from "../src/samples.js";
+import { quietOf } from "../src/samples.js";
 import type { Finding, Metric, Report } from "../src/types.js";
 import { conclude, mergeFindings, toMetric } from "../src/verdict.js";
 import { Versions } from "../src/versions.js";
@@ -226,22 +226,22 @@ it("runs the workload in a process that starts with the one of the page", async 
   expect(second.filter((id) => first.includes(id))).toEqual([]);
 });
 
-// Twice as slow a machine from the third round on, and each moment another tenth off.
-const paced = [2.2, 1.8, 1.1, 0.9].map((own) => ({ total: 40 / own, script: 20, layout: 10, layouts: 1, own }));
-it.each([
-  ["a round a factor between its own and the common one once there are enough", 4, Math.sqrt(1.32 * 1.8)],
-  ["no other factor to a few rounds, whose moments may all be stray ones", 3, 2],
-])("gives %s", (_, count, factor) => {
-  const rounds = paced.slice(0, count).map(({ own, ...cost }) => ({ ...cost, speed: { factor: 2, own } }));
-  level(rounds);
-  const { total, script, layout, layouts } = paced[1]!;
-  const times = factor / 2;
-  expect(rounds[1]!.speed.factor).toBeCloseTo(factor, 3);
-  expect(rounds[1]!.total).toBeCloseTo(total * times, 2);
-  expect([rounds[1]!.script, rounds[1]!.layout, rounds[1]!.layouts]).toEqual([
-    expect.closeTo(script * times, 2),
-    expect.closeTo(layout * times, 2),
-    layouts,
+it("gives both versions of a step one factor, that of the machine since shortly before it", async () => {
+  const { Device }: typeof Browser = await import(new URL("browser.js", pathToFileURL(CLI)).href);
+  // Quick until long before the step, then half as fast; a phone takes 13 ms.
+  const paces = [...Array(4).fill(1), ...Array(12).fill(6.5)];
+  const device = Object.assign(Object.create(Device.prototype), { paces });
+  const cost = { script: 20, layout: 10, layouts: 1 };
+  const rounds = [
+    { ...cost, total: 40, factor: 4, pacedAt: 12 },
+    { ...cost, total: 24, factor: 2, pacedAt: 14 },
+  ];
+  device.level(rounds);
+  // A second time changes nothing.
+  device.level(rounds);
+  expect(rounds).toEqual([
+    { total: 20, script: 10, layout: 5, layouts: 1, factor: 2, pacedAt: 12 },
+    { ...cost, total: 24, factor: 2, pacedAt: 14 },
   ]);
 });
 

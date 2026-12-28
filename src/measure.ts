@@ -107,7 +107,7 @@ async function release(starting: Promise<Device>, report: Report): Promise<void>
   // It may have died while warming up.
   if (await Promise.race([device.isWarm, false]).catch(() => false)) {
     const browserVersion = device.browser.version();
-    report.environment = { browserVersion, deviceFactor: device.takeFactor(), build: "production", rounds: ROUNDS };
+    report.environment = { browserVersion, deviceFactor: device.factor, build: "production", rounds: ROUNDS };
   }
   if (device.note) report.notes.unshift(device.note);
   if (device.failure && report.error) report.error = describeError(device.failure);

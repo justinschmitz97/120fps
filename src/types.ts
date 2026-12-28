@@ -227,6 +227,8 @@ export interface Sample {
   script: number;
   layout: number;
   layouts: number;
-  /** The device factor it was multiplied by, and the one of its own moment alone. */
-  speed?: { factor: number; own: number };
+  /** The device factor it was multiplied by. */
+  factor?: number;
+  /** How often the device had shown its speed before it. */
+  pacedAt?: number;
 }

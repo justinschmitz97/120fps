@@ -1,4 +1,4 @@
-import { ALMOST_AS_MUCH, CLEARLY_SLOWER, ENOUGH_MOMENTS, NO_MATTER } from "./limits.js";
+import { ALMOST_AS_MUCH, CLEARLY_SLOWER, NO_MATTER } from "./limits.js";
 import type { Sample } from "./types.js";
 
 export function median(values: number[]): number {
@@ -8,21 +8,8 @@ export function median(values: number[]): number {
 }
 
 export function summarize(samples: Sample[]): Sample {
-  const of = (key: Exclude<keyof Sample, "speed">) => median(samples.map((sample) => sample[key]));
+  const of = (key: Exclude<keyof Sample, "factor" | "pacedAt">) => median(samples.map((sample) => sample[key]));
   return { total: of("total"), script: of("script"), layout: of("layout"), layouts: of("layouts") };
-}
-
-/** Gives each round a device factor halfway between that of its own moment, which scatters by a quarter, and that of all of them. */
-export function level(rounds: Sample[]): void {
-  const speeds = rounds.flatMap(({ speed }) => speed ?? []);
-  if (speeds.length < ENOUGH_MOMENTS) return;
-  const common = speeds.length / speeds.reduce((sum, { own }) => sum + 1 / own, 0);
-  for (const round of rounds) {
-    if (!round.speed) continue;
-    const factor = Math.sqrt(common * round.speed.own);
-    for (const part of ["total", "script", "layout"] as const) round[part] *= factor / round.speed.factor;
-    round.speed.factor = factor;
-  }
 }
 
 /** What it takes in a quiet moment: the fastest round alone may be a stray one. */
