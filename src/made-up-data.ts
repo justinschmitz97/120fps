@@ -6,7 +6,7 @@ import { isMarkup } from "./component-files.js";
 import { captured, contentOf, posix, RUNTIME, quotedPath } from "./files.js";
 import type { Network } from "./network.js";
 import { packageDirectory } from "./packages.js";
-import { compilerOptions, createHost } from "./program.js";
+import { compilerOptions, createHost, UNREAD } from "./program.js";
 import { setupName } from "./project.js";
 import { comparedLiterals, PropCode } from "./prop-code.js";
 import { UNSET } from "./runtime/values.js";
@@ -34,7 +34,11 @@ export const bringsData = (setup = "") =>
 
 function programOf(file: string, project: Project): ts.Program {
   const options = compilerOptions(file, project);
-  return ts.createProgram([file], options, createHost(options, project));
+  const [host, whole] = [createHost(options, project), ts.createCompilerHost(options)];
+  const { getSourceFile } = host;
+  // What a loader returns may come from `fetch`, unlike a type of props.
+  host.getSourceFile = (name, ...rest) => (UNREAD.test(name) ? whole.getSourceFile : getSourceFile)(name, ...rest);
+  return ts.createProgram([file], options, host);
 }
 
 /** It is asked for again with each set of providers. By the object of the project, which every measurement has of its own. */
