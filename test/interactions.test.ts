@@ -996,6 +996,33 @@ export default function Save() {
     expect(save!.notes).toEqual([]);
   });
 
+  it("drag past at least one frame, and press Enter where it sends something, before all the buttons had their turn", async () => {
+    const root = tempDir({
+      ...react(),
+      // Like libraries that look once per frame what lies below the pointer, and stop with the drop.
+      "Cards.tsx": `import { useRef, useState } from "react";
+export default function Cards() {
+  const [over, setOver] = useState("");
+  const frame = useRef(0);
+  const look = () => { cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(() => { ${working(40)} setOver("over"); }); };
+  return <div onPointerMove={look} onPointerUp={() => cancelAnimationFrame(frame.current)}><p aria-roledescription="draggable" onPointerDown={() => {}}>Plan</p><p>Build</p>{over}</div>;
+}
+`,
+      "Search.tsx": `import { useState } from "react";
+export default function Search() {
+  const [sent, setSent] = useState(0);
+  return <div>{["a", "b", "c", "d", "e"].map((name, index) => <button key={name} onClick={() => setSent(index + name.length)}>{name}</button>)}
+    <input aria-label="Command" onKeyDown={(event) => { if (event.key === "Enter") setSent(sent + 1); }} />
+    <input aria-label="Name" onChange={() => setSent(9)} /><b onClick={() => setSent(-1)}>Row</b><i onClick={() => setSent(-2)}>Last</i>{sent}</div>;
+}
+`,
+    });
+    const { reports, output } = await measure(root, "Cards.tsx", "Search.tsx");
+    const [cards, search] = reports;
+    expect(cards!.metrics.find(({ name }) => name === 'drag "Plan"')?.total, output).toBeGreaterThan(30);
+    expect(stepsOf([search!])["Search.tsx"]![0], output).toContain('press Enter in "Command"');
+  });
+
   it("drag what a library makes draggable only while it is pressed", async () => {
     const sortable = `<script setup>
 import { onMounted, ref } from "vue";
