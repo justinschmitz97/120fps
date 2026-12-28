@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts = require("typescript");
 import { isMarkup } from "./component-files.js";
 import { captured, isFile } from "./files.js";
 import { linesOf } from "./git.js";
@@ -29,15 +30,36 @@ function keysOf(file: string): string[] {
   return [...keys, ...names, ...(isEntry ? [manifest.name] : [])];
 }
 
+/** What imports may start with, or be as a whole, and the file or folder that is meant. */
+type Alias = [start: string, target: string];
+
+/** `paths` of a tsconfig, and in other configs what stands behind `alias` and does not look like a word of the config. */
+function aliasesIn(file: string, text: string): Alias[] {
+  if (file.endsWith(".json")) {
+    const { config } = ts.parseConfigFileTextToJson(file, text);
+    const paths: Record<string, string[]> = config?.compilerOptions?.paths ?? {};
+    return Object.entries(paths).map(([pattern, [target = ""]]) => [pattern.replace("*", ""), target]);
+  }
+  const [, listed = ""] = text.split(/\balias\b/);
+  const named = listed.matchAll(/(?:\bfind:\s*)?["']?([@~$#][\w/-]*)["']?\s*[:,]\s*[^"'`]*["'`]([^"'`]+)["'`]/g);
+  return [...named].map(([, name = "", target = ""]) => [name, target]);
+}
+const CONFIG = /(^|\/)([jt]sconfig[^/]*\.json|(vite|webpack|next|nuxt|svelte|astro)[^/]*\.config\.[cm]?[jt]s)$/;
+
 /** Under which keys to look for what `importer` names with this. */
-function keysFor(specifier: string, importer: string): string[] {
+function keysFor(specifier: string, importer: string, aliases: Alias[]): string[] {
   // An address on the web.
   if (specifier.includes("//")) return [];
   const isSheet = STYLES.test(importer);
   const isPackage = !specifier.includes("/") || /^@[\w-]+\/[^/]+$/.test(specifier);
   const isRelative = specifier.startsWith(".") || ((isSheet || importer.endsWith(".html")) && isPackage);
   const own = isPackage ? [specifier] : [];
-  if (isPackage && !isRelative) return own;
+  if (isPackage && !isRelative) {
+    // `@hooks/size` and `~lib` may look like packages.
+    const [start, meant = ""] = aliases.find(([start]) => start && specifier.startsWith(start)) ?? [];
+    if (start === undefined) return own;
+    return [...own, `/${path.basename(keyOf(specifier === start ? meant : specifier))}`];
+  }
   const target = isRelative ? path.resolve(path.dirname(importer), specifier) : specifier;
   // Sass leaves out the extension.
   const isShort = (isSheet || isMarkup(importer)) && !path.extname(specifier);
@@ -54,12 +76,13 @@ export function readImports(top: string) {
       .filter(isFile)
       .map((file): [string, string] => [file, readFileSync(file, "utf8")]);
   const sources = new Map(read((name) => isMarkup(name) || /\.([cm]?[jt]sx?|css|s[ac]ss|less|html)$/.test(name)));
+  const aliases = read((name) => CONFIG.test(name)).flatMap(([file, text]) => aliasesIn(file, text));
   const importers = new Map<string, Set<string>>();
   const add = (key: string, importer: string) =>
     importers.get(key)?.add(importer) ?? importers.set(key, new Set([importer]));
   for (const [importer, source] of sources)
     for (const [quoted] of source.matchAll(/(?<=['"])[^'"\n]+(?=['"])/g))
-      for (const key of keysFor(quoted.replace(/\?.*/, ""), importer)) add(key, importer);
+      for (const key of keysFor(quoted.replace(/\?.*/, ""), importer, aliases)) add(key, importer);
   const isAutoImporting = read((name) => /(^|\/)package\.json$/.test(name)).some(([, source]) =>
     /"(nuxt|unplugin-auto-import|unplugin-vue-components)"/.test(source),
   );

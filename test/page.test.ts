@@ -533,6 +533,7 @@ export default () => { if (found.size !== 4 || chrome.runtime.id !== "own") thro
         },
         "pass",
         onlyApp("chrome and browser"),
+        "Wrapped in providers from 120fps.setup.jsx.",
       ],
     },
     "what the preload script of Electron gives": {

@@ -116,6 +116,26 @@ describe.concurrent("without a file, 120fps lists what a change affects", { time
         "templates/{{name}}.ts unused",
       ],
     },
+    "users behind aliases that look like packages": {
+      files: {
+        "ts/tsconfig.json": `{ // Comments are fine.
+  "compilerOptions": { "paths": { "@hooks/*": ["./src/hooks/*"], "~lib": ["./src/lib/index.ts"] } } }`,
+        "ts/src/hooks/size.ts": `export * from "./leaf";\n`,
+        "ts/src/hooks/leaf.ts": "export const size = 1;\n",
+        "ts/src/lib/index.ts": "export const total = 1;\n",
+        "ts/src/Size.tsx": `import { size } from "@hooks/size";\n${view("size")}`,
+        "ts/src/Total.tsx": `import { total } from "~lib";\n${view("total")}`,
+        "ts/src/Other.tsx": `import { size } from "@other/lib";\n${view("other")}`,
+        "vite/vite.config.ts": `export default { base: "/x", resolve: { alias: { "@api": path.resolve(__dirname, "./src/api") } } };`,
+        "vite/src/api/users.ts": "export const users = 1;\n",
+        "vite/src/Users.tsx": `import { users } from "@api/users";\n${view("users")}`,
+        "list/vite.config.js": `export default { resolve: { alias: [{ find: "@store", replacement: here("./src/state.js") }] } };`,
+        "list/src/state.js": "export const state = 1;\n",
+        "list/src/State.jsx": `import { state } from "@store";\n${view("state")}`,
+      },
+      edited: ["ts/src/hooks/leaf.ts", "ts/src/lib/index.ts", "vite/src/api/users.ts", "list/src/state.js"],
+      expected: ["list/src/State.jsx user", "ts/src/Size.tsx user", "ts/src/Total.tsx user", "vite/src/Users.tsx user"],
+    },
     "users through components, composables and the app's entry": {
       files: {
         "shop/Price.tsx": view("price"),
