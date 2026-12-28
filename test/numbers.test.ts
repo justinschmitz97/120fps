@@ -371,7 +371,7 @@ it.each([
   ["code that is nowhere", "() => 9", undefined, undefined],
 ])("finds a function in the output: %s", (_, code, name, place) => {
   const text = "// made\nconst first = () => 1;\nconst other = () => 2;\nconst last$1 = () => 2;\n";
-  const assets = new Map([
+  const assets = new Map<string, string | Uint8Array>([
     ["style.css", code],
     ["entry.js", Buffer.from(text)],
   ]);
