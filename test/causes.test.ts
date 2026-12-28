@@ -80,7 +80,7 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
     ...PACKAGES,
     ...installed(
       "chart",
-      `${drawing("Chart")}export const Mark = () => createElement("i");\nexport const Parts = { Root: Chart };\n`,
+      `${drawing("Chart")}export const Mark = () => createElement("i");\nexport { Chart as Row };\nexport const Parts = { Root: Chart };\n`,
     ),
     "Icon.tsx": 'import { Mark } from "chart";\nexport const Icon = () => <Mark />;\n',
     "Plot.tsx": 'import { Parts as Drawn } from "chart";\nexport const Plot = () => <p><Drawn.Root /></p>;\n',
@@ -89,7 +89,28 @@ describe.concurrent("the cause of a cost", { timeout: 600_000 }, () => {
     "an element with and without something next to it": {
       Alone: [
         `import { Chart } from "chart";\nexport default function Alone() {\n  return (\n    <div>\n      <Chart />\n    </div>\n  );\n}\n`,
-        [["hot-function", "<Chart", /→ This <Chart> is all its component shows, so it cannot wait/]],
+        [
+          [
+            "hot-function",
+            "<Chart",
+            /→ This <Chart> is all its component shows, so it cannot wait: give it less to show/,
+          ],
+        ],
+      ],
+      Placing: [
+        `import { Row } from "chart";\nexport default () => (\n  <Row>\n    <p>Sales</p>\n  </Row>\n);\n`,
+        [
+          [
+            "hot-function",
+            "<Row",
+            /→ This <Row> is all .*: lay it out with a <div> and CSS instead of <Row>, and show/,
+          ],
+        ],
+      ],
+      Framed: [
+        `import { Chart, Row } from "chart";\nexport default () => <Chart><Row /></Chart>;\n`,
+        [["hot-function", "<Chart", /: give it less to show/]],
+        [["hot-function", "<Chart", /<div>/]],
       ],
       Beside: [
         `import { Chart } from "chart";\nexport default ({ rows = [1] }) => (\n  <div>\n    <p>{rows.length}</p>\n    <Chart data={rows} />\n  </div>\n);\n`,
@@ -999,6 +1020,19 @@ export default function List({ items }: { items: string[] }) {
     });
     const { reports, output } = await measure(root, "List.tsx");
     expect(reports[0]!.scaling, output).toMatchObject({ prop: "items", growth: "linear" });
+  });
+
+  it("counts rows that a new key rebuilds in place with all that the browser does for them", async () => {
+    const row =
+      "const Row = memo(({ row }) => <li><b>{row.id}</b> <i>row</i></li>);\nconst rows = ids.map((id) => ({ id }));\n";
+    const root = tempDir({
+      ...react(),
+      "List.jsx": `import { memo } from "react";\nlet last = 0;\n${LIST}${row}export default function List() {\n  last++;\n  return <ul>{rows.map((row) => <Row key={\`${"${last}-${row.id}"}\`} row={row} />)}</ul>;\n}\n`,
+    });
+    const { reports, output } = await measure(root, "List.jsx", "--budget", EVERY_CAUSE);
+    const rebuilt = reports[0]!.findings.find(({ id }) => id === "remount");
+    const total = reports[0]!.metrics.find(({ name }) => name === rebuilt?.metric)?.total ?? 0;
+    expect((rebuilt?.ms ?? 0) / total, output).toBeGreaterThan(0.7);
   });
 
   it("names an effect that renders again where the frame in between comes too late", async () => {

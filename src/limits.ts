@@ -59,8 +59,8 @@ export const relevantMs = (budget: number) => Math.min(10, budget / 4);
 export const ALMOST_AS_MUCH = 0.9;
 /** Milliseconds between two causes that nobody feels. */
 export const NO_MATTER = 1;
-/** Of the cost of many nodes: a mistake that costs as much comes before them, since they are the price of showing that much. */
-export const NODES_WEIGHT = 0.5;
+/** Of the cost of many nodes: they are the price of showing that much, so a mistake comes first. Their cost varies by half from run to run, which must not swap the two. */
+export const NODES_WEIGHT = 0.25;
 /** From this share on, one line or call stands for all the time of a function. */
 export const CLEAR_SHARE = 0.4;
 /** Of a metric, when a package or a render has to explain what no function does. */
@@ -143,8 +143,8 @@ export const STEPPED_TIMERS_MS = 500;
 export const HANG_PLACE = { afterMs: 1500, pauseMs: 3000, watchedMs: 300, profilerMs: 5000 };
 /** Between two looks at what still runs after the unmount. */
 export const LEAK_LOOK_MS = 1000;
-/** Text so long at most is all a page shows: a "Loading" line, a gate for a missing user, a login form. */
-export const SHORT_TEXT = { loading: 30, gate: 120, login: 300 };
+/** Text so long at most is all a page shows: a "Loading" line, a gate for a missing user, a login form or a notice. */
+export const SHORT_TEXT = { loading: 30, gate: 120, page: 300 };
 /** Pages after which a browser is started anew. */
 export const MAX_PAGES = 60;
 /** What a project's next.config may take. */

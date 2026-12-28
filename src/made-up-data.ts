@@ -4,6 +4,7 @@ import ts = require("typescript");
 import { targetOf } from "./component.js";
 import { isMarkup } from "./component-files.js";
 import { captured, contentOf, posix, RUNTIME, quotedPath } from "./files.js";
+import type { Network } from "./network.js";
 import { packageDirectory } from "./packages.js";
 import { compilerOptions } from "./program.js";
 import { setupName } from "./project.js";
@@ -32,7 +33,11 @@ export const bringsData = (setup = "") =>
   );
 
 /** For a component that shows nothing without its app: answers to its requests, values in its store and contexts. None if it asks for nothing. With `isNothing` it showed nothing or threw. */
-export function madeUpData({ file, project }: BundleInput, requests: Set<string>, isNothing: boolean): Provider[] {
+export function madeUpData(
+  { file, project }: BundleInput,
+  { requests, stub }: Network,
+  isNothing: boolean,
+): Provider[] {
   const text = readFileSync(file, "utf8");
   const isAsking = [...requests].some((request) => request.startsWith("GET "));
   // What it does not ask for itself or through a module, it does not ask for.
@@ -49,12 +54,12 @@ export function madeUpData({ file, project }: BundleInput, requests: Set<string>
   if (!isAsking && !hasNuxt && !hasQueries && !hasStore && !contexts.length) return [];
   const setup = setupName(project);
   const answering = (what: string, remedy: string) =>
-    `__data.answering(__compared, ${JSON.stringify(`${what} is made up${remedy} ${setup}.`)})`;
+    `__data.answering(__compared, ${JSON.stringify(`${what} is made up${remedy} ${setup}`)})`;
   const imports = [
     `import * as __data from ${quotedPath(path.join(RUNTIME, "made-up-data.js"))};`,
     hasQueries ? `import { QueryClient as __Queries } from "${library}";` : "",
     // `user.role === "ADMIN"` says what a role looks like.
-    `const __compared = ${comparedLiterals(code)}; const __answer = ${answering("What requests ask for", `, since no server answers here. For real data, stub ${hasNuxt ? "$fetch" : "fetch"} in`)}; __data.answerRequests(__answer);`,
+    `const __compared = ${comparedLiterals(code)}; const __answer = ${answering("What requests ask for", `, since no server answers here. For real data, stub ${hasNuxt ? "$fetch" : stub} in`)}; __data.answerRequests(__answer);`,
     hasQueries ? "__data.answerQueries(__Queries, __answer);" : "",
     hasNuxt ? "__data.answerNuxt(__answer);" : "",
   ];

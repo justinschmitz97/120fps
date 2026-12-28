@@ -177,7 +177,7 @@ export class Loader {
     // What it asked for without an answer is what it now gets.
     report.notes = first.notes.filter((note) => !gaps.includes(note));
     try {
-      const data = madeUpData(input, network.requests, isNothing);
+      const data = madeUpData(input, network, isNothing);
       const mounted = data.length ? await this.load({ ...input, data }) : undefined;
       if (mounted && !mounted.lacks && (await mounted.stage.run(() => window.__fps.madeUp?.size))) return mounted;
       await mounted?.stage.close();

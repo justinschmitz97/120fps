@@ -193,6 +193,8 @@ export default function Sdk() {
 `,
       "Stats.tsx": effect(`fetch("/api/key_1234567890abcdefgh/rows"); navigator.sendBeacon("https://count.test/x");
     new Image().src = "/reset/SG.1234567890abcdefgh.x1y2z3a4b5";
+    const request = new XMLHttpRequest(); request.open("PUT", "https://count.test/v1/8f14e45fceea167a?key=1"); request.send();
+    new WebSocket("wss://live.test/rooms/v2"); new EventSource("/events");
     const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:count.test" }] });
     if (peer.getConfiguration().iceServers.length) throw new Error("It would ask a server for the address.");`),
       // Neither a hidden spinner nor one without height waits, as Vuetify has in each field.
@@ -221,6 +223,14 @@ export default function AuthGuard() {
 `,
       // All there is of it, so it has nothing to stub.
       "Gate.tsx": "export default () => <p>Please sign in to continue</p>;\n",
+      // Its name does not make a sentence a form.
+      "Login.tsx": `export default () => <div><h2>Please sign in to continue</h2><a href="/login">Sign in</a></div>;\n`,
+      "Denied.tsx": `export default () => <div><svg width="24" height="24" /><h1>403</h1><p>You do not have access to this page. Please contact the owner.</p></div>;\n`,
+      "Boxes.tsx": `export default () => <div>{[1, 2].map((key) => <i key={key} className="animate-pulse" style={{ display: "block", height: 9 }} />)}</div>;\n`,
+      "SignIn.tsx":
+        "export default () => <main><h1>Sign in to continue</h1><button>Sign in with Google</button></main>;\n",
+      "Talk.tsx":
+        "export default () => <section><h2>Talk</h2><p>Log in to comment</p><p>Anna: Nice work</p></section>;\n",
       "Docks.tsx": "export default () => <h1>Loading docks</h1>;\n",
       "Line.tsx": until("Orders", '<div className="animate-pulse" style={{ height: 20 }} />'),
       "Users.tsx": until("Orders", "<p>Could not load the users.</p>"),
@@ -236,17 +246,20 @@ export default function AuthGuard() {
       ...onEveryMachine(notes).filter((note) => !note.includes("Server actions are stubbed")),
     ]);
     const stub = "To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.";
+    const alone = "Its code shows nothing else, so measure the component that comes after it.";
     expect(remarks, output).toEqual([
-      ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Account.tsx pass 1", `Only its request to sign in was measured. ${stub}`],
       ["Admin.tsx pass 1", `Only its text for a user without access was measured. ${stub}`],
-      ["AuthGuard.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["AuthGuard.tsx pass 1", `Only its request to sign in was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
       ["Bone.tsx pass 1"],
+      ["Boxes.tsx pass 3", `Only a loading state was measured. ${alone}`],
       ["Broken.tsx error 0", '"no rows" 3'],
       ["Choice.tsx skip 0", "Choice alone is an empty frame for its parts ChoiceItem."],
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
+      ["Denied.tsx pass 4", `Only its text for a user without access was measured. ${alone}`],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Docks.tsx pass 1"],
       ["Dogs.tsx pass 1"],
@@ -254,11 +267,12 @@ export default function AuthGuard() {
       ["Fetch.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Framed.tsx skip 0", "It renders nothing on its own"],
-      ["Gate.tsx pass 1", "Only what it shows without a signed-in user was measured."],
+      ["Gate.tsx pass 1", `Only its request to sign in was measured. ${alone}`],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
       ["Line.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Loading.tsx pass 1", `Only a loading state was measured. ${stub}`],
+      ["Login.tsx pass 3", `Only its request to sign in was measured. ${alone}`],
       ["Marquee.tsx pass 1"],
       ["Meter.tsx pass 1"],
       ["Nav.tsx pass 2"],
@@ -279,14 +293,27 @@ export default function AuthGuard() {
         "Not in the project and no network here, so what these show or do is missing: pay.test.",
       ],
       ["Sheet.tsx skip 0", "Sheet alone is an empty frame for its parts SheetTitle, SheetContent."],
+      ["SignIn.tsx pass 3"],
       ["Spinner.tsx pass 2"],
       [
         "Stats.tsx pass 1",
+        "No network here. To measure with data, stub EventSource in 120fps.setup.tsx for: /events.",
+        "No network here. To measure with data, stub WebSocket in 120fps.setup.tsx for: wss://live.test/rooms/v2.",
+        "No network here. To measure with data, stub XMLHttpRequest in 120fps.setup.tsx for: PUT https://count.test/v1/….",
         "No network here. To measure with data, stub fetch in 120fps.setup.tsx for: GET /api/…/rows.",
         "Not in the project and no network here, so what these show or do is missing: count.test, /reset/….",
       ],
+      ["Talk.tsx pass 4"],
       ["Tasks.tsx pass 3"],
       ["Users.tsx pass 1", `Only its message for missing data was measured. ${stub}`],
+    ]);
+    expect(byFile.find(({ file }) => file === "Stats.tsx")?.requests.toSorted(), output).toEqual([
+      "GET /api/…/rows",
+      "GET /events",
+      "GET /reset/…",
+      "POST https://count.test/x",
+      "PUT https://count.test/v1/…",
+      "WebSocket wss://live.test/rooms/v2",
     ]);
     expect(byFile.find(({ file }) => file === "Go.tsx")?.error?.fix, output).toMatch(
       /^Without the state that line checks, like a signed-in user, .* in 120fps\.setup\.tsx/,
@@ -320,7 +347,9 @@ export const Rows = () => (useState(false)[0] ? <ul /> : <p>Loading…</p>);
       ...react(),
       "Card.tsx": "export default () => <p>Card</p>;\n",
       "change.cjs": `const fs = require("node:fs"); fs.writeFileSync("a.txt", "changed"); fs.writeFileSync("other.txt", "");`,
+      "thread.mjs": `import fs from "node:fs"; fs.writeFileSync(new URL("b.txt", import.meta.url), "changed");`,
       "vite.config.mjs": `import { execFileSync } from "node:child_process";
+import { Worker } from "node:worker_threads";
 import fs from "node:fs";
 const at = (name) => new URL(name, import.meta.url);
 const file = fs.openSync(at("a.txt"), "w");
@@ -332,6 +361,7 @@ fs.rmSync(at("other.txt"), { force: true });
 const stream = fs.createWriteStream(at("a.txt"));
 await new Promise((resolve) => stream.end("changed", resolve));
 execFileSync(process.execPath, ["change.cjs"], { cwd: import.meta.dirname });
+await new Promise((resolve) => new Worker(at("thread.mjs")).on("exit", resolve));
 if (!fs.existsSync(at("other.txt"))) throw new Error("what a program makes for the build is not there");
 fs.writeFileSync(at("own.txt"), "");
 if (fs.readFileSync(fs.openSync(at("b.txt"), "r"), "utf8") !== "b") throw new Error("cannot read any more");
@@ -375,13 +405,17 @@ export default {};
     }
     const { code, stderr, output } = await run(root, ["Card.tsx"]);
     expect(stderr, output).toMatch(
-      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
+      /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, .+, maybe node(\.exe)? \(vite\.config\.mjs\)\.$/m,
     );
     expect(code, output).toBe(0);
     // And where Git does not answer, as without a repository.
     const without = await run(root, ["Card.tsx"], { GIT_DIR: "nowhere" });
     expect(without.stderr, without.output).toMatch(
       /^Changed while this ran: made\.log, routes\.txt, types\.txt\. If nobody saved them, a plugin/m,
+    );
+    const json = await run(root, ["Card.tsx", "--json"]);
+    expect(JSON.parse(json.stdout)[0].notes, json.output).toContainEqual(
+      expect.stringMatching(/^Changed while this ran: made\.log, routes\.txt, types\.txt\./),
     );
   });
 
@@ -656,7 +690,7 @@ const { results } = await $fetch("/api/" + language);
       ["app/pages/index.vue pass"],
       [
         "app/pages/Latest.vue pass",
-        "What requests ask for is made up, since no server answers here. For real data, stub $fetch in 120fps.setup.ts.",
+        "What requests ask for is made up, since no server answers here. For real data, stub $fetch in 120fps.setup.ts for: GET /api/en.",
       ],
       [
         "app/pages/Extra.vue pass",

@@ -15,7 +15,10 @@ export interface RenderRecord {
   weight: number;
 }
 
-export type Rebuilt = Pick<RenderRecord, "type" | "parents" | "weight">;
+export interface Rebuilt extends Pick<RenderRecord, "type" | "parents" | "weight"> {
+  /** What it shows was in another place before. */
+  isMoved?: boolean;
+}
 
 export interface Commit {
   renders: RenderRecord[];
@@ -28,6 +31,8 @@ export interface Commit {
   causesNext: boolean;
   weight: number;
   rerendered: number;
+  /** Milliseconds since the one before was done, without those of the recording. */
+  ms: number;
 }
 
 export interface Scene {
@@ -103,6 +108,8 @@ export interface State {
   /** The names of the data that is made up here; absent when none is. */
   madeUp?: Set<string>;
   notes: string[];
+  /** The requests that got a made-up answer. */
+  asked: Set<string>;
   ready: boolean;
   /** Whether the app gets every frame, or only those that a step waits for. */
   isLive: boolean;
@@ -125,6 +132,7 @@ export interface State {
 const start: Omit<State, "adapter"> = {
   errors: [],
   notes: [],
+  asked: new Set(),
   scenes: [],
   types: [],
   commits: null,

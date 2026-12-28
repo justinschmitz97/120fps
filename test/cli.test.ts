@@ -83,6 +83,7 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
       "package.json": manifest({ react: "*" }),
       "lib/format.tsx": "export const format = 1;\n",
       "0/Link.tsx": `export default () => <a href="/lib/format">format</a>;\n`,
+      "0/Package.tsx": `// ${use}import format from "lodash/format";\nexport default () => <p>{format}</p>;\n`,
       "a/main.tsx": `${use}createRoot(document.body).render(format);\n`,
       "b/Server.tsx": `${use}export default async function Server() {\n  return <p>{format}</p>;\n}\n`,
       "b/Header.tsx": `${use}export async function Header() {\n  return <p>{format}</p>;\n}\n`,
@@ -106,6 +107,50 @@ describe.concurrent("the command line", { timeout: 600_000 }, () => {
     });
     const { reports, output } = await measure(root, "ui/a/Feed.tsx");
     expect(reports[0]?.error?.fix, output).toBe("Measure another one: npx 120fps ui/a/Near.tsx");
+  });
+
+  it("names a client component that fetches, when no other shows something by itself", async () => {
+    const fetching = `"use client";
+export const Latest = () => <p>{useSuspenseQuery().name}</p>;
+`;
+    const root = tempDir({
+      "package.json": manifest({ react: "*", next: "*" }),
+      "app/page.tsx": `import { Latest } from "./latest";
+export default async function Page() {
+  return <Latest />;
+}
+`,
+      "app/latest.tsx": fetching,
+      "app/api.tsx": `export default async function api() {\n  return <p>{await load()}</p>;\n}\n`,
+    });
+    const [page, api] = await Promise.all([measure(root, "app/page.tsx"), measure(root, "app/api.tsx")]);
+    expect(page.reports[0]!.error!.message, page.output).toContain("npx 120fps app/latest.tsx");
+    expect(api.reports[0]!.error, api.output).toMatchObject({
+      message: expect.not.stringContaining("Measure the client components"),
+      fix: "Measure another one: npx 120fps app/latest.tsx",
+    });
+  });
+
+  it("says that there is no other component, in place of naming one that uses it", async () => {
+    const root = tempDir({ "package.json": manifest({ react: "*" }), "App.tsx": "export default () => <div />;\n" });
+    const { reports, output } = await measure(root, "App.tsx");
+    expect(reports[0]!.error!.message, output).toBe(
+      "It renders nothing on its own. There is no other component here to measure.",
+    );
+  });
+
+  it("says which files of a named folder it left out as build output", async () => {
+    const root = tempDir({
+      "package.json": manifest({ react: "*" }),
+      "x/A.tsx": "export default () => <p>A</p>;\n",
+      "x/build/B.tsx": COMPONENT,
+    });
+    const { code, reports, output } = await measure(root, "x");
+    expect(
+      reports.map(({ file, verdict }) => `${file} ${verdict}`),
+      output,
+    ).toEqual(["x/build/B.tsx skip", "x/A.tsx pass"]);
+    expect(code, output).toBe(0);
   });
 
   it("names every file a path could mean", async () => {

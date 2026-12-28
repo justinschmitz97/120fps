@@ -37,8 +37,12 @@ async function main(): Promise<number> {
     const text = short ? short.add(report) : `${format.formatReport(report, hasColor())}\n`;
     if (text) show(text);
   });
-  if (json) print(format.toJson(reports, base));
-  else {
+  if (json) {
+    // Who reads only the JSON has to learn it too.
+    const changed = await changedWhileRan();
+    if (changed) reports[0]?.notes.push(changed);
+    print(format.toJson(reports, base));
+  } else {
     if (reports.length > 1 || !positionals.length)
       show(short ? short.summary(reports, base) : format.formatSummary(reports, base, hasColor()));
     const details = short ? "All details: --json" : format.environmentLine(reports);
@@ -58,13 +62,24 @@ function exitCode(reports: Report[], targets: Target[], isNamed: boolean): numbe
   return verdicts.has("error") || isMissing || isEmpty ? 2 : 0;
 }
 
+let written: Promise<string> | undefined;
+
+function changedWhileRan(): Promise<string> {
+  // Only a hint, for which no result may be lost.
+  return (written ??= writtenByBuilds()
+    .catch(() => ({ files: [], programs: [] }))
+    .then(({ files, programs }) => {
+      const names = files.length > 5 ? [...files.slice(0, 5), `${files.length - 5} more`] : files;
+      const started = programs.length ? `, maybe ${programs.slice(0, 3).join(" or ")}` : "";
+      const why = `If nobody saved them, a plugin or config started a program that did${started}.`;
+      return files.length ? `Changed while this ran: ${names.join(", ")}. ${why}` : "";
+    }));
+}
+
 /** Apart from the results, which may go into a file. */
 async function tellWritten(): Promise<void> {
-  // Only a hint, for which no result may be lost.
-  const files = await writtenByBuilds().catch(() => []);
-  const names = files.length > 5 ? [...files.slice(0, 5), `${files.length - 5} more`] : files;
-  const why = "If nobody saved them, a plugin or config started a program that did.";
-  if (files.length) toStderr(`Changed while this ran: ${names.join(", ")}. ${why}\n`);
+  const changed = await changedWhileRan();
+  if (changed) toStderr(`${changed}\n`);
 }
 
 async function writeSidecars(targets: Target[]): Promise<number> {

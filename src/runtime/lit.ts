@@ -124,7 +124,7 @@ function recordUpdates(prototype: Any, measured: Function): void {
     if (!fps.commits.length) {
       wasted = new Map();
       const lists = { renders: [], setState: [], remounted: [], rekeyed: [] };
-      fps.commits.push({ ...lists, weight: 0, rerendered: 0, causesNext: false });
+      fps.commits.push({ ...lists, weight: 0, rerendered: 0, causesNext: false, ms: 0 });
     }
     const [commit] = fps.commits as [Any];
     // Lit's own name for what has changed, with the old values; both versions have it.

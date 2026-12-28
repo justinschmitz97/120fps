@@ -6,6 +6,8 @@ import {
   componentEndings,
   isBeside,
   isComponent,
+  isInOutput,
+  isMarkup,
   isMeasurable,
   isSelfContained,
   markupEndings,
@@ -41,7 +43,8 @@ const NAMED = { targets: [], skipped: [] };
 export function selectTargets(names: string[], ref?: string): Selection {
   const changes = ref || !names.length ? changesSince(ref ?? "HEAD", exampleFile) : undefined;
   const base = changes && (ref ?? "the last commit");
-  const expanded = names.flatMap(expand);
+  const built = new Set<string>();
+  const expanded = names.flatMap((name) => expand(name, built));
   const matched = [...new Map(expanded.map((one) => [`${one.file}#${one.exportName}`, one])).values()];
   // The shell also puts tests and stories in when it expands a pattern; alone they were named on purpose.
   const isMeant = ({ file }: Target) => !isBeside(file) || matched.every((one) => isBeside(one.file));
@@ -51,9 +54,13 @@ export function selectTargets(names: string[], ref?: string): Selection {
     file,
     "Cannot be compared: both sides use today's packages and config.",
   ]);
+  // One row for all of them, unless a name of its own reaches one.
+  const output = [...built]
+    .filter((file) => !matched.some((one) => one.file === file))
+    .map((file): [string, string] => [file, "Left out as build output. To measure one, name its file."]);
   return {
     targets: [...named, ...targets],
-    skipped: [...skipped, ...uncomparable],
+    skipped: [...skipped, ...output, ...uncomparable],
     leftOut: matched.length - named.length,
     overlay: changes?.overlay,
     base,
@@ -105,27 +112,38 @@ const readAll = () => sourcesIn(".").map((file): [string, string] => [file, read
 
 /** For a file without a component: one that imports it, best one that needs nothing else. */
 export function componentUsing(helper: string): string | undefined {
-  const { base, name } = path.parse(helper);
-  const endings = [name, base].map((end) => `/${end}`);
+  const target = path.resolve(helper);
+  const { dir, name } = path.parse(target);
+  // The ways an import may write it: with its ending, without, or by its folder.
+  const names = [target, path.join(dir, name), ...(name === "index" ? [dir] : [])].map(posix);
+  const isImportOf = (specifier: string, user: string) => {
+    if (specifier.startsWith(".")) return names.includes(posix(path.resolve(path.dirname(user), specifier)));
+    // Behind an alias only the end is known; `lodash/set` is no `lib/set`.
+    const rest = specifier.replace(/^[@~#$]\/?/, "");
+    return rest.includes("/") && names.some((one) => one.endsWith(`/${rest}`));
+  };
   const users = readAll().filter(([file, text]) => {
-    // A link to a route of the same name is no use of it, and it is no user of itself.
-    const imported = captured(text, /(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g);
-    const isUser = imported.some((one) => endings.some((end) => one.endsWith(end)));
-    return isUser && path.resolve(file) !== path.resolve(helper) && isMeasurable(file, text);
+    // What a comment imports is no use of it, a link to a route neither, and it is no user of itself.
+    const code = text.replace(/\/\*[\s\S]*?\*\/|(?<![:"'])\/\/.*/g, "");
+    const imported = captured(code, /(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g);
+    const isUser = imported.some((one) => isImportOf(one, file));
+    return isUser && path.resolve(file) !== target && isMeasurable(file, text);
   });
   return (users.find((user) => isSelfContained(...user)) ?? users.find(([, text]) => showsMarkup(text)))?.[0];
 }
 
-/** For one that cannot be measured: the nearest that surely can. */
+/** For one that cannot be measured: the nearest that surely can, else the nearest of a client that draws. */
 export function componentNear(file: string): string | undefined {
   const stepsTo = (other: string) => path.relative(path.dirname(file), other).split(path.sep).length;
-  const others = readAll().filter(
-    (other) => isSelfContained(...other) && path.resolve(other[0]) !== path.resolve(file),
-  );
+  const all = readAll().filter(([other]) => path.resolve(other) !== path.resolve(file));
+  const sure = all.filter((one) => isSelfContained(...one));
+  const drawn = ([other, text]: [string, string]) =>
+    isMeasurable(other, text) && /^\s*["']use client["']/m.test(text) && /<[a-z][\w-]*[\s/>]/.test(text);
+  const others = sure.length ? sure : all.filter(drawn);
   return others.sort(([a], [b]) => stepsTo(path.resolve(a)) - stepsTo(path.resolve(b)))[0]?.[0];
 }
 
-function expand(target: string): Target[] {
+function expand(target: string, built: Set<string>): Target[] {
   // A file that exists may have a `#` in its own name or in a folder's.
   const [, name = target, exportName] = (!existsSync(target) && /^(.+)#([\w$-]+)$/.exec(target)) || [];
   if (isFile(name)) return [{ file: path.resolve(name), exportName, isNamed: true }];
@@ -134,10 +152,10 @@ function expand(target: string): Target[] {
   if (exportName && isPattern)
     throw new UserError(`#${exportName} names an export of one file. Name that file in place of ${name}.`);
   const root = path.resolve(isFolder ? name : ".");
-  const files = (isFolder ? sourcesIn(name) : matches(posix(name)))
-    .map((file) => path.resolve(root, file))
-    .filter((file) => isComponent(file, root) || isBeside(file) || file.endsWith(".astro"))
-    .sort();
+  const found = (isFolder ? sourcesIn(name) : matches(posix(name))).map((file) => path.resolve(root, file));
+  const files = found.filter((file) => isComponent(file, root) || isBeside(file) || file.endsWith(".astro")).sort();
+  for (const file of found)
+    if ((/\.[jt]sx$/.test(file) || isMarkup(file)) && !isBeside(file) && isInOutput(file, root)) built.add(file);
   if (files.some((file) => !isBeside(file))) return files.map((file) => ({ file }));
   if (!isPattern) throw doesNotExist(name, exportName);
   const example = exampleFile();

@@ -2,6 +2,7 @@ import path from "node:path";
 import { unescape } from "node:querystring";
 import type { Request, Route } from "playwright-core";
 import { setupName } from "./project.js";
+import { withoutTokens } from "./report.js";
 import { PIXEL } from "./runtime/values.js";
 import type { Bundle } from "./types.js";
 
@@ -21,13 +22,8 @@ const SILENCE = Buffer.concat([
   Buffer.from("UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAAA=", "base64"),
   Buffer.alloc(400, 128),
 ]);
-/** A part of a path that no person would write. */
-const SECRET = /(?<=\/)(?=[^/]*\d)(?=[^/]*[a-z])(?![^/]*\.[a-z]\w{1,4}(\/|$))[^/]{20,}/gi;
 const plainAddress = (url: string) =>
-  url
-    .replace(/[?#].*/s, "")
-    .replace(/^http:\/\/localhost(?=\/)/, "")
-    .replace(SECRET, "…");
+  withoutTokens(url.replace(/[?#].*/s, "").replace(/^http:\/\/localhost(?=\/)/, ""));
 
 const listed = (what: string, found: Set<string>) => {
   const names = [...found];
@@ -37,20 +33,47 @@ const listed = (what: string, found: Set<string>) => {
 
 export class Network {
   readonly requests = new Set<string>();
+  /** The same by what the page asked with, since a stub of `fetch` answers no other; and what else waits for a server. */
+  private readonly asked = new Map<string, Set<string>>();
+  /** All that got no answer or a made-up one, not only what the notes have room for. */
+  readonly all = new Set<string>();
   readonly missing = new Set<string>();
   private isLoaded = false;
 
   constructor(private readonly bundle: Bundle) {}
 
+  /** What to replace for data of one's own. */
+  get stub(): string {
+    return this.asked.has("fetch") ? "fetch" : ([...this.asked.keys()][0] ?? "fetch");
+  }
+
   get gaps(): string[] {
+    const setup = setupName(this.bundle);
     return [
-      ...listed(`No network here. To measure with data, stub fetch in ${setupName(this.bundle)} for`, this.requests),
+      // Which one comes first differs from run to run.
+      ...[...this.asked]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .flatMap(([api, found]) => listed(`No network here. To measure with data, stub ${api} in ${setup} for`, found)),
       ...listed("Not in the project and no network here, so what these show or do is missing", this.missing),
     ];
   }
 
+  private noteAsked(api: string, what: string): void {
+    this.asked.set(api, (this.asked.get(api) ?? new Set()).add(what));
+  }
+
   noteFrame(request: Request): void {
-    this.missing.add(plainAddress(request.url()));
+    this.note(request, plainAddress(request.url()));
+  }
+
+  noteSocket(url: string): void {
+    this.all.add(`WebSocket ${plainAddress(url)}`);
+    this.noteAsked("WebSocket", plainAddress(url));
+  }
+
+  private note(request: Request, shown: string): void {
+    this.all.add(`${request.method()} ${plainAddress(request.url())}`);
+    this.missing.add(shown);
   }
 
   async answer(route: Route): Promise<void> {
@@ -75,8 +98,16 @@ export class Network {
     const type = request.resourceType();
     const address = plainAddress(request.url());
     // Data requests stay open: the component shows its loading state instead of choking on a made-up answer.
-    if (/^(fetch|xhr)$/.test(type)) return void this.requests.add(`${request.method()} ${address}`);
-    if (/^(image|media|font|stylesheet|script|eventsource|ping)$/.test(type)) this.missing.add(isOwn ? address : host);
+    if (/^(fetch|xhr)$/.test(type)) {
+      const asked = `${request.method()} ${address}`;
+      for (const list of [this.requests, this.all]) list.add(asked);
+      return this.noteAsked(type === "xhr" ? "XMLHttpRequest" : "fetch", asked);
+    }
+    if (type === "eventsource") {
+      this.all.add(`GET ${address}`);
+      this.noteAsked("EventSource", address);
+    }
+    if (/^(image|media|font|stylesheet|script|ping)$/.test(type)) this.note(request, isOwn ? address : host);
     if (type === "image") return route.fulfill({ contentType: "image/gif", body: EMPTY_IMAGE });
     if (type === "media") return route.fulfill({ contentType: "audio/wav", body: SILENCE });
     const headers = { "Access-Control-Allow-Origin": "*" };

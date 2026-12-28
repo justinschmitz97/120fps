@@ -78,18 +78,22 @@ const errorLines = ({ message, at, fix }: NonNullable<Report["error"]>) => [
 
 const isFaster = ({ change }: Metric) => change === "faster";
 
-/** What fails, else what got faster, else how long it takes to mount. */
+const capped = (texts: string[]) =>
+  texts.length > MAX_METRICS ? [...texts.slice(0, MAX_METRICS), `${texts.length - MAX_METRICS} more`] : texts;
+
+/** What fails and what got faster, else how long it takes to mount. */
 function numbersOf(report: Report): string {
   const { metrics, props } = report;
-  const faster = metrics.filter(isFaster);
   const failing = problems(report);
-  const texts = failing.length
-    ? failing
-    : (faster.length ? faster : metrics.slice(0, 1)).map((metric) => metricText(metric, report));
-  const left = texts.length - MAX_METRICS;
+  const textOf = (metric: Metric) => metricText(metric, report);
+  // Also next to what still fails, or the change looks like it did nothing.
+  const faster = metrics
+    .filter(isFaster)
+    .map(textOf)
+    .filter((text) => !failing.includes(text));
+  const news = [...capped(failing), ...capped(faster)];
   return [
-    ...texts.slice(0, MAX_METRICS),
-    ...(left > 0 ? [`${left} more`] : []),
+    ...(news.length ? news : metrics.slice(0, 1).map(textOf)),
     ...(props.startsWith("made up") ? ["props made up"] : /^(none)?$/.test(props) ? [] : [`props from ${props}`]),
   ].join("; ");
 }

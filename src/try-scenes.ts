@@ -42,7 +42,10 @@ export async function tryScenes(
       break;
     }
   }
-  if (!healthy.length) report.notes = [...new Set([...report.notes, ...page.stage.gaps])];
+  if (!healthy.length) {
+    report.notes = [...new Set([...report.notes, ...page.stage.gaps])];
+    report.requests = [...page.stage.network.all];
+  }
   return { stage: page.stage, healthy, error: errors[0] ?? early[0] };
 }
 

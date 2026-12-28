@@ -10,6 +10,7 @@ import { closest } from "./typos.js";
 
 interface BuildError extends Error {
   id?: string;
+  plugin?: string;
   loc?: { line: number };
 }
 
@@ -114,7 +115,7 @@ function explainText(text: string, { project, file }: BundleInput): UserError | 
   // The reason comes last; cmd.exe needs two lines for it.
   const reason = written.trim().split(/\s*\n/).slice(-2).join(" ");
   const message = `A command that your build runs failed: ${command}${reason && `. ${reason}`}`;
-  return new UserError(message, { kind: "setup", fix: `Run it in your project folder to see more: ${command}` });
+  return new UserError(message, { kind: "setup", fix: "Run it in your project folder to see more." });
 }
 
 const DEFINE =
@@ -135,7 +136,10 @@ function explainSource(error: unknown, errors: BuildError[], project: Project): 
   const wanted = reason.match(MISSING_PACKAGE)?.slice(1).find(Boolean);
   // With no place to look at, all there is to say is whose build it is.
   const where = pathIn(project.workspace, project.root) || "your project";
-  return new UserError(`Build failed: ${variable ? `Sass does not know ${variable}.` : reason}`, {
+  // A plugin that breaks on a file says neither which one it is nor what it was reading.
+  const own = !at && errors.find(({ plugin }) => plugin && !/^(vite|120fps|builtin|rolldown)\b(?!-)/.test(plugin));
+  const by = own ? ` in the plugin ${own.plugin}${own.id ? ` on ${pathIn(project.root, own.id)}` : ""}` : "";
+  return new UserError(`Build failed${by}: ${variable ? `Sass does not know ${variable}.` : reason}`, {
     ...(!at && { fix: `Run the own build of ${where}: if that works, report this to 120fps.` }),
     ...(at && { at }),
     ...(sheet && { fix: variable ? DEFINE : "Correct the stylesheet, then measure again." }),

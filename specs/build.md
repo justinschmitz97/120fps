@@ -39,6 +39,8 @@
 - Vite in production mode; project's own if ≥ 8 and `vite.config` exists
   - older one: bundled Vite, note names both versions; default import of a
     CommonJS package as before Vite 8: its `default`
+    - plugins import project's own `vite`, with exports only the bundled one
+      has added, but not `rolldownVersion`; from Node 22.15
   - output stays in memory, never written into project
 - JSX in `.js`: compiled whatever `jsx` of tsconfig says, not in Vue
 - `postcss.config` plugin: package, file inside one, like
@@ -49,6 +51,7 @@
     - from Node 22.15 the slow ones on a fixed list are not even loaded, if the
       config only calls them in `plugins`
 - config fails to load: built without it, with note
+  - React Compiler its text turns on: still applied
 - own plugin fails in `buildStart`, like a PHP generator: built without it,
   with note
   - build then misses a file: plugin's error shown
@@ -69,18 +72,22 @@
     - `.web.*` files first
     - not in dependencies, file imports `react-native`: `skip`
       and says in which package to install `react-native-web`
-  - a build error without a place: says whose own build to run
+  - a build error without a place: says whose own build to run, names project's
+    plugin that failed + file
   - React Compiler when Babel, bundler or Expo config turns it on
   - loaders of webpack config, package or file, unless Vite does the same,
-    `tools` of `rsbuild.config`, `plugins` of Babel config: named in note
+    `tools` of `rsbuild.config`: named in note
+  - `plugins` of Babel config, read from its text: named in note; not those of
+    `test` | `development`, React Compiler, `transform-runtime`, syntax only
 - `next.config`: run once per root, 30 s (`NEXT_CONFIG_MS`) limit, output
   dropped
   - function gets phase `phase-production-build` + `{ defaultConfig: {} }`
+  - its imports may use tsconfig `paths`
   - sees `.env` files, `NODE_ENV=production`, `SKIP_ENV_VALIDATION=1`
   - applied: `env`, `basePath`, `NEXT_PUBLIC_*` it sets in `process.env`,
     `sassOptions` (`additionalData`, include + load paths),
-    `resolveAlias` of Turbopack, `resolve.alias` + `resolve.modules` of
-    `webpack()`, `compiler.define`
+    `resolveAlias` of Turbopack, `resolve.alias` + `resolve.modules` +
+    `DefinePlugin` of `webpack()`, `compiler.define`
   - `reactCompiler`: off unless set, options passed on
   - named in note: `compiler.styledComponents` | `emotion`, `swcPlugins`, `webpack()` plugins + loaders, Turbopack loaders
   - webpack builds that `webpack()` starts by itself: not run
@@ -142,9 +149,10 @@
 - bundle: no line holds code of two source lines of the project
 - config + plugins write below workspace root:
   - existing files stay unchanged, new ones deleted at exit
-  - also in Node programs they start; not in workers or other programs
+  - also in Node programs and worker threads they start; not in other programs
     - changed by anybody during a build: command names it at the end on
-      `stderr`; never put back, since the user may have saved it
+      `stderr`, with programs the build started + config or package that did;
+      never put back, since the user may have saved it
     - also single ignored files, not whole ignored folders; without Git, or if
       Git takes > 1 s: every file outside `node_modules`, for ≤ 1 s
     - not in the MCP server

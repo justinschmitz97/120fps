@@ -26,8 +26,13 @@
 - no network beyond build and `public/`:
   - other images answered with pixel, videos and sounds with silence, fetch and
     WebSocket never answered, rest 404
-  - unanswered fetches, files, workers, iframes not loaded: named in note,
-    also on `skip` and `error`; long parts of path with digits: `…`
+  - `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` without answer: a note
+    each says what to stub, up to 3 addresses; also on `skip` and `error`
+  - made-up answers: note names up to 3 requests or queries they are for
+  - files, workers, iframes not loaded, beacons: named in note
+  - JSON `requests`: all of them with method and address
+  - no query; part of path with ≥ 20 characters and digits, ≥ 10 that go back
+    and forth between digits and letters, or ≥ 9 digits: `…`
 - language `en-US`, whatever the machine uses
 - offline by browser flag as well: no name resolves, no preconnect
 - WebRTC: no ICE servers, no remote candidates
@@ -46,15 +51,18 @@
 - then one note, first that fits; with open request: remedy in note of its own
   - part of a `<Suspense>` still missing; async component: name, runs on server
     - nothing around the fallback: `skip`
-  - unless path says so, such as `Skeleton.tsx`: only a loading state, login,
-    access-denied text or message that data is missing or failed to load
-    - loading, gate or denied in a file with state or auth hook and several
+  - only a request to sign in or an access-denied text, whatever the path says
+    - one sentence, at most with title, icon, help and links that lead on
+    - no field and no other button: not "Sign in with Google"
+  - unless path says so, such as `Skeleton.tsx`: only a loading state, login
+    form, or message that data is missing or failed to load
+    - loading or login form in a file with state or auth hook and several
       branches, and no password field: always
-    - file without condition and hook that imports nothing but styles and
-      packages, none linked from the same repository: only gate, denied or a
-      "Loading…" line without link or button, and without remedy
-    - "log in to comment", "fetching orders…": only as all there is, beside a
-      button to sign in
+  - file without condition, state and hook that imports nothing but styles and
+    packages, none linked from the same repository: only a gate, denied,
+    "Loading…" line or empty placeholders; remedy: measure what comes after it
+    - "Loading docks", or a login text beside link or button: no note
+  - "fetching orders…": only as all there is
   - unless path or file says so: `Loading…` line, spinner or skeleton beside the
     rest
   - no list has a row, and one is filled by a store, a hook or a request
@@ -200,6 +208,8 @@
   - without a word, such as `-` or `10`, or a handler of the project: first words
     around it
   - dialog and list: never named by their content
+  - 20 characters or more without a letter (calendar cells, pager): no name
+  - several of one name: `(2nd)`, `(3rd)`, …
 - found again by place and text, words with digits aside, and enabled; else
   tried on new page; still not there: left out
 - new after an action: other text or handler, so `Next` → `Finish` counts

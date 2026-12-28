@@ -296,5 +296,6 @@ function addNotes(versions: Versions, measured: Measured[], busyShare: number): 
         ),
     ...current.gaps,
   ];
+  report.requests = [...current.network.all];
   report.notes = [...new Set(notes.flat().filter((note) => typeof note === "string"))];
 }

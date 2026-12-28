@@ -31,7 +31,7 @@ const steady = (text: string) =>
     .replace(/<br>[^|]*/g, "<br>… ")
     .replace(/[\d.]+[%×](?= slower)/g, "N×")
     .replace(/[\d.]+(?= m?s\b|× (slower|those))/g, "N")
-    .replace(/ +(?=N m?s\b)/g, " ")
+    .replace(/ +N m?s\b/g, " N ms")
     .replace(/(120fps|browser) \d+\.[\d.]+\d/g, "$1 V")
     .split("\n")
     .map((line) => line.trimEnd())
@@ -46,7 +46,7 @@ function changedProject(): string {
     "src/Fine.tsx": "export default () => <p>Fine</p>;\n",
   });
   commitAll(root);
-  const busy = `<button onClick={() => { ${burn("4e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
+  const busy = `<button onClick={() => { ${burn("2.5e7").replace("\n", "")} document.title = String(sum); }}>New</button>`;
   write(root, {
     "src/Table.tsx": table("newWork", busy),
     "src/Fine.tsx": "export default () => <p>Still fine</p>;\n",
@@ -228,9 +228,41 @@ export default function Label() {
     };
     const env = Object.entries({ ...words, ...settings }).map(([name, value]) => `${name}=${value}\n`);
     const root = tempDir({ ".env": env.join("") });
+    const { known } = secretsAbove(path.join(root, "A.tsx"));
+    expect(known).toEqual(expect.arrayContaining(Object.values(words)));
+    for (const setting of Object.values(settings)) expect(known).not.toContain(setting);
+  });
+
+  it("hides any word of a variable where the project speaks, and none in what 120fps says", () => {
+    const env =
+      "SESSION_SIGNING=bluegiraffe\nMASTER=hunter\nQUEUE=provider\nGATE=client\nDOOR=4821\nTHING=footer\nLOG=info\nMAIL_HOST=postbox\nAPP_ENV=canary\n";
+    const root = tempDir({ ".git/HEAD": "", ".env": env });
     const secrets = secretsAbove(path.join(root, "A.tsx"));
-    expect(secrets).toEqual(expect.arrayContaining(Object.values(words)));
-    for (const setting of Object.values(settings)) expect(secrets).not.toContain(setting);
+    const said = (message: string, fix?: string) => {
+      const { error } = tidy({ ...emptyReport("A.tsx"), error: { message, fix } }, secrets);
+      return fix ? error!.fix : error!.message;
+    };
+    const words = "bluegiraffe hunter 4821 provider";
+    for (const [text, shown] of [
+      [`"${words}"`, '"*** *** *** ***"'],
+      [`click "Key hunter" throws: "no hunter"`, 'click "Key ***" throws: "no ***"'],
+      [`Build failed: ${words}`, "Build failed: *** *** *** ***"],
+      [
+        `vite.config.ts could not be loaded, built without it: ${words}`,
+        "vite.config.ts could not be loaded, built without it: *** *** *** ***",
+      ],
+      ["for GET https://api.app.test/hunter/4821, POST /provider", "for GET https://api.app.test/***/***, POST /***"],
+      ['"in the bluegiraf…"', '"in the ***…"'],
+      ['"information for postbox in canary"', '"information for postbox in canary"'],
+    ])
+      expect(said(text!)).toBe(shown);
+    const advice = 'It needs a provider that your app has, in 4821 ms, unless a "use client" file imports it.';
+    expect(said(advice)).toBe(advice);
+    expect(said('"./footer" does not resolve.')).toBe('"./footer" does not resolve.');
+    const code = 'Put this in 120fps.setup.tsx: import { hunter } from "./footer"';
+    expect(said("It throws.", code)).toBe(code);
+    const given = { title: "hunter", rows: [{ app: "bluegiraffe" }] };
+    expect(tidy({ ...emptyReport("A.tsx"), given }, secrets).given).toEqual({ title: "***", rows: [{ app: "***" }] });
   });
 
   it("shows six findings and says how many more there are", () => {
@@ -277,7 +309,7 @@ export default function Label() {
     expect(shown(reports[0]!)).toEqual([
       "Card.jsx error",
       expect.stringMatching(/^Build failed: .* at Card\.jsx:1/),
-      "Built without babel.plugins of package.json.",
+      "Built without the Babel plugins macros of package.json.",
     ]);
   });
 });
