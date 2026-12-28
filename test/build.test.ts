@@ -134,6 +134,19 @@ export default (phase, { defaultConfig }) => ({
       ],
     },
     "a config that throws, ends or imports what it must not": {
+      byTsconfigPaths: [
+        {
+          ...react(),
+          "tsconfig.json": `{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }`,
+          "next.config.ts": `import { place } from "@/place";
+import path from "node:path";
+export default { env: { PLACE: place + path.basename(__dirname) } };`,
+          "src/place.ts": `import { by } from "@/by";\nexport const place: string = by + " in ";`,
+          "src/by.ts": `export const by = "by an alias";`,
+          "src/Card.jsx": card("process.env.PLACE", "by an alias in byTsconfigPaths"),
+        },
+        "pass",
+      ],
       throwing: [
         { ...react(), "next.config.js": `throw new Error("needs a database");`, "src/Card.jsx": PLAIN },
         "pass",
@@ -754,6 +767,24 @@ export const compile = async (css, { base, customCssResolver }) => {
           "babel.config.mjs": `export default { presets: ["babel-plugin-react-compiler"] };`,
         },
         "pass",
+      ],
+      compilerInBrokenConfig: [
+        {
+          ...COMPILER,
+          ...isCompiled(true),
+          "next.config.js": `require("gone");\nmodule.exports = { reactCompiler: true };`,
+        },
+        "pass",
+        expect.stringMatching(/^next\.config\.js could not be loaded, built without it, but with the React Compiler: /),
+      ],
+      compilerOffInBrokenConfig: [
+        {
+          ...COMPILER,
+          ...isCompiled(false),
+          "next.config.js": `require("gone");\n// reactCompiler: true\nmodule.exports = { reactCompiler: false };`,
+        },
+        "pass",
+        expect.stringMatching(/^next\.config\.js could not be loaded, built without it: /),
       ],
       noCompiler: [
         { ...COMPILER, ...isCompiled(false), "babel.config.js": "module.exports = { presets: [] };" },

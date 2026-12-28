@@ -121,6 +121,10 @@ function standIn(config: string, id: string): string | undefined {
   return `const none = () => []; export { ${["none as default", ...given]} };`;
 }
 
+/** Also for a config that cannot run: without the compiler, the advice would be another one. */
+export const turnsCompilerOn = (config = "") =>
+  /^(?!\s*\/\/).*(react-compiler|reactCompiler(Preset\(|["']?\s*:\s*(?!false|undefined)\S))/m.test(config);
+
 async function withoutVite(vite: Vite, project: Project, notes: string[]): Promise<OwnConfig> {
   const textOf = (file = "") => contentOf(path.join(project.root, file)) ?? "";
   const [babel = ""] = globSync("{.babelrc{,.*},babel.config.*}", { cwd: project.root });
@@ -133,7 +137,7 @@ async function withoutVite(vite: Vite, project: Project, notes: string[]): Promi
   const css = await nuxtStyleOptions(vite, project, notes);
   // Expo brings the compiler along and only needs the switch.
   const files = [babel, bundlerConfig(project), ...globSync("app.{json,config.*}", { cwd: project.root })];
-  const reactCompiler = /react-compiler|reactCompiler["']?:\s*true/.test(JSON.stringify(own) + files.map(textOf));
+  const reactCompiler = turnsCompilerOn(JSON.stringify(own) + files.map(textOf));
   return { reactCompiler, ...(await bundlerSettings(project, notes)), ...(css && { css }) };
 }
 

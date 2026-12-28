@@ -103,6 +103,18 @@ export default () => typeof config === "function" ? config("phase-production-bui
   return caller;
 }
 
+/** Next.js follows the paths of the tsconfig in its config, too. */
+async function withPaths(vite: typeof import("vite"), caller: string, root: string) {
+  const { module, dependencies } = await vite.runnerImport<{ default: () => unknown }>(caller, {
+    root,
+    configFile: false,
+    logLevel: "silent",
+    define: { __dirname: JSON.stringify(root) },
+    resolve: { tsconfigPaths: true },
+  });
+  return { config: await module.default(), dependencies };
+}
+
 const configs: Record<string, ReturnType<typeof readConfig>> = {};
 /** The project's next.config, read once for all builds of this run. */
 export const nextConfig = (vite: typeof import("vite"), project: Project) =>
@@ -118,7 +130,13 @@ async function readConfig(vite: typeof import("vite"), { root, workspace }: Proj
   // What the config prints must not end up in the report.
   process.stdout.write = process.stderr.write.bind(process.stderr);
   try {
-    const loading = vite.loadConfigFromFile({} as never, callerOf(file, workspace), root, "silent");
+    const caller = callerOf(file, workspace);
+    const loading = vite.loadConfigFromFile({} as never, caller, root, "silent").catch(async (error) => {
+      if (!/^Cannot find (package|module) /.test((error as Error).message)) throw error;
+      return withPaths(vite, caller, root).catch(() => {
+        throw error;
+      });
+    });
     const loaded = await withoutExit(() => withLimit(loading, "it", 30_000));
     for (const name of loaded?.dependencies ?? []) keep(path.resolve(name));
     return settingsOf((loaded?.config ?? {}) as NextConfig, root, path.basename(file));
