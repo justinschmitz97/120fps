@@ -200,6 +200,23 @@ export default function Tasks() {
   return <section><h2>Tasks</h2><ol>{tasks.map((task) => <li key={task}>{task}</li>)}</ol></section>;
 }
 `,
+      "Admin.tsx": `import { useState } from "react";
+export default function Admin() {
+  const [isAdmin] = useState(false);
+  return isAdmin ? <table /> : <p>You do not have access</p>;
+}
+`,
+      // Named after the gate, but it goes on to show what is behind it.
+      "AuthGuard.tsx": `import { useState } from "react";
+export default function AuthGuard() {
+  const [user] = useState("");
+  if (!user) return <p>Please sign in to continue</p>;
+  return <b>{user}</b>;
+}
+`,
+      // All there is of it, so it has nothing to stub.
+      "Gate.tsx": "export default () => <p>Please sign in to continue</p>;\n",
+      "Docks.tsx": "export default () => <h1>Loading docks</h1>;\n",
       "Line.tsx": until("Orders", '<div className="animate-pulse" style={{ height: 20 }} />'),
       "Users.tsx": until("Orders", "<p>Could not load the users.</p>"),
       // What public/ holds is served.
@@ -216,6 +233,8 @@ export default function Tasks() {
     const stub = "To measure the rest, stub what it waits for or reads in 120fps.setup.tsx.";
     expect(remarks, output).toEqual([
       ["Account.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Admin.tsx pass 1", `Only its text for a user without access was measured. ${stub}`],
+      ["AuthGuard.tsx pass 1", `Only what it shows without a signed-in user was measured. ${stub}`],
       ["Bare.tsx skip 0", "It renders nothing on its own"],
       ["Black.tsx pass 1"],
       ["Bone.tsx pass 1"],
@@ -224,11 +243,13 @@ export default function Tasks() {
       ["Clients.tsx pass 3", `A list in it has no rows here, so none was measured. ${stub}`],
       ["Close.tsx error 0", "It closes the window by itself, so nobody could use it. 3"],
       ["designs/Team.tsx pass 3", `Only what it shows without a signed-in user was measured. ${stub}`],
+      ["Docks.tsx pass 1"],
       ["Dogs.tsx pass 1"],
       ["Feed.tsx pass 3", "Of <Posts>, only the fallback was measured: an async component runs on the server alone."],
       ["Fetch.tsx pass 1", `Only a loading state was measured. ${stub}`],
       ["Frame.tsx skip 0", "Frame alone is an empty frame for its parts FrameTitle, FrameBody."],
       ["Framed.tsx skip 0", "It renders nothing on its own"],
+      ["Gate.tsx pass 1", "Only what it shows without a signed-in user was measured."],
       ["Go.tsx error 0", "It leads to /login by itself, so nobody could use it. 3"],
       ["Late.tsx pass 3"],
       ["Line.tsx pass 1", `Only a loading state was measured. ${stub}`],

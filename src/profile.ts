@@ -318,8 +318,10 @@ export interface Named {
 }
 
 /** "An effect in useCards.ts" for a function that has no name of its own. */
-function describe(bundle: Stage["bundle"], name: string, at: Location, place: string): Named {
+function describe(bundle: Stage["bundle"], run: string, at: Location, place: string): Named {
   const { base } = path.parse(at.file);
+  // React Compiler moves a function into a variable of its own, `t1`, which nobody wrote.
+  const name = /^t\d+$/.test(run) && !new RegExp(`\\b${run}\\b`).test(bundle.sourceOf(at.file)) ? "" : run;
   const compiled = bundle.framework.describe?.(name, at, bundle, place);
   if (compiled) return compiled;
   const node = functionNode(bundle, at, name);

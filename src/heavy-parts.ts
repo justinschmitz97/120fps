@@ -165,7 +165,7 @@ function advisePackageUse(bundle: Stage["bundle"], use: NonNullable<ReturnType<t
   if (metric !== "mount" && metric !== "update")
     return `${less.replace(/^./, (first) => first.toUpperCase())}, or prepare what stays the same before this step.`;
   return isAllOfIt(bundle, use)
-    ? `This <${use.name}> is all its component shows, so it cannot wait: give it less to show at first, in what you pass to it and put inside.`
+    ? `This <${use.name}> is all its component shows, so it cannot wait: ${prop ? less : "give it less to show at first, in what you pass to it and put inside"}.`
     : `Render <${use.name}> only once it is in view or open, or ${less}.`;
 }
 
