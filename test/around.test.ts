@@ -624,9 +624,10 @@ export const createRouter = () => ({ currentRoute: shallowRef({ params: {} }), r
           "src/pages/[id]/Card.vue": `<template><p>{{ show($router.currentRoute.value.params) }}</p></template>
 <script setup>
 const show = (params) => {
-  if (params.id && JSON.stringify(params) !== '{"id":"1","user":"1","slug":"1"}') throw new Error(JSON.stringify(params));
+  if (params.id && JSON.stringify(params) !== '{"id":"1","user":"1","slug":"1","team":"1"}') throw new Error(JSON.stringify(params));
   return params.id;
 };
+const teamOf = (route) => route.params.team;
 </script>
 `,
         },

@@ -125,10 +125,11 @@ export const vue: Framework = {
 
 /** A guard or an unknown route name must not fail a click that works in the app, so nobody goes anywhere. */
 const vueRouter = ({ root }: Project, file: string) => {
-  // Without the parameters that the app's routes have, reading one of them fails.
+  // Without the parameters that the app's routes have and the component reads, reading one of them fails.
   const names = sourceFiles("**/{*rout*/**/*,*rout*}.{ts,js}", root).flatMap((routes) =>
     captured(readFileSync(routes, "utf8"), /(?<=\bpath:\s*["'`][^"'`]*):(\w+)/g),
   );
+  names.push(...captured(contentOf(file) ?? "", /\b(?:route|useRoute\(\))\.params\??\.(\w+)/g));
   const params = { ...routeOf(file, root).params, ...Object.fromEntries(names.map((name) => [name, "1"])) };
   // A link to a route that only the app has points to "/" and renders all the same.
   return silent(

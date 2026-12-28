@@ -476,7 +476,7 @@ export default () => useSession().data?.user && <p>Hello</p>;
           "package.json": manifest({ gatsby: "*", "gatsby-plugin-image": "*", react: "*" }),
           "Hero.tsx": `import { graphql, useStaticQuery } from "gatsby";
 import { StaticImage } from "gatsby-plugin-image";
-export default () => <p title={String(useStaticQuery(graphql\`q\`).title)}><StaticImage src="a.png" alt="a" /></p>;
+export default () => <p title={useStaticQuery(graphql\`q\`).site.siteMetadata.title.trim()}><StaticImage src="a.png" alt="a" /></p>;
 `,
         },
         "pass",

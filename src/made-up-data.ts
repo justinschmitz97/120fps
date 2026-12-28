@@ -9,7 +9,7 @@ import { compilerOptions } from "./program.js";
 import { setupName } from "./project.js";
 import { comparedLiterals, PropCode } from "./prop-code.js";
 import { UNSET } from "./runtime/values.js";
-import { nodesIn } from "./syntax.js";
+import { callee, nodesIn } from "./syntax.js";
 import type { BundleInput, Project, Provider } from "./types.js";
 import { librariesOf, OPEN, ValueWriter } from "./value-writer.js";
 
@@ -90,12 +90,21 @@ export function silent(imports: string, wrap: string): Provider {
   return { from: "", imports, wrap };
 }
 
-/** What the loader of a React Router route returns, by its types. */
+/** What the loader of a React Router route returns, by its types, else what the component says that it gets of another route. */
 export function loaderData(file: string, project: Project): string | undefined {
-  if (!/\bexport\b[^;=]*\b(clientLoader|loader)\b/.test(readFileSync(file, "utf8"))) return;
+  const text = readFileSync(file, "utf8");
+  const isRoute = /\bexport\b[^;=]*\b(clientLoader|loader)\b/.test(text);
+  if (!isRoute && !/\buseLoaderData\b/.test(text)) return;
   const program = ts.createProgram([file], compilerOptions(file, project));
   const checker = program.getTypeChecker();
-  const module = checker.getSymbolAtLocation(program.getSourceFile(posix(file)) as ts.SourceFile);
+  const source = program.getSourceFile(posix(file)) as ts.SourceFile;
+  if (!isRoute) {
+    const read = nodesIn(source, ts.isCallExpression).find((call) => callee(call) === "useLoaderData");
+    const said = read && ts.isAsExpression(read.parent) ? read.parent : read;
+    const type = said && checker.getTypeAtLocation(said);
+    return type && !(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) ? valueOf(type, "loader", checker, file) : undefined;
+  }
+  const module = checker.getSymbolAtLocation(source);
   const exports = module ? checker.getExportsOfModule(module) : [];
   const loader = ["clientLoader", "loader"].flatMap((name) => exports.find((one) => one.name === name) ?? [])[0];
   const [signature] = loader ? checker.getTypeOfSymbol(loader).getCallSignatures() : [];

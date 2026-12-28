@@ -1,6 +1,6 @@
 /** Stand-ins for props that have no type: guesses from the name, and otherwise an object that copes with most uses. */
 const LIST =
-  /(items|options|data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
+  /(items|options|(?<!meta)data|rows|entries|records|elements|list|users|products|columns|tabs|steps|messages|results|tags)$/i;
 const TEXT =
   /^(name|title|label|text|value|content|body|bio|description|summary|message|slug|status|type|role|first_?name|last_?name|username|email|phone|city|country|avatar|placeholder)$|(Name|Title|Text|Label)$/;
 const NUMBER =

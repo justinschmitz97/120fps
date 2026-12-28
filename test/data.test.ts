@@ -174,21 +174,35 @@ export const useSelector = (select) => select(useContext(ReactReduxContext).stor
 
   it("gets what the loader of its route returns, by its types", () => {
     const loader = `export const loader = async (): Promise<Response | { posts: { title: string; at: Date }[] }> => ({ posts: [] });\n`;
+    const ROUTER = installed(
+      "react-router",
+      `${HOOKS}const Data = createContext(null);
+export const createMemoryRouter = ([{ children: [page] }]) => page;
+export const RouterProvider = ({ router }) => createElement(Data.Provider, { value: router.loader() }, router.element);
+export const useLoaderData = () => { const data = useContext(Data); if (!data) throw new Error("useLoaderData must be used within a data router."); return data; };`,
+    );
     const shows = "<ul>{posts.map(({ title, at }) => <li key={title}>{title.trim()} {at.toISOString()}</li>)}</ul>;";
     return expectAll({
       byHook: [
         {
           ...react(),
-          ...installed(
-            "react-router",
-            `${HOOKS}const Data = createContext(null);
-export const createMemoryRouter = ([{ children: [page] }]) => page;
-export const RouterProvider = ({ router }) => createElement(Data.Provider, { value: router.loader() }, router.element);
-export const useLoaderData = () => { const data = useContext(Data); if (!data) throw new Error("useLoaderData must be used within a data router."); return data; };`,
-          ),
+          ...ROUTER,
           "Card.tsx": `import { useLoaderData } from "react-router";\n${loader}export default () => {
   const { posts } = useLoaderData();
   if (posts.length !== 20) throw new Error(posts.length);
+  return ${shows}
+};\n`,
+        },
+        "pass",
+        "Wrapped in providers from react-router, without your loader's data.",
+      ],
+      // A part of the page, which says itself what it gets.
+      byCast: [
+        {
+          ...react(),
+          ...ROUTER,
+          "Card.tsx": `import { useLoaderData } from "react-router";\nexport default () => {
+  const { posts } = useLoaderData() as { posts: { title: string; at: Date }[] };
   return ${shows}
 };\n`,
         },
