@@ -1,0 +1,15 @@
+name: Idea
+description: Something 120fps should find, support or explain better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to find out or do?
+      description: A real component or project where you missed it helps most.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What does 120fps do there today?

@@ -1,0 +1,33 @@
+name: Something is wrong
+description: A wrong result, a crash, or a component that cannot be measured
+labels: [bug]
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: What did you run, and what came out?
+      description: The command and its whole output. Values from `.env` files show as `***`, but look for other secrets before you post.
+      placeholder: npx 120fps src/InvoiceTable.tsx
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: component
+    attributes:
+      label: The component
+      description: The smallest one that shows it, or a link to a repository.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: 120fps (`npx 120fps --version`), Node, system and framework
+      placeholder: 120fps 1.0.0, Node 24, Windows 11, React 19 with Vite 8
+    validations:
+      required: true
